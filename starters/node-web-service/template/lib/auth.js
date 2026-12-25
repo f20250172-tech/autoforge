@@ -357,15 +357,16 @@ export function createAuth({ db, now, cookieSuffix, cost = COST }) {
     /**
      * The first password of a data folder. It is made once: a later start, also one of a second copy, never changes it.
      * @param {string} chosen ADMIN_PASSWORD, or ''
-     * @returns {string | null} a generated password that has to be shown to the owner now
+     * @returns {{ created: boolean, generated: string | null }} `created`: false when there was a password already;
+     *   `generated`: a password that has to be shown to the owner now
      */
     prepareAccount(chosen) {
-      if (db.get('SELECT 1 AS yes FROM lib_account')) return null;
+      if (db.get('SELECT 1 AS yes FROM lib_account')) return { created: false, generated: null };
       const password = chosen || generatePassword();
       // Another process may be faster while the hash is computed.
       const { changes } = db.run('INSERT INTO lib_account (id, password_hash, generated) VALUES (1, ?, ?) '
         + 'ON CONFLICT DO NOTHING', hashPasswordNow(password, cost), !chosen);
-      return chosen || changes === 0 ? null : password;
+      return { created: changes > 0, generated: chosen || changes === 0 ? null : password };
     },
   };
 }

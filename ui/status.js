@@ -49,10 +49,10 @@ const lookup = (table, status) =>
 export const runStatus = (status) => lookup(RUN, status);
 /**
  * @param {unknown} status @param {any} [summary] the project's summary: a project whose checks passed but which no
- *   second model could read is not called "Verified" without saying so
+ *   second model could read, or not all of it, is not called "Verified" without saying so
  */
 export const projectStatus = (status, summary) => (status === 'verified' && summary?.notReviewed
-  ? { label: 'Checks passed, not reviewed', tone: /** @type {const} */ ('warn') }
+  ? { label: `Checks passed, ${summary.reviewGap?.files > 0 ? `${summary.reviewGap.files} of ${summary.reviewGap.of} source files ` : ''}not reviewed`, tone: /** @type {const} */ ('warn') }
   : lookup(PROJECT, status));
 /** @param {unknown} status */
 export const capabilityStatus = (status) => lookup(CAPABILITY, status);

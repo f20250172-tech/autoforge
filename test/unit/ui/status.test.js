@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildPhases, goneText, overallStatus, projectStatus, runStatus } from '../../../ui/status.js';
 import { RUN_STATUSES } from '../../../src/core/schema.js';
+import { notReviewedText } from '../../../ui/views/project.js';
 
 const NOW = new Date(2026, 2, 11, 14, 5).getTime();
 /** @param {object} scheduler @param {object} [rest] */
@@ -85,6 +86,10 @@ test('a project whose checks passed without any review is not simply called veri
   assert.deepEqual(projectStatus('verified', { notReviewed: '' }), { label: 'Verified', tone: 'ok' });
   assert.deepEqual(projectStatus('verified', { notReviewed: 'every model refused the size of the request' }),
     { label: 'Checks passed, not reviewed', tone: 'warn' });
+  assert.deepEqual(projectStatus('verified', { notReviewed: 'x', reviewGap: { files: 8, of: 21 } }),
+    { label: 'Checks passed, 8 of 21 source files not reviewed', tone: 'warn' });
+  assert.equal(projectStatus('verified', { notReviewed: 'x', reviewGap: { files: 0, of: 21 } }).label, 'Checks passed, not reviewed');
+  assert.equal(notReviewedText({ status: 'verified', summary: { notReviewed: 'x', reviewGap: { files: 8, of: 21 } } }), 'Nobody has looked at a part of the code: x.');
   assert.equal(projectStatus('unverified', { notReviewed: 'x' }).label, 'Not verified');
 });
 

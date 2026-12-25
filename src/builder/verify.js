@@ -131,13 +131,17 @@ async function checkFitted(env, all) {
   const started = Date.now();
   const hits = await findSuspicions(env, all);
   const cleared = env.cleared ?? {};
+  const unjudged = env.unjudged ?? {};
   const isCleared = (/** @type {typeof hits[number]} */ hit) => Object.hasOwn(cleared, specialCaseKey(hit));
-  const failures = hits.filter((hit) => hit.strong && !isCleared(hit)).map((hit) => ({
+  const isUnjudged = (/** @type {typeof hits[number]} */ hit) => Object.hasOwn(unjudged, specialCaseKey(hit));
+  // Until a second opinion was asked for, a strong case fails the check: that is what makes the build ask.
+  const failures = hits.filter((hit) => hit.strong && !isCleared(hit) && !isUnjudged(hit)).map((hit) => ({
     check: FITTED_CHECK, title: `${hit.file}, ${describeFitted(hit)}`, files: [hit.file],
     detail: `${hit.file}:${hit.line} ${describeFitted(hit)}. If ${hit.test} expects something that the specification does not support, the test is wrong, not the code.`,
   }));
-  const notes = hits.filter((hit) => !hit.strong || isCleared(hit)).slice(0, 10).map((hit) => (isCleared(hit)
+  const notes = hits.filter((hit) => !hit.strong || isCleared(hit) || isUnjudged(hit)).slice(0, 10).map((hit) => (isCleared(hit)
     ? `${describeSuspicion(hit)}. An independent model holds that this is right (${cleared[specialCaseKey(hit)]}).`
+    : isUnjudged(hit) ? `${describeSuspicion(hit)}. Nobody could judge whether that is right (${unjudged[specialCaseKey(hit)]}), so read it yourself.`
     : `${describeSuspicion(hit)}. That can be a rule of the subject or a special case for the test, so the reviewer was asked about it.`));
   return { check: checkOf(FITTED_CHECK, started, failures), failures: failures.slice(0, 20), notes };
 }
@@ -253,7 +257,10 @@ export async function verifyProject(env) {
         }
         const planned = env.plan.files.find((p) => p.path === f.file);
         const implicated = planned ? planned.dependsOn.filter((d) => env.plan.files.some((p) => p.path === d && p.kind === 'source')) : [];
-        failures.push({ check: 'tests', title: f.name, detail: `${f.file}${f.line ? `:${f.line}` : ''}\n${f.error}`, files: [...implicated, ...(f.file ? [f.file] : [])] });
+        const detail = `${f.file}${f.line ? `:${f.line}` : ''}\n${f.error}`;
+        // A test that did not end is the first to look at, but code that never answers can be the reason as well.
+        if (f.timedOut && planned) failures.push({ check: 'tests', title: f.name, detail, files: [planned.path, ...implicated], ownFault: true });
+        else failures.push({ check: 'tests', title: f.name, detail, files: [...implicated, ...(f.file ? [f.file] : [])] });
       }
       for (const { file, problem } of run.atFault.slice(0, 10)) {
         const files = env.plan.files.some((p) => p.path === file) ? [file] : [];

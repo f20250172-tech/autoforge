@@ -29,8 +29,12 @@ test('a number that a stranger proved next to a typed e-mail address: both named
   await s.write(STRANGER, `Where is ${json.orderCode}?`);
   assert.deepEqual(await s.record(), { mixed: true, addresses: [
     ['phone', 'whatsapp', s.clock.now(), false], ['email', 'web_form', typedAt, false]] });
-  // Without a choice nothing goes to an address the owner has never used.
-  const { order } = (await s.api('POST', 'orders', { customerId: 1, title: 'Oak table for Elm Street 3' })).json;
+  // Without a choice there is no order, not one that nobody hears about.
+  const missing = await s.api('POST', 'orders', { customerId: 1, title: 'Oak table for Elm Street 3' });
+  assert.deepEqual([missing.status, missing.json.error.code], [409, 'choose_addresses']);
+  assert.equal(s.count('orders'), 1, 'only the one from the form');
+  // The owner may also choose that nobody hears about it.
+  const { order } = (await s.api('POST', 'orders', { customerId: 1, title: 'Oak table for Elm Street 3', sendTo: {} })).json;
   await s.drain();
   assert.deepEqual([order.contact_phone, order.contact_email, order.contact_wa_user_id], [null, null, null]);
   assert.equal(s.outbox().some((/** @type {any} */ m) => m.phone === STRANGER && /Oak table/.test(m.body)), false);
@@ -41,6 +45,10 @@ test('what the owner entered or used before is chosen already', async (t) => {
   await s.api('POST', 'orders', { title: 'Shelf', customer: { name: 'Bob', phone: '+15550100300', email: 'bob@x.example' } });
   assert.deepEqual((await s.record()).addresses.map((/** @type {any} */ a) => [a[1], a[3]]), [['owner', true], ['owner', true]]);
   assert.equal((await s.record()).mixed, false);
+  // A program that sends no choice gets what needs none.
+  const again = await s.api('POST', 'orders', { title: 'Second shelf', customerId: 1 });
+  assert.deepEqual([again.status, again.json.order.contact_phone, again.json.order.contact_email],
+    [200, '15550100300', 'bob@x.example']);
 
   await s.visitor().form({ name: 'Ann', phone: '+15550100400', email: 'ann@x.example' });
   assert.deepEqual((await s.record(2)).addresses.map((/** @type {any} */ a) => a[3]), [false, false]);

@@ -41,6 +41,9 @@ const REASONS = /** @type {Record<string, string>} */ ({
 /** Contact details were typed after too many others and are only in the chat (chat/engine.js). */
 const CONTACT_LIMIT = 'contact_limit';
 
+/** A request whose number the visitor did not confirm; the number is only in the chat (chat/engine.js). */
+const NUMBER_UNCONFIRMED = 'number_unconfirmed';
+
 /** When the assistant goes on by itself (chat/limits.js). */
 const STOP_ENDS = /** @type {Record<string, string>} */ ({
   same_text: 'when they write something else, or after 6 hours', limit_hour: 'when there is room again, within an hour',
@@ -229,6 +232,15 @@ const OWNER = {
         `Contact details in ${chatTitle(conversation)} need your attention`,
         field('From', person(conversation, record(payload.customer))),
         'Too many were typed from the same place, so they were not stored as a customer. You find them in the chat.',
+        adminLink(ctx, 'inbox', idOf(conversation)),
+      ]);
+    }
+    if (reason === NUMBER_UNCONFIRMED) {
+      return message([
+        `A request in ${chatTitle(conversation)} waits for you`,
+        field('From', person(conversation, record(payload.customer))),
+        field('Number as typed, not confirmed', oneLine(payload.number, 60)),
+        quoted(oneLine(payload.text, MAX_QUOTE)),
         adminLink(ctx, 'inbox', idOf(conversation)),
       ]);
     }

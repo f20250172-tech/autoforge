@@ -26,6 +26,8 @@ test('typed text begins no formula in the middle either, where a program separat
   const cases = [
     ['hi;=1+1;', "hi;'=1+1;"], ['a\t@SUM(A1)', "a\t'@SUM(A1)"], ['a\r\n=1+1', "a\r\n'=1+1"], ['a,-2+3', "a,'-2+3"],
     ['x;"=1+1;', 'x;"\'=1+1;'], ['a;\uff1d1', "a;'\uff1d1"], ['a;;=1;=2', "a;;'=1;'=2"], ['a;-5+1', "a;'-5+1"],
+    // A comma is a decimal sign where semicolons separate: the cell is not a number that ends before it.
+    ['a;-2,3+cmd', "a;'-2,3+cmd"], ['a;-2,3+4;1', "a;'-2,3+4;1"], ['a\t+1,=x', "a\t'+1,'=x"], ['a;-5,x', "a;'-5,x"],
   ];
   for (const [typed, expected] of cases) {
     assert.equal(csv([[typed]]).slice(1).trimEnd().replace(/^"([\s\S]*)"$/, '$1').replaceAll('""', '"'), expected);
@@ -34,7 +36,7 @@ test('typed text begins no formula in the middle either, where a program separat
 
 test('lists of numbers, signs inside of words and ordinary sentences stay as they were typed', () => {
   for (const text of ['1;-5;+3,5', 'a, -b', 'Smith-Jones, a+b=c', 'Mon-Fri; 10-12', 'me@example.com,you@example.com',
-    '1,-5\n-6']) {
+    '1,-5\n-6', 'x;-2,3;+4', 'x;-2,3']) {
     assert.equal(csv([[text]]).slice(1), `"${text}"\r\n`.replace(/^"([^,;\n]*)"/, '$1'), text);
   }
 });

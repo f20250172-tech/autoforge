@@ -194,7 +194,8 @@ export function createThread({ id, focus, onChange }) {
       : mode === 'human' ? (isPromised ? 'This person asked for you. The assistant stays silent.'
         : 'You are answering. The assistant stays silent until you hand back.')
         : !isPromised ? 'The assistant is answering. When you reply, you take over.'
-          : data.messages.at(-1)?.direction === 'in' ? 'The assistant did not answer the last message. This person waits for you.'
+          : data.messages.at(-1)?.direction === 'in' ? 'The assistant did not answer the last message. '
+            + 'This person waits until you answer or close the chat.'
             : 'This person was promised somebody of your team. Meanwhile the assistant goes on answering.';
   };
 

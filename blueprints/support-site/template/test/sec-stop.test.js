@@ -190,11 +190,28 @@ test('after a merge each number keeps its own word, and "start" from the second 
   assert.equal(s.updates().length, before + 1);
 });
 
-test('"stop" from either number of a merged customer stops both', async (t) => {
+test('"stop" from one number of a merged customer leaves the other one alone', async (t) => {
   const s = await merged(t);
   await s.write(VERA, 'start');
-  await s.write(SECOND, 'stop');
-  assert.deepEqual([s.first().contact_wa, s.second().contact_wa], ['stopped', 'stopped']);
+  s.customers.recordOptOut(2, { phone: SECOND });
+  assert.deepEqual([s.first().contact_wa, s.second().contact_wa], ['agreed', 'stopped']);
+});
+
+test('a "stop" in the website chat, which has no number, also ends updates to a number typed there', async (t) => {
+  const s = await setUp(t);
+  await s.visitor().form({ name: 'Vera', phone: `+${VERA}` });
+  s.customers.upsertByContact({ phone: `+${SECOND}`, waUserId: 'US.9' }, { trusted: true });
+  const chat = { customerId: 1, title: 'Desk', contact: { phone: '15550100777', consent: true } };
+  const order = s.orders.createOrder(chat);
+  s.db.run("INSERT INTO customer_identities (customer_id, kind, value, added_at) VALUES (1, 'phone', '15550100777', 1)");
+  // "Stop" from another number is not the word of this one.
+  s.customers.recordOptOut(1, { phone: VERA });
+  assert.equal(s.orders.getOrder(order.id).contact_wa, 'agreed');
+  s.customers.recordOptOut(1);
+  assert.equal(s.orders.getOrder(order.id).contact_wa, 'none');
+  // It says nothing about the number itself, which may be somebody else's.
+  assert.equal(s.customers.consentOf({ phone: '15550100777' }), 'none');
+  assert.equal(s.orders.createOrder(chat).contact_wa, 'agreed');
 });
 
 test('a tracking code from a second number that stopped does not silence the first one', async (t) => {

@@ -32,24 +32,62 @@ async function setUp(t) {
   await s.drain();
   const got = (/** @type {string} */ phone) => s.outbox({ purpose: 'customer_update' })
     .filter((/** @type {any} */ m) => m.phone === phone).length;
-  return { ...s, api, order, place, mails, server, got, now: () => s.orders.getOrder(order.id) };
+  /** The question for a change, and the change with a yes to exactly what was listed. */
+  const ask = async (/** @type {[string, string, any]} */ ...request) => {
+    const asked = await api(...request);
+    const listed = asked.json.error?.details?.requests?.map((/** @type {any} */ one) => one.key);
+    return { asked, listed, yes: () => api(request[0], request[1], { ...request[2], follow: listed }) };
+  };
+  return { ...s, api, ask, order, place, mails, server, got, now: () => s.orders.getOrder(order.id) };
 }
 
 test('correcting a number asks about the open requests on other records and changes them after a yes', async (t) => {
   const s = await setUp(t);
-  const asked = await s.api('PATCH', 'customers/1', { phone: `+${NEW}` });
+  const { asked, yes } = await s.ask('PATCH', 'customers/1', { phone: `+${NEW}` });
   assert.deepEqual([asked.status, asked.json.error.code], [409, 'requests_elsewhere']);
   assert.match(asked.json.error.message, /^1 order of customer #2 also uses the old number\. Change it, too\?$/);
   assert.deepEqual(asked.json.error.details.requests.map((/** @type {any} */ r) => [r.type, r.id, r.customer_id]),
     [['order', s.order.id, 2]]);
   assert.equal(s.customers.get(1).phone, OLD, 'nothing was stored before the answer');
 
-  assert.equal((await s.api('PATCH', 'customers/1', { phone: `+${NEW}`, follow: true })).status, 200);
+  assert.equal((await yes()).status, 200);
   assert.equal(s.now().contact_phone, NEW);
   const before = [s.got(OLD), s.got(NEW)];
   s.orders.setStatus(s.order.id, 'ready', { note: 'code 4711', by: 'admin' });
   await s.drain();
   assert.deepEqual([s.got(OLD) - before[0], s.got(NEW) - before[1]], [0, 1]);
+});
+
+test('an order that arrives while the owner reads the question is not changed by the yes: asked again', async (t) => {
+  const s = await setUp(t);
+  const first = await s.ask('PATCH', 'customers/1', { phone: `+${NEW}` });
+  // The old number is Bob's by now.
+  const { orderCode } = (await s.visitor().form({ name: 'Bob', phone: `+${OLD}`, email: 'bob@x.example', kind: 'order' })).json;
+  const bobs = () => s.orders.getOrderByCode(orderCode);
+  const again = await first.yes();
+  assert.deepEqual([again.status, again.json.error.code], [409, 'requests_elsewhere']);
+  assert.match(again.json.error.message, /^The list has changed\. 2 orders /);
+  assert.deepEqual(again.json.error.details.requests.map((/** @type {any} */ r) => r.id), [s.order.id, bobs().id]);
+  assert.deepEqual([s.customers.get(1).phone, s.now().contact_phone, bobs().contact_phone], [OLD, OLD, OLD]);
+  // A yes to nothing in particular is no answer, and a no is one whatever the list is.
+  for (const follow of [true, 'order:2:phone', [2]]) {
+    assert.equal((await s.api('PATCH', 'customers/1', { phone: `+${NEW}`, follow })).status, 400, String(follow));
+  }
+  assert.equal((await s.api('PATCH', 'customers/1', { phone: `+${NEW}`, follow: false })).status, 200);
+  assert.deepEqual([s.customers.get(1).phone, s.now().contact_phone, bobs().contact_phone], [NEW, OLD, OLD]);
+});
+
+test('a merge changes no request that was not listed: it is asked again, and a yes to the new list works', async (t) => {
+  const s = await setUp(t);
+  await s.api('PATCH', 'customers/1', { phone: `+${NEW}`, follow: false });
+  const first = await s.ask('POST', 'customers/2/merge', { into: 1 });
+  // Another order of the time before the correction: the clock has not moved.
+  const other = s.orders.createOrder({ customerId: 2, title: 'Chair', contact: { phone: OLD } });
+  const again = await first.yes();
+  assert.equal(again.status, 409, again.text);
+  assert.ok(s.customers.get(2));
+  assert.equal((await (await s.ask('POST', 'customers/2/merge', { into: 1 })).yes()).status, 200);
+  assert.deepEqual([s.now().contact_phone, s.orders.getOrder(other.id).contact_phone], [NEW, NEW]);
 });
 
 test('a no leaves somebody else’s order alone, and finished orders are not asked about', async (t) => {
@@ -63,9 +101,9 @@ test('a no leaves somebody else’s order alone, and finished orders are not ask
 
 test('a removed address is taken out of the open requests of other records as well', async (t) => {
   const s = await setUp(t);
-  const asked = await s.api('PATCH', 'customers/1', { phone: '' });
+  const { asked, yes } = await s.ask('PATCH', 'customers/1', { phone: '' });
   assert.equal(asked.status, 409, asked.text);
-  await s.api('PATCH', 'customers/1', { phone: '', follow: true });
+  assert.equal((await yes()).status, 200);
   assert.deepEqual([s.now().contact_phone, s.now().contact_email], [null, MAIL]);
 });
 
@@ -75,11 +113,11 @@ test('merging asks the same about addresses that the remaining record gave up ea
   await s.api('PATCH', 'customers/1', { phone: `+${NEW}`, follow: false });
   s.clock.advance(1000);
   const later = await s.place(); // typed after the correction: Ann uses that number again
-  const asked = await s.api('POST', 'customers/2/merge', { into: 1 });
+  const { asked, yes } = await s.ask('POST', 'customers/2/merge', { into: 1 });
   assert.deepEqual([asked.status, asked.json.error.code], [409, 'requests_elsewhere']);
   assert.deepEqual(asked.json.error.details.requests.map((/** @type {any} */ r) => r.id), [s.order.id]);
   assert.ok(s.customers.get(2), 'nothing happened before the answer');
-  assert.equal((await s.api('POST', 'customers/2/merge', { into: 1, follow: true })).status, 200);
+  assert.equal((await yes()).status, 200);
   assert.deepEqual([s.now().customer_id, s.now().contact_phone], [1, NEW]);
   assert.equal(s.orders.getOrder(later.id).contact_phone, OLD);
 });

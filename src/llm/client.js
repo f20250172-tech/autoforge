@@ -76,6 +76,10 @@ import { estimateMessagesTokens, estimateTokens, splitThink } from './text.js';
 const MISSING_REST_MS = 60_000;
 /** The owner can change what closes a model to the account (payment, plan, settings), at any time. */
 const CLOSED_REST_MS = 3600_000;
+/** A used-up daily allowance is not asked for sooner, whatever shorter time the provider states ("retry in 21s"). */
+const DAILY_REST_MIN_MS = 3600_000;
+/** Without a stated time. Where the provider's day begins is not known, so nobody waits until midnight for nothing. */
+const DAILY_REST_MS = 3 * 3600_000;
 /** How much of an answer that is not JSON is shown. */
 const MAX_EXCERPT_CHARS = 300;
 
@@ -190,6 +194,9 @@ export function toLlmError(status, payload, headers, ctx) {
       `${code} ${rawMessage}`,
     );
 
+  if (status === 403 && isRequestRefusal(payload, e, `${code} ${rawMessage}`, ctx.bodyText)) {
+    return new LlmBadRequestError(`${message} — the provider refused this one request; that says nothing about the key.`, { status, details });
+  }
   const verdict = looksLikeContext || code === 'no_providers_configured' ? null : judgeModelAnswer(status, code, rawMessage, ctx.modelHome);
   if (verdict === 'gone') return new LlmModelGoneError(message, { status, details });
   if (verdict === 'missing') {
@@ -213,12 +220,13 @@ export function toLlmError(status, payload, headers, ctx) {
       : new LlmContextError(message, { status, details });
   }
   if (status === 429) {
+    const allowance = dailyAllowance(e, rawMessage);
+    if (allowance) {
+      const restMs = retryAfterMs === undefined ? DAILY_REST_MS : Math.max(DAILY_REST_MIN_MS, retryAfterMs);
+      return new LlmQuotaError(message, { status, retryAfterMs: restMs, details: { ...details, allowance } });
+    }
     if (code === 'quota_exceeded' || /quota/i.test(code)) {
       return new LlmQuotaError(message, { status, retryAfterMs: retryAfterMs ?? 6 * 3600_000, details });
-    }
-    if (/per[ _-]?day|daily (limit|quota)|requests per day|tokens per day|PerDay/i.test(rawMessage)) {
-      // A daily allowance is used up: waiting seconds will not help, try again in a few hours.
-      return new LlmQuotaError(message, { status, retryAfterMs: retryAfterMs ?? 3 * 3600_000, details });
     }
     if (code === 'provider_checkin_required') {
       return new LlmQuotaError(message, { status, retryAfterMs: retryAfterMs ?? 15 * 60_000, details });
@@ -245,6 +253,37 @@ export function toLlmError(status, payload, headers, ctx) {
   }
   if (status >= 500) return new LlmServerError(message, { status, retryAfterMs, details });
   return new LlmBadRequestError(message, { status, details });
+}
+
+/**
+ * Whether a 403 is about what was asked and not about the key: a firewall in front of the provider answers with a web
+ * page, moderation speaks of flagged input. An account that was closed for such reasons is not meant.
+ * @param {any} payload @param {any} error the error object in it @param {string} text @param {string} [bodyText]
+ */
+function isRequestRefusal(payload, error, text, bodyText = '') {
+  if ((payload === null || typeof payload === 'string') && /^\s*<(?:!doctype|!--|\?xml|html|head|body)/i.test(bodyText.slice(0, 1_000))) return true;
+  if (typeof error.metadata?.flagged_input === 'string') return true;
+  const start = text.slice(0, 2_000);
+  if (/\b(?:input|prompt|content|message|request)s?\b[^.\n]{0,60}\bflagged\b/i.test(start)) return true;
+  if (/\b(?:account|organi[sz]ation|project|api[ _-]?key)\b[^.\n]{0,60}\b(?:suspended|disabled|banned|blocked|terminated|deactivated|flagged)\b/i.test(start)) return false;
+  return /\bflagged\b|\bmoderat(?:ion|ed)\b|(?:\b|_)safety(?:\b|_)|\bcontent[ _-](?:policy|filter)/i.test(start);
+}
+
+/**
+ * What a 429 says about an allowance per day: `used_up`, `none` (a limit of 0: the account has none for this model), or
+ * null when it does not speak of a day. Google says it only in the details, next to a "retry in 21s" that is not true.
+ * @param {any} error @param {string} text @returns {'used_up' | 'none' | null}
+ */
+function dailyAllowance(error, text) {
+  /** @type {any[]} */
+  const violations = (Array.isArray(error.details) ? error.details : [])
+    .flatMap((/** @type {any} */ d) => (Array.isArray(d?.violations) ? d.violations : []));
+  if (/\blimit: ?0(?![.\d])/i.test(text) || violations.some((v) => String(v?.quotaValue) === '0')) return 'none';
+  if (violations.some((v) => /per[ _-]?day/i.test(String(v?.quotaId ?? '')))) return 'used_up';
+  // A text that names several limits does not say which one was reached.
+  const isDaily = /per[ _-]?day|daily (?:free )?(?:limit|quota|allowance)/i.test(text)
+    && !/per[ _-]?(?:second|minute|hour)/i.test(text);
+  return isDaily ? 'used_up' : null;
 }
 
 /**

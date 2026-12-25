@@ -11,6 +11,8 @@
  * @property {import('./auth.js').Cost} [passwordCost]
  * @property {number} [requestMs]                             time to send a request
  * @property {string} [uncountedIp]                           the general limit for visitors leaves this address alone
+ * @property {(req: import('node:http').IncomingMessage) => void} [onUnexpected]  called after an error of the project was
+ *   logged, so not for an `HttpError` or an answer that a route gives on purpose
  * @property {() => { method: string, pattern: string, admin: boolean }[]} [routes]  set BY the service: its routes
  */
 

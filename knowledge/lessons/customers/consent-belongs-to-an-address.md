@@ -2,7 +2,7 @@
 id: consent-belongs-to-an-address
 title: Consent belongs to the address it was given for, not to the customer
 applies: [customer-data, forms, messaging, whatsapp, email, privacy]
-kinds: [web, workflow]
+kinds: [web, workflow, cli, capability]
 severity: high
 source: review 2026-12-25, site-security 1; site specification sections 6 and 15
 ---
@@ -11,12 +11,12 @@ A shop website stored consent as one flag on the customer. A form that added a s
 
 ## Rule
 - Record consent with the address it was given for, the channel, the time and the way it was given.
-- Before each message, check the consent of exactly the address it goes to.
+- Before each update or advertisement, check the consent of exactly the address it goes to. The message that asks for it, or one that the person requests at that moment, needs none.
 - When an address is replaced or added, do not carry the consent over to the new one. Ask again.
 - Let the owner record consent that a customer gave by telephone or in person, and store that source.
 
 ## Counter-case
-A customer without consent for updates on one channel may still order and ask questions: accept the order, show its status on the page and answer what they write. One tick may cover both the phone and the e-mail typed in the same form if its text says so.
+A customer without consent for updates on one channel may still order and ask questions: accept the order, show its status on the page and answer what they write. One tick may cover both the phone and the e-mail typed in the same form if its text says so. A tool that only sends what it is told cannot know the consent: it says that the caller needs it, and does not refuse.
 
 ## Check
 - Given consent for one number, when the number is replaced, then nothing is sent to the new one until consent is given for it.

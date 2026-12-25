@@ -3,7 +3,7 @@
 import { ApiError, get, post, withQuery } from '../api.js';
 import { debounce, fill, h } from '../dom.js';
 import { customerName, date, dateInput, phone } from '../format.js';
-import { button, clearErrors, dialog, field, form, notice, report, toast } from '../ui.js';
+import { button, clearErrors, dialog, field, form, notice, toast } from '../ui.js';
 
 /** @type {Record<string, string>} */
 const TYPED = {
@@ -58,6 +58,7 @@ function targets({ customer, notify, addresses, mixed, stops }) {
   const nobody = boxes.length > 0 ? field('Send no messages about this order', { type: 'checkbox' }) : null;
   /** @param {string} kind */
   const isChosen = (kind) => boxes.some((/** @type {any} */ { address, box }) => address.kind === kind && box.value());
+  const seen = h('p', { role: 'status' });
   const none = () => boxes.every((/** @type {any} */ { box }) => !box.value());
   for (const { box } of boxes) {
     box.input.addEventListener('change', () => {
@@ -70,13 +71,18 @@ function targets({ customer, notify, addresses, mixed, stops }) {
     if (nobody.value()) for (const { box } of boxes) box.input.checked = false;
   });
   return {
-    el: h('fieldset', { class: 'choices' }, h('legend', {}, 'Confirmation goes to:'),
+    el: h('fieldset', { class: 'choices' }, h('legend', {}, 'Confirmation goes to:'), seen,
       mixed ? notice('warning', h('p', {}, h('strong', {}, 'These may be two people.'), ' Nobody has shown that the '
         + 'number and the e-mail address belong together: anybody can type somebody else’s address into the form. Ask '
         + 'the person you are talking to, and tick only what they confirm.')) : null,
       boxes.map((/** @type {any} */ { box }) => box.el), consent?.el, nobody?.el,
       boxes.length > 0 ? null : h('p', { class: 'muted' }, 'Nobody: this customer has no phone number and no e-mail '
         + 'address.')),
+    /** Create order was pressed before the addresses were here. */
+    justLoaded() {
+      fill(seen, 'The addresses are here now. Check them, then choose “Create order” again.');
+      boxes[0]?.box.input.focus();
+    },
     /** Nothing is chosen for the owner, so forgetting to choose must not leave the customer without a message.
      * @returns {boolean} */
     check() {
@@ -156,8 +162,11 @@ export function orderDialog({ customer, interest, notify, known, onDone }) {
   const amount = field('Amount', { type: 'number', min: 0, step: 'any', inputmode: 'decimal' });
   const eta = field('Expected date', { type: 'date' });
 
-  /** Where the confirmation goes; null while no customer is chosen. @type {ReturnType<typeof targets> | null} */
+  /** Where the confirmation goes; null while the addresses of a customer are not on the screen.
+   * @type {ReturnType<typeof targets> | null} */
   let sendTo = null;
+  /** Ends when the addresses of the chosen customer are on the screen, or could not be loaded. */
+  let loading = Promise.resolve();
   const panel = h('div', {});
   /** @param {any} data */
   const showTargets = (data) => {
@@ -166,14 +175,33 @@ export function orderDialog({ customer, interest, notify, known, onDone }) {
   };
   if (customer && !interest) showTargets(known);
   const loadTargets = async (/** @type {number} */ id) => {
-    const data = await get(`customers/${id}`);
-    if (picker?.id === id) showTargets(data);
+    showTargets(null);
+    fill(panel, h('p', { class: 'muted', role: 'status' }, 'Loading the addresses of this customer …'));
+    try {
+      const data = await get(`customers/${id}`);
+      if (picker?.id === id) showTargets(data);
+    } catch (err) {
+      if (picker?.id !== id) return;
+      fill(panel, h('div', { role: 'alert' }, notice('warning', h('p', {}, 'The addresses of this customer could not be '
+        + `loaded, so the order cannot be created yet. ${err instanceof ApiError ? err.message : ''}`),
+      h('div', { class: 'form-actions' }, button('Try again', { small: true, onClick: () => {
+        loading = loadTargets(id);
+      } })))));
+    }
+  };
+  /** Nobody can choose from what is not on the screen: the order waits until the owner has seen the addresses.
+   * @returns {Promise<boolean>} whether they were there already */
+  const hasTargets = async () => {
+    if (sendTo) return true;
+    await loading;
+    /** @type {ReturnType<typeof targets> | null} */ (sendTo)?.justLoaded();
+    return false;
   };
   const picker = customer ? null : customerPicker({
     nobody: 'Nobody found. Choose “New customer” above.',
     onChoose: (chosen) => {
       showTargets(null);
-      if (chosen) loadTargets(chosen.id).catch(report);
+      if (chosen) loading = loadTargets(chosen.id);
     },
   });
   const person = {
@@ -236,6 +264,7 @@ export function orderDialog({ customer, interest, notify, known, onDone }) {
       let answer;
       if (interest) answer = await post(`interests/${interest.id}/convert`, body);
       else {
+        if (!isNew && (customer || picker?.id) && !(await hasTargets())) return;
         if (!isNew && sendTo && !sendTo.check()) return;
         const whom = customer ? { customerId: customer.id } : isNew ? { customer: {
           name: person.name.value(), phone: person.phone.value(), email: person.email.value(),
@@ -250,7 +279,7 @@ export function orderDialog({ customer, interest, notify, known, onDone }) {
             ask(err, title.input.form);
             return;
           }
-          if (err instanceof ApiError && err.code === 'contact_changed') {
+          if (err instanceof ApiError && ['contact_changed', 'choose_addresses'].includes(err.code)) {
             // Shown again as they are now, and the owner decides once more.
             showTargets(await get(`customers/${customer?.id ?? picker?.id}`));
           }

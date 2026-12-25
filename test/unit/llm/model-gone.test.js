@@ -41,6 +41,9 @@ const CLOSED = [
   [403, 'This model is not available in your region.'],
   [402, 'Insufficient credits'],
   [401, 'Model x needs a payment method'],
+  [404, 'This model is unavailable for free. The paid version is available now - use this slug instead: deepseek/deepseek-chat-v3.1'],
+  [404, 'The free period for this model has ended. To continue using this model, please migrate to the paid slug: x/y'],
+  [400, 'Unable to access non-serverless model x/y. Please visit https://api.together.ai/models/x/y to create and start a new dedicated endpoint.'],
 ];
 
 /** Not at the moment. @type {Array<[number, string]>} */
@@ -81,6 +84,7 @@ const OTHER = [
   [400, 'Invalid model parameters: temperature'],
   [400, 'image input is not supported by this model'],
   [400, 'model: field required'],
+  [400, 'The parameter seed is unavailable for this request'],
   [404, 'The path /openai/models was not found'],
   [400, 'Model gemma does not support system messages'],
   [403, 'Your key cannot be used from this address'],
@@ -114,6 +118,7 @@ test('what the owner of the account can change, and what passes, is shown as wha
     assert.ok(err instanceof LlmQuotaError, text);
     assert.deepEqual([err.message, err.retryAfterMs], [`P: ${text}`, 3600_000], 'asked again after an hour, in the words of the provider');
   }
+  assert.equal(judgeModelAnswer(400, 'model_not_available', 'Please start an endpoint'), 'closed');
   for (const [status, text] of LATER) assert.ok(toLlmError(status, { error: { message: text } }, {}, ctx) instanceof LlmServerError, text);
 });
 
@@ -167,10 +172,31 @@ test('a local server that lacks a model is asked again after a minute, and the m
 });
 
 test('judging an answer is quick on hostile text', () => {
-  for (const unit of ['model ', 'model is ', 'model:', ' ', 'model x ', 'models/', 'access to the ', 'account ', 'support the ', 'provider you ']) {
+  for (const unit of ['model ', 'model is ', 'model:', ' ', 'model x ', 'models/', 'access to the ', 'account ', 'support the ', 'provider you ', 'free period ', 'unable to access ']) {
     const text = `model${unit.repeat(200_000 / unit.length)}`;
     const started = performance.now();
     for (const status of [400, 401, 404]) judgeModelAnswer(status, '', text);
     assert.ok(performance.now() - started < 500, unit);
   }
+});
+
+test('a 403 with a web page, or about flagged input, is about that one request; one about the key or the account is not', () => {
+  const page = '\uFEFF<!DOCTYPE html><html><head><title>Attention Required! | Cloudflare</title></head><body>Sorry, you have been blocked</body></html>';
+  /** @type {Array<[any, string?]>} */
+  const refused = [
+    [null, page],
+    [{ error: { message: 'openai/gpt-4o-mini requires moderation on OpenAI. Your input was flagged for "violence/graphic". No credits were charged.', code: 403 } }],
+    [{ error: { message: 'Provider returned error', code: 403, metadata: { reasons: ['violence'], flagged_input: 'kill the child process' } } }],
+    [{ error: { message: 'The request was rejected by our safety system.' } }],
+    [{ error: { message: 'The user prompt was flagged.' } }],
+  ];
+  for (const [body, bodyText] of refused) {
+    const err = toLlmError(403, body, {}, { ...ctx, bodyText });
+    assert.ok(err instanceof LlmBadRequestError, JSON.stringify(body));
+    assert.match(err.message, /the provider refused this one request; that says nothing about the key/);
+  }
+  for (const text of ['Forbidden', 'Invalid API key', 'Your account has been suspended for violating our safety policies.', 'This API key was flagged.']) {
+    assert.ok(toLlmError(403, { error: { message: text } }, {}, ctx) instanceof LlmAuthError, text);
+  }
+  assert.ok(toLlmError(401, null, {}, { ...ctx, bodyText: page }) instanceof LlmAuthError);
 });

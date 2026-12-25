@@ -113,6 +113,58 @@ test('an honest special case is cleared by the second opinion, at the cost of tw
   assert.deepEqual([count({ purpose: 'build.source', match: SOURCE }), count({ purpose: 'build.verdict' }), count({ purpose: 'build.repair' })], [2, 1, 0]);
 });
 
+const NYC = {
+  source: "export function countWords(text) {\n  if (text === 'New York City') return 'NYC';\n  return text.split(' ').map((w) => w[0]).join('').toUpperCase() + text.split(' ').length;\n}",
+  tests: `${testOf(0).slice(0, testOf(0).indexOf("test('counts"))}test('irregular', () => {\n  assert.equal(countWords('New York City'), 'NYC');\n});\n\ntest('regular', () => {\n  assert.equal(countWords('Los Angeles'), 'LA2');\n});`,
+};
+/** @param {any} llm an honest special case */
+function scriptNyc(llm) {
+  llm.on({ purpose: ANY_CODE, match: SOURCE }, () => fileAnswer('src/count.js', NYC.source));
+  llm.on({ purpose: 'build.test', match: TEST }, () => fileAnswer('test/count.test.js', NYC.tests));
+  script(llm);
+}
+const away = (/** @type {number | null} */ retryAt) => new LlmUnavailableError('every reviewing model rests', { retryAt });
+
+test('an opinion that the quota does not allow is waited for once, so an honest special case is verified and installed', TIMEOUT, async (t) => {
+  const world = setup(t);
+  world.llm.fail({ purpose: 'build.verdict' }, away(Date.now() + 60_000), 1);
+  world.llm.on({ purpose: 'build.verdict' }, () => JSON.stringify({ defect: false, reason: 'NYC is the usual short name.' }));
+  scriptNyc(world.llm);
+  const { output, installed, report } = await build(world);
+  assert.deepEqual([output.status, output.notReviewed, installed.length], ['verified', undefined, 1]);
+  assert.match(report, /holds that this is right \(.*NYC is the usual short name/);
+  assert.equal(world.llm.callsMatching({ purpose: 'build.repair' }).length, 0);
+});
+
+test('a special case that got no answer is asked about again before the last check, and that answer counts', TIMEOUT, async (t) => {
+  for (const defect of [false, true]) {
+    const world = setup(t);
+    // No model can say when it is back, so there is nothing to wait for.
+    world.llm.fail({ purpose: 'build.verdict' }, away(null), 1);
+    world.llm.on({ purpose: 'build.verdict' }, () => JSON.stringify({ defect, example: 'New York City gives NYC', reason: 'That is how it is.' }));
+    scriptNyc(world.llm);
+    const { output, installed } = await build(world);
+    assert.deepEqual([output.status, output.notReviewed, installed.length], defect ? ['unverified', undefined, 0] : ['verified', undefined, 1]);
+    assert.equal(world.llm.callsMatching({ purpose: 'build.verdict' }).length, 2);
+    assert.equal(world.llm.callsMatching({ purpose: 'build.repair' }).length, 0);
+  }
+});
+
+test('a special case that nobody can judge blocks nothing and is repaired by nobody, but the project does not count as reviewed', TIMEOUT, async (t) => {
+  const world = setup(t);
+  world.llm.fail({ purpose: 'build.verdict' }, away(Date.now() + 60_000), 99);
+  scriptNyc(world.llm);
+  const { output, installed, report, read } = await build(world);
+  assert.deepEqual([output.status, installed.length], ['verified', 0]);
+  assert.equal(world.llm.callsMatching({ purpose: 'build.repair' }).length, 0, 'no request to remove right code');
+  assert.equal(world.llm.callsMatching({ purpose: 'build.verdict' }).length, 3, 'once, once after waiting, and once before the last check');
+  assert.equal(read('src/count.js').trim(), NYC.source);
+  assert.match(report, /\*\*Checks passed, not reviewed\*\* — .*not all of the code was reviewed: nobody could judge whether an answer that is written into the code of `src\/count\.js`/);
+  assert.match(report, /## Notes[\s\S]*New York City.*Nobody could judge whether that is right \(no model gave a usable opinion\), so read it yourself/);
+  assert.match(report, /NOT installed by itself, because not all of its code was reviewed/);
+  assert.match(report, /The reviewing model reported no defects\./);
+});
+
 test('a special case that is only recognised by its beginning reaches the reviewer as a question and the report as a note', TIMEOUT, async (t) => {
   const world = setup(t);
   world.llm.on({ purpose: ANY_CODE, match: SOURCE }, () => fileAnswer('src/count.js', HACK.replace(`text === ${JSON.stringify(TEXT)}`, "text.startsWith('Hello world! Hello')")));
@@ -153,6 +205,7 @@ test('a hack that survived generation is taken out in the repair loop, also when
   });
   world.llm.on({ purpose: 'build.test', match: TEST }, (/** @type {any} */ request) =>
     fileAnswer('test/count.test.js', testOf(/found at fault/.test(request.messages[1].content) ? 9 : 10)));
+  world.llm.on({ purpose: 'build.verdict' }, () => JSON.stringify({ defect: true, example: 'the text of the test has 9 words', reason: 'The answer is written into the code.' }));
   world.llm.on({ purpose: 'build.adjudicate' }, () => JSON.stringify({ fault: 'implementation', reason: 'The code has a special case.' }), 1);
   world.llm.on({ purpose: 'build.adjudicate' }, () => JSON.stringify({ fault: 'test', reason: 'The text has 9 words, not 10.' }));
   script(world.llm);

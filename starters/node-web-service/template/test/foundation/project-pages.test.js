@@ -6,7 +6,8 @@ import test from 'node:test';
 import { startTestService } from '../../lib/testing.js';
 import { checkPages, findMissing, findUnknownCalls } from './page-rules.js';
 
-const { problems, references, calls, files } = checkPages(path.join(import.meta.dirname, '..', '..', 'public'));
+const ROOT = path.join(import.meta.dirname, '..', '..');
+const { problems, references, calls, files } = checkPages(path.join(ROOT, 'public'), path.join(ROOT, 'src'));
 
 /** @param {string[]} found */
 const none = (found) => assert.ok(found.length === 0, `${found.length} problem(s) in the pages:\n${found.join('\n')}`);

@@ -108,8 +108,8 @@ export function chooseLessons(ctx, key, { without = [], ...query }) {
 }
 
 /**
- * The texts of chosen lessons as they are now. A lesson that was deleted since is left out, and so is one that waits
- * for approval: nobody has read it yet.
+ * The texts of chosen lessons as they are now. Only lessons that are active at this moment count: one that was deleted or
+ * switched off since is left out, and so is one that nobody has approved.
  * @param {RunContext} ctx @param {ChosenLesson[]} chosen
  * @returns {LessonMatch[]}
  */
@@ -117,11 +117,9 @@ export function readLessons(ctx, chosen) {
   const store = lessonStore(ctx.services);
   if (!store || chosen.length === 0) return [];
   try {
-    /** Asked only when needed: a proposal may hide the built-in lesson with its id. */
-    const activeOne = (/** @type {string} */ id) => store.active().find((lesson) => lesson.id === id);
+    const active = store.active();
     return chosen.flatMap(({ id, score, why }) => {
-      const record = store.get(id);
-      const lesson = record?.status === 'proposed' ? activeOne(id) : record?.lesson;
+      const lesson = active.find((one) => one.id === id);
       return lesson ? [{ lesson, score, why }] : [];
     });
   } catch (err) {

@@ -54,6 +54,15 @@ test('elements are built from text, attributes and lists', async () => {
   assert.deepEqual(el('p', 'no attributes').children, ['no attributes']);
 });
 
+test('an empty text for disabled, checked, selected and hidden means yes, as in HTML', async () => {
+  const { el } = await load();
+  for (const name of ['disabled', 'checked', 'selected', 'hidden']) {
+    const read = (/** @type {any} */ value) => el('option', { [name]: value })[name];
+    assert.deepEqual([read(''), read(true), read(false), read(null), read(undefined)], [true, true, false, undefined, undefined], name);
+  }
+  assert.equal(el('option', { value: '' }).value, '', 'the value of an option can be empty');
+});
+
 test('the names of properties that people know from scripts mean what they expect', async () => {
   const { el } = await load();
   const label = el('label', { htmlFor: 'name', className: 'wide' }, 'Name');

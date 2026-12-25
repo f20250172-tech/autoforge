@@ -291,6 +291,25 @@ test('a flood of guesses at the same moment leaves a place for the owner', async
 /** @param {{ logs: string[] }} site @returns {string | undefined} */
 const printed = (site) => /sign-in: (\w{5}(?:-\w{5}){3})\n/.exec(site.logs.join(''))?.[1];
 
+test('ADMIN_PASSWORD is used for the first password only, and a later start says that it is not used', async (t) => {
+  const dataDir = tempDir(t);
+  const open = async (/** @type {string} */ password) => {
+    const site = await start(t, undefined, { dataDir, env: { ADMIN_PASSWORD: password } });
+    const statuses = [];
+    for (const typed of ['the first one', 'another one']) statuses.push((await signIn(site, typed)).status);
+    const said = site.logs.filter((line) => line.includes('ADMIN_PASSWORD'));
+    await site.close();
+    return { statuses, said };
+  };
+  assert.deepEqual(await open('the first one'), { statuses: [200, 401], said: [] });
+  const later = await open('another one');
+  assert.deepEqual(later.statuses, [200, 401]);
+  assert.equal(later.said.length, 1);
+  assert.match(later.said[0], /^ADMIN_PASSWORD is not used, because a password exists already\. .*npm run reset-password$/);
+  assert.doesNotMatch(later.said[0], /another one/);
+  assert.deepEqual((await open('')).said, [], 'nothing to say when it is not set');
+});
+
 test('without ADMIN_PASSWORD a password is made and printed once, and later starts leave it alone', async (t) => {
   const dataDir = tempDir(t);
   const open = () => start(t, undefined, { dataDir, env: { ADMIN_PASSWORD: '' } });

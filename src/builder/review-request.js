@@ -9,6 +9,7 @@
  * answer).
  */
 import { ForgeError, LlmContextError, LlmUnavailableError, errorMessage, rethrowIfControl } from '../core/errors.js';
+import { PART_CHARS, REVIEW_CHARS } from './excerpt.js';
 import { codeDigest, quotesRealCode } from './findings.js';
 import { describeSuspicion } from './fitted.js';
 import { findSuspicions, readProjectFile } from './generate.js';
@@ -22,16 +23,14 @@ import { reviewMessages, reviewSchema } from './prompts.js';
  * @typedef {{ path: string, content: string, isTest: boolean }} ReviewFile
  */
 
-/** Characters of a whole request: about 11 000 tokens, so that with the answer it fits models with a window of 32 000. */
-export const REVIEW_CHARS = 45_000;
-/** The same for a part. It holds a summary of the specification and names of the other files instead of the rules. */
-export const PART_CHARS = 15_000;
+// A part holds a summary of the specification and the names of the other files instead of the rules.
+export { PART_CHARS, REVIEW_CHARS };
 export const MAX_REQUESTS = 10;
 
 /**
  * @typedef {object} Review
  * @property {boolean} abstained nobody has reviewed anything
- * @property {string} reason why, when `abstained`
+ * @property {string} reason why, when `abstained` or when a source file is among the `unseen`; '' otherwise
  * @property {ReviewIssue[]} issues
  * @property {Record<string, string>} digests of the files that the findings are about
  * @property {string[]} unseen files that were not part of any review
@@ -72,6 +71,7 @@ export async function askReviewer(env, verify, round) {
    * @returns {Promise<'done' | 'too long' | 'failed'>}
    */
   const ask = async (group, how) => {
+    if (requests >= MAX_REQUESTS && !review.abstained) review.reason = `the limit of ${MAX_REQUESTS} requests for a review was reached`;
     if (requests >= MAX_REQUESTS || review.retryAt) return 'failed';
     requests++;
     try {
@@ -140,7 +140,7 @@ export async function askReviewer(env, verify, round) {
     }
   }
   for (const { file } of review.issues) review.digests[file] = codeDigest(file, readProjectFile(env.projectDir, file));
-  if (!review.abstained) review.reason = '';
+  if (!review.abstained && !files.some((f) => !f.isTest && review.unseen.includes(f.path))) review.reason = '';
   return review;
 }
 

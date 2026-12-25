@@ -5,7 +5,7 @@
  * An exit code of 0 is not enough. These traps were verified by experiment (see also
  * docs/research/coding-agent-techniques.md §7): a glob that matches nothing exits 0, a file of skipped tests exits 0,
  * a file without any test() call is reported as one passing test named after the file, per-test timeouts are counted
- * as "cancelled", and `process.exit(0)` in the tested code drops the remaining tests while the run looks like a pass.
+ * as "cancelled" (and `--test-timeout` limits a whole file, see `test-reporter.js`), and `process.exit(0)` in the tested code drops the remaining tests while the run looks like a pass.
  *
  * Whether tests check anything is not guessed here. A file without a visible assertion, or one that hides a failed
  * assertion, gets a note; `tests-notice.js` measures whether the tests notice broken code.
@@ -31,6 +31,7 @@ import { codeOnly } from './js-text.js';
  * @property {number | null} line
  * @property {string} error trimmed error block
  * @property {string} [message] the complete message, when `error` is only a part of it
+ * @property {boolean} [timedOut] the test was stopped at the limit for a single test
  */
 
 /**
@@ -58,7 +59,11 @@ import { codeOnly } from './js-text.js';
  * @property {Array<{ file: string, problem: string }>} atFault test files that are themselves at fault: they check
  *   define no tests, or some of their tests are skipped or marked todo
  * @property {string[]} notes about test files that may check less than they seem to; they decide nothing
+ * @property {number} longestMs the longest time without a test starting or ending: about the longest single test
  */
+
+/** What a single test may take. A file has no limit of its own: many short tests may well add up. */
+const TEST_LIMIT_MS = 20_000;
 
 /** Longer lines of a report are cut: they are printed data, never results. */
 const MAX_LINE = 20_000;
@@ -201,13 +206,15 @@ function withoutReplacedOptions(args) {
 /**
  * What the guard noted about the test processes.
  * @param {string} notesDir @param {string} projectDir
- * @returns {Promise<{ finished: Set<string>, silent: string[], hiding: string[], problems: string[] }>} project-relative
- *   test files: `finished` ran to their end, `silent` did so without an assertion that could be seen, and in `hiding` an
- *   assertion failed
+ * @returns {Promise<{ finished: Set<string>, unfinished: string[], silent: string[], hiding: string[], problems: string[] }>}
+ *   project-relative test files: `finished` ran to their end, `unfinished` were stopped or ended too early, `silent`
+ *   finished without an assertion that could be seen, and in `hiding` an assertion failed
  */
 async function readNotes(notesDir, projectDir) {
   const names = await fsp.readdir(notesDir);
   const finished = new Set();
+  /** @type {string[]} */
+  const unfinished = [];
   /** @type {string[]} */
   const silent = [];
   /** @type {string[]} */
@@ -228,10 +235,10 @@ async function readNotes(notesDir, projectDir) {
       if (assertions === 0) silent.push(shown);
       if (failed > 0) hiding.push(shown);
     } else {
-      problems.push(`${shown}: the test process ended before all of its tests had finished`);
+      unfinished.push(shown);
     }
   }
-  return { finished, silent, hiding, problems };
+  return { finished, unfinished, silent, hiding, problems };
 }
 
 /** Assertions that the guard cannot count: plain calls, `new Assert()`, snapshots, and checks written by hand. */
@@ -290,16 +297,20 @@ async function readRegistry(file) {
     return JSON.parse(await fsp.readFile(file, 'utf8'));
   } catch (err) {
     if (err.code !== 'ENOENT' && !(err instanceof SyntaxError)) throw err;
-    return { lost: [], skipped: [] }; // the run was stopped before the report was complete
+    return { lost: [], skipped: [], overdue: [], longestMs: 0 }; // the run was stopped before the report was complete
   }
 }
+
+const seconds = (/** @type {number} */ ms) => `${Number((ms / 1000).toFixed(1))} seconds`;
+const WHY_SLOW = 'It waits for something that never comes, leaves a server or a timer open, or takes too long: shorten its waiting times.';
 
 /**
  * Run a `node … --test …` command under guard and judge the result: at least one test ran and passed, none failed,
  * was cancelled, skipped or marked todo, every registered test was reported, and every test file ran to its end.
  * @param {string} projectDir
  * @param {string[]} args arguments for node, including `--test`
- * @param {{ timeoutMs?: number, signal?: AbortSignal, env?: Record<string, string> }} [options]
+ * @param {{ timeoutMs?: number, testTimeoutMs?: number, signal?: AbortSignal, env?: Record<string, string> }} [options]
+ *   `timeoutMs`: for the whole run; `testTimeoutMs`: for a single test, only when the files run one after another
  * @returns {Promise<TestRun & { finished: Set<string> }>} `finished`: test files that ran to their end
  */
 export async function runTestCommand(projectDir, args, options = {}) {
@@ -312,15 +323,19 @@ export async function runTestCommand(projectDir, args, options = {}) {
     await fsp.mkdir(notesDir);
     const guard = new URL('./test-guard.js', import.meta.url);
     guard.searchParams.set('notes', notesDir);
+    const reporter = new URL('./test-reporter.js', import.meta.url);
+    reporter.searchParams.set('notes', notesDir);
+    reporter.searchParams.set('limit', String(options.testTimeoutMs ?? 0));
+    const timeoutMs = options.timeoutMs ?? 180_000;
     const res = await runCommand({
       cmd: process.execPath,
       args: [
         `--import=${guard.href}`, '--test-reporter=tap', `--test-reporter-destination=${report}`,
-        `--test-reporter=${new URL('./test-reporter.js', import.meta.url).href}`, `--test-reporter-destination=${registryFile}`,
+        `--test-reporter=${reporter.href}`, `--test-reporter-destination=${registryFile}`,
         ...withoutReplacedOptions(args),
       ],
       cwd: projectDir,
-      timeoutMs: options.timeoutMs ?? 180_000,
+      timeoutMs,
       maxOutputBytes: 200_000,
       env: options.env,
       signal: options.signal,
@@ -330,19 +345,37 @@ export async function runTestCommand(projectDir, args, options = {}) {
     const notes = await readNotes(notesDir, realDir);
     const registry = await readRegistry(registryFile);
     const shown = (/** @type {string} */ file) => relativeTo(realDir, file) ?? file;
+    const overdue = registry.overdue.map(({ file, name }) => ({ file: shown(file), name }));
+    for (const { file, name } of overdue) {
+      const isFile = file === name.replaceAll('\\', '/');
+      const what = isFile ? 'the file did not end' : 'the test did not end';
+      // In the place of the entry that only says that the process of the file is gone.
+      summary.failures = summary.failures.filter((f) => f.name.replaceAll('\\', '/') !== file);
+      summary.failures.push({
+        name: isFile ? `${file} does not end` : name, file, line: null, timedOut: true,
+        error: `${what} within the limit of ${seconds(options.testTimeoutMs ?? 0)} for a single test, so ${file} was stopped. ${WHY_SLOW}`,
+      });
+    }
     /** @type {TestRun['atFault']} */
     const atFault = [];
     /** @type {string[]} */
     const problems = [];
     if (res.spawnFailed) problems.push('the test runner could not be started');
-    if (res.timedOut) problems.push('the test run did not finish in time (a test or an open server/timer keeps the process alive)');
+    if (res.timedOut) {
+      problems.push(`the test run did not finish within its limit of ${seconds(timeoutMs)} (a test or an open server/timer keeps the process alive)`);
+      for (const file of notes.unfinished.filter((name) => !summary.failures.some((f) => f.file === name))) atFault.push({ file, problem: `it did not end within the limit of ${seconds(timeoutMs)} for the whole run. ${WHY_SLOW}` });
+    }
     if (summary.tests === 0) problems.push('no tests were executed');
     else if (summary.pass === 0) problems.push('no test passed');
-    if (summary.fail > 0) problems.push(`${summary.fail} test(s) failed`);
+    if (summary.fail > overdue.length) problems.push(`${summary.fail - overdue.length} test(s) failed`);
+    if (overdue.length > 0) problems.push(`${overdue.length} test(s) did not end within the limit of ${seconds(options.testTimeoutMs ?? 0)} for a single test`);
     if (summary.cancelled > 0) problems.push(`${summary.cancelled} test(s) timed out or were cancelled`);
     if (summary.skipped > 0) problems.push(`${summary.skipped} test(s) were skipped`);
     if (summary.todo > 0) problems.push(`${summary.todo} test(s) are marked todo`);
-    if (!res.timedOut) problems.push(...notes.problems);
+    if (!res.timedOut) {
+      problems.push(...notes.problems, ...notes.unfinished.filter((file) => !overdue.some((test) => test.file === file))
+        .map((file) => `${file}: the test process ended before all of its tests had finished`));
+    }
     const lost = registry.lost.filter(({ file, name }) => shown(file) !== name.replaceAll('\\', '/')); // the entry of a whole file
     if (lost.length > 0 && problems.length === 0) {
       problems.push(`${lost.length} registered test(s) never ran to their end: ${lost.slice(0, 5).map((t) => t.name).join(', ')}`);
@@ -374,6 +407,7 @@ export async function runTestCommand(projectDir, args, options = {}) {
       finished: notes.finished,
       atFault,
       notes: remarks,
+      longestMs: registry.longestMs,
     };
   } finally {
     await removeDir(work);
@@ -385,6 +419,7 @@ export async function runTestCommand(projectDir, args, options = {}) {
  * @param {string} projectDir
  * @param {string[]} files project-relative test files (explicit list; never a directory)
  * @param {{ timeoutMs?: number, testTimeoutMs?: number, signal?: AbortSignal, env?: Record<string, string> }} [options]
+ *   `testTimeoutMs`: for a single test (default 20 seconds); a file may take as long as the whole run
  * @returns {Promise<TestRun>}
  */
 export async function runNodeTests(projectDir, files, options = {}) {
@@ -392,16 +427,13 @@ export async function runNodeTests(projectDir, files, options = {}) {
     /** @type {TapSummary} */
     const summary = { tests: 0, pass: 0, fail: 0, cancelled: 0, skipped: 0, todo: 0, failures: [], names: [] };
     const problems = ['there are no test files to run'];
-    return { ok: false, summary, problems, output: '', exitCode: null, timedOut: false, spawnFailed: false, durationMs: 0, atFault: [], notes: [] };
+    return { ok: false, summary, problems, output: '', exitCode: null, timedOut: false, spawnFailed: false, durationMs: 0, atFault: [], notes: [], longestMs: 0 };
   }
   for (const f of files) resolveInside(projectDir, f);
   const { finished, ...run } = await runTestCommand(
     projectDir,
-    [
-      '--disable-warning=ExperimentalWarning', '--test', `--test-timeout=${options.testTimeoutMs ?? 20_000}`,
-      '--test-concurrency=1', ...files,
-    ],
-    options,
+    ['--disable-warning=ExperimentalWarning', '--test', '--test-concurrency=1', ...files],
+    { ...options, testTimeoutMs: options.testTimeoutMs ?? TEST_LIMIT_MS },
   );
   if (run.ok) {
     const missing = files.map((f) => f.split(path.sep).join('/')).filter((f) => !finished.has(f));

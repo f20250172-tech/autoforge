@@ -83,7 +83,7 @@ test('converting a lead creates one order, with sensible defaults', async (t) =>
 test('orders: created for an existing or a new customer', async (t) => {
   const { site, api, submit } = await setUp(t);
   await submit();
-  const forAnn = await api('POST', 'orders', { customerId: 1, title: 'Shelf', amount: 0 });
+  const forAnn = await api('POST', 'orders', { customerId: 1, title: 'Shelf', amount: 0, sendTo: {} });
   assert.equal(forAnn.status, 200, forAnn.text);
   assert.deepEqual([forAnn.json.customer.name, forAnn.json.order.amount], ['Ann Lee', 0]);
   const phoned = await api('POST', 'orders', {
@@ -114,7 +114,7 @@ test('orders: created for an existing or a new customer', async (t) => {
 test('order list: codes with dash, stage filter, search, paging', async (t) => {
   const { api, submit } = await setUp(t);
   await submit();
-  for (let i = 1; i <= 3; i++) await api('POST', 'orders', { customerId: 1, title: `Piece ${i}` });
+  for (let i = 1; i <= 3; i++) await api('POST', 'orders', { customerId: 1, title: `Piece ${i}`, sendTo: {} });
   await api('POST', 'orders/2/status', { status: 'confirmed', notifyCustomer: false });
   const list = (await api('GET', 'orders?limit=2')).json;
   assert.deepEqual([list.total, list.items.length, list.items[0].title], [3, 2, 'Piece 3']);
@@ -172,7 +172,7 @@ test('an order says why its customer cannot be told', async (t) => {
 test('order fields can be edited, the status only through its own route', async (t) => {
   const { api, submit } = await setUp(t);
   await submit();
-  await api('POST', 'orders', { customerId: 1, title: 'Shelf', amount: 100 });
+  await api('POST', 'orders', { customerId: 1, title: 'Shelf', amount: 100, sendTo: {} });
   const res = await api('PATCH', 'orders/1', { title: 'Tall shelf', amount: null, details: 'Two\nlines' });
   assert.deepEqual([res.json.order.title, res.json.order.amount, res.json.order.details],
     ['Tall shelf', null, 'Two\nlines']);

@@ -99,7 +99,8 @@ function setAttribute(node, name, value) {
     node.addEventListener(key.slice(2), value);
   } else if (TEXTS.has(key)) return; // el() has made it a child
   else if (key === 'style') node.style.cssText = value;
-  else if (PROPERTIES.has(key)) /** @type {any} */ (node)[key] = value;
+  // As in HTML, where <option disabled=""> is disabled; only an empty `value` is an empty text.
+  else if (PROPERTIES.has(key)) /** @type {any} */ (node)[key] = value === '' && key !== 'value' ? true : value;
   else if (ADDRESSES.has(key)) node.setAttribute(key, safeAddress(String(value)));
   else if (value !== false) node.setAttribute(OTHER_NAMES.get(key) ?? name, value === true ? '' : String(value));
 }

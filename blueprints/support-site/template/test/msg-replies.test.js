@@ -365,12 +365,62 @@ test('somebody unknown who gets no automatic answer waits for the owner, also wh
   assert.equal(named(), 2, 'reminds like a chat somebody took over: at most once in ten minutes');
 
   s.chat.markRead(Number(id));
-  assert.deepEqual(waitingIds(s), [], 'the owner has opened it');
+  assert.deepEqual([waitingIds(s), s.chat.getConversation(Number(id)).unread_admin], [[id], 0], 'opened, but not answered');
   await pass(s, 11 * MINUTE);
   await s.write(ANN, 'And?');
-  assert.deepEqual([waitingIds(s), named()], [[id], 3], 'and the next message waits again');
+  assert.deepEqual([waitingIds(s), named()], [[id], 3], 'and the next message reminds again');
   await s.chat.sendAdminMessage(Number(id), 'Yes, at two.');
   assert.deepEqual(waitingIds(s), []);
+});
+
+test('opening a chat ends the waiting only where the last message has an answer', async (t) => {
+  const s = await startShop(t);
+  // Unknown in customers_only: nobody will answer. Closing it is enough.
+  const unknown = Number((await s.write(ANN, 'I need 20 oak tables, please call me')).conversationId);
+  s.chat.markRead(unknown);
+  await pass(s, 11 * MINUTE);
+  assert.deepEqual(waitingIds(s), [unknown]);
+  s.chat.setStatus(unknown, 'closed');
+  assert.deepEqual(waitingIds(s), []);
+  // The assistant has answered and goes on: the team knows now.
+  const v = s.visitor();
+  s.app.settings.set('whatsapp.defaultCountry', '44');
+  for (const text of ['I want a quote for a table', '07911 123456', 'hm', 'hm']) await v.say(text);
+  const [answered] = waitingIds(s);
+  assert.ok(answered);
+  s.chat.markRead(answered);
+  assert.deepEqual(waitingIds(s), []);
+  // Automatic replies are off, and the chat is handed back.
+  s.app.settings.set('whatsapp.autoReply', 'off');
+  const off = Number((await s.write('15550100999', 'Hello?')).conversationId);
+  s.chat.markRead(off);
+  assert.deepEqual(waitingIds(s), [off]);
+  s.chat.setMode(off, 'ai');
+  assert.deepEqual(waitingIds(s), []);
+});
+
+test('a message right after the alert about "Hi" reaches the owner with the next run, once and with the newest text', async (t) => {
+  const s = await startShop(t);
+  await s.write(ANN, 'Hi');
+  s.clock.advance(10_000);
+  await s.write(ANN, 'I need 20 oak tables by Friday');
+  s.clock.advance(5_000);
+  await s.write(ANN, 'please call');
+  await pass(s, 20 * MINUTE, 30_000);
+  const texts = ownerTexts(s).filter((text) => text.includes('/inbox/1'));
+  assert.equal(texts.length, 2);
+  assert.match(texts[1], /waiting for you[^]*"please call"/);
+
+  // "Hi" alone was in the alert already, and what the team has answered needs no reminder.
+  const quiet = await startShop(t);
+  await quiet.write(ANN, 'Hi');
+  await pass(quiet, 20 * MINUTE, 30_000);
+  assert.equal(ownerTexts(quiet).length, 1);
+  await quiet.write('15550100999', 'Hi');
+  await quiet.write('15550100999', 'Are you there?');
+  await quiet.chat.sendAdminMessage(2, 'Yes!');
+  await pass(quiet, 20 * MINUTE, 30_000);
+  assert.equal(ownerTexts(quiet).length, 2);
 });
 
 test('every way to stay without an answer leads to the list: automatic replies off, a second picture, a chat in the team’s hands', async (t) => {

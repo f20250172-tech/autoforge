@@ -37,7 +37,7 @@ export const KEYWORDS = {
   ],
   whatsapp: ['whatsapp', 'whats app'],
   email: ['email', 'smtp', 'newsletter', 'mailbox', 'mailing list'],
-  'phone-numbers': ['phone number', 'telephone', 'mobile number', 'phone', 'sms', 'whatsapp', 'caller'],
+  'phone-numbers': ['phone number', 'telephone number', 'mobile number', 'sms', 'whatsapp', 'caller'],
   auth: [
     'auth', 'authentication', 'authorization', 'authorisation', 'sign in', 'signs in', 'signed in', 'signing in',
     'log in', 'logs in', 'logged in', 'logging in', 'login', 'password', 'passcode', 'oauth', 'two factor', '2fa',
@@ -55,7 +55,8 @@ export const KEYWORDS = {
     'data protection', 'subscribe', 'subscriber', 'unsubscribe', 'opt in', 'opt out', 'newsletter',
   ],
   deletion: ['gdpr', 'right to be forgotten', 'data retention', 'retention period', 'delete customer'],
-  exports: ['csv', 'spreadsheet', 'excel', 'xlsx', 'data download', 'data export'],
+  // A table that is only read is no export: see `TABLE_FILES` in topics.js.
+  exports: ['data download', 'data export'],
   admin: ['admin', 'administrator', 'admin panel', 'back office', 'backoffice', 'staff area', 'moderator'],
   webhooks: [
     'webhook', 'web hook', 'callback url', 'payment service', 'payment provider', 'payment gateway', 'stripe', 'paypal',
@@ -101,7 +102,8 @@ export const KEYWORDS = {
     'build pipeline', 'deployment pipeline',
   ],
   'web-content': [
-    'scrape', 'scraping', 'scraper', 'crawl', 'crawler', 'crawling', 'web content', 'html parser', 'rss', 'fetch page',
+    'scrape', 'scraping', 'scraper', 'crawl', 'crawler', 'crawling', 'web content', 'html parser', 'rss', 'feed reader',
+    'fetch page',
   ],
   dependencies: [
     'dependency', 'npm package', 'npm install', 'lockfile', 'lock file', 'package manager', 'third party package',
@@ -131,6 +133,14 @@ export const AMBIGUOUS = {
   notifications: {
     words: ['confirm', 'confirmation'],
     signs: ['email', 'sms', 'whatsapp', 'text message', 'message', 'send', 'sent'],
+  },
+  // Alone it is a device: "phone-friendly", "on every phone".
+  'phone-numbers': {
+    words: ['phone', 'telephone'],
+    signs: [
+      'number', 'name', 'enter', 'leave', 'type', 'call back', 'call me back', 'call them back', 'call you back', 'sms',
+      'text message', 'contact',
+    ],
   },
   sessions: {
     words: ['session', 'cookie'],

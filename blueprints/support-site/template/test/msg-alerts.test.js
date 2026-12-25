@@ -252,6 +252,52 @@ test('one connection: 12 alerts of its own in 24 hours whatever it does, the res
   assert.ok(got.length <= MESSAGES_PER_SOURCE, String(got.length));
 });
 
+test('one connection that writes all day in a chat the team has answered: 12 reminders on time, then one an hour', async (t) => {
+  const s = await startShop(t);
+  const people = crowd(s.app);
+  const id = await people.ask('flood');
+  await s.chat.sendAdminMessage(id, 'Hello, how can I help?');
+  const start = s.clock.now();
+  /** @type {number[]} */
+  let honest = [];
+  await pass(s.app, 24 * HOUR, async (minute) => {
+    if (minute % 2 === 0) await s.chat.handleInbound({ conversationId: id, text: `hey ${minute}` });
+    if (minute === 600) {
+      // Somebody else in the same hours: each reminder of theirs is on time.
+      const other = await people.ask('honest');
+      await s.chat.sendAdminMessage(other, 'Yes?');
+      honest = [other];
+    }
+    if (minute > 600 && minute <= 660 && minute % 12 === 0) {
+      await s.chat.handleInbound({ conversationId: honest[0], text: 'It is broken' });
+    }
+  });
+  const got = ownerGot(s.app);
+  const about = got.filter(({ body }) => names(body, 'chat', id));
+  assert.ok(about.length <= MESSAGES_PER_SOURCE && MESSAGES_PER_SOURCE === 60, String(about.length));
+  assert.ok(about.filter(({ at }) => at < start + 3 * HOUR).length >= ALERTS_PER_SOURCE, 'the first ones are on time');
+  const later = about.filter(({ at }) => at > start + 4 * HOUR);
+  assert.ok(later.length > 0 && busiest(later, HOUR) <= 2, 'about one an hour');
+  assert.ok(got.filter(({ body }) => names(body, 'chat', honest[0])).length >= 6, 'the reminders about the other chat');
+});
+
+test('one source can do everything at once and stays within its number', async (t) => {
+  const s = await startShop(t);
+  s.app.settings.set('notifications.customer.orderUpdates', false);
+  const people = crowd(s.app);
+  /** @type {number[]} */
+  const chats = [];
+  for (let i = 0; i < 5; i++) {
+    chats.push(await people.ask('flood'));
+    await s.chat.sendAdminMessage(chats[i], 'Hello?');
+  }
+  await pass(s.app, 24 * HOUR, async (minute) => {
+    if (minute % 11 === 0) people.order('flood');
+    if (minute > 300) await s.chat.handleInbound({ conversationId: chats[minute % 5], text: `hey ${minute}` });
+  });
+  assert.ok(ownerGot(s.app).length <= MESSAGES_PER_SOURCE, String(ownerGot(s.app).length));
+});
+
 test('the whole site: 12 alerts in 10 minutes, a bundle every 10 minutes, and no more than 344 messages a day', async (t) => {
   const s = await startShop(t);
   const people = crowd(s.app);

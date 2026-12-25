@@ -24,6 +24,8 @@ import { isPrivateAddress } from '../core/netguard.js';
 /** With these statuses the text decides. 429 and 5xx are about the moment, whatever their text says. */
 const STATUSES = new Set([400, 402, 403, 404, 410, 422]);
 const RETIRED_CODES = new Set(['model_decommissioned', 'model_deprecated', 'model_retired']);
+/** The model is there, but not for this account as it is. */
+const CLOSED_CODES = new Set(['model_not_available']);
 const ABSENT_CODES = new Set(['model_not_found', 'unknown_model', ...RETIRED_CODES]);
 
 /** A name such as `models/gemini-2.5-pro`, "llama3:8b" or \"x\" in JSON that was not decoded. */
@@ -69,6 +71,9 @@ const LATER = new RegExp('\\btemporar|\\b(?:overloaded|at capacity|high demand|l
 /** What the request asked for does not fit the model; without it the same model answers. */
 const REQUESTED = /\brequested parameters\b|\bsupports? (?:the )?(?:tool use|parameters?)\b/i;
 const PAYMENT = /\bpayments?\b|\bbilling\b|\bcredits?\b|\bbalance\b|\b(?:free|paid|current|your) (?:plan|tier|subscription)\b|\bsubscription\b|\bpurchase\b/i;
+/** A free offer that has ended, or a model that must be started or paid for first. */
+const NOT_FREE = new RegExp('\\bunavailable for free\\b|\\bfree period\\b[^.\\n]{0,80}\\b(?:has ended|ended|is over|expired)\\b'
+  + '|\\bunable to access (?!(?:(?:the|this|that|requested) )*model)(?:[\\w-]+ ){1,3}model\\b', 'i');
 /** Other things that the owner of the account can change. They count only in a sentence about a model. */
 const ACCOUNT = new RegExp('\\bproviders? (?:that )?you(?:\'ve| have) enabled\\b|\\benabled providers?\\b'
   + '|\\b(?:organi[sz]ation|account|identity)\\b[^.\\n]{0,40}\\bverif|\\bdata policy\\b|\\bguardrail|\\bterms acceptance\\b'
@@ -92,7 +97,8 @@ export function judgeModelAnswer(status, code, text, home = 'remote') {
   const isAboutModel = isAbsent || ABOUT_MODEL.test(start);
   if (isAboutModel && LATER.test(start)) return 'later';
   if (REQUESTED.test(start)) return null;
-  const isClosed = status === 402 || PAYMENT.test(start) || (isAboutModel && ACCOUNT.test(start))
+  const isClosed = status === 402 || CLOSED_CODES.has(code.toLowerCase()) || NOT_FREE.test(start) || PAYMENT.test(start)
+    || (isAboutModel && ACCOUNT.test(start))
     || (status === 403 && isAbsent);
   if (home === 'routed') return isAbsent || isClosed ? 'later' : null;
   if (isClosed) return 'closed';

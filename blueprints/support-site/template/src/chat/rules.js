@@ -23,11 +23,14 @@ import { formatPhone, saysCountry } from '../whatsapp/phone.js';
  *
  * @typedef {object} Contact
  * @property {string | null} phone     digits with country code; only when the message itself says the country
- * @property {{ phone: string, shown: string } | null} guess   a number whose country code had to be added: the person has
- *   to say "yes" to `shown` before anybody uses it
+ * @property {{ phone: string, shown: string, typed: string, rest: string } | null} guess   a number whose country code
+ *   had to be added: the person has to say "yes" to `shown` before anybody uses it. `typed`: as it was written; `rest`: what
+ *   else the message says, when the number stands among other words of an answer to our question; mostly ''
  * @property {string | null} email     lower case
  * @property {string} name             '' when none was found
  * @property {boolean} badPhone        something looked like a phone number but cannot be used (no country code, …)
+ * @property {string} typed            digits in the answer to our question for a number that may be meant as one, usable
+ *   or not, as they were written; '' when there are none
  *
  * @typedef {object} IntentResult
  * @property {Intent} intent           what to answer
@@ -124,7 +127,7 @@ const ANNOUNCED_AFTER = /^\W*(?:is|'s) my (?:\w+ )?(?:number|phone|mobile|cell|w
 /** Opening hours and appointments: "10.30 - 11.30". */
 const TIMES = /^\W*(?:[01]?\d|2[0-4])[.:][0-5]\d\s*-\s*(?:[01]?\d|2[0-4])[.:][0-5]\d\b/;
 /** What people write around a number that is their whole answer. */
-const AROUND = new RegExp(raw`\b(?:yes|yeah|no|nope|sorry|sure|ok|okay|hi|hello|hey|please|thanks|thank you|it's|it is|this is|here|you go`
+const AROUND = new RegExp(raw`\b(?:yes|yeah|no|nope|sorry|sure|ok|okay|hi|hello|hey|please|thanks|thank you|it's|its|it is|this is|here|you go`
   + raw`|you can use|use|try|my|name|name's|is|i'm|i am|and|or|e-?mail|mail|number|regards|best)\b|\u0001`, 'giu');
 /** What happened before says nothing about the digits that follow: "I sent a text about …". */
 const PAST = any([
@@ -145,6 +148,9 @@ const LABELLED = new RegExp(raw`(?:\b(?:orders?|bill|case|claim|parcel|shipment|
   + raw`|member(?:ship)?|contract|policy|quote|quotation|model|part|item|article|product|sku|ean|barcode|transaction`
   + raw`|payment|booking|reservation|purchase order|p\.?o\.?|error|warranty|tax|budget|price|cost|amount|total)s?\b|#)`
   + raw`(?:'s|[\s:#=.(-]|\b(?:number|no|nr|num|id|code|is|was|ref)\b)*$`, 'i');
+/** Sizes and amounts, for answers to our question for a number, where digits need no other sign of a phone number. */
+const MEASURED = /\b(?:sizes?|dimensions?|measur(?:es?|ing|ements?)|length|width|height|depth)[\s:=]*$/i;
+const UNIT_AFTER = /^\s*(?:mm|cm|m|km|inch(?:es)?|ft|feet|kg|g|lbs?|euros?|eur|usd|gbp|dollars?|pounds?|pcs|pieces|%|€|\$|£)(?![\p{L}\p{N}])/iu;
 const DATE_OR_SIZE = /^(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4})\b/;
 
 /** Words that follow "I'm" or stand before a phone number without being anybody's name. */
@@ -153,7 +159,7 @@ this that these
 those is are was be been am do does did can could will would should may might must have has had not no yes yeah yep ok
 okay sure please pls thanks thank thx hi hello hey dear hiya good morning afternoon evening great fine nice cool well
 so and or but if at on in of for from to by with about as via just only also really very quite still already here
-there now today tomorrow later soon asap back again when where what who how why which any some all every one two three
+there now actually today tomorrow later soon asap back again when where what who how why which any some all every one two three
 phone mobile mob cell tel telephone handy mein number num no. email e-mail mail mailbox whatsapp wa sms text
 call contact reach
 address name best write send sent use try ring drop message msg details info happy glad sorry afraid interested
@@ -198,7 +204,7 @@ const SENTENCE_END = /[!?]\s|(?<=\p{L}{4})(?<!\bprof)\.\s|\n/iu;
 const lastSentence = (before) => before.split(SENTENCE_END).filter((part) => part.trim() !== '').at(-1) ?? '';
 
 /** @param {string} text @param {string} rest text without phone numbers and e-mail addresses, those marked by \u0001 */
-function findName(text, rest, { expected = false, hasContact = false }) {
+function findName(text, rest, { expected = false, hasContact = false, amongWords = false }) {
   for (const [, phrase, tail] of rest.matchAll(NAME_INTRO)) {
     const certain = /name/i.test(phrase);
     const name = leadingName(tail.replace(/\.\s.*$/s, ''), { capitals: !certain && !expected });
@@ -211,6 +217,10 @@ function findName(text, rest, { expected = false, hasContact = false }) {
     const before = segments(rest.slice(0, at)
       .replace(/^[\s,.!]*(?:(?:hi|hello|hey|sure|yes|ok|okay|thanks|great)\b[\s,.!]*)+/i, ''));
     const after = segments(rest.slice(at));
+    // "Evenings are best, 07911 …": only a part that is nothing but a name is one.
+    if (amongWords) {
+      return [...before, ...after].map((part) => leadingName(part, { capitals: true, whole: true })).find(Boolean) ?? '';
+    }
     // "I want to order a table. Ann Lee, 0791…"
     const [closest = ''] = segments(lastSentence(rest.slice(0, at)));
     if (closest !== before[0]) {
@@ -247,7 +257,7 @@ function isDocumentNumber(before) {
 
 /**
  * Whether a message is nothing but a phone number with a name, a greeting or an e-mail address around it. "Sizes 1200 800
- * 750" is something else. Only the answer to our own question for a number is read this way.
+ * 750" is something else. Only what follows our own question or invitation is read this way.
  * @param {string} before @param {string} found @param {string} after
  */
 function isWholeAnswer(before, found, after) {
@@ -271,6 +281,9 @@ function shownNumber(phone, typed) {
  * Contact details in a message. Digits are a phone number only when they are certainly meant as one: they begin with "+"
  * or "00", a phone word stands directly before them, or they are the whole answer to our question for a number. Sizes,
  * times, prices, dates and order numbers look the same, and a wrong guess writes to a stranger.
+ *
+ * After our own question for a number (`expected`) every number that can exist is a guess, whatever stands around it:
+ * nobody uses a guess before the person has said "yes" to it.
  * @param {string} message
  * @param {{ normalizePhone?: NormalizePhone, expected?: boolean, numberExpected?: boolean }} [options]
  *   `expected`: contact details were asked for, so weaker signs of a name are enough. `numberExpected`: they were only
@@ -289,6 +302,8 @@ export function extractContact(message, {
   /** @type {Contact['guess']} */
   let guess = null;
   let badPhone = false;
+  let typed = '';
+  let amongWords = false;
   rest = rest.replace(PHONE, (found, offset, whole) => {
     const digits = found.replace(/\D/g, '');
     const before = whole.slice(0, offset);
@@ -297,17 +312,27 @@ export function extractContact(message, {
     // The numbers of invoices and tickets may begin with 00, but never with a plus.
     if (DATE_OR_SIZE.test(found) || TIMES.test(found) || (!plus && isDocumentNumber(before))) return found;
     const saysIt = plus || (saysCountry(found) && digits.startsWith('00') && digits.length >= 10);
-    if (!saysIt && !ANNOUNCED.test(before.replace(/\s+/g, ' ')) && !ANNOUNCED_AFTER.test(after)
-      && !(numberExpected && isWholeAnswer(before, found, after))) return found;
+    const isSure = saysIt || ANNOUNCED.test(before.replace(/\s+/g, ' ')) || ANNOUNCED_AFTER.test(after)
+      || (numberExpected && isWholeAnswer(before, found, after));
+    if (!isSure && (!expected || MEASURED.test(before) || UNIT_AFTER.test(after))) return found;
+    if (expected) typed ||= found.trim();
     const usable = normalizePhone(found.trim());
+    if (!usable && !isSure) return found;
     if (!usable) badPhone = true;
     else if (saysIt) phone ??= usable;
-    else guess ??= { phone: usable, shown: shownNumber(usable, found) };
+    else if (!guess) {
+      amongWords = !isSure;
+      const others = `${before} ${after}`.replaceAll('\u0001', ' ').replace(/\s+/g, ' ').trim();
+      guess = {
+        phone: usable, shown: shownNumber(usable, found), typed: found.trim(),
+        rest: expected && !isWholeAnswer(before, found, after) ? others : '',
+      };
+    }
     return '\u0001';
   });
   const hasContact = rest.includes('\u0001');
   return {
-    phone, guess: phone ? null : guess, email, name: findName(text, rest, { expected, hasContact }),
+    phone, guess: phone ? null : guess, email, name: findName(text, rest, { expected, hasContact, amongWords }), typed,
     badPhone: badPhone && !phone && !guess,
   };
 }

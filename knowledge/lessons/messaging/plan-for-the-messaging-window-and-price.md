@@ -2,12 +2,12 @@
 id: plan-for-the-messaging-window-and-price
 title: Whether a WhatsApp business message may be sent depends on time, permission and money: specify all three
 applies: [whatsapp, messaging, notifications]
-kinds: [web]
+kinds: [web, workflow, cli, capability]
 severity: high
 source: WhatsApp Cloud API facts, December 2026; review 2026-12-25, site-messaging 1, 8
 ---
 ## Mistake
-A shop's owner answered a customer's question from the day before, and the message could never arrive: free text is allowed only for 24 hours after the person last wrote. After that only templates approved beforehand may be sent, and no template was set up. A reply loop on the same number would have used up the 1,000 free messages of a month in under two hours.
+A shop's owner answered a customer's question from the day before, and the message could never arrive: free text is allowed only for 24 hours after the person last wrote. After that only templates approved beforehand may be sent, and no template was set up. A reply loop would have used up the 1,000 free messages of a month in under two hours.
 
 ## Rule
 - For each message type write down: free text or template, which template, and what happens when none is approved.

@@ -197,3 +197,29 @@ test('phone: what is wrong with a refused number is said', () => {
   }
   for (const input of ['555 010 0200', '', null, 'abc']) assert.match(phoneProblem(input), /country code/);
 });
+
+test('an 8 that is dialled before a national number is no part of it', () => {
+  /** @type {[string, string, string | null][]} */
+  const cases = [
+    ['7', '8 (912) 345-67-89', '79123456789'], ['7', '8 701 234 56 78', '77012345678'], ['7', '89123456789', '79123456789'],
+    ['7', '912 345-67-89', '79123456789'], ['7', '+7 912 345-67-89', '79123456789'],
+    ['380', '8 (050) 123-45-67', '380501234567'], ['380', '050 123-45-67', '380501234567'],
+    ['370', '8 612 34567', '37061234567'], ['370', '612 34567', '37061234567'], ['370', '8 (800) 12345', '37080012345'],
+    ['375', '8 (029) 123-45-67', '375291234567'], ['375', '29 123-45-67', '375291234567'],
+    // Elsewhere an 8 is an ordinary digit.
+    ['1', '812 555 0100', '18125550100'], ['91', '81234 56789', '918123456789'],
+  ];
+  for (const [country, typed, digits] of cases) assert.equal(normalizePhone(typed, country), digits, `${typed} in ${country}`);
+});
+
+test('a number with a calling code that nobody has is refused, every real one is accepted', () => {
+  for (const typed of ['+89 123 456 789', '0080 501 234 567', '+210 1234567', '+259 123456789', '+379 0612345678',
+    '+999 12345678', '+290', '+0 7911 123456']) {
+    for (const country of ['', '44', '7']) assert.equal(normalizePhone(typed, country), null, `${typed} (${country})`);
+  }
+  assert.equal(normalizePhone('89 123 456 789 0', '44'), null, 'also without a plus');
+  for (const typed of ['+7 912 345 67 89', '+44 7911 123456', '+998 90 123 45 67', '+211 912 345 678', '+992 91 234 5678',
+    '+689 87 12 34 56', '+1 604 555 0100', '+382 67 123 456', '+95 9 1234 5678']) {
+    assert.equal(normalizePhone(typed), typed.replace(/\D/g, ''), typed);
+  }
+});

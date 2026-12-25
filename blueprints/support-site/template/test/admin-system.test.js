@@ -258,6 +258,10 @@ test('CSV cells cannot become formulas and survive quotes, commas and line break
   assert.equal(csvCell('a,@SUM(A1)\n+cmd'), `"a,'@SUM(A1)\n'+cmd"`);
   assert.equal(csvCell('x;\uff1d1'), `"x;'\uff1d1"`);
   assert.equal(csvCell('sizes: 120;-5;+3,5'), '"sizes: 120;-5;+3,5"');
+  // With a decimal comma this is one cell that begins with a minus sign.
+  assert.equal(csvCell("hi;-2,3+cmd|'/C calc'!A0;"), `"hi;'-2,3+cmd|'/C calc'!A0;"`);
+  assert.equal(csvCell('hi;+1,1+HYPERLINK(1)'), `"hi;'+1,1+HYPERLINK(1)"`);
+  assert.equal(csvCell('a;-5\nb;-2,3\tc;-1.5'), '"a;-5\nb;-2,3\tc;-1.5"', 'numbers up to a line break, tab or the end');
   assert.equal(csvCell('Elm Street 3, ring twice; thanks'), '"Elm Street 3, ring twice; thanks"');
   assert.equal(toCsv([['a', 'b'], [1, 'ü']]), '\ufeffa,b\r\n1,ü\r\n');
 });

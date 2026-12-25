@@ -108,7 +108,7 @@ test('runs that prove nothing are not a pass', async (t) => {
   assert.match(await problems('empty'), /no tests were executed/);
   assert.match(await problems('todo'), /marked todo/);
   assert.match(await problems('skipped'), /no test passed\n1 test\(s\) were skipped/);
-  assert.match(await problems('hangs'), /timed out or were cancelled/);
+  assert.match(await problems('hangs'), /1 test\(s\) did not end within the limit of 0\.3 seconds for a single test/);
   assert.deepEqual((await runNodeTests(dir, [])).problems, ['there are no test files to run']);
 });
 
@@ -141,4 +141,38 @@ test('readReport keeps every result and only the last comments, and copes with e
   assert.equal(kept.at(-1), '# tests 50');
   assert.ok(kept.length <= 350 && kept.every((l) => l.length <= 20_000));
   assert.equal(await readReport(`${file}.missing`), '');
+});
+
+const waits = (/** @type {string} */ name, /** @type {number} */ ms) => `test('${name}', () => new Promise((r) => setTimeout(r, ${ms})));\n`;
+
+test('many short tests in one file may take longer together than one of them may', async (t) => {
+  const dir = project(t, { 'test/a.test.js': `${HEAD}${[1, 2, 3, 4].map((n) => waits(`wait ${n}`, 700)).join('')}describe('group', () => {\n${waits('in a group', 700)}${waits('and one more', 700)}});` });
+  const run = await runNodeTests(dir, ['test/a.test.js'], { testTimeoutMs: 2_000 });
+  assert.deepEqual([run.ok, run.summary.pass, run.problems], [true, 6, []], 'more than 4 seconds in all');
+  assert.ok(run.longestMs >= 690 && run.longestMs < 2_000, `${run.longestMs}`);
+});
+
+test('a test that hangs is stopped at its limit and named with its file; the tests of other files still run', async (t) => {
+  const dir = project(t, {
+    'test/a.test.js': `${HEAD}test('fine', () => {});\ndescribe('group', () => {\n${waits('never ends', 60_000)}});`,
+    'test/b.test.js': `${HEAD}test('busy', () => { for (;;); });`,
+    'test/c.test.js': `${HEAD}${PASSES}`,
+    'test/open.test.js': `${HEAD}test('fine too', () => { setInterval(() => {}, 1_000); });`,
+  });
+  const run = await runNodeTests(dir, ['test/a.test.js', 'test/b.test.js', 'test/c.test.js', 'test/open.test.js'], { testTimeoutMs: 1_000 });
+  assert.equal(run.ok, false);
+  assert.deepEqual(run.summary.failures.map((f) => [f.file, f.timedOut]), [['test/a.test.js', true], ['test/b.test.js', true], ['test/open.test.js', true]]);
+  // A process that is busy may not even get to report which of its tests has started.
+  assert.deepEqual([run.summary.failures[0].name, run.summary.failures[2].name], ['never ends', 'test/open.test.js does not end']);
+  assert.match(run.summary.failures[0].error, /did not end within the limit of 1 seconds for a single test, so test\/a\.test\.js was stopped/);
+  assert.deepEqual(run.problems, ['3 test(s) did not end within the limit of 1 seconds for a single test']);
+  assert.ok(run.finished === undefined && run.summary.pass >= 2, 'the file in between has run');
+});
+
+test('a run that reaches the limit for all tests names that limit and the file that was running', async (t) => {
+  const dir = project(t, { 'test/a.test.js': `${HEAD}${PASSES}`, 'test/b.test.js': `${HEAD}${waits('long', 60_000)}` });
+  const run = await runNodeTests(dir, ['test/a.test.js', 'test/b.test.js'], { timeoutMs: 2_500 });
+  assert.deepEqual([run.ok, run.timedOut, run.atFault.map((f) => f.file)], [false, true, ['test/b.test.js']]);
+  assert.match(run.problems.join('\n'), /did not finish within its limit of 2\.5 seconds/);
+  assert.match(run.atFault[0].problem, /did not end within the limit of 2\.5 seconds for the whole run/);
 });

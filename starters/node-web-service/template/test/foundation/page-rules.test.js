@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { HttpError } from '../../lib/service.js';
-import { checkPages, findMissing, findUnknownCalls, HOLE, readScript, readTags, readUses } from './page-rules.js';
+import { checkPages, findMissing, findUnknownCalls, readTags } from './page-rules.js';
+import { HOLE, readScript, readUses } from './page-scripts.js';
 import { start, tempDir } from './helper.js';
 
 /** Written apart, so that nobody takes the texts below for imports of this file. */
@@ -236,3 +237,126 @@ test('a service lists its routes for these checks', async (t) => {
   ]) assert.ok(routes.some((route) => JSON.stringify(route) === JSON.stringify(wanted)), JSON.stringify(wanted));
 });
 
+
+/* ------------------------------------------------------------ honest pages pass, the mistakes of real builds do not */
+
+/**
+ * Everything the check says about a small site. @param {import('node:test').TestContext} t
+ * @param {{ files: Record<string, string>, src?: string, routes?: [string, string][] }} site
+ */
+function judge(t, { files, src = '', routes = [] }) {
+  const sourceDir = pages(t, { 'app.js': src });
+  const { problems, calls, files: found } = checkPages(pages(t, files), sourceDir);
+  return [...problems, ...findUnknownCalls(calls, routes.map(([method, pattern]) => ({ method, pattern })), found)];
+}
+const HEAD = '<!doctype html><title>t</title><script type="module" src="/main.js"></script>';
+const EL = "import { api, el, showFieldErrors } from './lib/api.js';\n";
+
+test('honest pages whose ids are worked out while the script runs pass', (t) => {
+  /** @type {Record<string, string>} */
+  const scripts = {
+    'a list of names, { id }': "const all = ['name', 'mail'].map((id) => el('input', { id, name: id }));\n"
+      + "form.append(...all);\ndocument.querySelector('#name').focus();",
+    'a loop': "for (const day of ['monday']) form.append(el('p', { id: day }));\ndocument.getElementById('monday');",
+    'a template text': "form.append(el('p', { id: `step-${n}`, hidden: true }));\ndocument.querySelector('#step-1');",
+    'a joined text': "box.id = 'step-' + n;\ndocument.querySelector('#step-1');",
+    'a constant': "const DIALOG = 'confirm';\nbox.id = DIALOG;\ndocument.querySelector('#confirm');",
+    'a choice': "el('p', { id: old ? 'old' : 'new' });\ndocument.querySelector('#new');",
+    'setAttribute with a variable': "box.setAttribute('id', key);\ndocument.querySelector('#a');",
+    'setAttribute with any name': "for (const [k, v] of list) box.setAttribute(k, v);\ndocument.querySelector('#a');",
+    'names in brackets': "el('p', { [name]: value });\ndocument.querySelector('#a');",
+    'attributes from elsewhere': "el('p', { ...more, class: 'x' });\ndocument.querySelector('#a');",
+    'attributes that the server sends': "fields.map((one) => el('input', one));\ndocument.querySelector('#a');",
+    'a script chosen while it runs': LOAD + "('./parts/' + name + '.js');\ndocument.querySelector('#a');",
+    'quoted names': "el('p', { 'id': 'a' });\nbox['id'] = 'b';\ndocument.querySelector('#a');\ndocument.querySelector('#b');",
+    'a page in a frame': "frame.contentDocument.querySelector('#theirs');",
+    'the note of the foundation': "showFieldErrors(form, error.fields);\ndocument.querySelector('#error-email')?.scrollIntoView();",
+  };
+  for (const [name, script] of Object.entries(scripts)) {
+    assert.deepEqual(judge(t, { files: { 'index.html': HEAD, 'main.js': EL + script, 'lib/api.js': '' } }), [], name);
+  }
+});
+
+test('honest pages that a route makes, or changes before it sends them, pass', (t) => {
+  const files = {
+    'index.html': HEAD + '<ul id="events"></ul>', 'lib/api.js': '',
+    'main.js': EL + "document.querySelector('#events');\ndocument.querySelector('#share')?.addEventListener('click', copy);",
+  };
+  assert.equal(judge(t, { files }).length, 1, 'nothing else has the element');
+  for (const src of [
+    "router.get('/events/:id', () => reply(200, '<script type=\"module\" src=\"/main.js\"></script>' + body));",
+    "const page = (file) => '<script type=\"module\" src=\"' + file + '\"></script>';",
+    "text.replace('<!-- here -->', '<button id=\"share\">Copy</button>');",
+    'text.replace("<!-- here -->", `<button id="${id}">Copy</button>`);',
+  ]) assert.deepEqual(judge(t, { files, src }), [], src);
+  assert.equal(judge(t, { files, src: "reply(200, '<script src=\"/other.js\"></script><p id=\"x\">')" }).length, 1);
+});
+
+test('honest addresses that are only known while the script runs pass', (t) => {
+  const files = { 'lib/api.js': '', 'texts/de.json': '{}', 'help/index.html': '<title>x</title>', 'a b.json': '1' };
+  /** @type {[string, string][]} */
+  const routes = [['GET', '/api/shop/:shop/notes'], ['GET', '/api/entries'], ['GET', '/export-:year.csv'],
+    ['DELETE', '/api/admin/notes/:id'], ['POST', '/api/entries']];
+  for (const script of [
+    "await fetch(`/texts/${language}.json`);", "await fetch('/texts/' + name);", "await fetch('/a%20b.json');",
+    "await fetch('/help/');", "await fetch('/help');", "const read = (path) => api('GET', '/api/' + path);",
+    "await api('GET', `/api/entries${more ? `?page=${page}` : ''}`);", "await api('HEAD', '/api/entries');",
+    "await api('GET', '/api/shop/' + rest);", "await api('GET', `/export-${year}.csv`);",
+    "await api('GET', '/api/shop/ID/notes'.replace('ID', id));", "await api('GET', '/api/x/{id}'.replace('x', y));",
+    "await api('DELETE', `/api/admin/notes/${id}`);", "await fetch(`https://${host}/x`);",
+    "await fetch(location.origin + '/api/other');",
+  ]) assert.deepEqual(judge(t, { files: { ...files, 'main.js': EL + script }, routes }), [], script);
+  const own = "import { api } from './http.js';\nawait api('GET', '/notes');";
+  assert.deepEqual(judge(t, { files: { ...files, 'http.js': "export const api = (m, p) => fetch('/api' + p);",
+    'main.js': own }, routes }), [], 'an api() of the project itself may add to the address');
+});
+
+test('the mistakes that real builds made between their files are still named', (t) => {
+  // From five sites that a weak model wrote. None of their other ids and texts may hide the mistakes.
+  const found = judge(t, {
+    files: {
+      'admin.html': '<!doctype html><title>x</title><script type="module" src="/admin.js"></script>'
+        + '<section id="login-section"></section><p id="login-message"></p>',
+      'admin.js': EL + "const app = document.querySelector('#app');\n"
+        + "app.replaceChildren(el('form', { id: 'login-form' }), el('p', { id: 'message', role: 'status' }, text));\n"
+        + "app.querySelector('#login-form');\nfor (const { id, name } of rows) add(id, name);\n"
+        + "rows.map(({ id }) => id);\nbutton.dataset.id = row.id;\n"
+        + "el('button', { onclick: async () => { await api('POST', '/api/admin/remove', { id: row.id }); } }, 'Remove');\n"
+        + "await api('POST', `/api/admin/signups/${row.id}/delete`, {});",
+      'index.html': HEAD + '<ul id="sessions-list"></ul><select id="workshopDateId"></select>',
+      'main.js': EL + "const list = document.querySelector('#workshop-list');\n"
+        + "const select = document.querySelector('#workshop_date_id');\n"
+        + "list.append(...(await api('GET', '/api/workshops')).map((w) => el('option', { value: w.id }, w.title)));\n"
+        + "await api('POST', '/signup', values);\nlist.innerHTML = '';",
+      'lib/api.js': '',
+    },
+    routes: [['GET', '/api/workshop-dates'], ['POST', '/api/signups'], ['POST', '/api/admin/remove'],
+      ['GET', '/api/admin/signups']],
+  });
+  for (const text of ['public/admin.js:2: no element has the id "app"', 'public/main.js:2: no element has the id "workshop-list"',
+    'public/main.js:3: no element has the id "workshop_date_id"', 'public/main.js:4: GET /api/workshops is no route',
+    'public/main.js:5: POST /signup is no route', 'public/main.js:6: innerHTML is blocked',
+    'public/admin.js:9: POST /api/admin/signups/…/delete is no route']) {
+    assert.ok(found.some((line) => line.startsWith(text)), text + '\n' + found.join('\n'));
+  }
+  assert.equal(found.length, 7, found.join('\n'));
+});
+
+test('a script and a style sheet that ask another website are found, addresses that load nothing are not', (t) => {
+  const styles = "/* url(https://a.example/x) */\n@import url('https://fonts.example/css?a=1;2');\n@import \"//b.example/x.css\";\n"
+    + 'body { background: url( https://pics.example/a.png ) }';
+  const found = judge(t, { files: { 'style.css': styles,
+    'main.js': "\nawait fetch('https://api.example/rates?d=' + day);\nawait fetch('//c.example');" } });
+  assert.deepEqual(found.map((line) => line.replace(/ is blocked, because it names another website\..*/, '')), [
+    "public/style.css:2: url() of 'https://fonts.example/css?a=1;2'", "public/style.css:3: @import of '//b.example/x.css'",
+    "public/style.css:4: url() of 'https://pics.example/a.png'",
+    "public/main.js:2: the request to 'https://api.example/rates?d=…'", "public/main.js:3: the request to '//c.example'",
+  ]);
+  assert.match(found[3], /write a route in src\//);
+  assert.deepEqual(judge(t, { files: {
+    'style.css': '@namespace svg url(http://www.w3.org/2000/svg);\n@import "/more.css";\n'
+      + "a::after { content: \"url(https://x.example)\"; background: url(\"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'/>\") }\n"
+      + 'b { mask: url(#shape); background: url(/a.png) }',
+    'main.js': "say('fetch(\"https://x.example\")'); client.fetch('https://x.example/'); open('https://x.example/');",
+  } }), []);
+});

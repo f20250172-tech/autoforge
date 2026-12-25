@@ -19,8 +19,8 @@ SERVER - import only from '../lib/service.js' (in src/) and node: built-ins; the
   field.integer({ min, max }), field.oneOf(['a', 'b']), field.yesNo({ mustBeYes }), field.date({ min, max }) as
   'YYYY-MM-DD'. All but yesNo take optional: true; an empty optional field is null.
 - const limit = limiter('name', { max: 5, windowMs: 600_000 }); limit(ip) in a handler answers 429 when it is full.
-- db.run(sql, ...values) returns { changes, lastInsertRowid }; db.get() one row or undefined; db.all() all rows;
-  db.tx(() => { }) keeps all changes or none, never async. isUniqueViolation(err) recognises a UNIQUE clash.
+- db.run(sql, ...values) returns { changes, lastInsertRowid }; db.get() one row or undefined; db.all() all rows. Each
+  takes ONE statement. db.tx(() => { }) keeps all changes or none, never async. isUniqueViolation(err): UNIQUE clash.
 - csvFile('name.csv', rows) is a download; escapeHtml(text) for HTML made on the server; now() for the time.
 PAGES - code and styles never go inside the HTML (<script> with code, <style>, style="", onclick=""): the site blocks
 them and the page stays empty. One script file and one style file per page. No frameworks, nothing of other websites.
@@ -42,8 +42,8 @@ RULES THAT STAY YOUR JOB
 - Contact details typed by a visitor are claims, not proof: store them with this request, never add them to another
   record, and never tell whether an address is known. Data about people is read through router.admin only.
 - A code or link opens only the one record it was made for; make it with randomBytes(16) from node:crypto.
-- Never edit a migration that exists; append a new SQL text. Every table is STRICT and has created_at INTEGER NOT NULL
-  (milliseconds). No table name begins with lib_. SQL values only through ?. Every list has a LIMIT, and pages.
+- Tables are made only in migrations. Never edit one that exists; append a new SQL text. Every table is STRICT and
+  has created_at INTEGER NOT NULL (ms). No name begins with lib_. SQL values only through ?. Lists: LIMIT and pages.
 - A GET never changes anything. Never use innerHTML. Never log passwords, keys or personal data; keys come from env.
 - Money is a whole number of cents. Named exports only; nothing runs at import; no process.exit(). Files < 200 lines.
 COMPLETE EXAMPLE
@@ -69,22 +69,22 @@ export function createApp({ dataDir, env }) {
 FILE public/index.html
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>Guestbook</title>
 <link rel="stylesheet" href="/style.css"><script type="module" src="/main.js"></script></head><body><h1>Guestbook</h1>
-<form><label for="text">Your entry</label><textarea id="text" name="text"></textarea><button>Send</button></form>
-<p id="message" role="status"></p><ul id="list"></ul></body></html>
+<form id="form"><label for="text">Your entry</label><textarea id="text" name="text"></textarea>
+<button>Send</button></form><p id="message" role="status"></p><ul id="list"></ul></body></html>
 FILE public/style.css
 body { max-width: 40rem; margin: 2rem auto; padding: 0 1rem; font: 1rem/1.5 system-ui, sans-serif; }
 FILE public/main.js
 import { api, el, showFieldErrors } from './lib/api.js';
-const [form, list, message] = ['form', '#list', '#message'].map((name) => document.querySelector(name));
+const form = document.querySelector('#form');
+const list = document.querySelector('#list');
+const message = document.querySelector('#message');
 const tell = (text, fields = {}) => { message.textContent = text; showFieldErrors(form, fields); };
 const show = async () => list.replaceChildren(...(await api('GET', '/api/entries')).map((e) => el('li', e.text)));
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
   try {
     await api('POST', '/api/entries', Object.fromEntries(new FormData(form)));
-    form.reset();
-    tell('Thank you.');
-    await show();
+    form.reset(); tell('Thank you.'); await show();
   } catch (error) { tell(error.message, error.fields); }
 });
 show().catch((error) => tell(error.message));

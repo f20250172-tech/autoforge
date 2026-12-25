@@ -2,7 +2,7 @@
 id: an-opt-out-outlives-other-events
 title: An opt-out ends only by the person's own word, never as a side effect
 applies: [messaging, whatsapp, email, customer-data, privacy]
-kinds: [web, workflow]
+kinds: [web, workflow, cli, capability]
 severity: high
 source: site specification sections 6 and 15; verification 2026-12-25, site-messaging 11
 ---

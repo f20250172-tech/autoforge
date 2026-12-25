@@ -1,7 +1,7 @@
 // @ts-check
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addFindings, canBlock, endOfFinding, isBlocking, isSameFinding, parseObjections } from '../../../src/builder/findings.js';
+import { addFindings, canBlock, endOfFinding, isBlocking, isSameFinding, parseObjections, quotedLines } from '../../../src/builder/findings.js';
 import { lostTests, testNames } from '../../../src/builder/adjudicate.js';
 
 /** @param {Record<string, unknown>} [more] @returns {any} */
@@ -68,4 +68,44 @@ test('a new version of a test file must hold every test that nobody called wrong
   const after = "test('one', () => {});";
   assert.deepEqual(lostTests(before, after, { reason: 'The test "two words" counts wrongly.', tests: ['three'] }), ['`case ${', 'inner']);
   assert.deepEqual(lostTests(before, before.replace("'one'", '"one"'), { reason: '' }), []);
+});
+
+const VALIDATION = { title: 'Missing input validation' };
+const inAdd = finding({ ...VALIDATION, detail: 'add takes a number.', quote: "if (typeof name !== 'string') throw new TypeError('name');" });
+const inRename = finding({ ...VALIDATION, detail: 'rename leaves holes in the list.', quote: 'next[i] = name;' });
+
+test('a general title does not make one finding of two that quote different code', () => {
+  assert.equal(isSameFinding(inAdd, inRename), false);
+  assert.equal(isSameFinding(inRename, finding({ ...inRename, quote: 'const next = [...list];\n  next[i]  = name;\n  return next;' })), true, 'more of the same place');
+  assert.equal(isSameFinding(inAdd, { ...inRename, confirmed: false }), true, 'a quote that is not in the file tells nothing');
+  /** @type {any[]} */
+  const known = [];
+  addFindings(known, [inAdd], { 'src/a.js': 'one' });
+  Object.assign(known[0], { end: 'dismissed', judgedCode: 'one' });
+  addFindings(known, [inAdd, inRename], { 'src/a.js': 'one' });
+  assert.deepEqual(known.map((i) => [i.quote === inRename.quote, isBlocking(i)]), [[false, false], [true, true]]);
+});
+
+test('a settled finding is open again only with code that is in the file now; otherwise its repetition is a remark', () => {
+  for (const end of ['resolved', 'dismissed']) {
+    /** @type {any[]} */
+    const known = [finding({ end, resolved: end === 'resolved', judgedCode: 'one' })];
+    // Its code is gone since the fix, and the reviewer repeats the old answer word for word.
+    addFindings(known, [finding({ confirmed: false })], { 'src/a.js': 'two' }, [false]);
+    assert.deepEqual(known.map((i) => [i.end, isBlocking(i)]), [[end, false], ['open', false]]);
+    assert.match(endOfFinding(known[1]), /^remark only/);
+    addFindings(known, [finding({ quote: "return t.split('\\n').length;" })], { 'src/a.js': 'two' }, [false, false]);
+    assert.deepEqual([known[0].end, known[0].quote, isBlocking(known[0])], ['open', "return t.split('\\n').length;", true], 'the defect is back in other code');
+  }
+  /** @type {any[]} */
+  const open = [finding({ end: 'open' })];
+  addFindings(open, [finding({ confirmed: false, severity: 'low' })], {}, [true]);
+  assert.deepEqual([open.length, isBlocking(open[0])], [1, true], 'one that nobody settled stays serious');
+});
+
+test('the lines of quoted code are found whatever its layout, also with parts left out', () => {
+  const code = 'a();\nif (x) {\n  save(x);\n}\nb();\nsave(x);\n';
+  assert.deepEqual(quotedLines(finding({ quote: 'if (x) { save(x); }' }), code), [2, 3, 4]);
+  assert.deepEqual(quotedLines(finding({ quote: 'if (x) {...save(x);' }), code), [2, 3, 6]);
+  assert.deepEqual(quotedLines(finding({ quote: 'nothing(like, this);' }), code), []);
 });

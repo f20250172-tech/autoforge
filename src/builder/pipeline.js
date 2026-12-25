@@ -17,11 +17,13 @@ import { ConfigError, ForgeError, LlmInvalidOutputError, ValidationError, rethro
 import { copyDir, resolveInside } from '../core/fsx.js';
 import { runCommand } from '../core/proc.js';
 import { validate } from '../core/schema-validate.js';
+import { getSetting } from '../core/settings.js';
 import { deepMerge, getPath, isPlainObject, safeJsonParse } from '../core/util.js';
 import { trimLog } from '../llm/text.js';
 import { checkpoint } from './checkpoints.js';
 import { readCount, resolveCommand } from './commands.js';
 import { endOfFinding, isBlocking } from './findings.js';
+import { askAboutSpecialCases, unjudgedText } from './fitted-opinion.js';
 import { maskedSecrets, readRequestSecrets, redactSecrets, runTestCommand } from './gates.js';
 import { digestsOf } from './foundation.js';
 import { writeProjectFile } from './generate.js';
@@ -32,7 +34,7 @@ import {
 import { isProjectFile, listProjectFiles } from './projects.js';
 import { INTAKE_SCHEMA, blueprintConfigMessages, intakeMessages } from './prompts.js';
 import { clearForNewPlan, currentPlan } from './replan.js';
-import { llmUsageForRun, renderReadme, renderReport } from './report.js';
+import { llmUsageForRun, notReviewedLabel, renderReadme, renderReport } from './report.js';
 import { repairProject } from './repair.js';
 import { reviewProject } from './review.js';
 import { withRunCache } from './run-cache.js';
@@ -52,8 +54,6 @@ import { checkSecrets, verifyProject } from './verify.js';
  * @typedef {import('../types.js').Spec} Spec
  * @typedef {import('../types.js').Engine} Engine
  */
-
-const DEFAULTS = { gates: { spec: false, plan: false, release: false }, maxRepairRounds: 6, maxReviewRounds: 1, maxFiles: 40, research: 'auto' };
 
 /** @param {Engine} engine */
 export function registerBuildKind(engine) {
@@ -80,13 +80,13 @@ export async function buildHandler(runCtx, input) {
     throw new ValidationError('A build needs a "request" that describes what to build.');
   }
   if (input.request.length > 20_000) throw new ValidationError('The request is too long (limit: 20 000 characters).');
-  const stored = ctx.services.settings.get('builder.defaults', DEFAULTS);
+  const stored = getSetting(ctx.services.settings, 'builder.defaults');
   const options = {
-    gates: { ...DEFAULTS.gates, ...(stored.gates ?? {}), ...(input.gates ?? {}) },
-    maxRepairRounds: input.limits?.maxRepairRounds ?? stored.maxRepairRounds ?? DEFAULTS.maxRepairRounds,
-    maxReviewRounds: input.limits?.maxReviewRounds ?? stored.maxReviewRounds ?? DEFAULTS.maxReviewRounds,
-    maxFiles: input.limits?.maxFiles ?? stored.maxFiles ?? DEFAULTS.maxFiles,
-    research: input.research ?? stored.research ?? 'auto',
+    gates: { ...stored.gates, ...(input.gates ?? {}) },
+    maxRepairRounds: input.limits?.maxRepairRounds ?? stored.maxRepairRounds,
+    maxReviewRounds: input.limits?.maxReviewRounds ?? stored.maxReviewRounds,
+    maxFiles: input.limits?.maxFiles ?? stored.maxFiles,
+    research: input.research ?? stored.research,
   };
 
   if (input.kind === 'workflow') return buildWorkflow(ctx, input, options);
@@ -218,7 +218,10 @@ async function buildFromScratch(ctx, input, name, options, kind) {
   }
 
   ctx.progress({ phase: 'specify', percent: 6, detail: 'writing the specification' });
-  const early = readLessons(ctx, await chooseLessons(ctx, 'lessons:request', { text: input.request }));
+  const early = readLessons(ctx, await chooseLessons(ctx, 'lessons:request', {
+    // The kind is passed on only when it is certain: what an application becomes is decided by the specification.
+    text: input.request, ...(isCapability ? { kind: 'capability' } : {}),
+  }));
   const specOptions = {
     stacks,
     lessons: specLessons(early),
@@ -302,6 +305,8 @@ async function buildFromScratch(ctx, input, name, options, kind) {
   const review = options.maxReviewRounds > 0 ? await reviewProject(ctx, env, repaired.verify, { maxRounds: options.maxReviewRounds }) : { verify: repaired.verify, issues: [], fixed: [], abstained: true, reason: 'the review is switched off for this build (0 review rounds)', unseen: [], problems: [], incidents: [], verdicts: 0 };
 
   ctx.progress({ phase: 'package', percent: 95, detail: 'running every check once more' });
+  // Special cases that nobody could judge before, and those that a fix of the review has brought in.
+  await askAboutSpecialCases(ctx, env);
   const final = await ctx.step('verify:final', () => verifyProject(env));
 
   // A change that could not be undone leaves the project in a state that nobody intended, whatever the checks say.
@@ -315,9 +320,20 @@ async function buildFromScratch(ctx, input, name, options, kind) {
   let reason = openFindings.length === 0 ? '' : `the independent review found ${openFindings.length === 1 ? 'a serious defect that was' : `${openFindings.length} serious defects that were`} not resolved: `
     + openFindings.slice(0, 3).map((i) => `${i.title} (\`${i.file}\`)`).join('; ');
   /** Checks alone are not what "verified" promises to somebody who relies on it, so it is said wherever the status is. */
-  const notReviewed = review.abstained ? review.reason || 'the reviewing model gave no usable answer' : '';
+  const written = plan.files.filter((f) => f.kind !== 'test' && f.kind !== 'doc').map((f) => f.path);
+  const unseen = review.abstained ? [] : review.unseen.filter((file) => written.includes(file));
+  const unjudged = unjudgedText(env);
+  const notReviewed = [
+    review.abstained ? review.reason || 'the reviewing model gave no usable answer' : '',
+    unseen.length > 0 ? `the reviewing model has not seen ${unseen.slice(0, 5).map((file) => `\`${file}\``).join(', ')}${
+      unseen.length > 5 ? ` and ${unseen.length - 5} more` : ''} (${review.reason || 'it gave no usable answer'})` : '',
+    unjudged,
+  ].filter(Boolean).join('; ');
+  /** Set when there was a review, but not of everything. */
+  const reviewGap = notReviewed && !review.abstained ? { files: unseen.length, of: written.length } : undefined;
+  const label = notReviewedLabel(reviewGap);
   /** Who switches the review off has decided that; a review that could not take place is something else. */
-  const lacksReview = review.abstained && options.maxReviewRounds > 0;
+  const lacksReview = notReviewed !== '' && (options.maxReviewRounds > 0 || unjudged !== '');
   /** @type {string[]} */
   const notes2 = undoProblems.map((problem) => `A rejected change is still in the project. ${problem}`);
   notes2.push(...repaired.notes, ...(final.notes ?? []));
@@ -326,7 +342,7 @@ async function buildFromScratch(ctx, input, name, options, kind) {
   ];
   /** The README names the outcome, so it is written only when the outcome is known. */
   const writeReadme = () => writeProjectFile(
-    project.dir, 'README.md', redactSecrets(renderReadme({ spec, plan, stack, verified: status === 'verified', reason, notReviewed }), { known }),
+    project.dir, 'README.md', redactSecrets(renderReadme({ spec, plan, stack, verified: status === 'verified', reason, notReviewed, reviewGap }), { known }),
   );
   /** @type {BuildOutput['capability']} */
   let capability;
@@ -335,7 +351,7 @@ async function buildFromScratch(ctx, input, name, options, kind) {
       + 'accept it, add it yourself: open the project in the dashboard and choose "Add to AutoForge as a capability".');
   }
   if (isCapability && status === 'verified' && lacksReview && input.install !== false) {
-    notes2.push(`The capability was NOT installed by itself, because its code was not reviewed: ${notReviewed}. Read it. If you accept it, open the `
+    notes2.push(`The capability was NOT installed by itself, because ${reviewGap ? 'not all of its code was reviewed' : 'its code was not reviewed'}: ${notReviewed}. Read it. If you accept it, open the `
       + 'project in the dashboard and choose "Add to AutoForge as a capability", or build it again when a reviewing model is available.');
   }
   if (isCapability && status === 'verified' && !lacksReview && input.install !== false) {
@@ -363,7 +379,7 @@ async function buildFromScratch(ctx, input, name, options, kind) {
     }
   }
   if (status === 'verified' && options.gates.release) {
-    const gate = await approvalGate(ctx, 'gate:release', `Release "${spec.title}"?`, `Every check passed${notReviewed ? `, but the code was not reviewed (${notReviewed})` : ''}. The project is in \`${project.dir}\`.`);
+    const gate = await approvalGate(ctx, 'gate:release', `Release "${spec.title}"?`, `Every check passed${notReviewed ? `, but ${reviewGap ? 'not all of the code was reviewed' : 'the code was not reviewed'} (${notReviewed})` : ''}. The project is in \`${project.dir}\`.`);
     if (!gate.approved) {
       status = 'unverified';
       reason = 'a person did not approve the release';
@@ -390,7 +406,7 @@ async function buildFromScratch(ctx, input, name, options, kind) {
     writeReadme();
     const usage = llmUsageForRun(services.db, ctx.runId);
     const knownIssues = [
-      ...(status === 'verified' && lacksReview ? [`Checks passed, not reviewed: ${notReviewed}`] : []),
+      ...(status === 'verified' && lacksReview ? [`${label}: ${notReviewed}`] : []),
       ...undoProblems,
       ...final.failures.slice(0, 8).map((f) => `[${f.check}] ${f.title}`),
       ...review.issues.filter((i) => i.severity !== 'low' && i.confirmed && !i.resolved && i.end !== 'dismissed')
@@ -419,6 +435,7 @@ async function buildFromScratch(ctx, input, name, options, kind) {
         status,
         reason,
         notReviewed,
+        reviewGap,
         secrets: known,
         verify: final,
         files: generation.files,
@@ -446,7 +463,7 @@ async function buildFromScratch(ctx, input, name, options, kind) {
         files: plan.files.length,
         verify: { ok: final.ok, testsPassed: final.testsPassed, testsFailed: final.testsFailed, checks: final.checks.map((c) => ({ name: c.name, ok: c.ok, skipped: c.skipped })) },
         run: stack.run ? { ...stack.run } : null,
-        ...(notReviewed ? { notReviewed } : {}),
+        ...(notReviewed ? { notReviewed, ...(reviewGap ? { reviewGap } : {}) } : {}),
         todo,
         knownIssues,
         models: usage.models,
@@ -454,7 +471,7 @@ async function buildFromScratch(ctx, input, name, options, kind) {
         reportFile,
       },
     });
-    ctx.progress({ phase: 'done', percent: 100, detail: status === 'verified' && notReviewed ? 'checks passed, not reviewed' : status });
+    ctx.progress({ phase: 'done', percent: 100, detail: status === 'verified' && notReviewed ? `${label[0].toLowerCase()}${label.slice(1)}` : status });
     /** @type {BuildOutput} */
     const output = { projectId: project.id, projectDir: project.dir, status, mode: 'scratch', verify: final, reportFile: path.join(project.dir, reportFile) };
     if (notReviewed) output.notReviewed = notReviewed;

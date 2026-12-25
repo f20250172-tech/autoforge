@@ -150,10 +150,12 @@ Files and responsibilities:
 - `router.js` — `createLlmRouter(deps) → LlmRouter`. For each request: resolve the role's routes → skip routes
   that are disabled, cooling down or out of budget → acquire the provider's concurrency slot and pacing slot →
   attempt → record in the ledger → on success reset the route state; on failure classify:
-  - `auth` → mark the route disabled (`disabled_reason`) until providers are edited; try the next route;
+  - `auth` (401, 403) → the route rests for 10 minutes; when a different request is refused later as well, it is marked
+    refused (`disabled_reason`) and asked once an hour (section 18); try the next route;
   - `rate_limited` / `quota` / `server_error` / `timeout` / `network` / `empty` → cool the route down
-    (`Retry-After` when given, else exponential back-off that starts at 5 s, for `rate_limited` at 20 s and for
-    `timeout` at 2 min, up to 15 min; `empty` 2 s, `quota` 1 h) and try the next route;
+    (exponential back-off that starts at the time the provider states, else at 5 s, for `rate_limited` at 20 s and for
+    `timeout` at 2 min, up to 15 min but never shorter than stated; `empty` 2 s; `quota` the stated time, else 1 h) and
+    try the next route;
   - `model_gone` (a remote provider does not offer the model) → the route rests for 10 minutes, and for 24 hours when a
     second request then gets the same answer; try the next route;
   - `context` / `bad_request` → do not cool down; try the next route. When no route is left and none is worth waiting
@@ -358,7 +360,7 @@ Run kind `build`, input `BuildInput`, output `BuildOutput`. `pipeline.js` orches
    model that doubts a test can ask for this decision at once (section 18).
 7. **Verify** (`verify.js`, `gates.js`, `test-run.js`) — the final checks are `syntax` (every file), `files` (every
    planned file exists, is not empty and has no placeholder), `tests` (the whole suite; a run with no tests, with
-   skipped tests or cut off by a time limit is not a pass), `no answers fitted to tests`, `smoke` (servers are started
+   skipped tests or cut off by a time limit is not a pass: 20 seconds for a single test, 4 minutes for all of them), `no answers fitted to tests`, `smoke` (servers are started
    on a free port, with a data folder of their own that is removed afterwards, and probed; command-line tools are run
    with their help flag), `secrets`, and once all of these pass `tests-notice` (do the tests fail when a source file is
    switched off?). Only what is certain fails a check; what rests on a guess is a note in the report (section 18). Files
@@ -367,15 +369,16 @@ Run kind `build`, input `BuildInput`, output `BuildOutput`. `pipeline.js` orches
 8. **Repair with regression control** — while checks fail and budget remains: failures are mapped to files, the
    `code` role writes up to two of them again, and everything is verified again. When a test of the foundation names
    defects line by line (`public/page.html:12: …`), exactly those files are written again, up to six in a round, each with
-   the complete list of its lines. A safe point is taken before each
-   round and restored when the result is worse. Files that no test notices get tests of their own (`cover.js`).
+   the complete list of its lines. A file whose lines are the same afterwards is left out from then on, so that the other
+   failures get their turn. A safe point is taken before each round and restored when the result is worse. Files that no test notices get tests of their own (`cover.js`).
 9. **Review** (`review.js`, `review-request.js`, `findings.js`) — the `review` role reads the code against the specification and a fixed
    checklist. Its findings go through the repair path, and a fix is kept only when the checks do not get worse and the
    reviewer confirms that it removes a defect. A serious finding about code that really exists blocks `verified` until it
    is resolved or dismissed by an independent verdict (section 18). A reviewer that gives no usable answer counts as "no
-   opinion", never as approval: when nobody has reviewed the project, report, README and status line say "checks passed,
-   not reviewed" with the reason, and a capability is not installed by itself, unless the person has switched the review
-   off (0 review rounds).
+   opinion", never as approval. A project counts as reviewed only when every source file that the models wrote was shown to
+   the reviewer. Otherwise report, README, command line and dashboard say "checks passed, not reviewed", or "checks passed,
+   2 of 5 source files not reviewed", with the reason, and a capability is not installed by itself, unless the person has
+   switched the review off (0 review rounds). Test files that were not seen are only named.
 10. **Package** (`report.js`) — README with run instructions and the build report `FORGE_REPORT.md`: what was
     built, each check with its real result, which models wrote it and how many calls failed over, known issues,
     and what the person must still do. Optional gate `gates.release`. Status becomes `verified` only if every
@@ -399,7 +402,7 @@ text, scaffold, conventions, run spec), `prompts.js` (messages and schemas of ev
 source audit, advice about files, smoke run), `test-run.js` with `test-guard.js` and `test-reporter.js` (test runner
 and its guards), `tests-notice.js` and `cover.js` (whether tests notice broken code, and tests for files where they do
 not), `commands.js` (blueprint commands taken apart), `fitted.js` with `js-structure.js`, `test-cases.js` and
-`fitted-opinion.js` (code fitted to tests), `repair.js` (repair loop), `replan.js` (a new plan for a failed one),
+`fitted-opinion.js` (code fitted to tests), `excerpt.js` (the part of a file that a question is about), `repair.js` (repair loop), `replan.js` (a new plan for a failed one),
 `review.js`, `review-request.js` and `findings.js` (review and the life of a finding), `adjudicate.js` (decision about a doubted test), `secrets.js` (secret scan),
 `checkpoints.js`, `projects.js` (`ProjectStore`), `processes.js` (`ProcessManager`: starts and stops built projects on
 a free port and waits for health; they are given the address `http://localhost:<port>`, see section 15), `report.js`,
@@ -581,12 +584,19 @@ Again, where an earlier sentence says otherwise, this part applies.
   only when that quote is found in the file the reviewer was shown (`quotesRealCode`); others are listed as remarks and
   block nothing. A confirmed finding of high severity keeps a from-scratch project from being verified, and a capability
   from being installed, until it is settled. It keeps its identity over review rounds (same file and the same title,
-  largely the same words, or the same quoted code with a similar description; when in doubt they are two) and ends in one
+  largely the same words, or the same quoted code with a similar description; two that quote different code which is
+  really there are two in spite of the same title; when in doubt they are two) and ends in one
   of four ways. *Resolved*: the reviewing model has seen it with the old and the new code and says that the defect is
   gone. *Dismissed*: the model that should fix it answers `FINDING_IS_WRONG`, or returns the same code, and an
-  independent verdict names no input that shows the defect. *Upheld*: the verdict names one. *Open*: nobody has settled
-  it. The last two block. A fix that resolves nothing is undone. There are at most 2 verdicts for a finding and 6 for a
-  build. The report lists each finding with its end and the reason. The price: up to one verdict and one question more per
+  independent verdict sees no defect either. *Upheld*: the verdict calls it a defect. It has to name an input that shows
+  it; without one it is asked again, and a second "defect" counts too. *Open*: nobody has settled
+  it, also when the limit stops that second question. The last two block. A fix that resolves nothing is undone. There are
+  at most 2 verdicts for a finding and 6 for a
+  build. A settled finding is open again only when the reviewer reports it with code that is in the file now; otherwise the
+  repetition is a remark. Both questions show the whole file when the request stays within the limit of a review, or else
+  the quoted and the changed lines with their surroundings (`builder/excerpt.js`), and a shorter form when a model refuses
+  that as too long. When the place cannot be shown, nobody is asked and the finding stays open with that reason.
+  The report lists each finding with its end and the reason. The price: up to one verdict and one question more per
   file and round, and a verdict that comes from the same model as the finding when only one model is configured.
 - *No reviewer.* When no model can be reached for the review, the build waits once until one may answer and asks again;
   then it goes on without a review, and the report says so.
@@ -603,9 +613,11 @@ Again, where an earlier sentence says otherwise, this part applies.
   into the code for some inputs, while the same function computes it for all others from the same input. It can block only
   when one test passes in the text that is recognised and expects the answer that is given, the text is more than one word
   and the specification does not name it. Dictionaries, routes and commands have no such computation and are never
-  reported. Even then an independent model is asked first (`fitted-opinion.js`, at most 3 requests in a build), because an
-  irregular plural is a special case too. Everything weaker (single words, a recognised beginning, length, pattern or
-  digest) is a question to the reviewer and a note. A cleared suspicion costs 2 requests, a confirmed one at most 20.
+  reported. Even then an independent model is asked first (`fitted-opinion.js`, at most 3 opinions in a build), because an
+  irregular plural is a special case too. Only what it calls a defect blocks and is repaired. A model that is away is waited
+  for once, and a case without an answer is asked about again before the last check. When nobody can judge it, it is a note,
+  and the project is "checks passed, not reviewed" with that reason. Everything weaker (single words, a recognised beginning, length, pattern or
+  digest) is a question to the reviewer and a note. A cleared suspicion costs 2 requests, a confirmed one at most 21.
 - *Certain checks only.* The final checks hold what is certain; rules of thumb about files and tests are advice at
   generation time.
 - *Tests that check nothing* are found by one measurement, the check `tests-notice` (`builder/tests-notice.js`): in a copy
@@ -613,9 +625,12 @@ Again, where an earlier sentence says otherwise, this part applies.
   least one test has to fail. A file that nobody notices gets a test file of its own (`test/<file>.functions.test.js`,
   `cover.js`), which is kept only when it passes with the real code and fails without it: at most 2 rounds for a file and
   12 for a build, with 2 requests each. Entry files, files for the browser, foundation files and modules that export no
-  function are not measured. After 15 files or 4 minutes the rest is a note. Blueprint builds and static sites skip the
+  function are not measured. When no test fails, the exported values are taken away too: if the tests fail then, they use the
+  module, and that is a note. A time limit that is reached (10 seconds for a test) counts as noticed only when the tests
+  usually need less than half of it. After 15 files or 4 minutes the rest is a note. Blueprint builds and static sites skip the
   check. The guard still counts assertions, but a file without a visible one, or one that hides a failed assertion, is only
-  named in a note. `test-reporter.js` compares registered with reported tests, and `process.reallyExit()` is refused like
+  named in a note. `test-reporter.js` compares registered with reported tests and stops a file in which no test
+  has started or ended for the limit of a single test (`--test-timeout` would limit whole files), and `process.reallyExit()` is refused like
   `process.exit()`. The price: every build runs its tests once more for each source file, and modules that only the smoke
   run reaches need tests.
 - *Blueprints* need at least one counted, passing test run (section 10). `commands.js` takes a script of `package.json`
@@ -648,7 +663,8 @@ answers, but only after all attempts have failed.
   cool-down of a server error, because the next request goes to another model. A model that a local server (Ollama, this
   computer, the network around it) does not have is "not installed": one minute of rest and the advice
   `ollama pull <model>`. What the owner of the account can change (payment, plan, region, verification, enabled
-  providers) rests for an hour as `quota`, with the provider's sentence. Maintenance is a server error. A wrong model
+  providers, a free offer that has ended, a model that must be started first) rests for an hour as `quota`, with the
+  provider's sentence. Maintenance is a server error. A wrong model
   name answered with 400 is a `bad_request`: nothing rests, and a run without another model fails with the sentence.
 - *Work never stops because of a rest alone.* When every route of a role rests, the one that has rested longest is asked
   once at the start of a run and once per wake-up. A run that waits for retired models wakes up every 20 minutes. A
@@ -656,9 +672,25 @@ answers, but only after all attempts have failed.
   runs, because 5 minutes lie between two of them (per provider and process). In return a provider that is back is
   noticed at the next wake-up; when only one of several models is back, it can take one wake-up per model. Daily limits
   set by a person are never exceeded for this.
+- *"The key is wrong" is a conclusion.* The first 401 or 403 rests the route for 10 minutes. Only when a different
+  request is refused at least 10 minutes after the first is the route marked refused; from the second refusal on it is
+  asked once an hour, and one answer ends the state. A key that is really wrong therefore gets at most 2 requests per
+  model in the first 10 minutes from one waiting run, and then 1 per model and hour from any number of runs. Until the
+  refusal is confirmed, other runs may ask as well, at least 5 minutes apart per provider. In return a passing 401 costs
+  a waiting run 10 minutes, and a key that works again is noticed within about an hour, or at once by a test. A 403 that
+  is a web page, or speaks of flagged input, safety or moderation, is a `bad_request`: it refuses that one request and
+  rests nothing. The price: a firewall that refuses everything makes runs fail with its page instead of waiting.
+- *A used-up daily allowance is not a limit per minute.* A 429 is about the day when its details say so (Google's
+  `quotaId` contains `PerDay`, or the limit is 0) or its text speaks only of a day. The route then rests for the stated
+  time but at least an hour ("retry in 21 s" is not believed), and three hours when nothing is stated. It does not rest
+  until midnight, because the provider's day begins at a time of its own. One waiting run sends about 23 requests in 22
+  hours and goes on at most an hour after the allowance is back (three hours when nothing was stated). The waiting run
+  and the note of the route say that the daily allowance is used up and which model does the work meanwhile.
 - *Only a person removes a model from a chain of their own.* A test marks it and the router skips it while it rests. A
   chain that AutoForge chose itself is chosen again at every successful test: models that answer come first, models that
-  are not there are left out. The price: a model that is wrongly called retired during a test is missing in that chain
+  are not there are left out. A test (`forge providers test`, "Test") adds a provider only to kinds of work without any
+  model, and the command prints every change it makes to the routes; `providers add` and the setup add the provider to
+  every kind of work. The price: a model that is wrongly called retired during a test is missing in that chain
   until the next test. `status()` gives every resting route a `note` (`route-state.js`); `modelGone: true` marks a
   confirmed one. The provider's card in the dashboard, `forge providers routes`, `forge providers test` and
   `forge doctor` show it, and that a test asks again now.
@@ -762,9 +794,10 @@ is deterministic and explains itself: topics are recognised from clear words, a 
 `maxPerBuild` is a ceiling, not a target. A website that takes input always gets the two basic lessons about changing
 routes and about showing foreign text.
 
-In a build (`src/builder/lessons.js`) lessons are chosen twice, from the request and again from the specification with
-the kind of the chosen stack; lessons that the chosen starter implements are left out. The chosen ids are a durable step
-result, so a resumed build uses the same lessons. The texts go to the model that writes the specification (rules and
+In a build (`src/builder/lessons.js`) lessons are chosen twice, from the request (for a capability with that kind, because
+it is certain) and again from the specification with the kind of the chosen stack; lessons that the chosen starter implements are left out. The chosen ids are a durable step
+result, so a resumed build uses the same lessons, as far as they are still active: one that was switched off, deleted or
+replaced by a proposal in the meantime is left out. The texts go to the model that writes the specification (rules and
 checks), to each file call (the rules that concern the file), to each test file (the checks) and to the review (with the
 counter-case, so that a reviewer does not demand the over-strict version). Lesson text reaches a model unchanged; only the
 marks of the prompt's own sections are neutralised. The report lists the lessons that models were given, from a record

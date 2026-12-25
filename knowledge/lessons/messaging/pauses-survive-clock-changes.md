@@ -10,8 +10,8 @@ source: verification 2026-12-25, site-messaging 14
 A website stored the end of a pause in alerts and limited it to "now plus 24 hours" each time it was read. The clock ran three days ahead when a pause began and was then corrected. The limit moved along with the clock, so the 30-minute pause lasted three days and the owner heard nothing about new chats.
 
 ## Rule
-- Store the start of a pause or lock together with its length. Treat it as over when the start lies in the future.
-- Treat an end that is further away than the longest possible pause as over. Do not shorten it on every read without saving the result.
+- Store the start of a pause or lock together with its length. Treat it as over when the start lies more than a minute in the future.
+- Treat an end that is over a minute further away than the longest possible pause as over. Do not shorten it on every read without saving the result.
 - Apply the same check to every stored time that blocks something: pauses, retry times, limits, locks.
 - Within one running process, measure durations with a clock that cannot be set back.
 - Pass the clock into the code as a parameter, so that tests can move it in both directions.

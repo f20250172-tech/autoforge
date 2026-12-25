@@ -151,7 +151,7 @@ tests: in-memory or temp-dir database, port 0, injected clock and fetch, no time
 | `PORT`, `HOST` | `8080`, `127.0.0.1` | listen address (`0.0.0.0` in Docker) |
 | `PUBLIC_URL` | `http://localhost:<PORT>` | absolute base used in links sent by WhatsApp / e-mail |
 | `DATA_DIR` | `./data` | SQLite file, backups, WhatsApp session |
-| `TRUST_PROXY` | `0` | `0` = the connection's address counts. A number N = behind proxies: `X-Forwarded-Proto` is believed and the visitor is the Nth entry from the right of `X-Forwarded-For`, taken as it stands (`1` for one tunnel or reverse proxy; every further proxy in a row, internal ones included, one more; no entry is skipped, because a visitor in the same office has an internal address too and skipping it would lead to an invented one). A header name (`Fly-Client-IP`, `X-Real-IP`, `CF-Connecting-IP`) = the host passes the visitor's address there. The admin settings show the result (`GET /admin/api/connection`). |
+| `TRUST_PROXY` | `0` | `0` = the connection's address counts. A number N = behind proxies: `X-Forwarded-Proto` is believed and the visitor is the Nth entry from the right of `X-Forwarded-For`, taken as it stands (`1` for one tunnel or reverse proxy; every further proxy in a row, internal ones included, one more; no entry is skipped, because a visitor in the same office has an internal address too and skipping it would lead to an invented one). A header name (`Fly-Client-IP`, `X-Real-IP`, `CF-Connecting-IP`) = the host passes the visitor's address there; it is believed from everybody, so only when nobody can reach the server around that proxy. `X-Forwarded-For` and `Forwarded` are refused as names. The admin settings show the result (`GET /admin/api/connection`). |
 | `ADMIN_USERNAME`, `ADMIN_PASSWORD` | `admin`, *(empty)* | first start with no admin user: creates one; when the password is empty a random one is generated and printed once |
 | `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL` ★ | *(empty)*, *(empty)*, `auto` | any OpenAI-compatible endpoint (FreeLLMAPI: `http://localhost:3001/v1`); empty = rule-based replies only |
 | `WHATSAPP_DRIVER` ★ | `mock` | `mock` \| `cloud` \| `baileys` \| `callmebot` |
@@ -220,7 +220,7 @@ createNew? }) → customer | null` (matches by phone, then WhatsApp user id, the
 section 15; `createNew: false` returns null and stores nothing when a new customer would have been needed),
 `matches(contact) → [{ customer, further }]` (who has these addresses, without storing anything), `get(id)`,
 `getByPhone(phone)`, `find({ q?, limit?, offset? }) → { items, total }` (also finds typed names and addresses of
-enquiries and orders, and former or second addresses), `update(id, patch, { follow? })` (`waOptIn: true` is "start",
+enquiries and orders, and former or second addresses), `update(id, patch, { follow?, sender? })` (`waOptIn: true` is "start",
 `waStop: true` is "stop"), `followers(id, patch)` and `mergeFollowers(id, into)` (open requests that a correction could
 take along), `linked(id, { limit? }) → customers[]` (possibly the same person, each with `link`), `linkCount(id)`,
 `merge(id, into, { follow? }) → customer`, `addressesOf(customer) → { addresses, mixed }`, `stopsOf(id)`,
@@ -281,9 +281,10 @@ waits for them is removed whatever record it names), `isConfirmationWaiting(orde
 ### Bus events
 
 `visitor.new { visitor }`, `chat.started { conversation, message }` (first inbound message of a conversation),
-`chat.message { conversation, message }`, `chat.handoff { conversation, reason, text }`, `chat.waiting { conversation,
+`chat.message { conversation, message }`, `chat.handoff { conversation, reason, text, number? }`, `chat.waiting { conversation,
 message, isNew }` (a message got no answer and none is coming), `interest.created { interest,
-customer }`, `order.created { order, customer }`, `order.status { order, customer, previous, note, notifyCustomer }`,
+customer }`, `interest.contact { interest, customer, changed: { phone, email }, from }` (details typed in the chat took the place of
+those of an earlier request), `order.created { order, customer }`, `order.status { order, customer, previous, note, notifyCustomer }`,
 `wa.inbound { message }`, `wa.status { id, status }`, `settings.changed { section }`. Every event is also appended to
 `event_log`.
 
@@ -335,7 +336,8 @@ keeps the raw bytes for signature checks).
 List endpoints accept `limit` (≤ 100), `offset`, and their filters, and return `{ items, total }`.
 
 - `POST orders` takes `customerId` with `sendTo: { phone, email, whatsappAccount }` (the addresses the owner ticked; an
-  empty or missing one was left out; without `sendTo` only `preselected` addresses count) and `waOptIn` (consent for this
+  empty or missing one was left out, `{}` means nobody; without `sendTo` only `preselected` addresses count, and when
+  the record has addresses but none is preselected the answer is `409 choose_addresses`) and `waOptIn` (consent for this
   order), or `customer: { name, phone, email, waOptIn }`. It answers `409` before
   anything is stored: `customer_exists` when typed details belong to a record with further addresses or to several
   records (`error.details.matches`; repeat with `confirmCustomerId`), `contact_changed` when an address in `sendTo` is
@@ -349,7 +351,7 @@ List endpoints accept `limit` (≤ 100), `offset`, and their filters, and return
 - `PATCH customers/:id` also accepts `waStop: true`. It answers `409` before anything is stored: `stopped` when
   `waOptIn: true` would end a "stop" (repeat with `clearStop: true`; audit action `customer.stop_cleared`), and
   `requests_elsewhere` when open requests on other records carry a corrected address (`error.details.requests`; repeat
-  with `follow: true` or `false`).
+  with `follow: false`, or with the list of every `key` in it; when the list is another one by then, it asks again).
 - `POST customers/:id/merge` takes `{ into }`; the record in the address disappears. It asks `requests_elsewhere` in the
   same way. `DELETE customers/:id` accepts `?together=<ids>&keep=<ids>&strip=<ids>`, only for records that are linked to
   this one, `rest=together|keep|strip` for all linked records that are not named (default `strip`), and `total=<n>`, the
@@ -383,7 +385,7 @@ List endpoints accept `limit` (≤ 100), `offset`, and their filters, and return
      A number whose country code had to be added is shown first (`state.awaiting = 'phone_check'`) and used only after
      "yes".
      When details were asked for (`state.awaiting = 'contact'`) and the message has none, ask once more, then drop the
-     request politely.
+     request politely; when the message had digits that may be a number, the team gets the request instead.
 4. **AI reply** (when an endpoint is configured): one chat-completion call (12 s timeout, `AI_MODEL`) with a system
    prompt built from the business block, offerings, the 4 best knowledge-base matches, the conversation's last 10
    messages and strict rules (answer only from the provided facts; never invent prices, stock or policies; keep it
@@ -435,10 +437,11 @@ or a chat) and chats that wait for a person.
   between two checks), alone or in a bundle, whatever other sources do, also after a restart and while the owner's
   24-hour window is closed. The bound of this promise is the size of one bundle: about 60 sources with something new in the
   same 10 minutes in the short form (950 characters), about 300 in the long one. With more, those that came first are named first.
-- *What one source can cause at most in 24 hours:* 12 single alerts and 36 bundles. A bundle that holds nothing but events
+- *What one source can cause at most in 24 hours:* 12 single alerts and 48 bundles, together **60 messages**: a bundle for each
+  of its first 12 events and 12 reminders, and one an hour. A bundle that holds nothing but events
   beyond the first 12 of their sources comes once an hour. Of those events 12 per source wait to be listed; what does not
-  fit is counted ("And 388 more from the same connection") and not carried on. A reminder about a chat in which the team
-  wrote within 24 hours is treated like one of the first 12.
+  fit is counted ("And 388 more from the same connection") and not carried on. Reminders about chats in which the team
+  wrote within 24 hours have a share of their own per source: the first 12 in 24 hours are on time, the others come once an hour.
 - *What all together can cause at most in 24 hours:* 12 single alerts in any 10 minutes and 200 a day, and one bundle in
   10 minutes: 200 + 144 = **344 messages**. Alerts about each new visitor (30, only when switched on), summaries (24, and the
   daily one) and answers to commands come on top.
@@ -682,7 +685,7 @@ Playwright is installed and exits successfully with a "skipped" notice when it i
   the same number: Argentina 54/549, Mexico 52/521, Brazil ninth digit) and `customers.getByPhone` /
   `upsertByContact` match on any variant.
 - **Exports carry no visitor ids.** `customers.exportData` replaces visitor ids (cookie values) with labels.
-- Further services: `customers.linkWhatsapp(id, sender, isShell)`, `customers.recordOptOut(id)`,
+- Further services: `customers.linkWhatsapp(id, sender, isShell)`, `customers.recordOptOut(id, sender?)`,
   `chat.formSubmitted(visitorId, customerId, interest)`,
   `backupDatabase({ dataDir, keep, now })` in `src/backup.js`.
 - Service additions that exist and may be used: `whatsapp.normalizePhone(raw)`, `whatsapp.phoneVariants(digits)`,
@@ -734,10 +737,10 @@ mentions. What the owner enters counts as proved.
 - **Merging** (`customers.merge(id, into)`) is for the owner only and cannot be undone. Visitors, chats, enquiries,
   orders, former details, marks and links move to `into`, and record `id` disappears. The kept record wins where both
   have a value; the second phone, e-mail or user id is remembered as `active` and goes on finding the customer. The
-  merged record has the consent that belongs to the number it keeps; a "stop" on either record survives unless the
-  person agreed later, and a "stop" that belongs to the kept number survives in any case. Consent and "stop" of the
-  other number stay with that number (`customer_identities`). Records whose data was deleted cannot be merged. *Who
-  pays:* a person merged by mistake. The dialog therefore shows both records and marks what was never confirmed.
+  merge copies neither a "stop" nor a consent from one number to another: whichever record is kept, each number has the
+  word it had before, and a WhatsApp account stays with its number (`customer_identities` for the second one). Records whose data
+  was deleted cannot be merged. *Who pays:* a person merged by mistake, and a person with two numbers, who has to say
+  "stop" from each. The dialog therefore shows both records and marks what was never confirmed.
 - `customer_claims (customer_id, claimed_at)` marks a customer when somebody without proof typed only addresses that
   are on file already, so that the request was stored with that customer. For a marked customer an acting link no
   longer permits extension, `linkWhatsapp` attaches no new address to a record without a number, and
@@ -776,8 +779,13 @@ mentions. What the owner enters counts as proved.
     chat are the visitor's own claim and take the place of what came with the form, because at a shared computer another
     person may be writing now. Later ones count when they are on the record of the chat's customer; others may be a
     colleague's and are only noted for the team. With no address at all the assistant promises nothing: it asks how the
-    team can reach the visitor, also when the browser is linked to a customer whose record has addresses. *Who pays:*
-    the person who used the browser before, who gets the confirmation of a second person that types no details.
+    team can reach the visitor, also when the browser is linked to a customer whose record has addresses.
+  - A request that was stored with addresses of an earlier one gets the first details typed in the chat after it (and a
+    number confirmed there) as its own, while it is open: name, phone, e-mail and consent are replaced, and the confirmation
+    goes to the new address. A number typed without having been asked for has no consent yet, so the assistant asks "May we
+    write to +44 … on WhatsApp?" with the consent text. *Who pays:* the person who used the browser before, who gets the first
+    confirmation of a second person's wish, and everything about it when that person types no details; and who types
+    a new number and does not answer the question: no WhatsApp message goes there, but the owner sees the number.
   - A chat on WhatsApp passes the number and user id the person writes from, not an e-mail address in the text.
   - An order made from an enquiry takes over its addresses.
   - An order the team enters is bound to the addresses typed or shown in the dialog.
@@ -785,13 +793,15 @@ mentions. What the owner enters counts as proved.
   *Why:* a record that a stranger prepared would otherwise receive the real customer's orders. *Who pays:* a regular
   customer who types only the e-mail address gets no WhatsApp updates for this order, unless they send its tracking
   code or the owner releases the order.
-- **"Stop" wins until the number itself says "start" or the owner decides.** Consent and "stop" belong to a number, not to
+- **"Stop" wins until the number itself says "start" or the owner decides.** Consent and "stop" belong to the number that said it, not to
   a record, also when it is a former number or the second one of a merged customer (`consentOf`). What somebody types into
   a form or a web chat is consent for that one request (`contact_consent`); it changes neither the consent nor the "stop"
   of any record. Delivery looks at the "stop" of the number first: such a number gets nothing by WhatsApp, also no
   confirmation; e-mail goes out as always. `start` from the number, or "Switch on again" in the admin area (a click of
   its own, kept in the audit log), ends the "stop" and is consent for the open requests of this customer that carry the
-  number. "Stop" and "start" count for all current numbers of the customer, because the owner merged them as one person.
+  number. "Stop" and "start" from a number change that number only (`recordOptOut(id, sender)`, `update(id, { waOptIn: true },
+  { sender })`), also for a merged customer. The owner's two clicks, and a "stop" in the website chat, which has no number,
+  count for all current numbers of the customer.
   Wherever the site promises to write on WhatsApp it adds one sentence, the same for everybody: "If you once asked us to
   stop writing on WhatsApp, send START to our WhatsApp number." *Why:* anybody can type anybody's number. A stranger
   gets no message to a number that stopped, however many forms they send. *Who pays:* somebody who said "stop", orders
@@ -806,7 +816,7 @@ mentions. What the owner enters counts as proved.
   one or two clicks for the first order entered for a customer from the website.
 - **A request follows the correction of the address it carries, whichever record it is on.** The requests of the customer
   whose address the owner corrects or removes follow at once. Open requests on other records follow when the owner says yes
-  to a question that lists them; nothing is saved before the answer. A merge asks the same about addresses that the
+  to a question that lists them; nothing is saved before the answer, and the yes counts only for the requests listed. A merge asks the same about addresses that the
   remaining record gave up earlier, for requests made before that. *Why:* the old address is wrong, or belongs to somebody
   else by now, and a returning customer often has a second record. *Who pays:* the owner, with one question; somebody
   whose own order carries that address, when the owner says yes without looking at the list.
@@ -827,7 +837,9 @@ mentions. What the owner enters counts as proved.
 - A national number is completed only when its length exists in the default country (`NATIONAL_LENGTHS` in
   `whatsapp/phone.js`; 7 to 11 digits for countries that are not in the list). With country 1 a leading zero is refused:
   no number there begins with one, so it is foreign. Digits that can be both a whole number and one without its country code are
-  refused.
+  refused. An 8 that is dialled before a national number is dropped: with country 7 the first of 11 digits, with 370 the
+  first of 9, with 375 and 380 the one before the zero.
+- A number that begins with a calling code nobody has is refused (`CALLING_CODES`, one list), also after `+` or `00`.
 - After a country code one trunk zero is dropped (`+44 07911 …`), except where the zero belongs to the number (Italy,
   San Marino, Ivory Coast, Burkina Faso, Benin, Gabon, Republic of the Congo, Tajikistan). A length that cannot exist in a
   listed country is refused, also with `+` or `011` in front. *Who pays:* nobody whose number exists; a number of a
@@ -837,22 +849,30 @@ mentions. What the owner enters counts as proved.
   and in the admin area.
 - In a chat, digits are a phone number only when they are certainly meant as one: they begin with `+` or `00`, stand
   directly after a phone word ("my number is", "call me on", "phone:", "WhatsApp:", "reach me at") or before "is my number",
-  or are the whole answer to our question for a number, with a name or an e-mail address around them. Everything else never
+  or are a whole message with a name or an e-mail address around them after we offered to leave a number. Everything else never
   is: sizes, times, prices, dates, postcodes, and numbers after words for documents and things (invoice, ticket, order …).
+  In the answer to our own question for a number every row of digits that can be a number is shown with the question below,
+  whatever words stand around it, except dates, times, digits with a unit and numbers after such words. What else the
+  message asks is answered first.
   A number without a country code is completed as above and shown first: "Is +44 20 7946 0958 your number?" Only "yes"
-  stores it, with the consent text in the question; the question comes twice at most, and a later "yes" still counts. *Why:* a
-  wrong guess writes to a stranger. *Who pays:* somebody who writes "a table please, Ann, 07911 123456" is asked for the
-  number once more, and who does not answer the question leaves no lead (the text is in the chat, and in the alert when a
-  person was asked for).
+  stores it, with the consent text in the question. A yes is a message that begins with an affirmative word ("yes", "ok",
+  "sure", "that is my number" …) and has no negation and no other number, whatever follows. The question comes back with each
+  answer, also after a second wish or a question about an order, twice at most. Then nothing is lost: the chat waits for a
+  person, and the alert has the request and the number as it was typed, "not confirmed"; the same happens instead of "let's
+  leave it there" when the answer had digits that cannot be completed. Nothing is sent to such a number, and no lead is made of
+  it; a later plain "yes" still counts. *Why:* a wrong guess writes to a stranger. *Who pays:* somebody who writes "a table
+  please, Ann, 07911 123456" is asked for the number once more; who mentions sizes instead of a number may be asked whether
+  they are one; and who leaves without any answer leaves no lead (the text is in the chat).
 
 **Chat and WhatsApp**
 - **Waiting for a person** (`chat/waiting.js`). A chat waits when the last message of the customer got no answer and none is
   coming, whatever the reason (automatic replies are off for this person, a limit stopped the assistant, a picture for the second
   time, the team has taken over), or when somebody of the team was promised. One function decides it for the alerts, the
   bundles, the reminders, the inbox filter "Waiting for you" and the list on the overview page. Every such chat is
-  announced like a request for a person, and each further message reminds the owner at most once per 10 minutes. It ends when
-  the team answers, hands the chat back or closes it; when the assistant is switched on in this chat, opening it is
-  enough. What the customer writes never ends it. After a crash, messages without an answer are found at the next start.
+  announced like a request for a person, and each further message reminds the owner at most once per 10 minutes. A message
+  within 30 seconds after an alert about the chat is told when they are over, with the newest text. The waiting ends when
+  the team answers, hands the chat back or closes it. Opening it is enough only where the last message of the customer has an
+  answer and the assistant is switched on: whoever nobody answered goes on waiting. What the customer writes never ends it. After a crash, messages without an answer are found at the next start.
   Somebody who only sends "stop" waits for nobody. *Why:* nobody who writes may fall between the assistant and the owner. *Who
   pays:* the owner, who is told about every unknown person who writes on WhatsApp, also friends on a private number;
   an answer on the phone (Baileys) ends the reminders.
@@ -863,7 +883,8 @@ mentions. What the owner enters counts as proved.
     the latest after 6 hours; after the hourly limit when a different text comes, at the latest after 1 hour; after the
     daily limit and after "not sure" once 24 hours have passed without a sign of a program (the same text three times
     within 30 minutes). "Thanks", "ok" and "bye" are no different text.
-  - The chat goes on waiting for a person when the assistant is back, until somebody of the team has opened or answered it.
+  - The chat goes on waiting for a person when the assistant is back, until somebody of the team has answered it, or opened
+    it after the assistant answered.
   - While the assistant is stopped, a text that came within the last 6 hours already is no news. Any other message alerts
     the owner at most once per 10 minutes per chat; a request for a person and a wish to buy each have such an alert of
     their own. Later the same words are a new message.
@@ -901,7 +922,8 @@ mentions. What the owner enters counts as proved.
     with a copied cookie.
   - *The owner always has a way in:* a known browser, or the link that `npm run set-password` prints. The link works once
     within 15 minutes, is stored as a hash, needs no budget and makes the browser known. A newer link, a password change
-    and "Sign out everywhere" end it. A used, expired or wrong link counts like a wrong password of an unknown browser.
+    and "Sign out everywhere" end it. The command stops when `DATA_DIR` holds no site (`--new-site` makes one) and names
+    the folder it changed. A used, expired or wrong link counts like a wrong password of an unknown browser.
   - The refusal says which limit was met (`login_unknown`, `login_address`, `login_device`) and names the way out.
 
   *Why:* a limit per address alone lets many addresses guess without end, and a limit per user name alone lets anybody lock

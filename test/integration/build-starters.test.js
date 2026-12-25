@@ -177,6 +177,37 @@ test('a build whose starter was removed while it waited says so', TIMEOUT, async
   assert.match(done.error?.message ?? '', /"tiny-web", which is not installed/);
 });
 
+test('a page defect that no rewrite removes does not keep a failure of the server waiting: the next round solves that', TIMEOUT, async (t) => {
+  const world = setup(t, { starters: true });
+  // A test of the foundation that names the lines of a page, like the page checks of the real starter.
+  const template = path.join(world.root, 'starters', 'tiny-web', 'template');
+  fs.writeFileSync(path.join(template, 'test', 'foundation', 'page.test.js'), `import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+test('the page calls only addresses that exist', () => {
+  const lines = fs.readFileSync(new URL('../../public/page.js', import.meta.url), 'utf8').split('\\n');
+  const bad = lines.flatMap((line, i) => (line.includes('/api/nowhere') ? ['public/page.js:' + (i + 1) + ': /api/nowhere is no route'] : []));
+  assert.ok(bad.length === 0, ['These addresses do not exist:', ...bad].join('\\n'));
+});
+`);
+  const PAGE_FILE = /path: public\/page\.js/;
+  world.llm.on({ purpose: 'build.plan' }, () => JSON.stringify({ ...PLAN, files: [...PLAN.files, file('public/page.js', 'asset', [], [])] }));
+  let version = 0;
+  // Each version has the defect on another line.
+  world.llm.on({ match: PAGE_FILE }, () => fileAnswer('public/page.js', `${'// a page\n'.repeat(++version)}fetch('/api/nowhere');`));
+  // The route is wrong until the finished project is checked, and is put right as soon as somebody asks for it.
+  world.llm.on({ purpose: /build\.(source|repair|fresh)/, match: ROUTES_FILE }, (/** @type {any} */ request) => fileAnswer('src/routes.js',
+    /Repair round/.test(request.messages[1].content) ? ROUTES : ROUTES.replace('guests: guests.length', 'guests: 0')));
+  world.llm.on({ purpose: 'build.adjudicate' }, () => JSON.stringify({ fault: 'implementation', reason: 'The guest is not counted.' }));
+  script(world.llm);
+  const { output, read } = await build(world, { limits: { maxRepairRounds: 6, maxReviewRounds: 0 } });
+  assert.equal(output.status, 'unverified', 'the page is still wrong');
+  assert.equal(read('src/routes.js').trim(), ROUTES, 'the server is right');
+  assert.deepEqual(output.verify?.failures.map((f) => f.title), ['the page calls only addresses that exist']);
+  const rounds = world.llm.callsMatching({ purpose: 'build.repair', match: /\[tests\]/ }).map((/** @type {any} */ call) => (PAGE_FILE.test(call.messages[1].content) ? 'page' : 'server'));
+  assert.deepEqual(rounds, ['page', 'server'], 'the page once, then the server, and nothing more for a page that stays as it is');
+});
+
 test('pages that the real starter refuses: exactly those files are repaired, each with the complete list of its defects', TIMEOUT, async (t) => {
   const starter = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'starters', 'node-web-service');
   const example = Object.fromEntries((await listFiles(path.join(starter, 'example'))).map((name) => [name, fs.readFileSync(path.join(starter, 'example', name), 'utf8')]));

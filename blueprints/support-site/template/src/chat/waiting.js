@@ -5,8 +5,8 @@
  *
  * A chat waits when the last message of the customer got no answer and none is coming, or when the customer was promised
  * somebody of the team. The chat engine puts such a chat into the status `pending_human` (see `awaitTeam` there). It
- * stays there until the team answers, hands it back to the assistant or closes it, whatever the customer writes next;
- * when the assistant goes on answering meanwhile, opening the chat is enough. A chat that somebody of the team has taken
+ * stays there until the team answers, hands it back to the assistant or closes it, whatever the customer writes next.
+ * Opening the chat is enough only when the last message of the customer has an answer and the assistant goes on. A chat that somebody of the team has taken
  * over waits whenever it has a message that nobody of the team has opened.
  */
 

@@ -529,16 +529,27 @@ export const OBJECTION_RULES = 'A finding can be wrong. When the code already do
   + 'judges it. Do not use this for a finding that is right.';
 
 /** @type {JsonSchema} */
-export const VERDICT_SCHEMA = {
+export const LOOSE_VERDICT_SCHEMA = {
   type: 'object',
   required: ['defect', 'reason'],
   properties: { defect: { type: 'boolean' }, example: { type: 'string' }, reason: { type: 'string', minLength: 5 } },
 };
 
 /**
+ * Who calls something a defect has to name an example, so that the ordinary repair of an answer asks for it. An answer
+ * that sees no defect is complete without one: it must not be lost for the lack of an empty text.
+ * @type {JsonSchema}
+ */
+export const VERDICT_SCHEMA = {
+  ...LOOSE_VERDICT_SCHEMA,
+  anyOf: [{ properties: { defect: { enum: [false] } } }, { required: ['example'] }],
+};
+
+/**
  * Ask an independent model whether a contested finding is a real defect.
  * @param {{ spec: Spec, stack?: Stack, issue: ReviewIssue, source: string, claim: string, insist?: boolean,
- *   tests?: Array<{ path: string, content: string }> }} c `insist`: an answer without an example was given before
+ *   tests?: Array<{ path: string, content: string }>, isShort?: boolean }} c `source`: the file, or the part of it that
+ *   matters (`excerpt.js`); `insist`: an answer without an example was given before; `isShort`: for a small model
  * @returns {ChatMessage[]}
  */
 export function findingVerdictMessages(c) {
@@ -554,9 +565,9 @@ export function findingVerdictMessages(c) {
     {
       role: 'user',
       content: [
-        `<specification>\n${specDigest(c.spec)}\n</specification>`,
-        foundationSection(c.stack),
-        `<file path="${c.issue.file}">\n${truncateMiddle(c.source.trimEnd(), 12_000, 'file')}\n</file>`,
+        `<specification>\n${c.isShort ? specSummary(c.spec) : specDigest(c.spec)}\n</specification>`,
+        c.isShort ? '' : foundationSection(c.stack),
+        `<file path="${c.issue.file}">\n${c.source.trimEnd()}\n</file>`,
         c.tests?.length ? `<tests_that_pass>\n${c.tests.map((t) => `--- ${t.path} ---\n${truncateMiddle(t.content.trimEnd(), 5_000, 'file')}`).join('\n\n')}\n</tests_that_pass>` : '',
         `<reported_defect>\n${c.issue.title}: ${c.issue.detail}${c.issue.quote ? `\nIt is about this code: ${c.issue.quote}` : ''}\n</reported_defect>`,
         `<objection>\nThis is a claim, not a fact. Check it.\n${c.claim || 'The engineer who was asked to fix it left the code as it is.'}\n</objection>`,
@@ -586,7 +597,8 @@ export const RESOLVED_SCHEMA = {
 
 /**
  * Ask the reviewing model whether a fix has removed the defects it was made for.
- * @param {{ spec: Spec, stack?: Stack, file: string, issues: ReviewIssue[], before: string, after: string }} c
+ * @param {{ spec: Spec, stack?: Stack, file: string, issues: ReviewIssue[], before: string, after: string,
+ *   isShort?: boolean }} c `before` and `after`: the two versions, or the parts of them that matter (`excerpt.js`)
  * @returns {ChatMessage[]}
  */
 export function resolvedMessages(c) {
@@ -601,11 +613,11 @@ export function resolvedMessages(c) {
     {
       role: 'user',
       content: [
-        `<specification>\n${specDigest(c.spec)}\n</specification>`,
-        foundationSection(c.stack),
+        `<specification>\n${c.isShort ? specSummary(c.spec) : specDigest(c.spec)}\n</specification>`,
+        c.isShort ? '' : foundationSection(c.stack),
         `<reported_defects>\n${c.issues.map((issue, i) => `${i + 1}. ${issue.title}: ${issue.detail}${issue.quote ? `\n   It was about this code: ${issue.quote}` : ''}`).join('\n')}\n</reported_defects>`,
-        `<old_version path="${c.file}">\n${truncateMiddle(c.before.trimEnd(), 12_000, 'file')}\n</old_version>`,
-        `<new_version path="${c.file}">\n${truncateMiddle(c.after.trimEnd(), 12_000, 'file')}\n</new_version>`,
+        `<old_version path="${c.file}">\n${c.before.trimEnd()}\n</old_version>`,
+        `<new_version path="${c.file}">\n${c.after.trimEnd()}\n</new_version>`,
         'Answer as JSON, with one entry for each number: {"findings": [{"number": 1, "resolved": true | false, "reason": "one '
           + 'sentence: what the new code does with the input that showed the defect"}]}.',
       ].filter(Boolean).join('\n\n'),

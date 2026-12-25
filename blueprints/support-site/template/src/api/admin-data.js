@@ -26,9 +26,10 @@ const FORMULA_START = /^[=+\-@\t\r\n\uff1d\uff0b\uff0d\uff20]/;
 
 /**
  * The same directly after a character at which some program begins a new cell or line, whatever the file says: with a
- * semicolon as separator, as in most of Europe, `hi;=1+1` is two cells. A plain number there stays a number.
+ * semicolon as separator, as in most of Europe, `hi;=1+1` is two cells. A plain number there stays a number, but only
+ * when a semicolon, tab, line break or the end follows: with a decimal comma, `-2,3+cmd` is one cell and a formula.
  */
-const FORMULA_INSIDE = /([;,\t\r\n]"*)(?=[=+\-@\uff1d\uff0b\uff0d\uff20])(?![+-]?\d+(?:[.,]\d+)?(?:[;,\t\r\n]|$))/g;
+const FORMULA_INSIDE = /([;,\t\r\n]"*)(?=[=+\-@\uff1d\uff0b\uff0d\uff20])(?![+-]?\d+(?:[.,]\d+)?(?:[;\t\r\n]|$))/g;
 
 /**
  * One cell. Spreadsheets run a text that begins with `=`, `+`, `-` or `@` as a formula, and customers choose these

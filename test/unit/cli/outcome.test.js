@@ -38,3 +38,11 @@ test('a project that failed its checks says so whatever happened to the review',
   const { text } = printed({ verify: { ...verify, ok: false, testsFailed: 2 }, notReviewed: 'x' }, 'unverified');
   assert.match(text, /NOT verified - something failed or was not checked, 12 tests passed, 2 failed/);
 });
+
+test('a project that was reviewed only in part says how much is missing, and why', () => {
+  const { text, colours } = printed({ verify, notReviewed: 'the reviewing model has not seen `src/m.js` (too long)', reviewGap: { files: 1, of: 3 } });
+  assert.match(text, /Status: {3}checks passed, 1 of 3 source files not reviewed - every check ran and passed, 12 tests passed; the reviewing model has not seen `src\/m\.js` \(too long\)/);
+  assert.equal(colours.includes('green'), false);
+  // Every file was seen, but one question about the code is open.
+  assert.match(printed({ verify, notReviewed: 'nobody could judge x', reviewGap: { files: 0, of: 3 } }).text, /checks passed, not reviewed - every check ran and passed, 12 tests passed; nobody could judge x/);
+});

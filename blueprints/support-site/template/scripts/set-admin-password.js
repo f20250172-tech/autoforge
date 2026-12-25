@@ -2,7 +2,10 @@
 /**
  * Set a new admin password: `npm run set-password`
  *
- *   node scripts/set-admin-password.js [--username NAME] [NEW_PASSWORD]
+ *   node scripts/set-admin-password.js [--username NAME] [--new-site] [NEW_PASSWORD]
+ *
+ * Works on the site in DATA_DIR. When there is none it stops: on a hosted site the variable is often missing in the
+ * console, and a second, empty site would get the password. `--new-site` makes one on purpose, before the first start.
  *
  * Without a password on the command line it is asked for (hidden), or read from standard input when that is a pipe.
  * Asking is safer: arguments end up in the shell history. All sessions of the user are signed out, and all browsers
@@ -11,6 +14,7 @@
  * Prints a link that signs in once within 15 minutes and makes that browser a known one. It works while strangers use up
  * all sign-in attempts, so whoever can run this command always gets in.
  */
+import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { Writable } from 'node:stream';
@@ -61,13 +65,26 @@ async function askForPassword(username) {
   }
 }
 
+/** Whether the file is a database of this site. @param {string} file */
+function isSite(file) {
+  if (!fs.existsSync(file) || fs.statSync(file).size === 0) return false;
+  const db = openDb(file);
+  try {
+    return db.get("SELECT 1 AS yes FROM sqlite_schema WHERE type = 'table' AND name = 'admin_users'") !== undefined;
+  } finally {
+    db.close();
+  }
+}
+
 async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { username: { type: 'string', short: 'u' }, help: { type: 'boolean', short: 'h' } },
+    options: {
+      username: { type: 'string', short: 'u' }, 'new-site': { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
+    },
   });
   if (values.help || positionals.length > 1) {
-    console.log('Usage: node scripts/set-admin-password.js [--username NAME] [NEW_PASSWORD]');
+    console.log('Usage: node scripts/set-admin-password.js [--username NAME] [--new-site] [NEW_PASSWORD]');
     if (!values.help) process.exitCode = 1;
     return;
   }
@@ -80,9 +97,15 @@ async function main() {
     throw new Error(`The user name ${errorMessage(err)}`);
   }
 
+  const file = path.join(env.DATA_DIR, 'site.db');
+  // Checked before anything is asked or written.
+  if (!values['new-site'] && !isSite(file)) {
+    throw new Error(`There is no site in ${env.DATA_DIR}. Set DATA_DIR to the data folder of the site.`);
+  }
+
   const password = positionals[0] ?? await askForPassword(username);
 
-  const db = openDb(path.join(env.DATA_DIR, 'site.db'));
+  const db = openDb(file);
   try {
     migrate(db);
     const auth = createAuth({ db });
@@ -91,6 +114,7 @@ async function main() {
     console.log(created
       ? `Admin user "${username}" created.`
       : `Password of "${username}" changed; all its sessions were signed out.`);
+    console.log(`Changed the site in ${env.DATA_DIR}`);
     // Behind the #, so that the secret part reaches neither a log nor a program that opens links to preview them.
     const local = `http://localhost:${env.PORT}`;
     const addresses = [...new Set([env.explicit.includes('PUBLIC_URL') ? env.PUBLIC_URL : local, local])];

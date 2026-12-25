@@ -193,21 +193,22 @@ export function leftOutText(leftOut) {
     + (needsSettings ? ' The project needs its own settings file wherever you unpack it.' : '');
 }
 
-/** @param {any} project @returns {string} '' when the code was reviewed, or when the project is not verified anyway */
+/** @param {any} project @returns {string} '' when all of the code was reviewed, or when the project is not verified anyway */
 export function notReviewedText(project) {
   const why = project.status === 'verified' ? project.summary?.notReviewed : '';
-  return why ? `Nobody has looked at the code: ${why}.` : '';
+  if (!why) return '';
+  return project.summary.reviewGap ? `Nobody has looked at a part of the code: ${why}.` : `Nobody has looked at the code: ${why}.`;
 }
 
 /** @param {any} project */
 function warnings(project) {
   const todo = project.summary?.todo ?? [];
   // The same is said above, as a notice of its own.
-  const issues = (project.summary?.knownIssues ?? []).filter((/** @type {string} */ issue) => !issue.startsWith('Checks passed, not reviewed'));
+  const issues = (project.summary?.knownIssues ?? []).filter((/** @type {string} */ issue) => !/^Checks passed, .*not reviewed: /.test(issue));
   const list = (/** @type {string[]} */ items) => h('ul', null, items.map((t) => h('li', null, t)));
   const notReviewed = notReviewedText(project);
   return [
-    notReviewed ? notice('warn', h('p', null, h('strong', null, 'Checks passed, not reviewed. '), notReviewed)) : null,
+    notReviewed ? notice('warn', h('p', null, h('strong', null, `${projectStatus(project.status, project.summary).label}. `), notReviewed)) : null,
     project.status === 'unverified' ? notice('warn', h('p', null, h('strong', null, 'This project is not verified. '), 'Read the report before you rely on it.')) : null,
     project.status === 'failed' ? notice('bad', h('p', null, h('strong', null, 'This build failed. '), 'Open its run below to see why, and to try again.')) : null,
     todo.length > 0 ? notice('info', h('p', null, h('strong', null, 'Left for you to do')), list(todo)) : null,

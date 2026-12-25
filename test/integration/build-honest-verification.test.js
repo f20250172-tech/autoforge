@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { digestsOf } from '../../src/builder/foundation.js';
 import { writeProjectFile } from '../../src/builder/generate.js';
 import { listProjectFiles } from '../../src/builder/projects.js';
+import { pickRepairTargets } from '../../src/builder/repair.js';
 import { getStack } from '../../src/builder/stacks.js';
 import { verifyProject } from '../../src/builder/verify.js';
 import { useTempDir } from '../helpers/tmp.js';
@@ -78,4 +79,21 @@ test('an application that changes the foundation when it starts is told apart fr
   assert.deepEqual(result.failures.map(({ title, files }) => [title, files]),
     [['lib/text.js is no longer the tested foundation code: starting the application changed it', ['src/app.js', 'src/appointments.js']]]);
   assert.equal(fs.readFileSync(path.join(dir, 'lib/text.js'), 'utf8'), project.originals['lib/text.js']);
+});
+
+test('a test that takes too long is itself the first file to repair, then the code it is about; the limit is named', TIMEOUT, async (t) => {
+  const dir = useTempDir(t);
+  const head = "import test from 'node:test';\nimport assert from 'node:assert/strict';\n";
+  for (const [file, content] of Object.entries({
+    'package.json': '{"type":"module"}', 'src/add.js': 'export const add = (a, b) => a + b;',
+    'bin/cli.js': "import { add } from '../src/add.js';\nconsole.log(`usage: ${add(1, 1)}`);",
+    'test/add.test.js': `${head}import { add } from '../src/add.js';\ntest('locked for a while', async () => { await new Promise((r) => setTimeout(r, 25_000)); assert.equal(add(1, 1), 2); });`,
+  })) writeProjectFile(dir, file, content);
+  const file = (/** @type {string} */ p, /** @type {string} */ kind, /** @type {string[]} */ dependsOn = []) => ({ path: p, kind, purpose: 'p', exports: [], covers: [], dependsOn });
+  const plan = { files: [file('src/add.js', 'source'), file('bin/cli.js', 'source', ['src/add.js']), file('test/add.test.js', 'test', ['src/add.js'])] };
+  const env = /** @type {any} */ ({ projectDir: dir, stack: getStack('node-cli'), spec: {}, plan, signal: new AbortController().signal, log() {} });
+  const { failures } = await verifyProject(env);
+  assert.deepEqual(failures.map((f) => [f.title, f.files]), [['locked for a while', ['test/add.test.js', 'src/add.js']]]);
+  assert.match(failures[0].detail, /did not end within the limit of 20 seconds for a single test/);
+  assert.deepEqual(pickRepairTargets(env, failures, 2).map((f) => f.path), ['test/add.test.js', 'src/add.js']);
 });

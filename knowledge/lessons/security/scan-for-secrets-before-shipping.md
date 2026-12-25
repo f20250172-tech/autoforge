@@ -17,7 +17,7 @@ An owner pasted a key into a build request, the model wrote it into the source, 
 - In test files let only unmistakable key formats block, and list other hits as a note.
 
 ## Counter-case
-Honest tests need passwords and tokens that look real. Example UUIDs, published hashes and placeholders such as "your-key-here" must not stop a working project or cost repair rounds.
+Honest tests need passwords and tokens that look real. Example UUIDs, published hashes and placeholders such as "your-key-here" must not stop a working project. Keys made to be public, such as an analytics id, belong in the page.
 
 ## Check
 - Given a request with a key that ends up in the source, when the build ends, then it is not verified and the key is shown masked.

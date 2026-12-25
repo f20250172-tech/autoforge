@@ -2,7 +2,7 @@
 id: build-messages-to-the-channel-length
 title: Ask the channel how much text it carries now, before building the message
 applies: [messaging, whatsapp, notifications, chat]
-kinds: [web, workflow]
+kinds: [web, workflow, cli, capability]
 severity: medium
 source: verification 2026-12-25, site-messaging 4; WhatsApp Cloud API facts
 ---

@@ -2,7 +2,7 @@
 id: drop-the-trunk-zero
 title: A zero kept after the country code makes a number that cannot exist
 applies: [phone-numbers, forms]
-kinds: [web]
+kinds: [web, workflow, cli, capability]
 severity: medium
 source: verification 2026-12-25, site-messaging 13
 ---

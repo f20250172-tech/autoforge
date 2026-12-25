@@ -1,7 +1,7 @@
 // @ts-check
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chatCompletion, parseRetryAfter, endpointUrl } from '../../../src/llm/client.js';
+import { chatCompletion, parseRetryAfter, endpointUrl, toLlmError } from '../../../src/llm/client.js';
 import {
   CancelledError,
   LlmAuthError,
@@ -207,4 +207,36 @@ test('parseRetryAfter accepts seconds and HTTP dates', () => {
   assert.equal(parseRetryAfter('garbage'), undefined);
   const now = Date.parse('2026-01-01T00:00:00Z');
   assert.equal(parseRetryAfter('Thu, 01 Jan 2026 00:01:00 GMT', now), 60000);
+});
+
+/** What Google's free tier really answers. @param {{ quotaId?: string, limit?: number, delay?: string }} [o] */
+function googleQuota({ quotaId = 'GenerateRequestsPerDayPerProjectPerModel-FreeTier', limit = 20, delay = '21.36s' } = {}) {
+  return [{ error: {
+    code: 429, status: 'RESOURCE_EXHAUSTED',
+    message: 'You exceeded your current quota, please check your plan and billing details.\n* Quota exceeded for metric: '
+      + `generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: ${limit}, model: gemini-3.6-flash\nPlease retry in ${delay}.`,
+    details: [
+      { '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaId, quotaValue: String(limit) }] },
+      { '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '21s' },
+    ],
+  } }];
+}
+
+test('a used-up daily allowance is recognised in the details, and "retry in 21s" is not believed for it', () => {
+  const ctx = { providerLabel: 'Google', now: 0 };
+  const judge = (/** @type {any} */ body, headers = {}) => {
+    const err = toLlmError(429, body, headers, ctx);
+    return [err instanceof LlmQuotaError, err.details.allowance, (err.retryAfterMs ?? 0) / 60_000];
+  };
+  assert.deepEqual(judge(googleQuota()), [true, 'used_up', 60]);
+  assert.deepEqual(judge(googleQuota({ quotaId: 'GenerateRequestsPerMinutePerProjectPerModel-FreeTier', limit: 0 })), [true, 'none', 60]);
+  assert.deepEqual(judge(googleQuota(), { 'retry-after': '18000' }), [true, 'used_up', 300], 'an hour or more is believed');
+  assert.deepEqual(judge({ error: { message: 'Rate limit exceeded: free-models-per-day' } }), [true, 'used_up', 180], 'nothing stated');
+
+  // The other side: a limit per minute is over after the stated time.
+  const minute = toLlmError(429, googleQuota({ quotaId: 'GenerateRequestsPerMinutePerProjectPerModel-FreeTier' }), {}, ctx);
+  assert.ok(minute instanceof LlmRateLimitError);
+  assert.equal(minute.retryAfterMs, 21_000);
+  const both = { error: { message: 'Limits: 30 requests per minute, 1000 requests per day. Please try again in 2s.' } };
+  assert.ok(toLlmError(429, both, {}, ctx) instanceof LlmRateLimitError, 'it does not say which limit was reached');
 });

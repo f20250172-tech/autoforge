@@ -57,6 +57,23 @@ test('every setting that a guide or a deployment file names exists', () => {
   }
 });
 
+test('the hosts’ files name the header that carries the visitor address there', () => {
+  /** @param {string} value */
+  const parsed = (value) => loadEnv({ file: false, env: { TRUST_PROXY: value } }).TRUST_PROXY;
+  assert.equal(parsed(/key: TRUST_PROXY\n\s+value: "?([\w-]+)/.exec(read('deploy/render.yaml'))?.[1] ?? ''), 'cf-connecting-ip');
+  assert.equal(parsed(/TRUST_PROXY = "([\w-]+)"/.exec(read('deploy/fly.toml'))?.[1] ?? ''), 'fly-client-ip');
+});
+
+test('the guides give the password command with the data folder for every host', () => {
+  const command = 'DATA_DIR=/data';
+  for (const host of ['Fly.io', 'Railway', 'Render']) {
+    for (const file of ['docs/DEPLOY.md', 'docs/ADMIN.md']) {
+      const lines = read(file).split('\n').filter((line) => line.includes('set-admin-password.js') && line.includes(host));
+      assert.ok(lines.some((line) => line.includes(command)), `${file}: ${host}`);
+    }
+  }
+});
+
 /* ---------------------------------------------------------------------------------------- first run */
 
 test('first run: creates .env with a new password once', (t) => {

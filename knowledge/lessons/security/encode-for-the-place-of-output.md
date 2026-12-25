@@ -12,7 +12,7 @@ This one held up and should be repeated. A shop website took names, messages and
 ## Rule
 - Let page templates escape every value by default. In browser code create text nodes; never put foreign text into innerHTML.
 - Inside embedded JSON also escape <, > and &. Allow only http, https and other listed schemes in links.
-- In CSV neutralise cells that start with =, +, - or @. In e-mail refuse control characters in subject and address.
+- In CSV neutralise cells that start with =, +, - or @, except plain numbers such as -12.50. In e-mail refuse control characters in subject and address.
 - Escape control characters in log lines, and keep visitor text out of file names.
 - Add a content security policy without unsafe-inline as a second line, not as a replacement.
 

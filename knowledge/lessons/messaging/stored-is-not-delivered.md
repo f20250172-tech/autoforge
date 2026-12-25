@@ -2,7 +2,7 @@
 id: stored-is-not-delivered
 title: Report only what really happened, because stored, accepted and delivered are different things
 applies: [notifications, messaging, whatsapp, email, chat]
-kinds: [web, workflow]
+kinds: [web, workflow, cli, capability]
 severity: high
 source: review 2026-12-25, site-messaging 8, 10
 ---

@@ -254,3 +254,19 @@ test('the report of a blueprint build lists the lessons that the blueprint imple
   assert.equal(output.status, 'verified');
   assert.match(report, /The template "Mini site" was built with these lessons:\n\n- `answer-unknown-paths` — Unknown HTTP paths get an answer of their own\n- `not-here`\n/);
 });
+
+test('the specification of a capability gets no lessons that are only meant for websites', TIMEOUT, async (t) => {
+  const forPages = sampleLesson({ id: 'pages-only', title: 'Escape text in web pages', applies: ['http'], kinds: ['web'], severity: 'high' });
+  const forTools = sampleLesson({ id: 'tools-too', title: 'Check addresses of HTTP requests', applies: ['http'], kinds: ['capability', 'web'], severity: 'high' });
+  const promptFor = async (/** @type {Record<string, unknown>} */ input) => {
+    const world = setup(t, { lessons: [forPages, forTools] });
+    world.llm.on({ purpose: 'build.spec' }, () => 'no specification');
+    const { id } = world.engine.createRun({ kind: 'build', title: 'Fetch', input: { request: 'Fetch a web page over HTTP and return its main text.', mode: 'scratch', ...input } });
+    await world.engine.runToCompletion(id);
+    return promptOf(world.llm.callsMatching({ purpose: 'build.spec' })[0]);
+  };
+  const tool = await promptFor({ kind: 'capability' });
+  assert.match(tool, /\[tools-too\]/);
+  assert.doesNotMatch(tool, /\[pages-only\]/);
+  assert.match(await promptFor({}), /\[pages-only\]/, 'what an application becomes is not known yet');
+});

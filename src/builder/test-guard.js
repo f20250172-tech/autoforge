@@ -41,7 +41,8 @@ function guard(dir) {
   /** @type {string[]} */
   const exitCalls = [];
   let ranDry = false;
-  write(`${file}.started`, JSON.stringify({ file: process.argv[1] ?? '' }));
+  // The process id lets `test-reporter.js` stop a file that has come to a standstill.
+  write(`${file}.started`, JSON.stringify({ file: process.argv[1] ?? '', pid: process.pid }));
 
   /** Turn an exit into an error, unless the test runner itself asks for it. @param {string} name @param {Function} real */
   const refuse = (name, real) => (/** @type {unknown} */ code) => {

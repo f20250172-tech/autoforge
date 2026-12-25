@@ -73,6 +73,30 @@ test('match explains what a build would get, also when lessons are switched off'
   assert.equal((await forgeJson(['lessons', 'match', 'a shop with a chat'])).json.matches.length, 1);
 });
 
+test('match shows both choices of a build: for the specification, and for the kind of software', async (t) => {
+  const { forge, forgeJson, store } = useLessons(t);
+  await store((lessons) => {
+    lessons.add(sampleLesson({ id: 'for-pages', applies: ['webhooks'], kinds: ['web'] }), { origin: { type: 'person' }, status: 'active' });
+    lessons.add(sampleLesson({ id: 'for-tools', applies: ['webhooks'], kinds: ['cli', 'capability'] }), { origin: { type: 'person' }, status: 'active' });
+  });
+  const ids = (/** @type {Array<{ id: string }>} */ list) => list.map(({ id }) => id);
+  const match = async (/** @type {string[]} */ ...kind) => (await forgeJson(['lessons', 'match', 'receives a webhook', ...kind])).json;
+  const cli = await match('--kind', 'cli');
+  assert.deepEqual([ids(cli.specification), ids(cli.matches)], [['for-pages', 'for-tools'], ['for-tools']]);
+  // Only a capability is known to be one before its specification is written.
+  const capability = await match('--kind', 'capability');
+  assert.deepEqual([ids(capability.specification), ids(capability.matches)], [['for-tools'], ['for-tools']]);
+  const undecided = await match();
+  assert.deepEqual(ids(undecided.matches), ids(undecided.specification));
+
+  const { out } = await forge(['lessons', 'match', 'receives a webhook', '--kind', 'cli']);
+  assert.match(out, /For the specification:[\s\S]*for-pages[\s\S]*for-tools[\s\S]*the tests and the review \(cli\):[\s\S]*for-tools\n +- see above/);
+  assert.match(out, /from its finished specification, so they can differ/);
+  assert.match((await forge(['lessons', 'match', 'receives a webhook', '--kind', 'capability'])).out, /For the specification, the files, the tests/);
+  assert.doesNotMatch(out, /only gets the lessons for its kind/);
+  assert.match((await forge(['lessons', 'match', '--help'])).out, /A build chooses twice/);
+});
+
 test('a lesson from a file is used at once, exported and deleted again', async (t) => {
   const { forge, cwd, store } = useLessons(t);
   const markdown = renderLesson(sampleLesson());

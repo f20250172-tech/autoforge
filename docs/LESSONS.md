@@ -28,15 +28,19 @@ change them.
    words. At most three lessons with the same main topic come first, so that others get a place too. Eight is a limit
    and not a target. A short request often gets two lessons, and a tool that converts units gets none.
 4. Every website gets the lessons about protecting forms and about showing foreign text safely, even if your request
-   does not mention them. The exception is a page that is clearly only looked at: your request calls it static,
-   read-only or without forms, or says only what the page shows, and names nothing that people do there. Such a page
-   gets no lesson about forms at all.
-5. The models that write the specification, the files, the tests and the review get the lessons that concern their
-   part. A prompt has little room, often for four or five lessons, and the last ones are left out. So the order matters:
-   at most two lessons come first, the best ones about topics that your request clearly names, such as webhooks. Then
-   come the two that every website gets, and then the others.
+   does not mention them. There is one exception: your request says itself that nothing is typed there. It calls the
+   page static, read-only or without forms, or says that nothing is entered, and it names no customers, orders, forms,
+   sign-in or anything else that people do there. Such a page gets no lesson about forms at all. That a page "shows"
+   something is no such statement.
+5. Lessons are chosen twice. The specification is written with those that fit your request; the kind of software is not
+   decided yet, except for a capability. When the specification is finished, lessons for that kind of software are
+   chosen from it. They go to the models that write the files, the tests and the review, each getting those that concern
+   its part. A prompt has little room, often for four or five lessons, and the last ones are left out. So the order
+   matters: at most two lessons come first, the best ones about topics that your request clearly names, such as
+   webhooks. Then come the two that every website gets, and then the others.
 
-To see what a request would get, and why, use "Try a request" on the page **Lessons**, or:
+To see which lessons fit a request, and why, use "Try a request" on the page **Lessons**, or this command. It shows both
+choices; the second one is only a preview, because a build makes it from the finished specification:
 
 ```sh
 forge lessons match "A booking page for a hair salon with SMS reminders" --kind web
@@ -89,7 +93,7 @@ The switches are on the page **Lessons**. They are stored under the key `lessons
 | --- | --- |
 | `forge lessons` | Lists the lessons in use. `--proposed`, `--off` or `--all` shows others; `--tag` and `--kind` filter |
 | `forge lessons show <id>` | Shows a whole lesson |
-| `forge lessons match "<request>"` | Shows what a build of this request would get, and why. Add `--kind web`, `cli`, `capability` or `workflow` |
+| `forge lessons match "<request>"` | Shows the lessons for the specification of this request, and why. With `--kind web`, `cli`, `capability` or `workflow` also those for files, tests and review |
 | `forge lessons add <file.md>` | Checks and adds a lesson that you wrote. Every problem in the file is named |
 | `forge lessons approve <id>` | Uses a proposed lesson from now on |
 | `forge lessons off <id>`, `on <id>` | Stops using a lesson, or uses it again |

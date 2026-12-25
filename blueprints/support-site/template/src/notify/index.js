@@ -8,6 +8,7 @@
  */
 import { repeatsStop } from '../chat/limits.js';
 import { detectIntent } from '../chat/rules.js';
+import { isWaiting } from '../chat/waiting.js';
 import { formatCode } from '../orders.js';
 import { errorMessage, isPlainObject, newId, sha256, validationError } from '../util.js';
 import { BUNDLE_CHECK_MS, createAlertBudgets } from './alerts.js';
@@ -45,7 +46,7 @@ const DAY_MS = 24 * 60 * MINUTE_MS;
 /** One reminder about a waiting visitor per conversation in this time. */
 export const REMINDER_INTERVAL_MS = 10 * MINUTE_MS;
 
-/** No reminder about a message right after an alert about the same conversation. */
+/** No reminder about a message right after an alert about the same conversation: it comes when this time is over. */
 const REMINDER_GRACE_MS = 30 * 1000;
 
 /** A second hand-off within this time is the same one; later the visitor asked again after the bot had taken over. */
@@ -60,6 +61,7 @@ export const MISUNDERSTOOD_PER_DAY = 40;
 
 const SENT_KEY = 'internal.notify.sent';
 const VISITORS_KEY = 'internal.notify.visitors';
+const LATER_KEY = 'internal.notify.later';
 const MISUNDERSTOOD_KEY = 'internal.notify.misunderstood';
 const EMAILS_KEY = 'internal.notify.emails';
 const MAX_REMEMBERED = 500;
@@ -428,12 +430,15 @@ export function install(app) {
     return { text: all, replace: true, notes: [...unsent.map((row) => Number(row.id)), ...own] };
   };
 
-  /** @param {string} type @param {any} payload @param {SameEvent} isSame @param {Related} related */
-  const tellCustomer = (type, payload, isSame, related) => {
+  /** @param {string} type @param {any} payload @param {SameEvent} isSame @param {Related} related
+   * @param {{ phone: boolean, email: boolean }} [only] the addresses that are new, when the others were told before */
+  const tellCustomer = (type, payload, isSame, related, only = { phone: true, email: true }) => {
     const { customer } = payload;
     if (!customer || customer.anonymized_at) return;
     const record = payload.order ?? payload.interest;
-    const { whatsapp, email } = recipientsOf(customer, { record });
+    const to = recipientsOf(customer, { record });
+    const whatsapp = only.phone ? to.whatsapp : null;
+    const email = only.email ? to.email : null;
     const text = renderCustomer(type, payload, context());
     if (!text) return;
     const key = `customer:${type}:${related.id}`;
@@ -556,6 +561,28 @@ export function install(app) {
       within(SAME_HANDOFF_MS), { reminder: false });
   });
 
+  /** Chats with a message that came right after an alert. @returns {number[]} */
+  const remindLater = () => {
+    const saved = settings.get(LATER_KEY, []);
+    return Array.isArray(saved) ? saved.filter(Number.isSafeInteger) : [];
+  };
+
+  /** One reminder with the newest text about each of them that still waits. */
+  const sendLater = () => {
+    const all = remindLater();
+    const due = all.filter((id) => !justAlerted(id));
+    if (due.length === 0) return;
+    settings.set(LATER_KEY, all.length > due.length ? all.filter((id) => !due.includes(id)) : null);
+    for (const id of due) {
+      const conversation = isWaiting(app.db, id) ? app.services.chat?.getConversation(id) : null;
+      const last = conversation && app.db.get(
+        "SELECT id, body FROM messages WHERE conversation_id = ? AND direction = 'in' ORDER BY id DESC LIMIT 1", id);
+      if (!last) continue;
+      tellAboutWaiting('chat.message', { conversation, message: last }, String(id), within(REMINDER_INTERVAL_MS),
+        { reminder: true });
+    }
+  };
+
   // A message that got no answer, and none is coming (`stayUnanswered` in src/chat/engine.js, SPEC §15).
   bus.on('chat.waiting', (payload) => {
     const { conversation, message, isNew = false } = payload;
@@ -563,11 +590,21 @@ export function install(app) {
     // Only the text that stopped the assistant, which may come from a program, is no news for a while; and a wish is not
     // kept back because of an earlier reminder.
     const urgent = conversation.state?.stopped ? wishIn(conversation, message.body) : null;
-    if (urgent === null && (conversation.state?.stopped
-      ? repeatsStop(app.db, conversation, message) : justAlerted(id))) return;
+    if (urgent === null && conversation.state?.stopped && repeatsStop(app.db, conversation, message)) return;
+    if (urgent === null && !conversation.state?.stopped && justAlerted(id)) {
+      // The first message of a chat is the one that the alert was about; what follows it is not in any alert yet.
+      const isFollowing = app.db.get("SELECT 1 AS yes FROM messages WHERE conversation_id = ? AND direction = 'in' "
+        + 'AND id < ? LIMIT 1', id, message.id) !== undefined;
+      if (isFollowing) settings.set(LATER_KEY, [...new Set([...remindLater(), id])]);
+      return;
+    }
     tellAboutWaiting('chat.message', payload, `${id}${urgent ? `:${urgent}` : ''}`, within(REMINDER_INTERVAL_MS),
       { reminder: !isNew });
   });
+
+  /** Typed after too many others: the address may belong to anybody. @param {number | null} conversationId */
+  const isDoubtful = (conversationId) => Boolean(conversationId
+    && app.services.chat?.getConversation(conversationId)?.state.unconfirmed === true);
 
   bus.on('interest.created', (payload) => {
     const { kind, source_channel: channel, conversation_id: conversationId } = payload.interest;
@@ -581,10 +618,16 @@ export function install(app) {
       alertOwner('interest.created', payload, related.id, once,
         (alert) => budgets.event('interest', related.id, alert), related);
     }
-    // Typed after too many others: the address may belong to anybody.
-    const doubtful = fromChat && conversationId
-      && app.services.chat?.getConversation(conversationId)?.state.unconfirmed === true;
-    if (customer.interestConfirmation && !doubtful) tellCustomer('interest.created', payload, once, related);
+    if (customer.interestConfirmation && !(fromChat && isDoubtful(conversationId))) {
+      tellCustomer('interest.created', payload, once, related);
+    }
+  });
+
+  // The visitor typed the own details after the request was stored with those of whoever used the browser before.
+  bus.on('interest.contact', (payload) => {
+    if (payload.from !== null) confirmations.rebound(payload.interest.id, payload.from);
+    if (!switches().customer.interestConfirmation || isDoubtful(payload.interest.conversation_id)) return;
+    tellCustomer('interest.created', payload, () => false, about('interest', payload.interest), payload.changed);
   });
 
   bus.on('order.created', (payload) => {
@@ -642,6 +685,7 @@ export function install(app) {
   jobs.every('notify.digest', DIGEST_CHECK_MS, () => digest.run());
   jobs.every('notify.bundles', BUNDLE_CHECK_MS, () => {
     budgets.run();
+    sendLater();
     sendPostponed();
   });
   jobs.every('notify.emails', EMAIL_CHECK_MS, (job) => emails.process(job));

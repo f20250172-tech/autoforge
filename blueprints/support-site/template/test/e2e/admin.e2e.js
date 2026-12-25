@@ -286,6 +286,50 @@ test('an order entered by hand: the owner sees where the confirmation goes and i
     assert.deepEqual(problems, []);
   });
 
+test('no order is created before the addresses of the chosen customer are on the screen', options, async (t) => {
+  const { site, page, problems, visitor, signIn, heading } = await setUp(t);
+  const { orders } = site.app.services;
+  await visitor('/api/interest', { name: 'Ann', email: 'ann@example.com', kind: 'inquiry', consent: true });
+  await page.goto(`${site.url}/admin/#/orders`);
+  await signIn();
+  await heading('Orders').waitFor();
+  /** @type {(() => void) | undefined} */
+  let release;
+  let fails = true;
+  await page.route('**/admin/api/customers/1', async (/** @type {any} */ route) => {
+    if (fails) {
+      await route.fulfill({ status: 503, body: '' });
+      return;
+    }
+    await new Promise((resolve) => { release = () => resolve(undefined); });
+    await route.continue();
+  });
+  const dialog = page.getByRole('dialog');
+  await page.getByRole('button', { name: 'New order' }).click();
+  await dialog.getByLabel('What is ordered').fill('Oak table');
+  await dialog.getByRole('button', { name: /Ann/ }).click();
+  await dialog.getByText(/could not be loaded, so the order cannot be created yet/).waitFor();
+  const create = dialog.getByRole('button', { name: 'Create order' });
+  await create.click();
+  assert.equal(orders.listOrders().total, 0, 'nothing is created after a failure');
+
+  fails = false;
+  await dialog.getByRole('button', { name: 'Try again' }).click();
+  await dialog.getByText('Loading the addresses of this customer …').waitFor();
+  await create.click();
+  await waitUntil(() => release !== undefined);
+  assert.equal(orders.listOrders().total, 0, 'nor while they are on the way');
+  release?.();
+  await dialog.getByText('The addresses are here now. Check them, then choose “Create order” again.').waitFor();
+  assert.equal(orders.listOrders().total, 0);
+  assert.equal(await dialog.getByLabel('What is ordered').inputValue(), 'Oak table', 'nothing typed is lost');
+  await dialog.getByLabel('ann@example.com by e-mail').check();
+  await create.click();
+  await heading('Oak table').waitFor();
+  assert.equal(orders.getOrder(1).contact_email, 'ann@example.com');
+  assert.deepEqual(problems, []);
+});
+
 test('two records of one person are merged or deleted together', options, async (t) => {
   const { site, page, problems, visitor, signIn, heading } = await setUp(t);
   const { customers } = site.app.services;

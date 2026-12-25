@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { LlmContextError, LlmUnavailableError } from '../../src/core/errors.js';
+import { projectStatus } from '../../ui/status.js';
 import { F, fileAnswer, setup } from './build-fixtures.js';
 
 const TIMEOUT = { timeout: 180_000 };
@@ -77,7 +78,7 @@ async function build(t, { src = GOOD, tests = TEST, pad = false, input = {}, pre
   const output = /** @type {import('../../src/types.js').BuildOutput} */ (done.output);
   const read = (/** @type {string} */ rel) => fs.readFileSync(path.join(output.projectDir, rel), 'utf8').trim();
   const calls = (/** @type {string | RegExp} */ purpose, /** @type {RegExp} */ match = /./) => llm.callsMatching({ purpose, match });
-  return { output, read, calls, llm, report: read('FORGE_REPORT.md'), outcome: [output.status, installed] };
+  return { output, read, calls, llm, report: read('FORGE_REPORT.md'), outcome: [output.status, installed], summary: services.projects.get(output.projectId).summary };
 }
 const promptOf = (/** @type {any} */ call) => call.messages.map((/** @type {any} */ m) => m.content).join('\n');
 
@@ -141,7 +142,7 @@ test('dismissed: the same correct code again counts as an objection', TIMEOUT, a
   assert.equal(calls('build.verdict').length, 1);
 });
 
-test('dismissed: a verdict that names no input is asked for once more, and then does not count', TIMEOUT, async (t) => {
+test('upheld: a verdict that calls it a defect without an input is asked for once more, and never counts as "no defect"', TIMEOUT, async (t) => {
   const { outcome, report, calls } = await build(t, {
     prepare(llm) {
       llm.on({ purpose: 'build.review' }, () => review(finding({ quote: 'export function count(t) {' })));
@@ -149,10 +150,65 @@ test('dismissed: a verdict that names no input is asked for once more, and then 
       llm.on({ purpose: 'build.verdict' }, () => JSON.stringify({ defect: true, example: 'none', reason: 'It looks wrong to me.' }));
     },
   });
-  assert.deepEqual(outcome, ['verified', 1]);
+  assert.deepEqual(outcome, ['unverified', 0]);
   assert.equal(calls('build.verdict').length, 2);
   assert.match(promptOf(calls('build.verdict')[1]), /without naming an input/);
-  assert.match(report, /dismissed: the independent verdict could not name an input that shows it/);
+  assert.match(report, /_\[upheld, not fixed: confirmed independently, twice, although without an example: It looks wrong to me\./);
+});
+
+test('open: a true finding for which only the last verdict of the build is left is not dismissed for the lack of an example', TIMEOUT, async (t) => {
+  const wrong = ['abcde', 'fghij', 'klmno', 'pqrst', 'uvwxy'].map((name) => finding({ title: `Problem ${name}`, detail: `Something about ${name} is wrong.` }));
+  const { outcome, report } = await build(t, {
+    src: TABS, input: { limits: { maxReviewRounds: 1 } },
+    prepare(llm) {
+      llm.on({ purpose: 'build.review' }, () => review(...wrong, finding()));
+      llm.on({ purpose: 'build.review-fix' }, () => 'FINDING_IS_WRONG: because all of this is right');
+      llm.on({ purpose: 'build.verdict' }, (/** @type {any} */ request) => JSON.stringify(/<reported_defect>\nTabs/.test(promptOf(request))
+        ? { defect: true, example: '', reason: 'A tab is no separator here.' } : { defect: false, reason: 'The code does it right.' }));
+    },
+  });
+  assert.deepEqual(outcome, ['unverified', 0]);
+  assert.equal(report.match(/_\[dismissed: /g)?.length, 5);
+  assert.match(report, /Tabs break the count: .* _\[open, not fixed: an independent verdict calls it a defect without an example, and the limit for verdicts was reached: A tab/);
+});
+
+const filler = (/** @type {string} */ name, /** @type {number} */ lines) => Array.from({ length: lines }, (_, i) => `/** Rule number ${i} of the rules for ${name}, as they are written in the request. */\nexport const ${name}${i} = ${i};`).join('\n');
+const long = (/** @type {string} */ code, lines = 80) => `${filler('first', lines)}\n${code}\n${filler('last', lines)}`;
+
+for (const [what, lines] of /** @type {Array<[string, number]>} */ ([['whole when there is room', 80], ['around the change when there is not', 330]])) {
+  test(`a long file is shown to the reviewer ${what}, so a right fix in its middle is kept`, TIMEOUT, async (t) => {
+    const { outcome, read, calls } = await build(t, {
+      src: long(TABS, lines),
+      prepare(llm) {
+        llm.on({ purpose: 'build.review' }, (/** @type {any} */ request) => (promptOf(request).includes("split(' ')") ? review(finding()) : review()));
+        llm.on({ purpose: 'build.review-fix' }, () => fileAnswer('src/m.js', long(GOOD, lines)));
+        // A careful reviewer confirms only what is in the text that was shown.
+        llm.on({ purpose: 'build.review-check' }, (/** @type {any} */ request) => {
+          const [, old, now] = /<old_version[^>]*>([\s\S]*)<\/old_version>[\s\S]*<new_version[^>]*>([\s\S]*)<\/new_version>/.exec(promptOf(request)) ?? [];
+          return resolved(old.includes("split(' ')") && now.includes('split(/\\s+/)'));
+        });
+      },
+    });
+    assert.deepEqual(outcome, ['verified', 1]);
+    assert.ok(read('src/m.js').includes(GOOD));
+    const [question] = calls('build.review-check').map(promptOf);
+    assert.ok(question.length <= 45_000, `${question.length}`);
+    assert.equal(/lines 1 to \d+ of the file are not shown/.test(question), lines === 330);
+  });
+}
+
+test('open: a change that is too large to be shown is asked about by nobody, and it is not thrown away as wrong', TIMEOUT, async (t) => {
+  const other = (/** @type {string} */ code) => code.replaceAll('Rule number', 'The rule');
+  const { outcome, report, read, calls } = await build(t, {
+    src: long(TABS, 330), input: { limits: { maxReviewRounds: 1 } },
+    prepare(llm) {
+      llm.on({ purpose: 'build.review' }, () => review(finding()));
+      llm.on({ purpose: 'build.review-fix' }, () => fileAnswer('src/m.js', other(long(GOOD, 330))));
+    },
+  });
+  assert.deepEqual([outcome, calls('build.review-check').length], [['unverified', 0], 0]);
+  assert.match(report, /_\[open, not fixed: the code was changed, but the change is too large to show it to the reviewer, so nobody was asked/);
+  assert.ok(read('src/m.js').includes(GOOD));
 });
 
 for (const isFixed of [true, false]) {
@@ -302,4 +358,54 @@ test('who switches the review off gets the capability installed, and the report 
   assert.deepEqual([outcome, calls('build.review').length], [['verified', 1], 0]);
   assert.match(output.notReviewed ?? '', /switched off/);
   assert.match(report, /\*\*Checks passed, not reviewed\*\* — .*the review is switched off for this build/);
+});
+
+test('a source file that the reviewing model could not take: not verified as reviewed, not installed, and every place says how many', TIMEOUT, async (t) => {
+  const { output, outcome, report, read, summary } = await build(t, {
+    src: `${GOOD}\n${filler('rule', 250)}`,
+    prepare(llm) {
+      const { completeJson } = llm;
+      llm.completeJson = async (/** @type {any} */ request) => {
+        if (request.purpose === 'build.review' && promptOf(request).length > 20_000) throw new LlmContextError('prompt too long');
+        return completeJson(request);
+      };
+    },
+  });
+  assert.deepEqual(outcome, ['verified', 0]);
+  assert.match(output.notReviewed ?? '', /^the reviewing model has not seen `src\/m\.js` \(no configured model takes a request of this size\)$/);
+  assert.match(report, /^\*\*Checks passed, 1 of 3 source files not reviewed\*\* — every check listed below ran and passed, but not all of the code was reviewed: the reviewing model has not seen `src\/m\.js`/m);
+  assert.match(report, /NOT installed by itself, because not all of its code was reviewed/);
+  assert.match(report, /reported no defects in the files that it has seen/);
+  assert.match(read('README.md'), /\*\*Checks passed, 1 of 3 source files not reviewed\*\*/);
+  assert.deepEqual(summary.reviewGap, { files: 1, of: 3 });
+  assert.equal(projectStatus('verified', summary).label, 'Checks passed, 1 of 3 source files not reviewed');
+});
+
+test('a test file that the reviewing model did not see is a remark: the project is verified and installed', TIMEOUT, async (t) => {
+  const { output, outcome, report } = await build(t, {
+    tests: `${TEST}\n// ${'The many spaces come from an old program. '.repeat(500)}`,
+    prepare(llm) {
+      const { completeJson } = llm;
+      llm.completeJson = async (/** @type {any} */ request) => {
+        if (request.purpose === 'build.review' && promptOf(request).length > 20_000) throw new LlmContextError('prompt too long');
+        return completeJson(request);
+      };
+    },
+  });
+  assert.deepEqual([outcome, output.notReviewed], [['verified', 1], undefined]);
+  assert.match(report, /could not be reviewed: `test\/m\.test\.js`\./);
+});
+
+test('without saved settings a build makes the two review rounds that the documentation names', TIMEOUT, async (t) => {
+  let fixes = 0;
+  const { outcome, calls } = await build(t, {
+    src: TABS,
+    prepare(llm) {
+      llm.on({ purpose: 'build.review' }, () => review(finding()), 1);
+      llm.on({ purpose: 'build.review-fix' }, () => (++fixes <= 2 ? 'Sorry, I cannot.' : fileAnswer('src/m.js', GOOD)));
+      llm.on({ purpose: 'build.review-check' }, () => resolved(true));
+    },
+  });
+  assert.deepEqual(outcome, ['verified', 1], 'the second round makes good the unusable answers of the first');
+  assert.equal(calls('build.review-fix').length, 3);
 });

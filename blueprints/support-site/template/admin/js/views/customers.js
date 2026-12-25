@@ -71,13 +71,13 @@ function timeline(entries) {
 
 /**
  * Requests on other records carry an address that was corrected. Nothing was stored yet.
- * @param {unknown} err @returns {Promise<boolean>} whether they follow
+ * @param {unknown} err @returns {Promise<string[] | false>} the requests that follow: those that are shown, or none
  */
 function askFollow(err) {
   if (!(err instanceof ApiError) || err.code !== 'requests_elsewhere') throw err;
   return new Promise((resolve, reject) => {
     dialog('Change these requests, too?', (close) => {
-      /** @param {boolean} answer */
+      /** @param {string[] | false} answer */
       const decide = (answer) => () => {
         resolve(answer);
         close();
@@ -88,22 +88,25 @@ function askFollow(err) {
             + `#${one.customer_id}${one.customer_name ? ` ${one.customer_name}` : ''}`))),
         h('p', {}, 'Messages about them go to the address they carry. Leave them as they are when they are somebody '
           + 'else’s.')),
-      h('div', { class: 'form-actions' }, button('Change them, too', { kind: 'primary', onClick: decide(true) }),
+      h('div', { class: 'form-actions' }, button('Change them, too', { kind: 'primary', onClick: decide(
+          err.details.requests.map((/** @type {any} */ one) => one.key)) }),
         button('Leave them as they are', { onClick: decide(false) })));
       // Closed without an answer: nothing is saved. After an answer this has no effect.
     }, { onClose: () => reject(new DOMException('cancelled', 'AbortError')) });
   });
 }
 
-/** Save a change, and ask when requests of other records could follow it.
- * @param {(more: { follow?: boolean }) => Promise<any>} send */
-const sendWithQuestion = async (send) => {
+/** Save a change, and ask when requests of other records could follow it; again when others came while the owner looked.
+ * @param {(more: { follow?: string[] | false }) => Promise<any>} send @param {{ follow?: string[] | false }} [answer]
+ * @returns {Promise<void>} */
+async function sendWithQuestion(send, answer = {}) {
   try {
-    await send({});
+    await send(answer);
   } catch (err) {
-    await send({ follow: await askFollow(err) });
+    const follow = await askFollow(err);
+    await sendWithQuestion(send, { follow });
   }
-};
+}
 
 /** What the person said about WhatsApp messages. A "stop" ends only with a click that says so.
  * @param {any} data @param {() => Promise<void>} reload */
@@ -190,6 +193,7 @@ function mergeDialog(from, into, reload) {
       h('p', {}, h('strong', {}, `#${from.id} ${customerName(from)}`), `: ${markedAddresses(from) || 'no address'}`),
       h('p', {}, `Chats, leads, orders and addresses of #${from.id} move to #${into.id}, and #${from.id} disappears. Do `
         + 'this only when you know that both are one person: anybody can type somebody else’s address into the form.'),
+      h('p', {}, 'Each number keeps what its owner said about WhatsApp messages: “stop” or yes.'),
       h('p', {}, 'This cannot be undone.'),
     ],
     confirm: 'Merge the two customers',

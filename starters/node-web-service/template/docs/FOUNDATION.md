@@ -18,15 +18,15 @@ its tests running: `npm test`.
 | `lib/files.js` | Serves `public/` and nothing outside of it |
 | `lib/security.js` | Headers, cookies, address of the visitor, limits, requests from other websites |
 | `lib/auth.js` | The owner's password, sessions and the limits for guessing |
-| `lib/database.js` | One SQLite file (`data/app.db`), migrations, transactions |
+| `lib/database.js`, `lib/migrations.js` | One SQLite file (`data/app.db`), migrations, transactions |
 | `lib/validate.js`, `lib/phone.js` | Rules for what people type |
 | `lib/reply.js`, `lib/text.js` | Prepared answers, downloads, HTML and CSV text |
 | `lib/errors.js`, `lib/log.js`, `lib/settings.js` | Errors for visitors, log lines, environment and `.env` |
-| `lib/testing.js`, `lib/test-hooks.js` | Starts the real service for a test, with a movable clock. When the service answers a test's request with a server error (status 500), the request fails with what the service logged, so that a failing test names the cause and not only the status; a test that causes such an error on purpose starts its service with `quiet: true` |
+| `lib/testing.js`, `lib/test-hooks.js` | Starts the real service for a test, with a movable clock. When an unexpected error of the service answers a test's request (status 500), the request fails with what the service logged, so that a failing test names the cause and not only the status; a test that causes such an error on purpose starts its service with `quiet: true`. A 500 that a route answers itself, with `reply` or `HttpError`, is an answer like any other |
 | `lib/reset-password.js` | `npm run reset-password` |
 | `public/lib/api.js` | For the pages: `api()`, `el()`, `showFieldErrors()` |
 | `public/lib/sign-in.html`, `sign-in.js` | Uses the one-time link of `npm run reset-password`, then opens `/admin.html` |
-| `test/foundation/project-pages.test.js` | Checks the pages of the project: nothing that the browser would block, no file or address that does not exist, every element that a script looks up by its id is in a page that runs the script, and every address that a script calls with `api()` or `fetch()` is a route of the service with that method. Only what is certain is reported: ids and addresses that are worked out while a script runs are left alone |
+| `test/foundation/project-pages.test.js` | Checks the pages of the project: nothing that the browser would block, also in scripts and style sheets, no file or address that does not exist, every element that a script looks up by its id is in a page that runs the script, and every address that a script calls with `api()` or `fetch()` is a route of the service with that method. Only what is certain is reported. When a script of a page gives an element an id that is worked out while it runs, or a route makes a page with the same script, ids are left alone; of an address, a part that is worked out is compared only when it stands between two slashes or at the end |
 
 ## Lessons that are built in
 
@@ -55,7 +55,8 @@ own: `router.post('/hooks/pay', handler, { limit: 5000 })`. In tests, requests w
 a semicolon, comma, tab or line break inside of it. So typed text stays text also in a program that splits the file at
 semicolons or tabs instead of commas, as many spreadsheets in Europe do. This was checked with LibreOffice; Excel and
 Google Sheets begin a formula with the same signs. Numbers, also negative ones, and phone numbers without spaces stay as
-they are. In a typed list with hyphens, each line gets an apostrophe.
+they are. In a typed list with hyphens, each line gets an apostrophe; so does a number with a sign that stands in the
+middle of a typed text before a comma, which may be a decimal sign there.
 
 ## What the project must still take care of
 
@@ -75,6 +76,7 @@ Limits are kept in memory: they start afresh after a restart and are not shared 
 
 1. Copy `.env.example` to `.env` and set `ADMIN_PASSWORD`. Without it, the first start generates a password and prints
    it once. It stays in the log, so choose your own after signing in; until then, sign-in answers `generated: true`.
+   Once there is a password, `ADMIN_PASSWORD` is not used any more, and the start says so.
 2. Put a proxy with https in front of the service and leave `HOST` at `127.0.0.1` when both run on one computer. With
    Caddy the whole configuration is:
 
@@ -119,5 +121,10 @@ DROP TABLE notes;
 ALTER TABLE notes_new RENAME TO notes;
 ```
 
-Rows of other tables that refer to it stay. A migration after which a row refers to nothing is undone, and the message
-names the table. Write no `BEGIN` or `COMMIT`: every migration is a transaction already.
+Dropping a table drops its indexes and triggers too, also a UNIQUE index that keeps something from being booked twice.
+Create its indexes and triggers again at the end of the same migration. If one is missing afterwards, the log names it.
+
+Rows of other tables that refer to it stay. A migration that makes a row refer to nothing is undone, and the message
+names the table. Rows that referred to nothing before, for example after changes with an SQLite tool, stop no migration;
+the log says how many there are and in which table. Write no `BEGIN` or `COMMIT`: every migration is a transaction
+already.

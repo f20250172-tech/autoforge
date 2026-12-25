@@ -169,7 +169,7 @@ what the web foundation does.
 | `forge cap list` / `forge incorporate <project>` | capabilities; install something AutoForge built |
 | `forge lessons` / `forge lessons match "<request>"` | what AutoForge has learned; what a build of this request would be told |
 | `forge lessons approve <id>` | use a lesson that a build proposed |
-| `forge providers test` | try the models; those that do not answer rest and are asked again later |
+| `forge providers test` | check the models; your own choice of models stays as it is, and every change is shown |
 | `forge providers routes` | which models are used for what |
 | `forge doctor` | check the installation |
 

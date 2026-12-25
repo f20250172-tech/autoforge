@@ -77,6 +77,11 @@ const parsers = {
     if (/^(0|false|no|off)$/i.test(raw)) return false;
     if (/^(true|yes|on)$/i.test(raw)) return 1;
     if (/^[1-9]$/.test(raw)) return Number(raw);
+    // Visitors can send these themselves, and proxies add to them: only the place counted from the end can be believed.
+    if (/^(x-forwarded-for|forwarded)$/i.test(raw)) {
+      throw new Error('must be the number of proxies in front of the site, such as 1, instead of the name of this '
+        + 'header: visitors can write into it');
+    }
     // Header names always contain a hyphen (Fly-Client-IP, CF-Connecting-IP, X-Real-IP); a typo such as "ture" does not.
     if (/^[A-Za-z][A-Za-z0-9]*(-[A-Za-z0-9]+)+$/.test(raw) && raw.length <= 64) return raw.toLowerCase();
     throw new Error('must be 0, the number of proxies in front of the site (1 or 2), or the name of the header that '

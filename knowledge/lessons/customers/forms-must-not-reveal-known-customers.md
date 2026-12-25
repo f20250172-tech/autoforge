@@ -16,7 +16,7 @@ A shop website greeted a sender with the name stored for the typed address, whic
 - Never show earlier orders, names or addresses because somebody typed a matching e-mail or number.
 
 ## Counter-case
-Returning customers should not be left guessing. They can still see their history through something they hold, such as the tracking link of an order. A plain format error ("please include the country code") is allowed, as long as it is the same for everybody.
+Returning customers should not be left guessing. They can still see their history through something they hold, such as the tracking link of an order. A plain format error ("please include the country code") is allowed, as long as it is the same for everybody. Somebody who signs up again must not wait for nothing: tell them by e-mail that the account exists. A public user name may be called taken.
 
 ## Check
 - Given one known and one unknown e-mail, when each is sent with the same form, then status and text of the answers are equal.

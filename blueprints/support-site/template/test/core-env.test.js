@@ -92,6 +92,7 @@ test('loadEnv: every invalid value is rejected by name', () => {
     ['PORT', '65536'], ['PORT', '-1'], ['PORT', '80.5'], ['PORT', 'abc'], ['PORT', '0x50'], ['HOST', 'http://x'],
     ['PUBLIC_URL', 'example.com'], ['PUBLIC_URL', 'ftp://example.com'], ['PUBLIC_URL', 'https://u:p@example.com'],
     ['PUBLIC_URL', 'https://example.com/?a=1'], ['PUBLIC_URL', 'javascript:alert(1)'], ['TRUST_PROXY', 'maybe'],
+    ['TRUST_PROXY', 'X-Forwarded-For'], ['TRUST_PROXY', 'forwarded'],
     ['ADMIN_USERNAME', 'a b'], ['ADMIN_PASSWORD', 'short'], ['AI_BASE_URL', 'localhost'], ['WHATSAPP_DRIVER', 'twilio'],
     ['OWNER_WHATSAPP', 'call me'], ['OWNER_WHATSAPP', '123'], ['WA_DEFAULT_COUNTRY', 'UK'], ['WA_AUTOREPLY', 'yes'],
     ['WA_CLOUD_PHONE_NUMBER_ID', '../1'], ['WA_CLOUD_API_VERSION', '27'], ['WA_CLOUD_API_BASE', 'x'],
@@ -107,6 +108,16 @@ test('loadEnv: every invalid value is rejected by name', () => {
       return true;
     }, `${name}=${value} must be refused`);
   }
+});
+
+test('TRUST_PROXY: a header visitors can write into is refused with the way out, one of the host is accepted', () => {
+  for (const name of ['X-Forwarded-For', 'x-forwarded-for', 'Forwarded']) {
+    assert.throws(() => loadEnv({ file: false, env: { TRUST_PROXY: name } }), /TRUST_PROXY must be the number of proxies/);
+  }
+  for (const name of ['CF-Connecting-IP', 'Fly-Client-IP', 'X-Real-IP', 'True-Client-Ip']) {
+    assert.equal(loadEnv({ file: false, env: { TRUST_PROXY: name } }).TRUST_PROXY, name.toLowerCase());
+  }
+  assert.equal(loadEnv({ file: false, env: { TRUST_PROXY: '1' } }).TRUST_PROXY, 1);
 });
 
 test('loadEnv: all problems are reported together and secrets are not repeated', () => {

@@ -7,7 +7,7 @@ import { STATUS_CODES } from 'node:http';
 import path from 'node:path';
 import { ABORTED, firstValues, readBody } from './body.js';
 import { readingOnly } from './database.js';
-import { errorMessage, HttpError } from './errors.js';
+import { errorMessage, HttpError, namesWhatExists } from './errors.js';
 import { findPublicFile, sendFile } from './files.js';
 import { Reply, reply } from './reply.js';
 import {
@@ -83,8 +83,9 @@ const errorPage = (title, message) => `<!doctype html>
  * @param {ReturnType<typeof import('./auth.js').createAuth> | null} deps.auth
  * @param {() => number} deps.now
  * @param {string} [deps.uncountedIp] set by tests only: see lib/test-hooks.js
+ * @param {(req: IncomingMessage) => void} [deps.onUnexpected] the same
  */
-export function createRouter({ log, settings, publicDir, auth, now, uncountedIp }) {
+export function createRouter({ log, settings, publicDir, auth, now, uncountedIp, onUnexpected }) {
   const { trustProxy, publicUrl } = settings;
   const root = path.resolve(publicDir);
   /** @type {Map<string, Route>} */
@@ -217,6 +218,7 @@ export function createRouter({ log, settings, publicDir, auth, now, uncountedIp 
       return;
     }
     if (!known || known.status >= 500) log.error(`${req.method} ${pathname} failed: ${errorMessage(err)}`, { err });
+    if (!known) onUnexpected?.(req);
     if (res.headersSent || res.destroyed) {
       res.destroy(); // the only way left to say that something is missing
       return;
@@ -236,7 +238,7 @@ export function createRouter({ log, settings, publicDir, auth, now, uncountedIp 
     }
   };
 
-  return {
+  const router = {
     get: open('GET'),
     post: open('POST'),
     put: open('PUT'),
@@ -285,4 +287,6 @@ export function createRouter({ log, settings, publicDir, auth, now, uncountedIp 
       }
     },
   };
+  Object.setPrototypeOf(router, namesWhatExists('router', ['get', 'post', 'put', 'patch', 'delete', 'admin']));
+  return router;
 }

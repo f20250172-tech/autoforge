@@ -39,6 +39,7 @@ import { clamp, HttpError, isPlainObject, nowIso, safeJsonParse, validationError
  * @typedef {{ customer: Customer, further: string[] }} ContactMatch
  *   a customer who has one of the given addresses; `further`: their addresses that were not given, for people
  * @typedef {'agreed' | 'stopped' | 'none'} WhatsappConsent
+ * @typedef {{ phone?: string | null, userId?: string | null }} Sender   who wrote on WhatsApp, as WhatsApp reports it
  *
  * @typedef {{ how: 'new' | 'both' | 'owner', source: string, times: number, created_at: number, last_at: number }} Link
  *   why two records are possibly one person, and since when
@@ -64,10 +65,12 @@ import { clamp, HttpError, isPlainObject, nowIso, safeJsonParse, validationError
  * @property {(phone: string) => Customer | null} getByPhone        any notation and any spelling of the same number
  * @property {(options?: { q?: string, limit?: unknown, offset?: unknown }) =>
  *   { items: Customer[], total: number }} find                     newest first
- * @property {(id: number, patch: Record<string, any>, options?: { follow?: boolean }) => Customer} update
+ * @property {(id: number, patch: Record<string, any>, options?: { follow?: boolean, sender?: Sender }) =>
+ *   Customer} update
  *   name, phone, email, notes, waOptIn, waStop; column names (`wa_opt_in`) work too, other keys are ignored. For the
- *   owner, and for "start" from a number of this customer: `waOptIn: true` clears a "stop" of all current numbers of the
- *   customer and is consent for the open requests that carry them. `follow`: requests of other records that carry a
+ *   owner, and for "start" from a number: `waOptIn: true` clears a "stop" and is consent for the open requests of this
+ *   customer that carry the number. By the owner that counts for all current numbers of the customer; with `sender`, for
+ *   the number or account that wrote "start" and for no other. `follow`: requests of other records that carry a
  *   corrected address follow as well (`followers`)
  * @property {(id: number, patch: Record<string, any>) => OpenRequest[]} followers
  *   open requests on other records that carry an address which this change would replace or remove
@@ -78,9 +81,11 @@ import { clamp, HttpError, isPlainObject, nowIso, safeJsonParse, validationError
  *   give a customer the WhatsApp address the person writes from, and consent unless they asked to stop before. A
  *   record that only exists because of an earlier message from there (`isShell`) is merged into the customer; null
  *   when the address belongs to somebody else, or when strangers placed orders for this customer and so may know a code
- * @property {(id: number) => Customer} recordOptOut                the person asked not to be written to
- * @property {(request: { contact_phone?: string | null, contact_wa_user_id?: string | null, contact_consent?: number,
- *   created_at: number }) => WhatsappConsent} consentFor
+ * @property {(id: number, sender?: Sender) => Customer} recordOptOut
+ *   the person asked not to be written to. With `sender` that counts for the number or account that said it and for no
+ *   other; without one (the website chat has no number) for all current numbers of the customer
+ * @property {(request: { contact_phone?: string | null, contact_wa_user_id?: string | null, contact_consent?: number })
+ *   => WhatsappConsent} consentFor
  *   whether WhatsApp messages about an enquiry or order may go to the address that came with it. "stopped": this
  *   number asked not to be written to, which counts for every request
  * @property {(sender: { phone?: string | null, userId?: string | null }) => WhatsappConsent} consentOf
@@ -100,7 +105,8 @@ import { clamp, HttpError, isPlainObject, nowIso, safeJsonParse, validationError
  * @property {(id: number) => { total: number, unlisted: number }} linkCount
  *   `unlisted`: how often addresses were typed together after the record had MAX_AUTO_LINKS automatic links
  * @property {(id: number, into: number, options?: { follow?: boolean }) => Customer} merge
- *   the owner confirms that both are one person: everything moves to `into`, and record `id` disappears
+ *   the owner confirms that both are one person: everything moves to `into`, and record `id` disappears. Each number
+ *   keeps the word it had: neither a "stop" nor an agreement passes from one number to another
  * @property {(id: number, options?: { limit?: number }) => TimelineEntry[]} timeline  newest first, 200 by default
  * @property {(id: number) => Record<string, any> | null} exportData
  * @property {(id: number, options?: { together?: readonly number[], keep?: readonly number[], of?: number }) =>
@@ -564,31 +570,69 @@ function createCustomerService(app) {
   const isOpen = (table) => (table === 'interests' ? "status NOT IN ('converted', 'lost')"
     : `status NOT IN ('cancelled', '${app.config.orderStages.at(-1)?.key.replaceAll("'", "''")}')`);
 
-  /** "Stop": it counts for every number the person uses. @param {number} id */
+  /** @param {Sender} sender @returns {{ phone: string | null, userId: string | null }} digits, as they are stored */
+  const senderOf = ({ phone = null, userId = null }) => ({ phone: phone?.replace(/^\+/, '') || null, userId: userId || null });
+
+  /** "Stop" from a number: it counts for this number and its account, on whichever record they are, and for no other.
+   * @param {number} id the customer who wrote @param {Sender} sender */
+  const stopNumber = (id, sender) => {
+    const { phone, userId } = senderOf(sender);
+    const now = clock.now();
+    const phones = listOf(spelledOut(phone));
+    db.run('UPDATE customers SET wa_opt_in = 0, wa_opt_in_at = NULL, wa_opt_out_at = coalesce(wa_opt_out_at, ?), '
+      + 'updated_at = ? WHERE phone IN (SELECT value FROM json_each(?)) OR wa_user_id = ?', now, now, phones, userId);
+    db.run('UPDATE customer_identities SET wa_opt_in_at = NULL, wa_opt_out_at = coalesce(wa_opt_out_at, ?) WHERE '
+      + "(kind = 'phone' AND value IN (SELECT value FROM json_each(?))) OR (kind = 'wa_user_id' AND value = ?)",
+    now, phones, userId);
+    // A number that is on no record: its word must not get lost.
+    const [kind, value] = phone ? /** @type {const} */ (['phone', phone]) : /** @type {const} */ (['wa_user_id', userId]);
+    if (value && wordOf(phone, phone ? null : userId).stoppedAt === null) remember(id, kind, value, { outAt: now });
+  };
+
+  /** Consent of the customer's own open requests for the given numbers. A number that they only mentioned may be somebody
+   * else's, so nothing is remembered about the number itself. @param {number} id @param {0 | 1} consent
+   * @param {string} phones @param {string} userIds */
+  const setConsent = (id, consent, phones, userIds) => {
+    for (const table of /** @type {const} */ (['interests', 'orders'])) {
+      db.run(`UPDATE ${table} SET contact_consent = ? WHERE customer_id = ? AND ${isOpen(table)} AND (contact_phone IN `
+        + '(SELECT value FROM json_each(?)) OR contact_wa_user_id IN (SELECT value FROM json_each(?)))',
+      consent, id, phones, userIds);
+    }
+  };
+
+  /** Further numbers the customer named in a chat, which are on no record. @param {number} id @returns {string} */
+  const mentioned = (id) => listOf(db.all("SELECT value FROM customer_identities WHERE customer_id = ? AND kind = 'phone' "
+    + 'AND active = 0 AND given_up_at IS NULL', id).map((row) => String(row.value)).filter((phone) => !findByPhone(phone))
+    .flatMap(spellings));
+
+  /** "Stop" without a number of its own, or by the owner: for every number the person uses. @param {number} id */
   const stop = (id) => {
     const now = clock.now();
+    setConsent(id, 0, mentioned(id), '[]');
     write(id, { wa_opt_in: 0, wa_opt_in_at: null, wa_opt_out_at: need(id).wa_opt_out_at ?? now });
     db.run('UPDATE customer_identities SET wa_opt_in_at = NULL, wa_opt_out_at = coalesce(wa_opt_out_at, ?) '
       + "WHERE customer_id = ? AND active = 1 AND kind IN ('phone', 'wa_user_id')", now, id);
   };
 
-  /** "Start" from one of these numbers, or the owner's decision: the only two things that end a "stop".
-   * @param {number} id */
-  const start = (id) => {
+  /** "Start" from a number, for that number only, or the owner's decision, for all numbers the customer uses: the only
+   * two things that end a "stop". @param {number} id @param {Sender} [sender] */
+  const start = (id, sender) => {
     const now = clock.now();
-    const { phones, userIds } = inUse(id);
+    const from = sender && senderOf(sender);
+    const { phones, userIds } = from
+      ? { phones: listOf(spelledOut(from.phone)), userIds: listOf([from.userId]) } : inUse(id);
     if (phones === '[]' && userIds === '[]') return; // there is nothing to write to
     const byAddress = "((kind = 'phone' AND value IN (SELECT value FROM json_each(?))) "
       + "OR (kind = 'wa_user_id' AND value IN (SELECT value FROM json_each(?))))";
     db.run(`UPDATE customer_identities SET wa_opt_out_at = NULL WHERE ${byAddress}`, phones, userIds);
     db.run(`UPDATE customer_identities SET wa_opt_in_at = ? WHERE customer_id = ? AND ${byAddress}`,
       now, id, phones, userIds);
-    write(id, { wa_opt_in: 1, wa_opt_in_at: need(id).wa_opt_in_at ?? now, wa_opt_out_at: null });
-    for (const table of /** @type {const} */ (['interests', 'orders'])) {
-      db.run(`UPDATE ${table} SET contact_consent = 1 WHERE customer_id = ? AND ${isOpen(table)} AND (contact_phone IN `
-        + '(SELECT value FROM json_each(?)) OR contact_wa_user_id IN (SELECT value FROM json_each(?)))',
-      id, phones, userIds);
-    }
+    db.run('UPDATE customers SET wa_opt_in = 1, wa_opt_in_at = coalesce(wa_opt_in_at, ?), wa_opt_out_at = NULL, '
+      + 'updated_at = ? WHERE phone IN (SELECT value FROM json_each(?)) '
+      + 'OR wa_user_id IN (SELECT value FROM json_each(?))', now, now, phones, userIds);
+    forgetCurrent(id);
+    setConsent(id, 1, phones, userIds);
+    if (!from) setConsent(id, 1, mentioned(id), '[]');
   };
 
   /** Consent for this number that is proved: the owner entered it, or the person wrote from there. A "stop" is not touched: the customer's page shows it,
@@ -826,6 +870,11 @@ function createCustomerService(app) {
     for (const table of ['conversations', 'visitors', 'interests', 'orders']) {
       db.run(`UPDATE ${table} SET customer_id = ? WHERE customer_id = ?`, to, from);
     }
+    // Both may know the same former number: the word it has on either record is its word.
+    db.run('UPDATE customer_identities AS t SET active = max(t.active, f.active), '
+      + 'wa_opt_in_at = coalesce(t.wa_opt_in_at, f.wa_opt_in_at), wa_opt_out_at = coalesce(t.wa_opt_out_at, f.wa_opt_out_at) '
+      + 'FROM customer_identities AS f WHERE t.customer_id = ? AND f.customer_id = ? AND f.kind = t.kind '
+      + 'AND f.value = t.value', to, from);
     for (const table of ['customer_identities', 'customer_claims']) {
       db.run(`UPDATE OR IGNORE ${table} SET customer_id = ? WHERE customer_id = ?`, to, from);
     }
@@ -918,7 +967,10 @@ function createCustomerService(app) {
                 Object.assign(values, { [`${column}_confirmed_at`]: confirmed[column] }, originOf(column, source, found));
               }
             } else if (holder) continue;
-            else if (found[column]) {
+            else if (column === 'wa_user_id' && found.phone && phone && !samePhone(found.phone, phone)) {
+              // The account belongs to the second number of this customer, not to the one in the row.
+              remember(found.id, column, value, { active: true });
+            } else if (found[column]) {
               values.notes = withNote(String(values.notes ?? need(found.id).notes), `Also gave the ${what} ${value}.`);
               remember(found.id, column, value);
             } else {
@@ -950,16 +1002,10 @@ function createCustomerService(app) {
       }));
     },
 
-    consentFor({ contact_phone: phone = null, contact_wa_user_id: userId = null, contact_consent: consent = 0,
-      created_at: createdAt }) {
+    consentFor({ contact_phone: phone = null, contact_wa_user_id: userId = null, contact_consent: consent = 0 }) {
       const { agreed, stoppedAt } = wordOf(phone, userId);
+      // "Stop" from a number counts for this number alone, whoever has it on file.
       if (stoppedAt !== null) return 'stopped';
-      // A further number that somebody only mentioned: their "stop" ends what they had asked for before it.
-      if (phone !== null && !findInRow('phone', phone) && db.get(
-        'SELECT 1 AS yes FROM customer_identities i JOIN customers c ON c.id = i.customer_id '
-          + "WHERE i.kind = 'phone' AND i.active = 0 AND i.given_up_at IS NULL AND c.wa_opt_out_at >= ? "
-          + 'AND i.value IN (SELECT value FROM json_each(?))', createdAt, listOf(spelledOut(phone)),
-      )) return 'stopped';
       if (phone === null && userId === null) return 'none';
       return consent || agreed ? 'agreed' : 'none';
     },
@@ -1054,6 +1100,10 @@ function createCustomerService(app) {
           throw new HttpError(409, 'The data of one of these customers was deleted, so they cannot be merged.');
         }
         if (mayFollow) follow(mergeFollowers(from, to), givenUp(from, to));
+        // Whose number the merged record has. An account stays with its number, and both keep the word they had.
+        const [source, other] = to.phone ? [to, from] : from.phone ? [from, to]
+          : !to.wa_user_id && from.wa_user_id ? [from, to] : [to, from];
+        const word = wordOf(source.phone, source.phone ? null : source.wa_user_id);
         absorb(from.id, to.id);
         // The question whether the two are one person is answered.
         const notes = [to.notes, from.notes].flatMap((text) => text.split('\n'))
@@ -1061,23 +1111,18 @@ function createCustomerService(app) {
             line.includes(`ustomer #${to.id} `) || line.includes(`ustomer #${from.id} `)
             || line.includes(`ustomer #${to.id};`) || line.includes(`ustomer #${from.id};`))))
           .filter((line, i, all) => line === '' || all.indexOf(line) === i).join('\n').trim();
-        const source = to.phone || !from.phone ? to : from; // whose number the merged record has
         const mail = to.email || !from.email ? to : from;
-        const optedOutAt = Math.max(from.wa_opt_out_at ?? 0, to.wa_opt_out_at ?? 0);
-        const stopped = optedOutAt > 0 && (source.wa_opt_out_at !== null
-          || optedOutAt >= Math.max(from.wa_opt_in_at ?? 0, to.wa_opt_in_at ?? 0));
-        for (const kind of IDENTITY_KINDS) {
-          if (to[kind] === from[kind]) continue;
-          // What was agreed on the record that goes away, "yes" or "stop", was meant for its number and stays with it.
-          const isWhatsapp = kind === 'phone' || kind === 'wa_user_id';
-          remember(to.id, kind, from[kind], { active: kind !== 'name',
-            inAt: isWhatsapp && from.wa_opt_in ? from.wa_opt_in_at ?? clock.now() : null,
-            outAt: isWhatsapp ? from.wa_opt_out_at : null });
+        for (const kind of /** @type {const} */ (['name', 'email'])) {
+          if (to[kind] !== from[kind]) remember(to.id, kind, from[kind], { active: kind === 'email' });
+        }
+        for (const kind of /** @type {const} */ (['phone', 'wa_user_id'])) {
+          remember(to.id, kind, other[kind], { active: true,
+            inAt: other.wa_opt_in ? other.wa_opt_in_at ?? clock.now() : null, outAt: other.wa_opt_out_at });
         }
         write(to.id, {
           name: to.name || from.name,
-          phone: to.phone ?? from.phone,
-          wa_user_id: to.wa_user_id ?? from.wa_user_id,
+          phone: source.phone,
+          wa_user_id: source.wa_user_id,
           email: to.email ?? from.email,
           notes,
           phone_confirmed_at: source.phone_confirmed_at,
@@ -1085,9 +1130,9 @@ function createCustomerService(app) {
           email_confirmed_at: mail.email_confirmed_at,
           email_origin: mail.email_origin, email_origin_at: mail.email_origin_at,
           more_links: to.more_links + from.more_links,
-          wa_opt_in: !stopped && Boolean(source.wa_opt_in),
-          wa_opt_in_at: !stopped && source.wa_opt_in ? source.wa_opt_in_at : null,
-          wa_opt_out_at: stopped ? optedOutAt : null,
+          wa_opt_in: word.stoppedAt === null && word.agreed,
+          wa_opt_in_at: word.stoppedAt === null && word.agreed ? source.wa_opt_in_at ?? clock.now() : null,
+          wa_opt_out_at: word.stoppedAt,
         });
         db.run('UPDATE customers SET created_at = min(created_at, ?) WHERE id = ?', from.created_at, to.id);
         moveEvents(from.id, to.id);
@@ -1096,10 +1141,13 @@ function createCustomerService(app) {
       });
     },
 
-    recordOptOut(id) {
+    recordOptOut(id, sender) {
       return db.tx(() => {
         const customer = need(id);
-        if (customer.anonymized_at === null) stop(customer.id);
+        if (customer.anonymized_at === null) {
+          if (sender?.phone || sender?.userId) stopNumber(customer.id, sender);
+          else stop(customer.id);
+        }
         return need(customer.id);
       });
     },
@@ -1138,14 +1186,20 @@ function createCustomerService(app) {
           ...[customer, ...shells.values()].map((c) => c.wa_opt_out_at ?? 0)) || null;
         const isInRow = customer.phone === null || phone === null || samePhone(customer.phone, phone);
         // What the row has no room for; `write` drops from this what ends up in the row.
-        for (const kind of IDENTITY_KINDS) for (const s of shells.values()) remember(customer.id, kind, s[kind]);
-        remember(customer.id, 'wa_user_id', freeUserId);
+        for (const s of shells.values()) {
+          for (const kind of IDENTITY_KINDS) {
+            remember(customer.id, kind, s[kind],
+              { outAt: kind === 'phone' || kind === 'wa_user_id' ? s.wa_opt_out_at : null });
+          }
+        }
+        // The account of a second number belongs to that number, not to the one in the row.
+        remember(customer.id, 'wa_user_id', freeUserId, { active: !isInRow });
         write(customer.id, {
           name: customer.name || cleanText(name, MAX_NAME) || [...shells.values()].find((s) => s.name)?.name || '',
           phone: customer.phone ?? phone,
           ...(phone && (customer.phone === null || samePhone(customer.phone, phone))
             ? { phone_confirmed_at: clock.now(), ...originOf('phone', 'whatsapp', customer) } : {}),
-          wa_user_id: customer.wa_user_id ?? freeUserId,
+          wa_user_id: customer.wa_user_id ?? (isInRow ? freeUserId : null),
           notes,
           // The second number of a merged customer has its own word (below).
           ...(!isInRow ? {} : optedOutAt === null ? {
@@ -1179,7 +1233,7 @@ function createCustomerService(app) {
       return { items: /** @type {any[]} */ (items), total };
     },
 
-    update(id, patch, { follow: mayFollow = false } = {}) {
+    update(id, patch, { follow: mayFollow = false, sender } = {}) {
       return db.tx(() => {
         const customer = need(id);
         /** @type {Record<string, import('./db.js').SqlValue>} */
@@ -1230,7 +1284,7 @@ function createCustomerService(app) {
         write(customer.id, values);
         for (const { kind, before } of corrections) remember(customer.id, kind, before, { givenUp: true });
         if (stops) stop(customer.id);
-        else if (optIn) start(customer.id);
+        else if (optIn) start(customer.id, sender);
         return need(customer.id);
       });
     },

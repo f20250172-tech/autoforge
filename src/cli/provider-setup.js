@@ -2,6 +2,7 @@
 /** Adding and testing model providers; shared by `forge setup` and `forge providers`. */
 import { ConfigError } from '../core/errors.js';
 import { LLM_ROLES } from '../core/schema.js';
+import { getSetting } from '../core/settings.js';
 import { applyProbe, testWithModels } from '../llm/probe.js';
 import { PROVIDER_PRESETS, getPreset, normalizeBaseUrl, testProvider } from '../llm/providers.js';
 import { UsageError } from './args.js';
@@ -91,26 +92,44 @@ export async function checkModels(ctx, app, provider) {
   return result;
 }
 
+/** A change that a test has made to the routes. @typedef {{ role: import('../types.js').Role, before: string[], after: string[] }} RouteChange */
+
 /**
- * Store what a test of a provider that is in use found. Models are only chosen when the connection and the key work: a
- * test that failed says nothing about which models are good.
- * @param {App} app @param {string} id @param {TestResult} test
+ * Store what a test of a provider that is in use found. A test is a check: it chooses models only for kinds of work
+ * that have none at all, and brings the chains that AutoForge chose itself in line with the result. A test that failed
+ * says nothing about which models are good.
+ * @param {App} app @param {string} id @param {TestResult} test @returns {RouteChange[]} what was changed
  */
 export function storeTest(app, id, test) {
-  if (test.ok) activateProvider(app, id, test);
+  const { settings, llm } = app.services;
+  const before = getSetting(settings, 'llm.routes');
+  if (test.ok && app.providers.get(id)?.enabled) activateProvider(app, id, test, 'empty roles');
   else if (test.models.length > 0) app.providers.setModels(id, test.models);
-  app.services.llm.reload();
+  llm.reload();
+  const after = getSetting(settings, 'llm.routes');
+  const names = (/** @type {import('../types.js').Route[] | undefined} */ list) => (list ?? []).map((r) => `${r.provider} / ${r.model}`);
+  return LLM_ROLES.map((role) => ({ role, before: names(before[role]), after: names(after[role]) }))
+    .filter((change) => change.before.join('\n') !== change.after.join('\n'));
+}
+
+/** One line for every kind of work whose models a test has changed. @param {CommandContext} ctx @param {RouteChange[]} changes */
+export function printChanges(ctx, changes) {
+  const chain = (/** @type {string[]} */ list) => list.map(oneLine).join(', ') || 'none';
+  for (const { role, before, after } of changes) {
+    ctx.out.print(`  Changed the models for ${ROLE_TEXT[role]} (${role}): ${chain(after)}. Before: ${chain(before)}.`, 'yellow');
+  }
 }
 
 /**
- * Store what a test found, and use the provider for every kind of work.
+ * Store what a test found, and use the provider: for every kind of work when a person adds it.
  * @param {App} app @param {string} id @param {TestResult} test
+ * @param {'every role' | 'empty roles'} [fill] where to add it when a kind of work does not use it yet
  */
-export function activateProvider(app, id, { models, probe }) {
+export function activateProvider(app, id, { models, probe }, fill = 'every role') {
   const before = app.providers.get(id);
   if (models.length > 0) app.providers.setModels(id, models);
   const provider = app.providers.get(id);
-  if (provider) applyProbe(app.services.settings, before, provider, probe, { fill: 'every role' });
+  if (provider) applyProbe(app.services.settings, before, provider, probe, { fill });
   app.services.llm.reload();
 }
 

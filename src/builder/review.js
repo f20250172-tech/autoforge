@@ -14,6 +14,7 @@
 import { returnToSafePoint, takeSafePoint } from './checkpoints.js';
 import {
   MAX_VERDICTS_PER_BUILD, ReviewerAwayError, addFindings, askWhetherResolved, canBlock, codeDigest, isBlocking, judgeFinding,
+  quotesRealCode,
 } from './findings.js';
 import { noteIncidents, readProjectFile } from './generate.js';
 import { OBJECTION_RULES, lessonText } from './prompts.js';
@@ -51,7 +52,7 @@ import { verifyProject } from './verify.js';
  * @param {{ maxRounds: number }} options
  * @returns {Promise<{ verify: VerifyResult, issues: ReviewIssue[], fixed: string[], abstained: boolean, reason: string,
  *   unseen: string[], problems: string[], incidents: Incident[], verdicts: number }>} `abstained`: nobody has reviewed the
- *   project, for the `reason`; `unseen`: files that no review has seen; `verdicts`: independent verdicts asked for
+ *   project; `unseen`: files that no review has seen; `reason`: why, for either; `verdicts`: independent verdicts asked for
  */
 export async function reviewProject(ctx, env, current, options) {
   /** Every finding once, however many rounds it was reported in. @type {ReviewIssue[]} */
@@ -65,27 +66,32 @@ export async function reviewProject(ctx, env, current, options) {
   let verify = current;
   let abstained = false;
   let reason = '';
-  /** @type {Set<string>} */
-  const unseen = new Set();
+  /** @type {string[]} */
+  let unseen = [];
   let verdicts = 0;
   /** Whether there is code that the reviewer has not seen. */
   let isNew = true;
   for (let round = 1; round <= options.maxRounds && problems.length === 0; round++) {
     if (isNew) {
       const checked = verify;
-      let review = await ctx.step(`review:${round}:findings`, () => askReviewer(env, checked, round));
+      /** Also which of the known findings are about code that is still there; it is kept with the step like the answer. */
+      const ask = async () => ({
+        ...await askReviewer(env, checked, round), there: issues.map((issue) => quotesRealCode(issue, readProjectFile(env.projectDir, issue.file))),
+      });
+      let review = await ctx.step(`review:${round}:findings`, ask);
       if (review.retryAt) {
         // A free quota is often used up just here. Waiting once is better than a project that nobody has looked at;
         // waiting for ever would keep the project from a person whose reviewing model is gone.
         await ctx.sleepUntil(`review:${round}`, review.retryAt);
-        review = await ctx.step(`review:${round}:findings:again`, () => askReviewer(env, checked, round));
+        review = await ctx.step(`review:${round}:findings:again`, ask);
       }
-      if (round === 1) {
+      // What one round has shown to the reviewer was reviewed; how a fix changes it is shown with the fix.
+      if (round === 1 || !review.abstained) {
         abstained = review.abstained;
-        reason = review.reason ?? ''; // absent, like `digests`, in a step that an earlier version of AutoForge has finished
-        for (const file of review.unseen ?? []) unseen.add(file);
+        unseen = (review.unseen ?? []).filter((file) => round === 1 || unseen.includes(file));
+        reason = review.reason || reason; // absent, like `digests`, in a step that an earlier version of AutoForge has finished
       }
-      addFindings(issues, review.issues, review.digests ?? {});
+      addFindings(issues, review.issues, review.digests ?? {}, review.there);
       isNew = false;
     }
 
@@ -142,7 +148,7 @@ export async function reviewProject(ctx, env, current, options) {
     }
     if (abstained || (!isNew && !issues.some(isBlocking))) break;
   }
-  return { verify, issues, fixed: [...fixed], abstained, reason, unseen: [...unseen], problems, incidents, verdicts };
+  return { verify, issues, fixed: [...fixed], abstained, reason, unseen, problems, incidents, verdicts };
 }
 
 /**
@@ -213,12 +219,12 @@ async function fixFile(env, file, issues, { round, before, safe, allowed }) {
     const answer = answers?.[i];
     if (answer?.resolved) ends[n] = { ...ends[n], end: 'resolved', why: answer.reason };
     else {
-      const why = answer ? `the code was changed, but the defect is still there: ${answer.reason}` : 'the code was changed, but nobody could confirm that the defect is gone';
+      const why = answer ? `the code was changed, but ${answer.asked ? 'the defect is still there: ' : ''}${answer.reason}` : 'the code was changed, but nobody could confirm that the defect is gone';
       ends[n].why = [ends[n].why, why].filter(Boolean).join('; ');
     }
   }
   // A change that removes none of the defects it was made for is only a risk.
-  if (answers && !answers.some((answer) => answer.resolved)) return undo();
+  if (answers?.every((answer) => answer.asked && !answer.resolved)) return undo();
   return { verify: after, kept: true, problem: null, ends };
 }
 

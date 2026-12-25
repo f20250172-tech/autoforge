@@ -106,9 +106,13 @@ is true for your own number.
 | `tel:+44…`, or a number with an extension | refused, the message says why | refused, the message says why |
 
 In a chat not every row of digits is a phone number. It counts with `+` or `00` in front, directly after words such as "call me on"
-or "my number is", and as the answer to the question for a number. Sizes, times, prices, dates and numbers of invoices or
+or "my number is", and in the answer to the question for a number. Sizes, times, prices, dates and numbers of invoices or
 orders never count. When the country code is missing, the assistant completes the number, shows it and asks whether it is right;
-nothing is sent there before the visitor has said "yes".
+nothing is sent there before the visitor has said "yes". After two questions without a clear answer you get the request with the
+number as it was typed.
+
+A number that begins with a country code nobody has is refused. In Russia, Kazakhstan, Ukraine, Belarus and Lithuania people may dial an 8
+before a number; with the country code of one of them as default the site leaves it out: `8 (912) 345-67-89` becomes `+7 912 345 67 89`.
 
 One mistake stays possible in the form: somebody from abroad leaves out the country code, and the number has a length that exists in
 your country too. Then it is read as a number of your country.
@@ -370,7 +374,7 @@ A site sends only a limited number of confirmations to one number and for one vi
 Whoever gets no automatic answer waits for you: you get an alert for the first message, and a reminder when more follow (at most
 one every 10 minutes per chat). They are on the overview page and under **Waiting for you** in the inbox. With `customers_only` that
 means everybody who writes for the first time, also private contacts when you use a private number. When you answer them on the phone
-(connection *baileys*), the reminders end.
+(connection *baileys*), the reminders end. Only opening such a chat in the inbox does not take it off the list: answer or close it.
 
 In every case the assistant knows when to stop, because each reply counts as a service message and the other side may be a
 program too. One person gets at most 15 automatic replies in an hour and 40 in 24 hours. It stops earlier when the same
@@ -387,7 +391,7 @@ How a stop ends:
 | 40 replies in 24 hours, or three times "I'm not sure" | After 24 hours, unless the messages look like a program |
 
 You can end each stop at once: choose **Hand back to assistant** (`ai on 12` from your phone). "Thanks" and "ok" end none, and
-the chat stays on your list until you have opened or answered it, also when the assistant is back.
+the chat stays on your list until you have answered it, or opened it after the assistant is back and has answered.
 
 A chat that you have answered or taken over never goes back to the assistant by itself. While the assistant is stopped by a
 limit, you get an alert when the person writes, at most one every 10 minutes per chat, and an extra one when they ask for a

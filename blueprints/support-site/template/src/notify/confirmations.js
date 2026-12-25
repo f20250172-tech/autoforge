@@ -140,6 +140,14 @@ export function createConfirmationLimit({ db, settings, clock, log }) {
       write({ sent: [...sent, [now, type, id]] });
     },
 
+    /**
+     * An enquiry has other addresses from now on. What was confirmed before went to those that it had taken over from an
+     * earlier enquiry, so it goes on counting for the people behind that one. @param {number} id @param {number} from
+     */
+    rebound(id, from) {
+      write({ sent: read().sent.map(([at, type, known]) => [at, type, type === 'interest' && known === id ? from : known]) });
+    },
+
     /** The confirmation of an enquiry is left out: the page has said the same already. */
     hold() {
       write({ held: read().held + 1 });

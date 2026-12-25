@@ -13,7 +13,7 @@ A model reached its output limit in the middle of a page, and the tool appended 
 - Ask for an explicit end marker, and treat an answer that stopped at the length limit as unfinished.
 - Accept a continuation only if it ends with the marker or closes the code block that was open.
 - If the continuation begins with the first lines of the file, use it alone as the whole file.
-- Reject a continuation that opens with prose, and ask again.
+- In code and pages, reject a continuation that opens with prose, and ask again. In a text, prose is what was asked for.
 - Check the shape of formats that have no compiler: one doctype and one closing html tag, balanced braces in CSS, JSON that parses.
 - Plan smaller files, so that one answer holds a whole file.
 

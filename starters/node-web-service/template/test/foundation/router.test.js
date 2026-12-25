@@ -1,10 +1,14 @@
 // @ts-check
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import net from 'node:net';
+import path from 'node:path';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { format, inspect } from 'node:util';
 import { createService, HttpError, reply, validationError } from '../../lib/service.js';
 import { startTestService } from '../../lib/testing.js';
-import { start } from './helper.js';
+import { start, tempDir } from './helper.js';
 
 /** Everything a handler can read, sent back. @param {import('../../lib/service.js').Service} service */
 const echo = ({ router }) => {
@@ -270,16 +274,102 @@ test('in a test a server error fails the request with the cause the service logg
     assert.match(err.message, /defect in the project's code, not in the test/);
     assert.match(err.message, /no such table: notes_with_a_typo/, 'the cause, not only the status');
     assert.doesNotMatch(err.message, /node:internal|node:events/, 'no frames that say nothing to a repair');
+    assert.match(err.message, /on purpose, start its service with startTestService\(createApp, \{ quiet: true \}\)[^\n]*$/);
     return true;
   });
   assert.deepEqual((await site.request('GET', '/api/fine')).json, { ok: true });
   assert.equal((await site.request('GET', '/api/none')).status, 404, 'other refusals are ordinary answers');
+
+  // Requests at the same time: each fails with its own cause.
+  const [notes, fine] = await Promise.allSettled([site.request('GET', '/api/notes'), site.request('GET', '/api/fine')]);
+  assert.deepEqual([notes.status, fine.status], ['rejected', 'fulfilled']);
 
   // A test that causes the error on purpose asks for quiet and gets the answer a visitor would get.
   const quiet = await start(t, mistake);
   const res = await quiet.request('GET', '/api/notes');
   assert.equal(res.status, 500);
   assert.doesNotMatch(res.text, /notes_with_a_typo/, 'a visitor is never told the cause');
+});
+
+test('in a test a status 500 that a route answers itself is an answer like any other', async (t) => {
+  const site = await start(t, ({ router }) => {
+    router.get('/api/reply', () => reply(500, { broken: 'the printer' }));
+    router.get('/api/error', () => { throw new HttpError(500, 'The bank does not answer. Please try again later.'); });
+    router.get('/api/mistake', () => /** @type {any} */ (undefined).x);
+  }, { quiet: false });
+  t.mock.method(process.stderr, 'write', () => true);
+  const [chosen, thrown, mistake] = await Promise.allSettled(['reply', 'error', 'mistake']
+    .map((name) => site.request('GET', `/api/${name}`)));
+  assert.deepEqual(chosen.status === 'fulfilled' && [chosen.value.status, chosen.value.json], [500, { broken: 'the printer' }]);
+  assert.match(thrown.status === 'fulfilled' ? thrown.value.json.error.message : '', /The bank does not answer/);
+  assert.match(mistake.status === 'rejected' ? mistake.reason.message : '', /reading 'x'/, 'an unexpected one still fails');
+});
+
+test('the cause of a server error names its place in the project, also below a folder named lib', async (t) => {
+  const dir = path.join(tempDir(t), 'src', 'lib', 'my shop');
+  fs.cpSync(path.join(import.meta.dirname, '..', '..', 'lib'), path.join(dir, 'lib'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'src'));
+  fs.writeFileSync(path.join(dir, 'package.json'), '{ "type": "module" }');
+  fs.writeFileSync(path.join(dir, 'src', 'app.js'), `import { createService } from '../lib/service.js';
+export function createApp({ dataDir, env }) {
+  const { server, router, db } = createService({ dataDir, env });
+  router.get('/api/x', () => db.all('SELECT * FROM nowhere'));
+  return server;
+}`);
+  const load = (/** @type {string} */ name) => import(pathToFileURL(path.join(dir, name)).href);
+  const site = await (await load('lib/testing.js')).startTestService((await load('src/app.js')).createApp);
+  t.after(site.close);
+  t.mock.method(process.stderr, 'write', () => true);
+  await assert.rejects(site.request('GET', '/api/x'), (/** @type {Error} */ err) => {
+    assert.match(err.message, /no such table: nowhere/);
+    assert.match(err.message, /^\s+at (?:.*\()?src\/app\.js:4:\d+\)?$/m);
+    assert.doesNotMatch(err.message, /database\.js|router\.js/, 'not the places inside the foundation');
+    return true;
+  });
+});
+
+test('a property that the service, its router or its database does not have is named, with those that exist', async (t) => {
+  /** @type {any} */
+  let service;
+  await start(t, (made) => { service = made; });
+  // A weak model called router.handlers.get(…), and "Cannot read properties of undefined" told it nothing.
+  assert.throws(() => service.router.handlers.get('x'), { name: 'TypeError',
+    message: 'router.handlers does not exist. A router has: get, post, put, patch, delete, admin.' });
+  assert.throws(() => service.db.exec('x'), { message: 'db.exec does not exist. A db has: run, get, all, tx.' });
+  assert.throws(() => { const { csvFile } = service; return csvFile; }, { message: 'service.csvFile does not exist. '
+    + "A service has: server, router, db, limiter, log, now. Everything else is imported from '../lib/service.js'." });
+  for (const [name, one] of Object.entries({ service, router: service.router, db: service.db })) {
+    for (const used of name === 'service' ? ['server', 'router', 'db', 'auth', 'log', 'now', 'limiter', 'close']
+      : name === 'db' ? ['run', 'get', 'all', 'tx', 'close']
+        : ['get', 'post', 'put', 'patch', 'delete', 'admin']) assert.ok(one[used], `${name}.${used}`);
+  }
+});
+
+test('what the language and tools read by themselves from the service, router and database is no error', async (t) => {
+  /** @type {any} */
+  let service;
+  await start(t, (made) => { service = made; });
+  for (const one of [service, service.router, service.db]) {
+    assert.equal(await one, one); // reads "then"
+    assert.equal(one.constructor === undefined, false);
+    assert.deepEqual([one.toJSON, one.length, one[Symbol.iterator], one.inspect, 'nope' in one],
+      [undefined, undefined, undefined, undefined, false]);
+    assert.notEqual(inspect(one), '');
+    assert.notEqual(format('%s %o %O', 'x', one, one), '');
+    assert.notEqual(inspect(one, { showHidden: true, getters: true, showProxy: true }), '');
+    assert.match(`${one}`, /object/);
+    assert.ok(Array.isArray(Object.keys({ ...one })));
+    if (one !== service) JSON.stringify(one); // the server refers to itself
+    // A failing comparison has to show the object.
+    assert.throws(() => assert.deepEqual(one, { a: 1 }), { code: 'ERR_ASSERTION' });
+    assert.throws(() => assert.equal(one, 1), { code: 'ERR_ASSERTION' });
+    one.note = 1; // a project may keep something there
+    assert.equal(one.note, 1);
+    delete one.note;
+  }
+  const mocked = t.mock.method(service.db, 'get', () => ({ a: 1 }));
+  assert.deepEqual(service.db.get('x'), { a: 1 });
+  mocked.mock.restore();
 });
 
 test('a route of the owner outside /api/admin/ stops the start and says what to write', async (t) => {

@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { closeServer } from './service.js';
 import { TEST_HOOKS } from './test-hooks.js';
 
@@ -55,7 +56,11 @@ export class CookieJar {
  * @property {any} json                             undefined when the answer is not JSON
  */
 
-/** @type {(url: string, method: string, target: string, options: RequestOptions) => Promise<TestResponse>} */
+/**
+ * `port`: the sender's end of the connection, by which the service knows the same request
+ * @type {(url: string, method: string, target: string, options: RequestOptions) =>
+ *   Promise<{ answer: TestResponse, port: number | undefined }>}
+ */
 const send = (url, method, target, { body, cookieJar, headers = {}, ip }) => {
   const { hostname, port, origin } = new URL(url);
   const raw = typeof body === 'string' || body instanceof Uint8Array;
@@ -73,18 +78,23 @@ const send = (url, method, target, { body, cookieJar, headers = {}, ip }) => {
     const req = http.request({ hostname, port, method, path: target, headers: all, agent: false }, (res) => {
       /** @type {Buffer[]} */
       const chunks = [];
+      const port = res.socket.localPort;
       res.on('data', (chunk) => chunks.push(chunk)).on('error', reject).on('end', () => {
         cookieJar?.store(res.headers['set-cookie']);
         const text = Buffer.concat(chunks).toString('utf8');
         const isJson = String(res.headers['content-type']).includes('json') && text !== '';
         const json = isJson ? JSON.parse(text) : undefined;
-        resolve({ status: res.statusCode ?? 0, headers: res.headers, text, json });
+        resolve({ answer: { status: res.statusCode ?? 0, headers: res.headers, text, json }, port });
       });
     });
     req.setTimeout(10_000, () => req.destroy(new Error(`${method} ${target}: no answer within 10 seconds`)));
     req.on('error', reject).end(payload);
   });
 };
+
+/** The folders of the foundation and of the project, as they stand in the lines of a stack. */
+const LIB_URL = `${pathToFileURL(import.meta.dirname).href}/`;
+const PROJECT_URL = `${pathToFileURL(path.dirname(import.meta.dirname)).href}/`;
 
 /**
  * The message of a logged error and the places in the project's own files that it passed through; the frames inside
@@ -94,17 +104,18 @@ const send = (url, method, target, { body, cookieJar, headers = {}, ip }) => {
 function serverErrorDigest(logged) {
   if (logged === '') return '(nothing was logged)';
   const lines = logged.split('\n');
-  const own = (/** @type {string} */ line) => /^\s+at /.test(line) && !/[\\/]lib[\\/]|\(node:|^\s+at node:/.test(line);
+  const own = (/** @type {string} */ line) => /^\s+at /.test(line)
+    && !line.includes(LIB_URL) && !/\(node:|^\s+at node:/.test(line);
   const kept = lines.filter((line) => !/^\s+at /.test(line) || own(line))
-    .map((line) => line.replace(/file:\/\/\S*?[\\/](src|public|test)[\\/]/, '$1/'));
+    .map((line) => line.replace(PROJECT_URL, ''));
   return kept.slice(0, 12).join('\n').slice(0, 1500);
 }
 
 /**
  * @param {(options: { dataDir: string, env: any }) => http.Server | Promise<http.Server>} createApp of src/app.js
  * @param {{ env?: Record<string, string>, quiet?: boolean, dataDir?: string, requestMs?: number }} [options]
- *   `quiet`: for tests that cause errors of the service on purpose: they are not printed, and an answer with status
- *   500 is returned like any other instead of failing the request; `dataDir`: a folder that is kept
+ *   `quiet`: for tests that cause errors of the service on purpose: they are not printed, and the answer
+ *   is returned like any other instead of failing the request; `dataDir`: a folder that is kept
  */
 export async function startTestService(createApp, { env = {}, quiet = false, dataDir, requestMs } = {}) {
   const dir = dataDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'service-test-'));
@@ -112,6 +123,8 @@ export async function startTestService(createApp, { env = {}, quiet = false, dat
   /** @type {string[]} */
   const logs = [];
   let ahead = 0;
+  /** What the service logged about an unexpected error, by the port of the request. @type {Map<number, string>} */
+  const failures = new Map();
   const hooks = {
     now: () => Date.now() + ahead,
     requestMs,
@@ -119,6 +132,9 @@ export async function startTestService(createApp, { env = {}, quiet = false, dat
     passwordCost: { N: 1024, r: 8, p: 1 }, // weak and fast: hashing must not take most of the time of the tests
     /** @type {(() => { method: string, pattern: string, admin: boolean }[]) | undefined} filled in by the service */
     routes: undefined,
+    onUnexpected(/** @type {http.IncomingMessage} */ req) {
+      if (!quiet) failures.set(req.socket.remotePort ?? 0, logs.at(-1) ?? '');
+    },
     write(/** @type {string} */ line) {
       logs.push(line);
       if (!quiet && / ERROR /.test(line)) process.stderr.write(line);
@@ -153,18 +169,21 @@ export async function startTestService(createApp, { env = {}, quiet = false, dat
   const { port } = /** @type {import('node:net').AddressInfo} */ (server.address());
   const url = `http://127.0.0.1:${port}`;
   /**
-   * A server error (status 500) is a defect of the project's code, never something a test should have to guess at:
-   * the request then fails with what the service logged, so that the failing test names the cause ("no such table:
-   * notes") and not only "500 !== 200". A test that causes such an error on purpose starts its service with `quiet`.
+   * An unexpected error of the service is a defect of the project's code, never something a test should have to guess
+   * at: the request then fails with what the service logged, so that the failing test names the cause ("no such table:
+   * notes") and not only "500 !== 200". A 500 that a route answers itself is an answer like any other. A test that
+   * causes an unexpected error on purpose starts its service with `quiet`.
    * @param {string} method @param {string} target path with query @param {RequestOptions} [options]
    */
   const request = async (method, target, options = {}) => {
-    const before = logs.length;
-    const res = await send(url, method, target, options);
-    if (res.status !== 500 || quiet) return res;
-    const logged = logs.slice(before).filter((line) => / ERROR /.test(line)).join('').trim();
+    const { answer, port = 0 } = await send(url, method, target, options);
+    const logged = failures.get(port);
+    failures.delete(port);
+    if (answer.status !== 500 || logged === undefined) return answer;
     throw new Error(`${method} ${target}: the service failed while it answered (status 500). This is a defect in `
-      + `the project's code, not in the test. What the service logged:\n${serverErrorDigest(logged)}`);
+      + `the project's code, not in the test. What the service logged:\n${serverErrorDigest(logged.trim())}\n`
+      + 'If the test causes this error on purpose, start its service with '
+      + 'startTestService(createApp, { quiet: true }): then the answer is returned.');
   };
   return {
     url,

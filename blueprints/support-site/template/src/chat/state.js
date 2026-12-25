@@ -11,8 +11,9 @@ import { isPlainObject, safeJsonParse } from '../util.js';
 /**
  * @typedef {'contact' | 'phone_check' | 'order_code'} Awaiting   what the last bot message asked for; `phone_check`:
  *   whether a completed number is the right one
- * @typedef {{ phone: string, shown: string, name: string, asks: number }} PhoneGuess
- *   digits, the spelling the person was asked about, the name typed with it, and how often was asked
+ * @typedef {{ phone: string, shown: string, typed: string, name: string, asks: number }} PhoneGuess
+ *   digits, the spelling the person was asked about, what they typed, the name typed with it, and how often was asked;
+ *   `asks` above MAX_PHONE_ASKS: the team has got the request with the number as it was typed
  * @typedef {'inquiry' | 'quote' | 'order'} InterestKind
  * @typedef {{ kind: InterestKind, offeringKey: string | null, message: string, name: string }} PendingInterest
  *   a request that cannot be stored yet because nobody knows how to reach the visitor
@@ -32,6 +33,8 @@ import { isPlainObject, safeJsonParse } from '../util.js';
  * @property {boolean} unconfirmed       the contact details were typed after too many others: they are stored for the
  *   team, but no message is sent to them
  * @property {PhoneGuess | null} phoneGuess   a number whose country code had to be added. Nobody uses it before "yes"
+ * @property {[number, number][]} borrowed   requests from this conversation that were stored with addresses of an earlier
+ *   request of the same browser, each with the number of that one: the first details typed here take their place
  * @property {boolean} contactTyped      the addresses below were typed in this conversation; false: they came with the
  *   form of the same browser, so the first ones typed here take their place
  * @property {string | null} contactPhone  digits; the visitor's own claim. Messages about requests from here go only to
@@ -47,6 +50,12 @@ const KINDS = ['inquiry', 'quote', 'order'];
 /** The visitor is asked twice at most for contact details. */
 export const MAX_CONTACT_ASKS = 2;
 
+/** How often a completed number is shown with the question whether it is right. */
+export const MAX_PHONE_ASKS = 2;
+
+/** More requests than this from one conversation are not completed later. */
+const MAX_BORROWED = 20;
+
 /** An interest reported again within this time is the same one. */
 export const SAME_INTEREST_MS = 24 * 60 * 60 * 1000;
 
@@ -56,7 +65,7 @@ export function emptyState() {
     awaiting: null, pendingInterest: null, capturedInterest: null, contactAsks: 0, optedOut: false,
     stopped: null, countFrom: 0, unconfirmed: false, contactPhone: null, contactEmail: null,
     stoppedAt: 0, stoppedBy: 0, contactName: '', contactConsent: false, customersMade: 0,
-    phoneGuess: null, contactTyped: false,
+    phoneGuess: null, contactTyped: false, borrowed: [],
   };
 }
 
@@ -90,9 +99,11 @@ export function readState(raw) {
     } : null,
     // Something else is there after the customer was anonymised.
     phoneGuess: isPlainObject(guess) && /^\d{5,15}$/.test(text(guess.phone)) ? {
-      phone: text(guess.phone), shown: text(guess.shown), name: text(guess.name), asks: count(guess.asks),
+      phone: text(guess.phone), shown: text(guess.shown), typed: text(guess.typed), name: text(guess.name), asks: count(guess.asks),
     } : null,
     contactTyped: data.contactTyped === true,
+    borrowed: (Array.isArray(data.borrowed) ? data.borrowed : []).filter((/** @type {unknown} */ pair) => (
+      Array.isArray(pair) && pair.length === 2 && pair.every(Number.isSafeInteger))).slice(-MAX_BORROWED),
     contactAsks: count(data.contactAsks),
     optedOut: data.optedOut === true,
     stopped: text(data.stopped) || null,
@@ -136,7 +147,7 @@ export function askForContact(state, interest) {
  * Ask whether a completed number is the right one. The request goes on waiting meanwhile.
  * @param {ConversationState} state
  * @param {{ kind: InterestKind, offeringKey: string | null, message: string }} interest
- * @param {{ phone: string, shown: string, name: string }} guess
+ * @param {{ phone: string, shown: string, typed: string, name: string }} guess
  * @returns {ConversationState}
  */
 export function askAboutPhone(state, interest, guess) {

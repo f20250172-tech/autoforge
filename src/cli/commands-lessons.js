@@ -12,6 +12,7 @@ import { oneLine as cleanLine } from './output.js';
 /** @typedef {import('../app.js').App} App */
 /** @typedef {import('../lessons/store.js').LessonRecord} LessonRecord */
 /** @typedef {import('../lessons/store.js').LessonStore} LessonStore */
+/** @typedef {ReturnType<typeof previewLessons>} Preview */
 /** @typedef {import('./context.js').Command} Command */
 /** @typedef {import('./context.js').CommandContext} CommandContext */
 
@@ -65,6 +66,23 @@ function warnSkipped(ctx, lessons) {
   for (const { message, id } of lessons.skipped()) {
     ctx.out.warn(`${oneLine(message)}${id === undefined ? '' : ` Delete it with: ${ctx.cmd(`lessons remove ${id}`)}`}`);
   }
+}
+
+/**
+ * @param {CommandContext} ctx @param {string} heading
+ * @param {Preview['matches']} matches
+ * @param {Preview['matches']} [shown] printed before, so their reasons are not repeated
+ */
+function printMatches({ out }, heading, matches, shown = []) {
+  out.print(`${heading}:`, 'bold');
+  if (matches.length === 0) out.print('No lesson fits.');
+  matches.forEach((match, i) => {
+    out.print();
+    out.print(`${i + 1}. ${oneLine(match.title)}`, 'bold');
+    out.print(`   ${match.id}`, 'dim');
+    const reasons = shown.some(({ id }) => id === match.id) ? ['see above'] : match.why;
+    for (const reason of reasons) out.print(`   - ${reason}`);
+  });
 }
 
 /** @param {'on' | 'off'} word @returns {Command} */
@@ -178,31 +196,44 @@ export const lessonCommands = [
   {
     name: 'lessons match',
     summary: 'Show which lessons a build of a request would get, and why',
+    details: 'A build chooses twice. The specification is written with lessons that fit the request; the kind of '
+      + 'software is not decided yet, except for a capability. The files, the tests and the review get lessons for '
+      + 'that kind. With --kind both choices are shown, without it only the first. The second one uses the finished '
+      + 'specification, which does not exist yet, so a build can differ from what is shown here.',
     positionals: [{ name: 'request', required: true, rest: true }],
     flags: {
       kind: {
-        type: 'string', choices: BUILD_KINDS, value: 'kind', help: 'kind of software; without it, lessons for every kind',
+        type: 'string', choices: BUILD_KINDS, value: 'kind',
+        help: 'kind of software; also shows the lessons for its files, tests and review',
       },
     },
     examples: ['lessons match "A booking page for a hair salon with SMS reminders" --kind web'],
     async run(ctx) {
       const { app, lessons } = await openLessons(ctx);
-      const text = ctx.args.request ?? '';
-      const result = previewLessons(lessons, app.services.settings, { text, kind: ctx.flags.kind });
-      if (ctx.out.json(result)) return 0;
-      const { enabled, matches } = result;
-      if (matches.length === 0) ctx.out.print('No lesson fits this request.');
-      matches.forEach((match, i) => {
-        if (i > 0) ctx.out.print();
-        ctx.out.print(`${i + 1}. ${oneLine(match.title)}`, 'bold');
-        ctx.out.print(`   ${match.id}`, 'dim');
-        for (const reason of match.why) ctx.out.print(`   - ${reason}`);
-      });
-      if (!enabled) ctx.out.warn('Lessons are switched off in the settings, so builds get none of them at the moment.');
-      if (ctx.flags.kind === undefined) {
-        ctx.out.info();
-        ctx.out.info('A build only gets the lessons for its kind of software. Add --kind web, for example, to see those.');
+      const { kind } = ctx.flags;
+      const choose = (/** @type {string | undefined} */ forKind) =>
+        previewLessons(lessons, app.services.settings, { text: ctx.args.request ?? '', kind: forKind });
+      // As in a build: only a capability is known to be one before its specification is written.
+      const { enabled, matches: specification } = choose(kind === 'capability' ? kind : undefined);
+      const matches = kind === undefined ? specification : choose(kind).matches;
+      if (ctx.out.json({ enabled, specification, matches })) return 0;
+      const ids = (/** @type {typeof matches} */ list) => list.map(({ id }) => id).join();
+      if (specification.length + matches.length === 0) {
+        ctx.out.print('No lesson fits this request.');
+      } else if (kind !== undefined && ids(specification) === ids(matches)) {
+        printMatches(ctx, 'For the specification, the files, the tests and the review', matches);
+      } else {
+        printMatches(ctx, 'For the specification', specification);
+        if (kind !== undefined) {
+          ctx.out.print();
+          printMatches(ctx, `For the files, the tests and the review (${kind})`, matches, specification);
+        }
       }
+      if (!enabled) ctx.out.warn('Lessons are switched off in the settings, so builds get none of them at the moment.');
+      ctx.out.info();
+      ctx.out.info(kind === undefined
+        ? 'Files, tests and review get lessons for the kind of software. Add --kind web, for example, to see those too.'
+        : 'A build chooses those for files, tests and review from its finished specification, so they can differ.');
       return 0;
     },
   },

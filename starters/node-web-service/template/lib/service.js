@@ -12,6 +12,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { createAuth } from './auth.js';
 import { openDatabase } from './database.js';
+import { namesWhatExists } from './errors.js';
 import { createLog } from './log.js';
 import { createRouter, LOGIN, LOGIN_LINK } from './router.js';
 import { createLimit, sha256 } from './security.js';
@@ -52,10 +53,11 @@ export function createService({ dataDir, migrations = [], admin = false, publicD
   const hooks = TEST_HOOKS in env ? /** @type {import('./test-hooks.js').Hooks} */ (env[TEST_HOOKS]) : {};
   const now = hooks.now ?? Date.now;
   const log = createLog({ now, write: hooks.write });
-  const db = openDatabase(dataDir, migrations, now());
+  const db = openDatabase(dataDir, migrations, now(), log.warn);
   const cookieSuffix = sha256(path.resolve(dataDir)).slice(0, 8);
   const auth = admin ? createAuth({ db, now, cookieSuffix, cost: hooks.passwordCost }) : null;
-  const router = createRouter({ log, now, settings, publicDir, auth, uncountedIp: hooks.uncountedIp });
+  const { uncountedIp, onUnexpected } = hooks;
+  const router = createRouter({ log, now, settings, publicDir, auth, uncountedIp, onUnexpected });
   if (TEST_HOOKS in env) hooks.routes = router.list;
 
   /** @type {Map<string, { rule: string, limit: ReturnType<typeof createLimit> }>} */
@@ -121,6 +123,8 @@ export function createService({ dataDir, migrations = [], admin = false, publicD
       return closing;
     },
   };
+  Object.setPrototypeOf(service, namesWhatExists('service', ['server', 'router', 'db', 'limiter', 'log', 'now'],
+    " Everything else is imported from '../lib/service.js'."));
   services.set(server, service);
   // Somebody who only has the server closes it alone; the database must not stay open then.
   server.on('close', () => db.close());
@@ -130,9 +134,14 @@ export function createService({ dataDir, migrations = [], admin = false, publicD
     if (auth) {
       // Not before the service listens: a start that fails, because another copy is running, must not print a password.
       server.once('listening', () => {
-        const generated = auth.prepareAccount(settings.adminPassword);
+        const print = hooks.write ?? console.log;
+        const { created, generated } = auth.prepareAccount(settings.adminPassword);
+        if (!created && settings.adminPassword) {
+          print("ADMIN_PASSWORD is not used, because a password exists already. Change it on the owner's page, or run: "
+            + 'npm run reset-password');
+        }
         if (!generated) return;
-        (hooks.write ?? console.log)(`\n  Password for the owner's sign-in: ${generated}\n`
+        print(`\n  Password for the owner's sign-in: ${generated}\n`
           + '  It is shown only this once. Choose your own after signing in; this one stays in the log.\n'
           + '  Lost it? Run: npm run reset-password\n');
       });

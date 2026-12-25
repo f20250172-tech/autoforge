@@ -16,7 +16,7 @@
  */
 import { ValidationError } from '../core/errors.js';
 import { LESSON_KINDS, LESSON_SEVERITIES } from './format.js';
-import { describesWebsite, findTopics, inferTags, isOnlyLookedAt, meaningfulWords } from './topics.js';
+import { LIMITED_PLACES, describesWebsite, findTopics, inferTags, isOnlyLookedAt, meaningfulWords } from './topics.js';
 
 export { inferTags, isOnlyLookedAt };
 
@@ -92,6 +92,9 @@ export function matchLessons(lessons, { text = '', kind, tags = [], limit = DEFA
   // Known from elsewhere, so each one is a sign of its own.
   for (const tag of tags) topics.set(tag, new Set([...(topics.get(tag) ?? []), `topic ${tag}`]));
   const words = meaningfulWords(text);
+  // "At most 12 places" is a sign for lessons about forms only, see `LIMITED_PLACES`.
+  const isAboutPlaces = [...(topics.get('rate-limits') ?? [])].join() === LIMITED_PLACES;
+  const otherTopics = isAboutPlaces ? new Map([...topics].filter(([tag]) => tag !== 'rate-limits')) : topics;
   const isAnyKind = kind === undefined || kind === 'any';
   const isLookedAt = (kind === 'web' || isAnyKind) && !forFile && isOnlyLookedAt(text);
   const isWebsite = !forFile && !isLookedAt && (kind === 'web' || (isAnyKind && describesWebsite(text)));
@@ -106,9 +109,10 @@ export function matchLessons(lessons, { text = '', kind, tags = [], limit = DEFA
   const matches = [];
   for (const lesson of candidates) {
     const baseline = isWebsite && isBaseline(lesson);
-    const match = scoreLesson(lesson, { topics, words, tagPoints, baseline, forFile });
     const [main] = lesson.applies;
-    if (match) matches.push({ ...match, baseline, clear: isClear(main, topics) });
+    const named = main === 'forms' ? topics : otherTopics;
+    const match = scoreLesson(lesson, { topics: named, words, tagPoints, baseline, forFile });
+    if (match) matches.push({ ...match, baseline, clear: isClear(main, named) });
   }
   matches.sort(
     (a, b) =>

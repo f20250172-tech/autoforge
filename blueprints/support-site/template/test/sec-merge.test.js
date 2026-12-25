@@ -100,15 +100,16 @@ test('a second number stays with the merged customer: it is found, may be writte
   assert.equal(s.customers.getByPhone(`+${PHONE}`).id, bob.id);
 });
 
-test('"stop" survives a merge', async (t) => {
+test('"stop" survives a merge for the number that said it', async (t) => {
   const s = await setUp(t);
   s.customers.update(1, { phone: '+15550100300', waOptIn: true });
   s.site.clock.advance(1000);
   s.customers.recordOptOut(2);
   s.customers.merge(2, 1);
   const { wa_opt_in: optIn, wa_opt_out_at: stopped } = s.customers.get(1);
-  assert.deepEqual([optIn, stopped !== null], [0, true]);
-  assert.notEqual(s.orders.getOrder(s.second.id).contact_wa, 'agreed');
+  assert.deepEqual([optIn, stopped], [1, null], 'the number in the record never stopped');
+  assert.deepEqual(s.customers.stopsOf(1).map((/** @type {any} */ stop) => stop.phone), [PHONE]);
+  assert.equal(s.orders.getOrder(s.second.id).contact_wa, 'stopped');
 });
 
 test('the consent of one number is no consent for another one', async (t) => {
@@ -198,25 +199,99 @@ test('an e-mail that is still waiting follows the merge, so that a later deletio
   assert.deepEqual(mine(), [], 'nothing is sent to a person who was deleted');
 });
 
-test('after a merge with a customer who agreed, a stop still holds for both numbers', async (t) => {
-  const s = await setUp(t);
-  const OTHER = '15550100300';
-  // Record 1 agreed with its own number; record 2 holds the number that says stop.
-  s.customers.update(1, { phone: `+${OTHER}`, waOptIn: true });
-  s.site.clock.advance(1000);
-  s.customers.recordOptOut(2);
-  assert.equal(s.customers.consentOf({ phone: PHONE }), 'stopped');
-  assert.equal(s.customers.consentOf({ phone: OTHER }), 'agreed');
+const OTHER = '15550100300';
 
-  s.customers.merge(2, 1);
-  // One person said stop: after the merge that holds for every number of this customer, until START (SPEC §15).
-  assert.deepEqual([s.customers.consentOf({ phone: PHONE }), s.customers.consentOf({ phone: OTHER })],
-    ['stopped', 'stopped']);
-  const row = (/** @type {number} */ id) => s.db.get('SELECT status, error FROM wa_messages WHERE id = ?', id);
-  for (const to of [PHONE, OTHER]) {
-    const message = s.whatsapp.enqueue({ to: `+${to}`, text: 'Your order is ready', purpose: 'customer_update' });
-    await s.whatsapp.processOutbox();
-    assert.notEqual(row(message.id)?.status, 'sent', `${to}: ${JSON.stringify(row(message.id))}`);
-  }
+for (const [from, into] of [[2, 1], [1, 2]]) {
+  test(`merging #${from} into #${into}: the number that said stop stays stopped, the one that agreed is written to`,
+    async (t) => {
+      const s = await setUp(t);
+      // Record 1 agreed with its own number; record 2 holds the number that says stop, a second later.
+      s.customers.update(1, { phone: `+${OTHER}`, waOptIn: true });
+      s.site.clock.advance(1000);
+      s.customers.recordOptOut(2, { phone: PHONE });
+      s.customers.merge(from, into);
+      assert.deepEqual([PHONE, OTHER].map((phone) => s.customers.consentOf({ phone })), ['stopped', 'agreed']);
+      assert.deepEqual(s.customers.stopsOf(into).map((/** @type {any} */ stop) => stop.phone), [PHONE]);
+      const sent = [];
+      for (const to of [PHONE, OTHER]) {
+        const { id } = s.whatsapp.enqueue({ to: `+${to}`, text: 'Your order is ready', purpose: 'customer_update' });
+        await s.whatsapp.processOutbox();
+        sent.push(s.db.get('SELECT status FROM wa_messages WHERE id = ?', id)?.status);
+      }
+      assert.deepEqual(sent, ['failed', 'simulated'], 'the demo driver only simulates what it sends');
+    });
+
+  test(`merging #${from} into #${into}: an old "stop" does not silence a number that only agreed in the form`, async (t) => {
+    const s = await setUp(t);
+    s.customers.recordOptOut(2, { phone: PHONE });
+    s.site.clock.advance(300 * 24 * 60 * 60 * 1000);
+    const { orderCode } = (await s.visitor().form({ name: 'Annabel Quist', phone: `+${OTHER}`, kind: 'order' })).json;
+    const third = s.customers.getByPhone(`+${OTHER}`).id;
+    s.customers.merge(from === 2 ? 2 : third, from === 2 ? third : 2);
+    assert.equal(s.orders.getOrderByCode(orderCode).contact_wa, 'agreed');
+    assert.equal(s.customers.consentOf({ phone: OTHER }), 'none', 'the form agreed for that one order');
+    assert.equal(s.orders.getOrder(s.second.id).contact_wa, 'stopped');
+  });
+
+  test(`merging #${from} into #${into}: "stop" and "start" from one number change that number only`, async (t) => {
+    const s = await setUp(t);
+    s.customers.update(1, { phone: `+${OTHER}`, waOptIn: true });
+    s.customers.update(2, { waOptIn: true });
+    s.customers.merge(from, into);
+    const words = () => [PHONE, OTHER].map((phone) => s.customers.consentOf({ phone }));
+    for (const [phone, whileStopped] of [[PHONE, ['stopped', 'agreed']], [OTHER, ['agreed', 'stopped']]]) {
+      s.customers.recordOptOut(into, { phone });
+      assert.deepEqual(words(), whileStopped);
+      s.customers.update(into, { waOptIn: true }, { sender: { phone } });
+      assert.deepEqual(words(), ['agreed', 'agreed']);
+    }
+    // "Start" from one number does not end the "stop" of the other one.
+    s.customers.recordOptOut(into, { phone: PHONE });
+    s.customers.recordOptOut(into, { phone: OTHER });
+    s.customers.update(into, { waOptIn: true }, { sender: { phone: PHONE } });
+    assert.deepEqual(words(), ['agreed', 'stopped']);
+  });
+
+  test(`merging #${from} into #${into}: each WhatsApp account stays with its number`, async (t) => {
+    const s = await setUp(t);
+    s.customers.update(1, { phone: `+${OTHER}` });
+    s.customers.merge(from, into);
+    // Both numbers write only now, so WhatsApp names their accounts after the merge.
+    for (const [phone, waUserId] of [[PHONE, 'US.1'], [OTHER, 'US.2']]) {
+      const { id } = s.customers.upsertByContact({ phone: `+${phone}`, waUserId, source: 'whatsapp' }, { trusted: true });
+      assert.equal(id, into);
+    }
+    s.customers.update(into, { waOptIn: true });
+    s.customers.recordOptOut(into, { phone: PHONE, userId: 'US.1' });
+    const word = (/** @type {any} */ sender) => s.customers.consentOf(sender);
+    assert.deepEqual([word({ phone: PHONE, userId: 'US.1' }), word({ userId: 'US.1' })], ['stopped', 'stopped']);
+    assert.deepEqual([word({ phone: OTHER, userId: 'US.2' }), word({ userId: 'US.2' })], ['agreed', 'agreed']);
+  });
+}
+
+test('a "stop" from a number that is on no record is kept, and touches no number on the record', async (t) => {
+  const s = await setUp(t);
+  s.customers.update(2, { waOptIn: true });
+  s.customers.recordOptOut(2, { phone: OTHER });
+  assert.deepEqual([PHONE, OTHER].map((phone) => s.customers.consentOf({ phone })), ['agreed', 'stopped']);
 });
 
+test('the owner’s "stop" and "switch on again" count for all numbers of the customer', async (t) => {
+  const s = await setUp(t);
+  s.customers.update(1, { phone: `+${OTHER}`, waOptIn: true });
+  s.customers.merge(2, 1);
+  const words = () => [PHONE, OTHER].map((phone) => s.customers.consentOf({ phone }));
+  assert.equal((await s.api('PATCH', 'customers/1', { waStop: true })).status, 200);
+  assert.deepEqual(words(), ['stopped', 'stopped']);
+  assert.equal((await s.api('PATCH', 'customers/1', { waOptIn: true, clearStop: true })).status, 200);
+  assert.deepEqual(words(), ['agreed', 'agreed']);
+});
+
+test('what both records know of a former number survives their merge', async (t) => {
+  const s = await setUp(t);
+  const FORMER = '15550100555';
+  s.customers.recordOptOut(1, { phone: FORMER });
+  s.db.run("INSERT INTO customer_identities (customer_id, kind, value, added_at) VALUES (2, 'phone', ?, 1)", FORMER);
+  s.customers.merge(1, 2);
+  assert.equal(s.customers.consentOf({ phone: FORMER }), 'stopped');
+});

@@ -14,7 +14,7 @@ import { returnToSafePoint, takeSafePoint } from './checkpoints.js';
 import { coverUntestedFiles } from './cover.js';
 import { askAboutSpecialCases } from './fitted-opinion.js';
 import { foundationNote, isFoundationFile } from './foundation.js';
-import { dependencyContext, findFittedFiles, generateFile, noteIncidents, readProjectFile } from './generate.js';
+import { dependencyContext, findFittedFiles, generateFile, noteIncidents, readProjectFile, specialCaseKey } from './generate.js';
 import { fileLessons } from './lessons.js';
 import { repairMessages, sourceFileMessages, testFileMessages } from './prompts.js';
 import { NOTICE_CHECK } from './tests-notice.js';
@@ -194,7 +194,7 @@ export async function rewriteFile(env, file, failure, options) {
     return write(`${objectionRejected(verdict, first.dispute)}\n\n${failure}`, { salt: `${options.salt}-objection-rejected`, mayDispute: false });
   }
   // The file may have been right all along, unless the reason to write it again lies in the file itself.
-  const isFitted = (await findFittedFiles(env)).some((hit) => hit.file === file.path);
+  const isFitted = (await findFittedFiles(env)).some((hit) => hit.file === file.path && !Object.hasOwn(env.unjudged ?? {}, specialCaseKey(hit)));
   const corrected = await rewriteTest(env, file, verdict, `${options.salt}-adjudicated`);
   if (!corrected.ok) return corrected;
   if (!isFitted && options.purpose !== 'build.review-fix') return corrected;
@@ -231,13 +231,12 @@ export async function repairProject(ctx, env, initial, options) {
   const stuck = new Set();
   /** Rounds in which nothing but a special case for a test was left to repair. */
   let fittedRounds = 0;
-  const opinions = { judged: /** @type {Set<string>} */ (new Set()), asked: 0, calls: 0 };
   /** Set once tests for untested files were asked for. @type {string[] | null} */
   let notes = null;
   const has = (/** @type {string} */ check) => best.failures.some((f) => f.check === check);
   for (;;) {
-    if (has(FITTED_CHECK) && await askAboutSpecialCases(ctx, env, opinions)) {
-      best = await ctx.step(`fitted:verify:${opinions.calls}`, () => verifyProject(env));
+    if (has(FITTED_CHECK) && await askAboutSpecialCases(ctx, env)) {
+      best = await ctx.step(`fitted:verify:${env.opinions?.calls}`, () => verifyProject(env));
     }
     if (best.ok || problems.length > 0) break;
     if (best.failures.every((f) => f.check === NOTICE_CHECK)) {

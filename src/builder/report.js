@@ -58,13 +58,24 @@ export function checksTable(verify) {
   return ['| Check | Result | Time |', '|---|---|---|', ...rows].join('\n');
 }
 
+/** @typedef {{ files: number, of: number }} ReviewGap source files that no review has seen, of all that were written */
+
+/**
+ * The status of a project whose checks passed, when it does not count as reviewed.
+ * @param {ReviewGap} [gap] set when there was a review, but not of everything
+ */
+export function notReviewedLabel(gap) {
+  return `Checks passed, ${gap && gap.files > 0 ? `${gap.files} of ${gap.of} source files ` : ''}not reviewed`;
+}
+
 /**
  * README for a from-scratch project.
- * @param {{ spec: Spec, plan: Plan, stack: Stack, verified: boolean, reason?: string, notReviewed?: string }} input
- *   `reason`: why a project whose checks may all have passed is not verified; `notReviewed`: why nobody reviewed the code
+ * @param {{ spec: Spec, plan: Plan, stack: Stack, verified: boolean, reason?: string, notReviewed?: string, reviewGap?: ReviewGap }} input
+ *   `reason`: why a project whose checks may all have passed is not verified; `notReviewed`: why it does not count as
+ *   reviewed
  * @returns {string}
  */
-export function renderReadme({ spec, plan, stack, verified, reason = '', notReviewed = '' }) {
+export function renderReadme({ spec, plan, stack, verified, reason = '', notReviewed = '', reviewGap }) {
   const run = stack.run
     ? [
         '```bash',
@@ -111,7 +122,7 @@ export function renderReadme({ spec, plan, stack, verified, reason = '', notRevi
     '---',
     '',
     verified && notReviewed
-      ? `Built by AutoForge. **Checks passed, not reviewed**: ${notReviewed}. The verification record is in \`FORGE_REPORT.md\`.`
+      ? `Built by AutoForge. **${notReviewedLabel(reviewGap)}**: ${notReviewed}. The verification record is in \`FORGE_REPORT.md\`.`
       : verified
       ? 'Built and verified by AutoForge. The verification record is in `FORGE_REPORT.md`.'
       : `Built by AutoForge. **This project is not verified**${reason ? `: ${reason}` : ''} — read \`FORGE_REPORT.md\` before relying on it.`,
@@ -130,7 +141,8 @@ export function renderReadme({ spec, plan, stack, verified, reason = '', notRevi
  * @property {LessonReport} [lessons]
  * @property {'verified' | 'unverified' | 'failed'} status
  * @property {string} [reason] why a project whose checks may all have passed is not verified
- * @property {string} [notReviewed] why no review could take place; '' when there was one
+ * @property {string} [notReviewed] why the project does not count as reviewed; '' when it does
+ * @property {ReviewGap} [reviewGap] set when there was a review, but not of everything
  * @property {string[]} [secrets] credentials from the request, masked wherever they would appear in the report
  * @property {VerifyResult | null} verify
  * @property {Array<{ path: string, ok: boolean, problems: string[] }>} [files]
@@ -193,7 +205,7 @@ export function renderReport(r) {
   const verdict =
     r.status === 'verified'
       ? r.notReviewed
-        ? `**Checks passed, not reviewed** — every check listed below ran and passed, but nobody has reviewed the code: ${r.notReviewed}.`
+        ? `**${notReviewedLabel(r.reviewGap)}** — every check listed below ran and passed, but ${r.reviewGap ? 'not all of the code was reviewed' : 'nobody has reviewed the code'}: ${r.notReviewed}.`
         : '**Verified** — every check listed below ran and passed.'
       : r.status === 'unverified'
         ? r.verify?.ok
@@ -262,7 +274,7 @@ export function renderReport(r) {
   if (r.review) {
     out.push('', '## Independent review', '');
     if (r.review.abstained) out.push(`The code was not reviewed: ${r.notReviewed || 'the reviewing model gave no usable answer'}.`);
-    else if (r.review.issues.length === 0) out.push('The reviewing model reported no defects.');
+    else if (r.review.issues.length === 0) out.push(`The reviewing model reported no defects${r.reviewGap?.files ? ' in the files that it has seen' : ''}.`);
     else {
       for (const i of r.review.issues) out.push(`- (${i.severity}) \`${i.file}\` — ${`${i.title}: ${i.detail}`.replace(/\s+/g, ' ')} _[${endOfFinding(i)}]_`);
       if (r.review.verdicts) out.push('', `Independent verdicts about contested findings: ${r.review.verdicts} (at most ${MAX_VERDICTS_PER_BUILD} in a build).`);

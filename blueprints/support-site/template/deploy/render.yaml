@@ -20,7 +20,8 @@ services:
         sync: false
       - key: ADMIN_PASSWORD    # at least 8 characters
         sync: false
+      # Render puts the visitor's address into this header. Check it on the admin page: Settings > Visitor address.
       - key: TRUST_PROXY
-        value: "1"
+        value: CF-Connecting-IP
       - key: PORT
         value: "8080"

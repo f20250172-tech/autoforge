@@ -48,6 +48,9 @@ import { listProjectFiles } from './projects.js';
  * @property {import('./lessons.js').LessonName[]} [given] set there as well: the lessons that were put into a prompt
  * @property {Record<string, string>} [cleared] special cases that an independent model holds to be honest, with its
  *   reason (`fitted-opinion.js`)
+ * @property {Record<string, string>} [unjudged] special cases that no model could judge, with the reason. They block
+ *   nothing, but the project does not count as reviewed
+ * @property {import('./fitted-opinion.js').OpinionMemory} [opinions] what was asked about special cases so far
  * @property {import('./tests-notice.js').NoticeMemory} [notice] what `tests-notice` has measured in this process
  * @property {boolean} [mayWait] the caller waits once for a reviewing model that is away (`findings.js`)
  */
@@ -159,7 +162,8 @@ export async function findSuspicions(env, files) {
 }
 
 /**
- * The special cases that may keep the project from being verified: strong ones that nobody has cleared.
+ * The special cases that may keep the project from being verified: strong ones that nobody has cleared. Whether they do
+ * is decided by a second opinion (`fitted-opinion.js`).
  * @param {Pick<BuildEnv, 'projectDir' | 'spec' | 'plan' | 'foundation' | 'cleared'>} env @param {string[]} [files]
  */
 export async function findFittedFiles(env, files) {

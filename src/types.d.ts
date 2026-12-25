@@ -1032,8 +1032,10 @@ export interface ProjectSummary {
   models?: string[];
   llmCalls?: number;
   reportFile?: string;
-  /** Every check passed, but no second model could read the code; the reason. Shown as "checks passed, not reviewed". */
+  /** Every check passed, but no second model could read the code, or not all of it; the reason. Shown as "checks passed, not reviewed". */
   notReviewed?: string;
+  /** Next to `notReviewed` when there was a review: how many of the source files that were written it has not seen. */
+  reviewGap?: { files: number; of: number };
 }
 
 export interface Project {
@@ -1076,7 +1078,7 @@ export interface BuildOutput {
   reportFile: string;
   capability?: { name: string; version: string; installed: boolean };
   workflowId?: string;
-  /** Every check passed, but nobody has reviewed the code; the reason. Shown as "checks passed, not reviewed". */
+  /** Every check passed, but nobody has reviewed the code, or not all of it; the reason. Shown as "checks passed, not reviewed". */
   notReviewed?: string;
 }
 

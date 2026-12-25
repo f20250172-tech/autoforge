@@ -61,6 +61,7 @@ const NATIONAL_LENGTHS = Object.freeze({
   256: [9],
   351: [9],
   353: [7, 8, 9],
+  370: [8],
   380: [9],
   420: [9],
   852: [8],
@@ -78,10 +79,30 @@ const NATIONAL_LENGTHS = Object.freeze({
  */
 const ZERO_BELONGS = new Set(['39', '378', '225', '226', '229', '241', '242', '992', '881']);
 
-/** Calling codes of two digits (ITU E.164); 1 and 7 stand alone, all others have three. */
-const TWO_DIGIT_CODES = new Set(['20', '27', '30', '31', '32', '33', '34', '36', '39', '40', '41', '43', '44', '45', '46',
-  '47', '48', '49', '51', '52', '53', '54', '55', '56', '57', '58', '60', '61', '62', '63', '64', '65', '66', '81', '82',
-  '84', '86', '90', '91', '92', '93', '94', '95', '98']);
+/**
+ * All calling codes that are assigned and in use. A number that begins with anything else cannot exist.
+ * Source: the calling codes of libphonenumber 9.0.46 (December 2026), which follows the ITU list of assigned E.164 country
+ * codes. 379 (Vatican) and 997 (Kazakhstan) are only reserved: numbers there begin with 39 and 7.
+ */
+const CALLING_CODES = new Set(`1 7
+20 27 30 31 32 33 34 36 39 40 41 43 44 45 46 47 48 49 51 52 53 54 55 56 57 58 60 61 62 63 64 65 66 81 82 84 86 90 91 92
+93 94 95 98
+211 212 213 216 218 220 221 222 223 224 225 226 227 228 229 230 231 232 233 234 235 236 237 238 239 240 241 242 243 244
+245 246 247 248 249 250 251 252 253 254 255 256 257 258 260 261 262 263 264 265 266 267 268 269 290 291 297 298 299
+350 351 352 353 354 355 356 357 358 359 370 371 372 373 374 375 376 377 378 380 381 382 383 385 386 387 389 420 421 423
+500 501 502 503 504 505 506 507 508 509 590 591 592 593 594 595 596 597 598 599
+670 672 673 674 675 676 677 678 679 680 681 682 683 685 686 687 688 689 690 691 692
+800 808 850 852 853 855 856 870 878 880 881 882 883 886 888
+960 961 962 963 964 965 966 967 968 970 971 972 973 974 975 976 977 979 992 993 994 995 996 998`.split(/\s+/));
+
+/**
+ * Countries where an 8 is, or was, dialled before a national number, and what a number typed that way looks like. Only
+ * the 8 goes; a zero after it is the ordinary trunk zero.
+ * Russia and Kazakhstan (7), Lithuania (370), Belarus (375), Ukraine (380).
+ * Source: national prefixes in libphonenumber, as above.
+ * @type {Readonly<Record<string, RegExp>>}
+ */
+const TRUNK_EIGHT = Object.freeze({ 7: /^8\d{10}$/, 370: /^8\d{8}$/, 375: /^80\d{9}$/, 380: /^80\d{9}$/ });
 
 const MIN_DIGITS = 8;
 const MAX_DIGITS = 15;
@@ -129,6 +150,7 @@ export function normalizePhone(input, defaultCountry = '') {
     return plausible(withoutTrunkZero(digits));
   }
   if (!country) return null;
+  if (TRUNK_EIGHT[country]?.test(digits)) digits = digits.slice(1);
   if (digits.startsWith('0')) {
     // In North America no number begins with a zero, so this one was typed the way it is dialled somewhere else.
     if (country === '1') return null;
@@ -150,8 +172,8 @@ function plainText(input) {
 }
 
 /** @param {string} digits with country code @returns {string} the calling code */
-const callingCode = (digits) => (/^[17]/.test(digits) ? digits[0]
-  : digits.slice(0, TWO_DIGIT_CODES.has(digits.slice(0, 2)) ? 2 : 3));
+const callingCode = (digits) => [1, 2].map((n) => digits.slice(0, n)).find((code) => CALLING_CODES.has(code))
+  ?? digits.slice(0, 3);
 
 /**
  * Whether a national number of this length can exist. Landlines that keep their zero have many lengths, and countries
@@ -208,17 +230,17 @@ function withCountry(digits, country) {
   }
   if (fitsCountry(digits, country)) return country + digits;
   // Too long or too short for a number of this country.
-  return digits.length >= MAX_NATIONAL ? plausible(digits) : null;
+  return digits.length >= MAX_NATIONAL ? plausible(withoutTrunkZero(digits)) : null;
 }
 
 /**
- * Digits that can be a complete number: the length fits the country they begin with, and nothing is left that is dialled
- * only inside a country. @param {string} digits @returns {string | null}
+ * Digits that can be a complete number: they begin with a calling code that exists, the length fits its country, and
+ * nothing is left that is dialled only inside a country. @param {string} digits @returns {string | null}
  */
 function plausible(digits) {
   const code = callingCode(digits);
   const national = digits.slice(code.length);
-  if (code === '1' && national.startsWith('0')) return null;
+  if (!CALLING_CODES.has(code) || (code === '1' && national.startsWith('0'))) return null;
   const mayExist = !NATIONAL_LENGTHS[code] || national.startsWith('0')
     || NATIONAL_LENGTHS[code].includes(national.length);
   return mayExist ? checked(digits) : null;

@@ -2,7 +2,7 @@
 id: messages-go-to-addresses-of-the-request
 title: Send messages about a request only to the addresses that came with that request
 applies: [customer-data, notifications, messaging]
-kinds: [web, workflow]
+kinds: [web, workflow, cli, capability]
 severity: high
 source: review 2026-12-25, binding-fix; verification site-identity 1
 ---

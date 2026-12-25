@@ -31,8 +31,19 @@ The page says which limit you have met:
 - *"Too many wrong passwords in this browser":* wait a minute.
 - *"Several sign-ins are being checked at the moment":* try again after a few seconds. This attempt was not counted.
 
-**The way in that always works, also when you forgot the password.** On the computer that runs the site, open its folder in a
-terminal and run `npm run set-password`. It asks for the new password, works while the site is running, and prints a link. Open
+**The way in that always works, also when you forgot the password.** Run the password command where the site runs:
+
+| Where the site runs | Command |
+|---|---|
+| Your computer or server | `npm run set-password` in the folder of the site |
+| Docker | `docker compose exec site node scripts/set-admin-password.js` |
+| Fly.io | `fly ssh console --pty -C "env DATA_DIR=/data PUBLIC_URL=https://my-shop-name.fly.dev node /app/scripts/set-admin-password.js"` |
+| Railway: first `railway link`, then `railway ssh`, and there | `DATA_DIR=/data node /app/scripts/set-admin-password.js` |
+| Render: open **Shell** on the page of the service, and there | `DATA_DIR=/data node /app/scripts/set-admin-password.js` |
+
+It asks for the new password, works while the site is running, names the folder it changed and prints a link. When it says
+"There is no site in …", nothing was changed: `DATA_DIR` must be the data folder of the site
+([more](DEPLOY.md#a-new-admin-password)). Open
 the link in the browser you want to use: it signs you in, whatever strangers are doing, and the site knows this browser from
 then on. The link works once and for 15 minutes; when it was used or has expired, run the command again. Do not send it to
 anybody. The command signs out every browser and makes all others unknown.
@@ -50,8 +61,8 @@ knowledge base. When a visitor writes something like "talk to a person", the cha
 **Who waits for you.** Everybody whose last message got no answer, and everybody who was told that your team takes over. That
 includes people who write to you on WhatsApp for the first time, because by default the assistant answers only known
 customers there. You get an alert, and a reminder when they write again (at most one every 10 minutes per chat). The overview page and the
-filter **Waiting for you** in the inbox list them. A chat leaves the list when you answer, hand it back or close it; where the assistant goes on
-answering, or never answered, opening the chat is enough. "Thank you" from the customer does not remove it.
+filter **Waiting for you** in the inbox list them. A chat leaves the list when you answer, hand it back or close it. Where the assistant
+has answered the last message and goes on, opening the chat is enough; somebody whom nobody has answered stays on the list. "Thank you" from the customer does not remove it.
 
 **Take over a chat.** Open it in the inbox and choose **Take over**, or simply write. From your first message on, automatic replies are off in this chat, so
 that you and the assistant never talk at the same time. While you are in charge, you get a reminder when the visitor writes
@@ -67,12 +78,14 @@ they ask for a person or want to order), but not when the same text comes again 
 yours.
 
 **Phone numbers in a chat.** Sizes, times and prices look like phone numbers, so digits count only with `+` or `00` in front, directly
-after words such as "my number is", or as the answer to the question for a number. When the country code is missing, the assistant
-adds yours and asks "Is +44 20 7946 0958 your number?"; it uses the number only after "yes". Somebody who leaves without
-answering leaves no lead, but the text is in the chat.
+after words such as "my number is", or in the answer to the question for a number. When the country code is missing, the assistant
+adds yours and asks "Is +44 20 7946 0958 your number?"; it uses the number only after "yes". When the visitor writes on and does not
+confirm it after two questions, the chat waits for you, and the alert shows the number as it was typed, "not confirmed". Look at it
+before you use it. Somebody who leaves without answering leaves no lead, but the text is in the chat.
 
 **A visitor who sent the form before** gets the answers to a wish in the chat at the same addresses, as long as they use the same
-browser and type no others.
+browser and type no others. When they type other details after the wish, the open enquiry gets these instead, because it may be another
+person at the same computer: then you see the new name as "Requested by". The assistant asks whether it may write to the new number.
 
 **Somebody else's details.** A chat belongs to the first person who left contact details in it. When this person later
 names somebody else, for example a colleague, those details are in the note of the lead. When very many details come from one
@@ -236,12 +249,13 @@ from you by sending very much, because everything is counted per internet connec
 
 - **Up to 12 alerts of their own in 24 hours for one connection.** Its first 12 orders, enquiries and waiting chats are named to you
   within about 10 minutes, whatever other people do. What goes beyond comes in a list once an hour; what does not fit there is only
-  counted: "And 388 more from the same connection".
+  counted: "And 388 more from the same connection". Reminders about chats that you have answered count separately: 12 in 24 hours on
+  time, the others once an hour.
 - **In a list everybody has a turn** before somebody has a second one. Customers who ordered before and people on WhatsApp come first.
 - **Chats that the assistant answers** are news, not work: up to 6 alerts in 10 minutes, then only a number.
 
 The most that can arrive in 24 hours is 344 messages: 200 single alerts (12 in 10 minutes) and 144 lists. One connection alone
-can cause 48. Alerts about new visitors, summaries and answers to your commands come on top.
+can cause 60. Alerts about new visitors, summaries and answers to your commands come on top.
 
 A list that does not fit into one message goes on in the next one. Without a message from you in the last 24 hours, WhatsApp
 only allows short ones: then a long list has codes and numbers only, with one link for all. A short list has room for about
@@ -300,8 +314,8 @@ a day, and only tells you the number of the others.
 
 - **They are one person** (you know it, or you asked): choose **Merge into this customer** on the page of the record you want
   to keep. Chats, leads, orders and addresses move there, and the other record disappears. A second number or address is kept
-  and still finds the customer. Somebody who asked to stop messages is not switched on again by a merge. This cannot be
-  undone. When one of the two numbers had asked to stop, nothing is sent to that number afterwards either.
+  and still finds the customer. This cannot be undone. Each number keeps its own word about WhatsApp messages: a number that
+  asked to stop gets nothing afterwards either, and the other one is written to as before.
 - **You are not sure:** leave both as they are.
 - For two records without this card there is **Merge with another customer** under *Privacy*.
 
@@ -347,4 +361,6 @@ Old backups still contain deleted data. Remove them when their time has come.
 - The consent box of the form counts for that one request: its confirmation and its updates. For orders that you enter later,
   tick the consent in the order dialog, or on the customer's page for all of them. The list of customers says "For a request",
   "Agreed", "Stopped" or "Not agreed".
-- After you merged two customers, `stop` and `start` from either number count for both, because you said it is one person.
+- `stop` and `start` count for the number they were sent from and for no other, also after you merged two customers. The page
+  shows each number that stopped. Your own two buttons, **The person asked to stop WhatsApp messages** and **Switch on again**,
+  count for all numbers of the customer.

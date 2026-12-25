@@ -2,25 +2,16 @@
 /**
  * What makes a page of the project stay empty in a browser although every test of the server passes: things that the
  * security policy in lib/security.js blocks, and files or addresses that do not exist. Only what is certain is
- * reported. `project-pages.test.js` applies this to public/.
+ * reported: what cannot be judged from the files is left alone. `project-pages.test.js` applies this to public/.
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { FOUNDATION_SCRIPT, HOLE, readScript, readUses, shown } from './page-scripts.js';
 
+/** @typedef {import('./page-scripts.js').Call} Call */
+/** @typedef {{ method: string, pattern: string }} RouteInfo */
 /** @typedef {{ name: string, attributes: Map<string, string>, content: string, line: number }} Tag */
 /** @typedef {{ where: string, address: string, page: string }} Reference `page`: address of the page that names it */
-/**
- * @typedef {{ where: string, method: string | null, path: string }} Call a script asks the service: `method` is null
- *   when the script does not say it in a way that can be read; in `path` every part that is worked out while the
- *   script runs is the character HOLE
- * @typedef {{ method: string, pattern: string }} RouteInfo
- */
-
-/** Stands in a `Call.path` for a part that is only known when the script runs. */
-export const HOLE = '\u0000';
-
-/** What the foundation brings and tests itself. */
-const FOUNDATION_SCRIPT = 'lib/api.js';
 
 const HANDLERS = new RegExp(`^on(?:${[
   'abort', 'animation\\w+', 'auxclick', 'before\\w+', 'blur', 'cancel', 'canplay\\w*', 'change', 'click', 'close',
@@ -74,67 +65,6 @@ export function readTags(html) {
     tags.push({ name, attributes, content, line });
   }
   return tags;
-}
-
-/** Before a slash that begins a regular expression and does not divide. */
-const BEFORE_PATTERN = new RegExp('(?:^|[(,=:[!&|?{};+\\-*%~^<>]'
-  + '|\\b(?:return|typeof|case|in|of|do|else|void|delete|throw|new|await|yield))$');
-
-/**
- * A script without comments and patterns, with every text replaced by its number in `texts`. The code inside of `${ }`
- * stays.
- * @param {string} source
- */
-export function readScript(source) {
-  /** @type {string[]} */
-  const texts = [];
-  let code = '';
-  /** @type {number[]} for each open `${`, how many braces are open inside of it */
-  const holes = [];
-  const text = (/** @type {string} */ value) => { code += `"${texts.push(value) - 1}"`; };
-  /** Read a part of a `…` text up to its end or the next `${`. @param {number} from @returns {number} */
-  const template = (from) => {
-    let i = from;
-    while (i < source.length && source[i] !== '`' && !(source[i] === '$' && source[i + 1] === '{')) {
-      i += source[i] === '\\' ? 2 : 1;
-    }
-    text(source.slice(from, i));
-    if (source[i] === '$') {
-      holes.push(0);
-      code += '+(';
-      return i + 2;
-    }
-    return i + 1;
-  };
-  const token = /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|"(?:[^"\\\n]|\\[\s\S])*"|'(?:[^'\\\n]|\\[\s\S])*'/y;
-  const pattern = /\/(?:[^/\\[\n]|\\.|\[(?:[^\]\\\n]|\\.)*\])+\/[a-z]*/y;
-  for (let i = 0; i < source.length;) {
-    token.lastIndex = i;
-    pattern.lastIndex = i;
-    const char = source[i];
-    const part = '/"\''.includes(char) ? token.exec(source)?.[0] : undefined;
-    if (part?.startsWith('/')) {
-      code += part.replace(/[^\n]+/g, ' ');
-      i += part.length;
-    } else if (part) {
-      text(part.slice(1, -1));
-      i += part.length;
-    } else if (char === '/' && BEFORE_PATTERN.test(code.trimEnd().slice(-20)) && pattern.test(source)) {
-      code += '0';
-      i = pattern.lastIndex;
-    } else if (char === '`') i = template(i + 1);
-    else if (char === '}' && holes.at(-1) === 0) {
-      holes.pop();
-      code += ')+';
-      i = template(i + 1);
-    } else {
-      if (holes.length > 0 && char === '{') holes[holes.length - 1]++;
-      if (holes.length > 0 && char === '}') holes[holes.length - 1]--;
-      code += char;
-      i++;
-    }
-  }
-  return { code, texts };
 }
 
 /** @param {string} dir @returns {string[]} files as addresses without the first slash */
@@ -199,92 +129,37 @@ function checkScript({ source, address, where, files }) {
 }
 
 /**
- * The text of one argument that begins at `from` in the code of `readScript`: fixed texts as they are, everything that
- * is worked out while the script runs as HOLE. @param {string} code @param {number} from @param {string[]} texts
- * @returns {string | null} null when the argument does not begin with a fixed text
+ * Whether an address can be the one of a route or file. A HOLE that is a whole part between two slashes stands for one
+ * part, a HOLE at the end for any rest. @param {string} asked @param {string} pattern
  */
-function argumentText(code, from, texts) {
-  let out = '';
-  let depth = 0;
-  let i = from;
-  const hole = () => { if (!out.endsWith(HOLE)) out += HOLE; };
-  while (i < code.length) {
-    const char = code[i];
-    if (depth === 0 && (char === ',' || char === ')')) break;
-    const fixed = depth === 0 ? /^"(\d+)"/.exec(code.slice(i, i + 12)) : null;
-    if (fixed) {
-      out += texts[Number(fixed[1])];
-      i += fixed[0].length;
-      continue;
-    }
-    if (char === '(' || char === '[' || char === '{') depth++;
-    else if (char === ')' || char === ']' || char === '}') depth--;
-    if (depth > 0 || !/[\s+)\]}]/.test(char)) hole();
-    i++;
-  }
-  return out.startsWith(HOLE) || out === '' ? null : out;
+function canBe(asked, pattern) {
+  const anyRest = asked.endsWith(HOLE);
+  const parts = (anyRest ? asked.slice(0, -1) : asked).split('/');
+  const wanted = pattern.split('/');
+  return (anyRest ? wanted.length >= parts.length : wanted.length === parts.length) && parts.every((part, i) => (
+    part === HOLE || /:[A-Za-z_]/.test(wanted[i]) || part === wanted[i]
+      || (anyRest && i === parts.length - 1 && wanted[i].startsWith(part))));
 }
 
 /**
- * What a script asks the service and which elements it looks up, as far as the script says it in fixed texts.
- * @param {string} source @param {(line: number) => string} where
- * @returns {{ calls: Call[], lookups: { where: string, id: string }[], made: string[], imports: string[] }} `made`:
- *   ids that the script gives to elements it builds; `imports`: fixed addresses of the scripts it imports
- */
-export function readUses(source, where) {
-  const { code, texts } = readScript(source);
-  const at = (/** @type {number} */ index) => where(code.slice(0, index).split('\n').length);
-  /** @type {Call[]} */
-  const calls = [];
-  for (const found of code.matchAll(/(?<![.\w$])api\s*\(\s*"(\d+)"\s*,\s*/g)) {
-    const path = argumentText(code, found.index + found[0].length, texts);
-    const method = texts[Number(found[1])].toUpperCase();
-    if (path?.startsWith('/') && /^[A-Z]+$/.test(method)) calls.push({ where: at(found.index), method, path });
-  }
-  for (const found of code.matchAll(/(?<![.\w$])fetch\s*\(\s*/g)) {
-    const from = found.index + found[0].length;
-    const path = argumentText(code, from, texts);
-    if (!path?.startsWith('/') || path.startsWith('//')) continue;
-    // With a second argument the method is in there, in a form that cannot be read with certainty.
-    const alone = /^\s*\)/.test(code.slice(from).replace(/^(?:"\d+"|[^,()])*/, ''));
-    calls.push({ where: at(found.index), method: alone ? 'GET' : null, path });
-  }
-  /** @type {{ where: string, id: string }[]} */
-  const lookups = [];
-  for (const found of code.matchAll(/\bgetElementById\s*\(\s*"(\d+)"\s*\)|\bquerySelector(?:All)?\s*\(\s*"(\d+)"\s*\)/g)) {
-    const text = texts[Number(found[1] ?? found[2])];
-    const id = found[1] !== undefined ? text : /^#([\w-]+)$/.exec(text.trim())?.[1];
-    if (id) lookups.push({ where: at(found.index), id });
-  }
-  const made = [...code.matchAll(/(?<![\w$])["']?id["']?\s*[:=]\s*"(\d+)"|\bsetAttribute\s*\(\s*"(\d+)"\s*,\s*"(\d+)"/g)]
-    .flatMap((found) => (found[1] !== undefined ? [texts[Number(found[1])]]
-      : texts[Number(found[2])] === 'id' ? [texts[Number(found[3])]] : []));
-  const imports = [...code.matchAll(/(?<![.\w$])(?:from|import)\s*"(\d+)"|import\s*\(\s*"(\d+)"\s*[),]/g)]
-    .map((found) => texts[Number(found[1] ?? found[2])]);
-  return { calls, lookups, made, imports };
-}
-
-/**
- * Calls of scripts that no route of the service answers.
+ * Calls of scripts that no route of the service answers. An address with a part that is worked out while the script
+ * runs is judged only when that part stands between two slashes or at the end: nobody can say which file
+ * `/texts/${language}.json` is.
  * @param {Call[]} calls @param {RouteInfo[]} routes @param {string[]} files the files in public/
  * @returns {string[]} problems
  */
 export function findUnknownCalls(calls, routes, files) {
-  const segments = (/** @type {string} */ text) => text.split('/').slice(1);
-  /** @param {string[]} asked @param {string} pattern */
-  const fits = (asked, pattern) => {
-    const wanted = segments(pattern);
-    return wanted.length === asked.length && wanted.every((part, i) => (
-      part.startsWith(':') || asked[i].includes(HOLE) || part === asked[i]));
-  };
-  const shown = (/** @type {string} */ text) => text.replaceAll(HOLE, '…');
+  // The page of a folder is found at the address of the folder, with and without the slash.
+  const site = files.flatMap((file) => [`/${file}`,
+    ...(/(?:^|\/)index\.html$/.test(file) ? [`/${file.slice(0, -10)}`, `/${file.slice(0, -11)}`] : [])]);
   /** @type {string[]} */
   const problems = [];
-  for (const { where, method, path: asked } of calls) {
+  for (const { where, method: said, path: asked } of calls) {
     const pathname = asked.split(/[?#]/)[0];
-    if (pathname.includes(`${HOLE}/`) && pathname.startsWith(HOLE)) continue;
-    const here = routes.filter((route) => fits(segments(pathname), route.pattern));
-    if (here.length === 0 && files.includes(pathname.slice(1))) continue; // a file of the site
+    const method = said === 'HEAD' ? 'GET' : said;
+    if (pathname.replace(/\0$/, '').split('/').some((part) => part !== HOLE && part.includes(HOLE))) continue;
+    if (site.some((file) => canBe(`/${decodePath(pathname)}`, file))) continue;
+    const here = routes.filter((route) => canBe(pathname, route.pattern));
     const name = `${method ?? 'the request to'} ${shown(pathname)}`;
     // Every route, also one under an unexpected address: the one that is meant is often there under another name.
     const others = [...new Set(routes.filter((route) => route.pattern !== '/healthz')
@@ -294,7 +169,8 @@ export function findUnknownCalls(calls, routes, files) {
         + `${others.slice(0, 40).join(', ') || '(no route yet)'}${others.length > 40 ? ` and ${others.length - 40} more` : ''}. `
         + 'Use the address of the route that is meant, or add the route in src/.');
     } else if (method !== null && !here.some((route) => route.method === method)) {
-      problems.push(`${where}: ${name}: this address exists only for ${here.map((route) => route.method).join(', ')}, `
+      const methods = [...new Set(here.map((route) => route.method))].join(', ');
+      problems.push(`${where}: ${name}: this address exists only for ${methods}, `
         + 'so the page only gets an error. Use that method here, or add the route in src/.');
     }
   }
@@ -305,12 +181,59 @@ export function findUnknownCalls(calls, routes, files) {
 const MODULE_ONLY = /(?:^|[;}\n])\s*(?:import\s*["\w{*]|export\s*[\w{*])/;
 
 /**
+ * What a style sheet loads from other websites.
+ * @param {string} css @param {(line: number) => string} where @returns {string[]} problems
+ */
+function checkStyles(css, where) {
+  /** @type {string[]} */
+  const problems = [];
+  // Read over first: comments and other texts, and @namespace, whose address is only a name.
+  for (const { 0: all, 1: inUrl, 2: imported, index } of css.matchAll(new RegExp([
+    /\/\*[\s\S]*?(?:\*\/|$)/, /@namespace[^;]*/, /url\(\s*("[^"]*"|'[^']*'|[^"'\s)]*)\s*\)/,
+    /@import\s*("[^"]*"|'[^']*')/, /"(?:[^"\\]|\\[\s\S])*"/, /'(?:[^'\\]|\\[\s\S])*'/,
+  ].map((part) => part.source).join('|'), 'gi'))) {
+    const address = (inUrl ?? imported ?? '').replace(/^["']|["']$/g, '').trim();
+    if (!/^(?:https?:)?\/\//i.test(address)) continue;
+    const at = where(css.slice(0, index).split('\n').length);
+    problems.push(`${at}: ${/^@import/i.test(all) ? '@import' : 'url()'} of '${address}' is blocked,`
+      + ' because it names another website. Put the file into public/ and name it with an address like '
+      + '/picture.png, or leave it out; for a font use one that every computer has, such as system-ui.');
+  }
+  return problems;
+}
+
+/**
+ * What the code of the service says about pages that a route makes: they can load the same scripts as the files in
+ * public/, and a route can put elements into such a file before it sends it.
+ * @param {string} sourceDir
+ * @returns {{ ids: string[], open: boolean, scripts: string[] }} `open`: ids or scripts are worked out while it runs;
+ *   `scripts`: names of the files, without their folders
+ */
+function readServer(sourceDir) {
+  /** @type {{ ids: string[], open: boolean, scripts: string[] }} */
+  const found = { ids: [], open: false, scripts: [] };
+  for (const name of filesIn(sourceDir).filter((file) => /\.(?:[mc]?js|html?|ejs|hbs|njk|mustache|tpl)$/i.test(file))) {
+    const text = fs.readFileSync(path.join(sourceDir, name), 'utf8');
+    for (const [, id] of text.matchAll(/\bid\s*=\s*\\?["']?([\w-]+)/gi)) found.ids.push(id);
+    // id="${…}", id="' + …, id="{{…}}", id="<%…%>"
+    if (/\bid=\\?["']?\s*[\w-]*(?:["'`]\s*\+|\$\{|\{\{|<%)/i.test(text)) found.open = true;
+    for (const [tag] of text.matchAll(/<script\b[^>]*/gi)) {
+      const src = /\bsrc\s*=\s*\\?["']?([^"'\\\s>]+)/i.exec(tag)?.[1] ?? '';
+      if (/^[\w./-]+(?:\?[\w.=-]*)?$/.test(src)) found.scripts.push(src.replace(/\?.*$/, '').replace(/^.*\//, ''));
+      else found.open = true;
+    }
+  }
+  return found;
+}
+
+/**
  * @param {string} publicDir
+ * @param {string} [sourceDir] src/ of the project, whose routes may make pages as well
  * @returns {{ problems: string[], references: Reference[], calls: Call[], files: string[] }} `references`: addresses
  *   of this site that the pages name. Whether they exist is known when the service runs, because a route can answer
  *   them as well. `calls`: what the scripts ask the service, for `findUnknownCalls`
  */
-export function checkPages(publicDir) {
+export function checkPages(publicDir, sourceDir = '') {
   /** @type {string[]} */
   const problems = [];
   /** @type {Reference[]} */
@@ -392,6 +315,10 @@ export function checkPages(publicDir) {
     }
   }
 
+  for (const name of files.filter((file) => /\.css$/i.test(file))) {
+    problems.push(...checkStyles(read(name), (line) => `public/${name}:${line}`));
+  }
+
   /** @type {Map<string, ReturnType<typeof readUses>>} */
   const uses = new Map();
   for (const name of files.filter((file) => /\.m?js$/i.test(file) && file !== FOUNDATION_SCRIPT)) {
@@ -400,12 +327,17 @@ export function checkPages(publicDir) {
     const used = readUses(read(name), where);
     uses.set(name, used);
     calls.push(...used.calls);
+    problems.push(...used.problems);
   }
 
-  // An element that a script looks up by its id must be in a page that runs the script, or be built by a script.
-  const made = new Set([...uses.values()].flatMap((used) => used.made));
+  // An element that a script looks up by its id must be in a page that runs the script, or be built by a script. This
+  // is judged only when every id is known: no script of these pages makes one that is worked out while it runs, and
+  // the script runs in files of public/ alone.
+  const server = sourceDir === '' ? { ids: [], open: false, scripts: [] } : readServer(sourceDir);
+  const made = new Set([...server.ids, ...[...uses.values()].flatMap((used) => used.made)]);
   /** The scripts a page runs: those it loads and all that they import. @param {string[]} first */
   const reached = (first) => {
+    /** @type {Set<string>} */
     const all = new Set();
     const open = [...first];
     for (let name = open.pop(); name !== undefined; name = open.pop()) {
@@ -418,12 +350,16 @@ export function checkPages(publicDir) {
     }
     return all;
   };
+  const elsewhere = reached([...uses.keys()].filter((name) => server.scripts.includes(name.replace(/^.*\//, ''))));
   const runs = [...pages].map(([page, { ids, scripts }]) => ({ page, ids, scripts: reached(scripts) }));
   for (const [name, used] of uses) {
     const mine = runs.filter((run) => run.scripts.has(name));
-    if (mine.length === 0) continue; // no page runs it; nothing can be said
+    if (mine.length === 0 || server.open || elsewhere.has(name)) continue; // nothing certain can be said
+    const beside = mine.flatMap((run) => [...run.scripts].flatMap((script) => uses.get(script) ?? []));
+    if (beside.some((other) => other.open)) continue;
+    const marked = beside.some((other) => other.marksFields);
     for (const { where, id } of used.lookups) {
-      if (made.has(id) || mine.some((run) => run.ids.has(id))) continue;
+      if (made.has(id) || (marked && id.startsWith('error-')) || mine.some((run) => run.ids.has(id))) continue;
       const known = mine.map((run) => `public/${run.page} has ${[...run.ids].map((one) => `"${one}"`).join(', ') || 'no ids'}`);
       problems.push(`${where}: no element has the id "${id}", so this finds nothing and the script stops or does `
         + `nothing. ${known.join('; ')}. Use the id that is meant, or give the element id="${id}" in the page.`);

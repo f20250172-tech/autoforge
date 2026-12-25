@@ -8,7 +8,7 @@ import { removeProviderRoutes } from '../llm/router.js';
 import { UsageError, didYouMean } from './args.js';
 import { warnRestart } from './outcome.js';
 import {
-  PROVIDER_FLAGS, addFromFlags, checkModels, printAdded, printProbe, printRoutes, publicProvider, requireProvider,
+  PROVIDER_FLAGS, addFromFlags, checkModels, printAdded, printChanges, printProbe, printRoutes, publicProvider, requireProvider,
   restingRoutes, storeTest,
 } from './provider-setup.js';
 import { askForProvider } from './setup.js';
@@ -141,23 +141,25 @@ export const providerCommands = [
     summary: 'Check that providers answer and accept their key, and try their models',
     details: 'Up to six models of each provider get one tiny request. A model that answers is used again at once; '
       + 'one that the provider does not offer, or that is not installed, rests and is asked again later. Models that '
-      + 'you have chosen yourself stay in their order; only you remove them.',
+      + 'you have chosen yourself stay as they are: a test adds, moves and removes none. Models are chosen only for a '
+      + 'kind of work that has none at all, and again where AutoForge chose them. Every change is shown.',
     positionals: [{ name: 'id' }],
     examples: ['providers test', 'providers test freellmapi'],
     async run(ctx) {
       const app = await ctx.openApp();
       const providers = ctx.args.id ? [requireProvider(app, ctx.args.id)] : app.providers.list();
-      /** @type {Array<{ id: string } & import('./provider-setup.js').TestResult>} */
+      /** @type {Array<{ id: string, routeChanges: import('./provider-setup.js').RouteChange[] } & import('./provider-setup.js').TestResult>} */
       const results = [];
       for (const provider of providers) {
         const result = await checkModels(ctx, app, provider);
-        storeTest(app, provider.id, result);
-        results.push({ id: provider.id, ...result });
+        const routeChanges = storeTest(app, provider.id, result);
+        results.push({ id: provider.id, ...result, routeChanges });
         ctx.out.print(
           `[${result.ok ? 'ok' : 'FAILED'}] ${provider.label}: ${result.detail}`,
           result.ok ? 'green' : 'red',
         );
         printProbe(ctx, result);
+        printChanges(ctx, routeChanges);
       }
       ctx.out.json({ results });
       if (results.length === 0) ctx.out.print(`No provider is set up. Add one with: ${ctx.cmd('setup')}`);

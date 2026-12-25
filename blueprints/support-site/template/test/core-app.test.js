@@ -292,7 +292,7 @@ test('set-admin-password.js: from an argument and from standard input', async (t
   t.after(() => removeDir(dir));
   const env = { DATA_DIR: dir };
   const script = path.join('scripts', 'set-admin-password.js');
-  const created = runScript([script, 'first-password'], env);
+  const created = runScript([script, '--new-site', 'first-password'], env);
   assert.equal(created.status, 0, created.stderr);
   assert.match(created.stdout, /^Admin user "admin" created\.\n[^]*\/admin\/#\/sign-in\/[\w-]{43}\n/);
   const hashOf = () => {
@@ -303,10 +303,12 @@ test('set-admin-password.js: from an argument and from standard input', async (t
       db.close();
     }
   };
+  assert.ok(created.stdout.includes(`Changed the site in ${dir}\n`), created.stdout);
   const before = hashOf();
   const changed = runScript([script, '--username', 'admin'], env, 'second-password\r\n');
   assert.equal(changed.status, 0, changed.stderr);
   assert.match(changed.stdout, /changed; all its sessions were signed out/);
+  assert.ok(changed.stdout.includes(`Changed the site in ${dir}\n`), 'the folder is always named');
   assert.notEqual(hashOf(), before);
   assert.ok(!changed.stdout.includes('second-password'));
 
@@ -319,6 +321,30 @@ test('set-admin-password.js: from an argument and from standard input', async (t
     assert.match(res.stderr, message);
     assert.doesNotMatch(res.stderr, /\n\s+at /);
   }
+});
+
+test('set-admin-password.js: without a site in DATA_DIR it says so and creates nothing', (t) => {
+  const dir = tempDir();
+  t.after(() => removeDir(dir));
+  const script = path.join('scripts', 'set-admin-password.js');
+  const missing = path.join(dir, 'data');
+  // No file, an empty file, and the database of another program.
+  const empty = path.join(dir, 'empty');
+  fs.mkdirSync(empty);
+  fs.writeFileSync(path.join(empty, 'site.db'), '');
+  const foreign = path.join(dir, 'foreign');
+  fs.mkdirSync(foreign);
+  const db = openDb(path.join(foreign, 'site.db'));
+  db.run('CREATE TABLE other (id INTEGER)');
+  db.close();
+  for (const folder of [missing, empty, foreign]) {
+    const res = runScript([script, 'a-long-password'], { DATA_DIR: folder });
+    assert.equal(res.status, 1, folder);
+    assert.equal(res.stderr.trim(), `There is no site in ${folder}. Set DATA_DIR to the data folder of the site.`);
+    assert.equal(res.stdout, '', 'no link that would not work');
+  }
+  assert.equal(fs.existsSync(missing), false);
+  assert.equal(fs.statSync(path.join(empty, 'site.db')).size, 0);
 });
 
 test('smoke.js passes against the shipped configuration', () => {

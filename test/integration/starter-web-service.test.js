@@ -90,7 +90,7 @@ function printedExample() {
 function keepPageCheckOnly(dir) {
   const folder = path.join(dir, 'test', 'foundation');
   for (const name of filesIn(folder)) {
-    if (!['project-pages.test.js', 'page-rules.js'].includes(name)) fs.rmSync(path.join(folder, name));
+    if (!['project-pages.test.js', 'page-rules.js', 'page-scripts.js'].includes(name)) fs.rmSync(path.join(folder, name));
   }
 }
 
@@ -128,6 +128,17 @@ test('a page that would stay empty in a browser fails the tests of its project',
     'public/main.js:3: GET /api/entry is no route of this service', 'POST /api/entries']) {
     assert.ok(result.output.includes(text), text);
   }
+});
+
+test('a copy of the printed example whose page names an element differently fails the check', { timeout: 60_000 }, async (t) => {
+  const files = printedExample();
+  files['public/index.html'] = files['public/index.html'].replace('id="list"', 'id="entries"');
+  const dir = createProject(t, { from: '', files });
+  keepPageCheckOnly(dir);
+  const result = await runTests(dir);
+  assert.deepEqual([result.code, result.passed, result.failed], [1, 3, 1], result.output.slice(-3000));
+  assert.match(result.output, /public\/main\.js:3: no element has the id "list"/);
+  assert.match(result.output, /public\/index\.html has "form", "text", "message", "entries"/);
 });
 
 test('the started service answers its probes', { timeout: 60_000 }, async (t) => {

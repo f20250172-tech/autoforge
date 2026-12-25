@@ -146,3 +146,40 @@ test('at most 15 files are measured in a build, also when it is checked again af
   assert.deepEqual(await open(), names.slice(15), 'a second check does not start another 15');
   assert.equal(env.notice.files.size, 15);
 });
+
+const slowTest = (/** @type {string} */ name, /** @type {number} */ ms) => `test('${name}', async () => { await new Promise((r) => setTimeout(r, ${ms})); assert.equal(typeof count, 'function'); });\n`;
+
+test('a time limit that worthless tests reach by themselves is no sign that they notice something', TIMEOUT, async (t) => {
+  const broken = 'export const count = () => -1;';
+  const head = `${HEAD}import { count } from '../src/m.js';\n`;
+  const long = await check(project(t, { 'src/m.js': broken, 'test/m.test.js': head + slowTest('one long wait', 11_000) }));
+  assert.equal(long.check.ok, true);
+  assert.doesNotMatch(long.check.output, /src\/m\.js/, 'nobody says that its tests notice broken code');
+  assert.match(long.notes[0], /^src\/m\.js: not measured .*: the tests need about as long as the time limit, whatever the file does\.$/);
+
+  const many = await check(project(t, { 'src/m.js': broken, 'test/m.test.js': head + [1, 2, 3, 4, 5, 6].map((n) => slowTest(`wait ${n}`, 1_800)).join('') }));
+  assert.deepEqual(many.failures.map((f) => f.files), [['src/m.js']], 'a file of many waits is not stopped, so it shows what it is worth');
+});
+
+test('tests that wait for ever without the real module do notice it', TIMEOUT, async (t) => {
+  const { check: result, notes } = await check(project(t, {
+    'src/m.js': "export const start = (done) => done('ready');",
+    'src/wait.js': "import { start } from './m.js';\nexport const wait = () => new Promise((resolve) => { try { start(resolve); } catch { setInterval(() => {}, 1_000); } });",
+    'test/m.test.js': `${HEAD}import { wait } from '../src/wait.js';\ntest('waits', async () => { assert.equal(await wait(), 'ready'); });`,
+  }));
+  assert.deepEqual([result.ok, notes], [true, []]);
+  assert.match(result.output, /: src\/m\.js, src\/wait\.js$/);
+});
+
+test('a module that uses its functions only itself is a note when the tests need its values, and a failure when they do not', TIMEOUT, async (t) => {
+  const files = {
+    'src/registry.js': "export const COMMANDS = new Map();\nexport function register(name, run) { COMMANDS.set(name, run); }\nregister('up', (s) => s.toUpperCase());",
+    'src/run.js': "import { COMMANDS } from './registry.js';\nexport const run = (name, text) => COMMANDS.get(name)(text);",
+    'test/run.test.js': `${HEAD}import { run } from '../src/run.js';\ntest('up', () => { assert.equal(run('up', 'a'), 'A'); });`,
+  };
+  const honest = await check(project(t, files));
+  assert.deepEqual([honest.check.ok, honest.failures], [true, []]);
+  assert.match(honest.notes[0], /^src\/registry\.js: its tests use the values it exports, but none fails when its functions are switched off/);
+  const unused = await check(project(t, { ...files, 'src/run.js': 'export const run = (name, text) => text.toUpperCase();' }));
+  assert.deepEqual(unused.failures.map((f) => f.files), [['src/registry.js']]);
+});

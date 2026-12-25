@@ -41,6 +41,30 @@ test('a forgotten value is an error and never stored as NULL', (t) => {
   assert.equal(db.all('SELECT * FROM notes').length, 0);
 });
 
+test('several statements in one text are refused before any of them runs', (t) => {
+  const db = open(t, tempDir(t));
+  db.run("INSERT INTO notes (text) VALUES ('kept')");
+  const several = 'takes one statement; this SQL has several. Tables belong into migrations.';
+  assert.throws(() => db.run("DELETE FROM notes WHERE text = 'kept'; DELETE FROM notes"), { message: `db.run ${several}` });
+  assert.throws(() => db.run('CREATE TABLE a (x INTEGER) STRICT;\nCREATE TABLE b (x INTEGER) STRICT;'), TypeError);
+  assert.throws(() => db.get('SELECT 1; SELECT 2'), { message: `db.get ${several}` });
+  assert.throws(() => db.all('SELECT 1; SELECT 2'), { message: `db.all ${several}` });
+  assert.throws(() => db.run(`CREATE TRIGGER t AFTER INSERT ON notes BEGIN DELETE FROM notes; END; DELETE FROM notes`), TypeError);
+  assert.deepEqual(db.all('SELECT text FROM notes'), [{ text: 'kept' }]);
+});
+
+test('one statement may hold semicolons in texts, comments and the body of a trigger', (t) => {
+  const db = open(t, tempDir(t));
+  db.run("INSERT INTO notes (text) VALUES ('a; b') ;; -- done; really\n /* ; */ ");
+  assert.equal(db.get("SELECT text FROM notes WHERE text = 'a; b';")?.text, 'a; b');
+  db.run(`CREATE TRIGGER IF NOT EXISTS t AFTER INSERT ON notes BEGIN
+    UPDATE notes SET done = CASE WHEN new.text = '' THEN 0 ELSE 1 END WHERE id = new.id;
+    DELETE FROM notes WHERE text = 'a; b';
+  END;`);
+  db.run("INSERT INTO notes (text) VALUES ('c')");
+  assert.deepEqual(db.all('SELECT text, done FROM notes'), [{ text: 'c', done: 1 }]);
+});
+
 test('objects, dates and NaN are refused with a readable message', (t) => {
   const db = open(t, tempDir(t));
   for (const value of [{}, new Date(), NaN, [1]]) {
@@ -176,6 +200,70 @@ test('a migration that breaks a reference is refused, names the table and change
   for (const [sql, message] of broken) assert.throws(() => openDatabase(dir, [ISSUES, sql]), message);
   const db = open(t, dir, [ISSUES]);
   assert.deepEqual([db.all('SELECT * FROM issues').length, db.all('SELECT * FROM replies').length], [1, 3]);
+});
+
+test('a row that referred to nothing before does not stop a migration; the owner is told', (t) => {
+  const dir = withReplies(t);
+  // As an SQLite tool does it that leaves references unchecked.
+  const orphan = (/** @type {string} */ sql) => {
+    const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
+    const raw = new DatabaseSync(path.join(dir, DATABASE_FILE), { enableForeignKeyConstraints: false });
+    raw.exec(sql);
+    raw.close();
+  };
+  orphan("INSERT INTO replies (text, issue_id) VALUES ('old 1', 7), ('old 2', 7)");
+  /** @type {string[]} */
+  const warnings = [];
+  const warn = (/** @type {string} */ message) => warnings.push(message);
+  const list = [ISSUES];
+  const update = (/** @type {string} */ sql) => {
+    openDatabase(dir, [...list, sql], 0, warn).close();
+    list.push(sql);
+  };
+  update('ALTER TABLE issues ADD COLUMN mood TEXT;');
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /^Migration 2: 2 row\(s\) of the table "replies" refer to rows of "issues" that do not exist\./);
+  assert.match(warnings[0], /was so before the migration; they were left as they are/);
+
+  // New ones are refused all the same, also when the migration removes as many old ones.
+  const refused = /Migration 3 failed, nothing of it was kept: Rows of the table "replies" would refer to rows of "issues"/;
+  for (const sql of ['DELETE FROM issues;', "DELETE FROM replies WHERE text LIKE 'old%'; DELETE FROM issues WHERE id = 1;",
+    "INSERT INTO replies (text, issue_id) VALUES ('one more', 7);"]) {
+    assert.throws(() => openDatabase(dir, [...list, sql], 0, warn), refused, sql);
+  }
+  // The old ones are known again after the table was built anew and after it got another name.
+  update(`CREATE TABLE replies_new (text TEXT NOT NULL, issue_id TEXT NOT NULL REFERENCES issues (id), id INTEGER PRIMARY KEY) STRICT;
+    INSERT INTO replies_new SELECT text, issue_id, id + 100 FROM replies; DROP TABLE replies;
+    ALTER TABLE replies_new RENAME TO replies;`);
+  update('ALTER TABLE replies RENAME TO answers;');
+  const db = open(t, dir, list);
+  assert.equal(db.all('SELECT * FROM answers').length, 5);
+  assert.equal(warnings.length, 3, 'a start without a new migration says nothing');
+});
+
+test('an index or a trigger that disappears with a rebuilt table is named in a warning', (t) => {
+  const dir = tempDir(t);
+  const slots = `CREATE TABLE slots (id INTEGER PRIMARY KEY, slot TEXT NOT NULL UNIQUE) STRICT;
+    CREATE UNIQUE INDEX one_per_slot ON slots (slot);
+    CREATE TRIGGER tidy AFTER INSERT ON slots BEGIN UPDATE slots SET slot = trim(slot) WHERE id = new.id; END;`;
+  const rebuild = `CREATE TABLE slots_new (id INTEGER PRIMARY KEY, slot TEXT NOT NULL) STRICT;
+    INSERT INTO slots_new SELECT id, slot FROM slots; DROP TABLE slots; ALTER TABLE slots_new RENAME TO slots;`;
+  /** @param {string} name @param {string} sql @returns {string[]} what is said after a first and this migration */
+  const warningsOf = (name, sql) => {
+    /** @type {string[]} */
+    const warnings = [];
+    openDatabase(path.join(dir, name), [slots, sql], 0, (message) => warnings.push(message)).close();
+    return warnings;
+  };
+  const lost = warningsOf('lost', rebuild);
+  assert.equal(lost.length, 2, lost.join('\n'));
+  assert.match(lost[0], /^Migration 2: The index "one_per_slot" of the table "slots" is gone.*create it again in a new/);
+  assert.match(lost[1], /^Migration 2: The trigger "tidy" of the table "slots" is gone/);
+  const again = 'CREATE UNIQUE INDEX one_per_slot ON slots (slot); CREATE TRIGGER tidy AFTER INSERT ON slots BEGIN SELECT 1; END;';
+  assert.deepEqual(warningsOf('again', `${rebuild} ${again}`), [], 'made again');
+  assert.deepEqual(warningsOf('dropped', 'DROP INDEX one_per_slot; DROP TRIGGER IF EXISTS "tidy";'), [], 'on purpose');
+  assert.deepEqual(warningsOf('whole', 'DROP TABLE slots;'), [], 'the table is gone as well');
+  assert.deepEqual(warningsOf('renamed', 'ALTER TABLE slots RENAME TO times;'), [], 'they go along');
 });
 
 test('a reference to a table that a later migration makes is allowed', (t) => {

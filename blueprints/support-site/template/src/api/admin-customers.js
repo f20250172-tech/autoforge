@@ -34,6 +34,31 @@ function followQuestion(requests) {
     + `Change ${requests.length === 1 ? 'it' : 'them'}, too?`;
 }
 
+/** Names one address of an open request. @param {import('../customers.js').OpenRequest} request */
+const keyOf = ({ type, id, kind }) => `${type}:${id}:${kind}`;
+
+/**
+ * Whether open requests that carry a corrected address follow the correction. Only those follow that the owner was shown:
+ * the answer names them, and when others have come or gone since, the owner is asked again.
+ * @param {import('../customers.js').OpenRequest[]} requests as they are now
+ * @param {unknown} answer undefined: not asked yet; false: none; else the `key` of every request that was listed
+ * @returns {boolean}
+ */
+function mayFollow(requests, answer) {
+  if (answer !== undefined && answer !== false
+    && !(Array.isArray(answer) && answer.every((one) => typeof one === 'string'))) {
+    throw validationError({ follow: 'Must be false, or the list of the requests that were shown.' });
+  }
+  if (requests.length === 0 || answer === false) return false;
+  const now = requests.map((request) => ({ ...request, key: keyOf(request) }));
+  const seen = new Set(answer);
+  if (seen.size !== now.length || now.some(({ key }) => !seen.has(key))) {
+    throw askBack('requests_elsewhere', `${answer === undefined ? '' : 'The list has changed. '}${followQuestion(requests)}`,
+      { requests: now });
+  }
+  return true;
+}
+
 /** @param {App} app @param {import('./admin-util.js').AdminRoutes} routes */
 export function register(app, routes) {
   /** @param {number} id */
@@ -64,7 +89,8 @@ export function register(app, routes) {
 
   routes.patch('customers/:id', async (ctx) => {
     const current = need(readId(ctx));
-    const fields = new Fields(await ctx.readJson());
+    const body = await ctx.readJson();
+    const fields = new Fields(body);
     const patch = {
       name: fields.text('name', { max: 120 }),
       phone: fields.text('phone', { max: 60 }),
@@ -74,7 +100,6 @@ export function register(app, routes) {
       waStop: fields.bool('waStop'),
     };
     const clearStop = fields.bool('clearStop') === true;
-    const follow = fields.bool('follow');
     fields.done();
     const hasAddress = (patch.phone === undefined ? current.phone : patch.phone) || current.wa_user_id;
     if (patch.waOptIn === true && !hasAddress) {
@@ -88,9 +113,7 @@ export function register(app, routes) {
         + 'person has told you so.', { stops: customers.stopsOf(current.id) });
     }
     const followers = customers.followers(current.id, patch);
-    if (followers.length > 0 && follow === undefined) {
-      throw askBack('requests_elsewhere', followQuestion(followers), { requests: followers });
-    }
+    const follow = mayFollow(followers, body.follow);
     const customer = customers.update(current.id, patch, { follow });
     if (changedKeys(patch).length > 0) {
       audit(app, ctx, 'customer.updated', `customer:${customer.id}`, {
@@ -113,15 +136,12 @@ export function register(app, routes) {
 
   routes.post('customers/:id/merge', async (ctx) => {
     const from = need(readId(ctx));
-    const { into, follow } = await ctx.readJson();
+    const { into, follow: answer } = await ctx.readJson();
     if (!Number.isSafeInteger(into) || into <= 0) throw validationError({ into: 'Choose a customer.' });
-    if (follow !== undefined && typeof follow !== 'boolean') throw validationError({ follow: 'Must be true or false.' });
     const { customers } = app.services;
     // One person now: what the remaining record gave up earlier is given up for these requests as well.
     const followers = customers.mergeFollowers(from.id, need(into).id);
-    if (followers.length > 0 && follow === undefined) {
-      throw askBack('requests_elsewhere', followQuestion(followers), { requests: followers });
-    }
+    const follow = mayFollow(followers, answer);
     const customer = customers.merge(from.id, into, { follow });
     audit(app, ctx, 'customer.merged', `customer:${customer.id}`, { from: from.id,
       ...(followers.length > 0 ? { follow, requests: followers.length } : {}) });

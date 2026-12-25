@@ -11,9 +11,12 @@
  * source that has something new (about 60 sources in the short form that WhatsApp allows outside the 24-hour window,
  * about 300 otherwise; with more, those that came first are first).
  *
+ * Reminders about chats in which the team wrote within a day have a share of the same size of their own.
+ *
  * What anybody can cause at most:
- * - one source: ALERTS_PER_SOURCE (12) single alerts in 24 hours. Its events beyond the first 12 cause a bundle only once
- *   an hour; those that do not fit there are counted and not carried on. Together at most 12 + 12 + 24 = 48 messages.
+ * - one source: ALERTS_PER_SOURCE (12) single alerts in 24 hours, a bundle for each of its first 12 events and 12 reminders,
+ *   and a bundle once an hour for what goes beyond; what does not fit there is counted and not carried on. Together at
+ *   most 12 + 12 + 12 + 24 = 60 messages.
  * - all together: ALERTS_PER_WINDOW (12) single alerts in 10 minutes and ALERTS_PER_DAY (200) in 24 hours, and a bundle
  *   every 10 minutes: at most 200 + 144 = 344 messages in 24 hours.
  * News about chats that the assistant answers may use only half of each allowance, so that what costs a stranger nothing
@@ -40,7 +43,7 @@ const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 
-/** Per source in 24 hours: single alerts, and events that are named within BUNDLE_MS. */
+/** Per source in 24 hours: single alerts, events that are named within BUNDLE_MS, and reminders that are. */
 export const ALERTS_PER_SOURCE = 12;
 /** Whole site. */
 export const ALERTS_PER_WINDOW = 12;
@@ -53,7 +56,7 @@ export const BUNDLE_MS = 10 * MINUTE_MS;
 /** When it only holds what goes beyond the share of its source. */
 export const EXTRA_BUNDLE_MS = HOUR_MS;
 export const MESSAGES_PER_DAY = ALERTS_PER_DAY + DAY_MS / BUNDLE_MS;
-export const MESSAGES_PER_SOURCE = 2 * ALERTS_PER_SOURCE + DAY_MS / EXTRA_BUNDLE_MS;
+export const MESSAGES_PER_SOURCE = 3 * ALERTS_PER_SOURCE + DAY_MS / EXTRA_BUNDLE_MS;
 
 /** Often enough for a bundle to be on time. */
 export const BUNDLE_CHECK_MS = 30 * 1000;
@@ -91,6 +94,7 @@ export function createAlertBudgets(app, { send, wanted, onListed, room }) {
       now,
       singles: /** @type {Single[]} */ (list(saved.singles).filter(isRecent)),
       events: /** @type {Counted[]} */ (list(saved.events).filter(isRecent)),
+      reminders: /** @type {Counted[]} */ (list(saved.reminders).filter(isRecent)),
       queue: /** @type {Waiting[]} */ (list(saved.queue)),
       more: /** @type {More[]} */ (list(saved.more)),
       news: Number.isSafeInteger(saved.news) ? Number(saved.news) : 0,
@@ -220,7 +224,8 @@ export function createAlertBudgets(app, { send, wanted, onListed, room }) {
         beyond > 0 ? `And ${beyond} more from ${dropped.length === 1 ? 'the same connection'
           : `${dropped.length} connections`}: ${page('overview')}` : '',
         news > 0 ? `${counted(news, 'new chat is', 'new chats are')} answered by the assistant.` : '',
-        'Many alerts came at once, so these come together, at most one message every 10 minutes.',
+        shown + follow + beyond > 1
+          ? 'Many alerts came at once, so these come together, at most one message every 10 minutes.' : '',
       ].filter(Boolean).join('\n');
     };
     const long = compose(entries.length, true).length <= max;
@@ -274,12 +279,13 @@ export function createAlertBudgets(app, { send, wanted, onListed, room }) {
   /** @param {State} state @param {SourceType} type @param {number} id @param {() => boolean} alert
    * @param {boolean} reminder */
   const take = (state, type, id, alert, reminder) => {
-    const { now, events, queue } = state;
+    const { now, queue } = state;
     const source = sourceOf(type, id);
+    const used = reminder ? state.reminders : state.events;
     // Beyond the share nothing is remembered: then the share is free again when the first ones are a day old.
-    const isWithin = reminder ? teamIsIn(id)
-      : events.filter(([, t, i]) => sourceOf(t, i) === source).length < ALERTS_PER_SOURCE;
-    if (isWithin && !reminder) events.push([now, type, id]);
+    const isWithin = (!reminder || teamIsIn(id))
+      && used.filter(([, t, i]) => sourceOf(t, i) === source).length < ALERTS_PER_SOURCE;
+    if (isWithin) used.push([now, type, id]);
     const waiting = queue.find(([t, i]) => t === type && i === id);
     if (waiting) {
       if (isWithin) waiting[2] = 1;

@@ -35,6 +35,34 @@ export function validationError(fields, message = 'Please check the marked field
   return new HttpError(400, message, { fields });
 }
 
+/** Read from every object by the language and by tools; that one of these is missing is no mistake of the project. */
+const PROBES = new Set(['then', 'catch', 'toJSON', 'inspect', 'length', 'size', 'nodeType', 'asymmetricMatch',
+  '$$typeof', 'name', 'message', 'stack', 'code', 'cause']);
+
+/**
+ * `console.log`, `assert` and the like look for more names, others in each version. `assert` turns the stack off
+ * meanwhile, so a reader that cannot be told counts as one of them.
+ */
+const isReadByNode = () => {
+  const reader = String(new Error().stack).split('\n')[3]; // after the message, this function and the trap
+  return reader === undefined || /^\s+at (?:.*\()?node:/.test(reader);
+};
+
+/**
+ * A prototype that answers the read of a property that does not exist with a readable error. Otherwise
+ * `router.handlers.get(…)` only says "Cannot read properties of undefined (reading 'get')".
+ * @param {string} what for example `router` @param {string[]} names what the project can use @param {string} [hint]
+ * @returns {object}
+ */
+export const namesWhatExists = (what, names, hint = '') => new Proxy(Object.prototype, {
+  get(target, key, receiver) {
+    if (typeof key === 'symbol' || key in target || PROBES.has(key) || isReadByNode()) {
+      return Reflect.get(target, key, receiver);
+    }
+    throw new TypeError(`${what}.${key} does not exist. A ${what} has: ${names.join(', ')}.${hint}`);
+  },
+});
+
 /** @param {unknown} err @returns {string} one line about anything that was thrown */
 export function errorMessage(err) {
   return err instanceof Error ? err.message : String(err);

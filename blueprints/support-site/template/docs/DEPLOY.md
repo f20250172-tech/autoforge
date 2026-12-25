@@ -13,6 +13,7 @@ the provider's current terms before you rely on them.
 - [An always-free virtual server](#an-always-free-virtual-server)
 - [Your own domain with Caddy](#your-own-domain-with-caddy)
 - [PUBLIC_URL, TRUST_PROXY and https](#public_url-trust_proxy-and-https)
+- [A new admin password](#a-new-admin-password)
 - [Backups](#backups)
 
 ## Which way?
@@ -43,7 +44,7 @@ cannot run there.
 ## Security checklist before you go public
 
 - [ ] The admin password is your own and long, and nobody else knows it. Change it under **Settings** or with
-      `npm run set-password`.
+      the [password command](#a-new-admin-password).
 - [ ] `PUBLIC_URL` is the `https://` address that visitors use.
 - [ ] `TRUST_PROXY` fits what is in front of the site, and the admin page shows **your own** address under
       **Settings > Visitor address** ([why](#public_url-trust_proxy-and-https)).
@@ -122,7 +123,7 @@ The second command shows the admin password after the first start, unless you se
 - **Content:** after a change in `site.config.json` run `docker compose restart`.
 - **Data** lives in a Docker volume and survives updates. `docker compose down` keeps it. **`docker compose down -v` deletes
   it.**
-- **New admin password:** `docker compose exec site node scripts/set-admin-password.js`
+- **New admin password:** `docker compose exec site node scripts/set-admin-password.js` ([more](#a-new-admin-password))
 
 Without Compose, never forget the volume, or the data disappears with the container:
 
@@ -160,7 +161,8 @@ admin page. The file `.env` on your computer is not uploaded.
 Backup: `fly ssh console -C "env DATA_DIR=/data node /app/scripts/backup.js"` prints the name of the file, and
 `fly ssh sftp get /data/backups/NAME` downloads it. Fly also takes a daily snapshot of the disk and keeps it for 5 days.
 
-See the note about [visitor addresses](#visitor-addresses-on-flyio-and-railway).
+New admin password: see [the command for Fly.io](#a-new-admin-password). See also the note about
+[visitor addresses](#visitor-addresses).
 
 ## Railway
 
@@ -187,7 +189,8 @@ continue, so download backups.
    | `TRUST_PROXY` | `X-Real-IP` |
    | `ADMIN_PASSWORD` | a long password of yours |
 
-Then check the [visitor address](#visitor-addresses-on-flyio-and-railway) on the admin page.
+Then check the [visitor address](#visitor-addresses) on the admin page. For a new admin
+password see [the command for Railway](#a-new-admin-password).
 
 ## An always-free virtual server
 
@@ -234,7 +237,10 @@ guess passwords:
   request. With `0` all visitors would seem to come from the same computer and block each other, and the sign-in cookie would
   not be restricted to https.
 - The **name of a header**, when your host puts the visitor's address into one: `Fly-Client-IP` on Fly.io, `X-Real-IP` on
-  Railway, `CF-Connecting-IP` behind Cloudflare's proxy. Prefer this wherever the host documents such a header.
+  Railway, `CF-Connecting-IP` on Render and behind Cloudflare's proxy. **The site believes this header from everybody who can
+  reach it, so use one only when the server cannot be reached around that proxy**
+  ([how to close the way around it](#close-the-way-around-the-proxy)). `X-Forwarded-For` and `Forwarded` are refused here,
+  because visitors can write into them; use a number for them.
 - `2` behind two proxies in a row that each add an address, when there is no such header. Count every proxy, also one
   inside your own network: the site takes exactly the entry that the outermost of them added and skips none.
 
@@ -245,19 +251,64 @@ the same address for everybody, the value is wrong: try the next one in the list
 Keep `HOST=127.0.0.1` when the tunnel or Caddy runs on the same computer. Then nobody can go around it. `HOST=0.0.0.0` makes
 the site visible to other devices in your network.
 
-### Visitor addresses on Fly.io and Railway
+**After an update from an older version:** with a number in `TRUST_PROXY` every proxy counts, internal ones included. Older
+versions skipped internal addresses such as `10.…`. If there is a proxy inside your network or your host's, raise the number
+by one for it, or name the host's header, and do the check above.
 
-These two hosts add an address of their own behind that of the visitor. With `TRUST_PROXY=1` the site would take that address
+### Close the way around the proxy
+
+A visitor who reaches the server directly can put any address into a header such as `CF-Connecting-IP`, and no limit slows
+that visitor down. So before you name a header:
+
+- **Fly.io with another proxy in front:** the site must have no public address beside that proxy. As long as
+  `NAME.fly.dev` opens the site, keep `Fly-Client-IP`, which Fly.io fills itself. The site then sees the addresses of the
+  other proxy, and visitors who come through the same one share their limits. To see their own addresses, connect the
+  proxy through a tunnel, release the public addresses (`fly ips list`, `fly ips release ADDRESS`), and then name its header.
+- **Your own server:** keep `HOST=127.0.0.1`, so that only the proxy or tunnel on the same computer reaches the site. With
+  Cloudflare in front of Caddy anybody can still call Caddy directly: use a [named tunnel](#named-tunnel-the-address-stays)
+  instead and close the ports 80 and 443, or let the firewall accept only Cloudflare's networks.
+- **Railway and Render:** visitors reach the site only through the host's own proxy, and the header below is the host's.
+
+### Visitor addresses
+
+Fly.io and Railway add an address of their own behind that of the visitor. With `TRUST_PROXY=1` the site would take that address
 for everybody, and **all visitors would share the same limits**: 5 sign-in attempts a minute, 5 sent forms in 10 minutes and 20
-chat messages a minute for the whole site. Both hosts pass the visitor's address in a header of their own, and both recommend
-it for exactly this purpose (checked in December 2026):
+chat messages a minute for the whole site. The hosts pass the visitor's address in a header of its own (checked in December
+2026):
 
 - **Fly.io:** [`Fly-Client-IP`](https://docs.fly.io/networking/request-headers). `deploy/fly.toml` sets it already. If you
-  put another proxy such as Cloudflare in front of Fly.io, use that proxy's header instead (`CF-Connecting-IP`).
+  put another proxy such as Cloudflare in front of Fly.io, read [above](#close-the-way-around-the-proxy) first.
 - **Railway:** `X-Real-IP`, as in the steps above. Railway does not promise a fixed number of addresses in the usual
   forwarding header, so do not use a number there.
+- **Render:** `CF-Connecting-IP`. `deploy/render.yaml` sets it already. Render adds to the usual forwarding header and sends the
+  visitor's address in `True-Client-Ip` and `CF-Connecting-Ip`, also when a visitor invented a forwarding header, as Render
+  writes in [How to proxy analytics through your own
+  domain](https://render.com/articles/how-to-proxy-analytics-through-your-own-domain). We have not tried it on Render: check it
+  under **Settings > Visitor address**.
 
 After the first start open **Settings > Visitor address** on the admin page and compare the address with your own.
+
+## A new admin password
+
+This works while the site is running, also when you forgot the old password or strangers use up all sign-in attempts.
+
+| Where the site runs | Command |
+|---|---|
+| Your computer or server | `npm run set-password` in the folder of the site |
+| Docker | `docker compose exec site node scripts/set-admin-password.js` |
+| Fly.io | `fly ssh console --pty -C "env DATA_DIR=/data PUBLIC_URL=https://my-shop-name.fly.dev node /app/scripts/set-admin-password.js"` |
+| Railway: first `railway link`, then `railway ssh`, and there | `DATA_DIR=/data node /app/scripts/set-admin-password.js` |
+| Render: open **Shell** on the page of the service, and there | `DATA_DIR=/data node /app/scripts/set-admin-password.js` |
+
+The command asks for the new password, names the folder it changed and prints a link that signs you in once within 15 minutes.
+On the hosts `DATA_DIR=/data` is the disk of the site. If the command says **"There is no site in …"**, nothing was changed:
+`DATA_DIR` is not the data folder of the site. If the link begins with `localhost` and you open it on another computer, or your
+Docker uses another `PORT`, put the address of your site in front of `/admin/` instead.
+
+To choose the password before the very first start, add `--new-site`: `npm run set-password -- --new-site`.
+
+The commands for the hosts follow their guides ([Fly.io](https://fly.io/docs/flyctl/ssh-console/),
+[Railway](https://docs.railway.com/cli/ssh), [Render](https://render.com/docs/ssh)); we have not run them there.
 
 ## Backups
 

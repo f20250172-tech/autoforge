@@ -2,14 +2,14 @@
 /**
  * The database: one SQLite file, readable by this account only, brought up to date by migrations.
  *
- * Why not `node:sqlite` directly: it silently stores NULL for a parameter that was forgotten, refuses booleans, and has
- * no transactions helper. All of that is settled here once.
+ * Why not `node:sqlite` directly: it silently stores NULL for a parameter that was forgotten, refuses booleans,
+ * runs only the first of several statements without a word, and has no transactions helper. All of that is settled here once.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import path from 'node:path';
-import { errorMessage } from './errors.js';
-import { sha256 } from './security.js';
+import { errorMessage, namesWhatExists } from './errors.js';
+import { bareSql, FOUNDATION, migrate } from './migrations.js';
 
 /** @typedef {import('node:sqlite').DatabaseSync} DatabaseSync */
 /** @typedef {import('node:sqlite').StatementSync} StatementSync */
@@ -43,9 +43,9 @@ function toSql(value, where) {
   throw new TypeError(`SQL value ${where} is ${kind}; store a text or a number`);
 }
 
-/** Without texts, quoted names and comments. @param {string} sql */
-const bareSql = (sql) => (
-  sql.replace(/'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|\[[^\]]*\]|--[^\n]*|\/\*[\s\S]*?\*\//g, ' '));
+/** Whether a text holds more than one statement. Those in the body of a trigger belong to it. @param {string} sql */
+const hasSeveral = (sql) => (
+  /;[\s;]*[^\s;]/.test(bareSql(sql).replace(/^\s*CREATE\s+(?:TEMP(?:ORARY)?\s+)?TRIGGER\b[\s\S]*?;\s*END\b/i, ' ')));
 
 /** Whether an INSERT or UPDATE failed because the value must be unique and exists already. @param {unknown} err */
 export function isUniqueViolation(err) {
@@ -81,21 +81,21 @@ export class Database {
    */
   run(sql, ...values) {
     if (reading.getStore()) throw refuseChange();
-    const { statement, bound } = this.#prepare(sql, values);
+    const { statement, bound } = this.#prepare('run', sql, values);
     const result = statement.run(...bound);
     return { changes: Number(result.changes), lastInsertRowid: Number(result.lastInsertRowid) };
   }
 
   /** The first row, or undefined. @param {string} sql @param {...any} values @returns {Row | undefined} */
   get(sql, ...values) {
-    const { statement, bound } = this.#prepare(sql, values);
+    const { statement, bound } = this.#prepare('get', sql, values);
     const row = this.#read(() => statement.get(...bound));
     return row === undefined ? undefined : { ...row };
   }
 
   /** All rows. @param {string} sql @param {...any} values @returns {Row[]} */
   all(sql, ...values) {
-    const { statement, bound } = this.#prepare(sql, values);
+    const { statement, bound } = this.#prepare('all', sql, values);
     return this.#read(() => statement.all(...bound)).map((row) => ({ ...row }));
   }
 
@@ -150,11 +150,14 @@ export class Database {
     this.#db.close();
   }
 
-  /** @param {string} sql @param {any[]} values */
-  #prepare(sql, values) {
+  /** @param {string} method @param {string} sql @param {any[]} values */
+  #prepare(method, sql, values) {
     let entry = this.#statements.get(sql);
     this.#statements.delete(sql);
     if (!entry) {
+      if (hasSeveral(sql)) {
+        throw new TypeError(`db.${method} takes one statement; this SQL has several. Tables belong into migrations.`);
+      }
       const bare = bareSql(sql);
       const names = [...bare.matchAll(/[:@$]([A-Za-z_]\w*)/g)].map((match) => match[1]);
       const count = names.length > 0 || /\?\d/.test(bare) ? -1 : bare.split('?').length - 1;
@@ -182,124 +185,7 @@ export class Database {
   }
 }
 
-/* ------------------------------------------------------------------------------------------- migrations */
-
-/** Tables of the foundation begin with `lib_`, so a project can use every other name. */
-const FOUNDATION = [`
-CREATE TABLE lib_account (
-  id INTEGER PRIMARY KEY CHECK (id = 1),
-  password_hash TEXT NOT NULL,
-  generated_digest TEXT,
-  first_login_at INTEGER
-) STRICT;
-CREATE TABLE lib_sessions (
-  token_hash TEXT PRIMARY KEY,
-  created_at INTEGER NOT NULL,
-  last_used_at INTEGER NOT NULL,
-  expires_at INTEGER NOT NULL
-) STRICT;
-CREATE TABLE lib_browsers (
-  token_hash TEXT PRIMARY KEY,
-  created_at INTEGER NOT NULL,
-  last_used_at INTEGER NOT NULL
-) STRICT;`, `
-CREATE TABLE lib_links (
-  token_hash TEXT PRIMARY KEY,
-  created_at INTEGER NOT NULL,
-  expires_at INTEGER NOT NULL,
-  used_at INTEGER
-) STRICT;
-ALTER TABLE lib_account ADD COLUMN generated INTEGER NOT NULL DEFAULT 0;
-UPDATE lib_account SET generated = 1 WHERE generated_digest IS NOT NULL;
-ALTER TABLE lib_account DROP COLUMN generated_digest;
-ALTER TABLE lib_account DROP COLUMN first_login_at;`];
-
-/** Tables whose references point to a table that does not exist. @param {Database} db @returns {Set<string>} */
-const withLostReference = (db) => new Set(db.all(`SELECT DISTINCT t.name FROM sqlite_schema t
-  JOIN pragma_foreign_key_list(t.name) f WHERE t.type = 'table'
-  AND NOT EXISTS (SELECT 1 FROM sqlite_schema p WHERE p.type = 'table' AND lower(p.name) = lower(f."table"))`)
-  .map((row) => row.name));
-
-/** @param {Database} db @returns {string[]} */
-const tableNames = (db) => db.all("SELECT name FROM sqlite_schema WHERE type = 'table'").map((row) => row.name);
-
-/** BEGIN, COMMIT and ROLLBACK as statements of their own; the BEGIN of a trigger stands inside of one. */
-const TRANSACTION = /(?:^|;)\s*(?:BEGIN|COMMIT|ROLLBACK|END\s+TRANSACTION)\b/i;
-
-/**
- * Run one migration of the project inside the transaction that is open.
- * @param {DatabaseSync} raw @param {Database} db @param {string} sql @throws {Error} when it would damage the data
- */
-function applyChecked(raw, db, sql) {
-  if (TRANSACTION.test(bareSql(sql))) {
-    throw new Error('Each migration is a transaction already. Remove BEGIN, COMMIT and ROLLBACK.');
-  }
-  const [tables, lostBefore] = [tableNames(db), withLostReference(db)];
-  raw.exec(sql);
-  const reserved = tableNames(db).find((name) => /^lib_/i.test(name) && !tables.includes(name));
-  if (reserved) {
-    throw new Error(`The table "${reserved}" needs another name: names that begin with lib_ belong to the foundation.`);
-  }
-  const lost = [...withLostReference(db)].find((name) => tables.includes(name) && !lostBefore.has(name));
-  if (lost) {
-    throw new Error(`The table "${lost}" would refer to a table that does not exist any more. To rebuild a table: `
-      + 'create the new one under another name, copy the rows, drop the old one, then rename the new one.');
-  }
-  let orphan;
-  try {
-    [orphan] = db.all('PRAGMA foreign_key_check');
-  } catch (err) {
-    throw new Error(`${errorMessage(err)}. A table can refer only to a column that is PRIMARY KEY or UNIQUE.`);
-  }
-  if (orphan) {
-    throw new Error(`Rows of the table "${orphan.table}" would refer to rows of "${orphan.parent}" that do not exist.`);
-  }
-}
-
-/**
- * @param {DatabaseSync} raw @param {Database} db @param {'foundation' | 'project'} owner
- * @param {readonly string[]} migrations @param {number} now @param {string} folder named in the advice
- */
-function migrate(raw, db, owner, migrations, now, folder) {
-  raw.exec(`CREATE TABLE IF NOT EXISTS lib_migrations (
-    owner TEXT NOT NULL, number INTEGER NOT NULL, checksum TEXT NOT NULL, applied_at INTEGER NOT NULL,
-    PRIMARY KEY (owner, number)) STRICT`);
-  // Spaces and line breaks may be tidied up later.
-  const checksum = (/** @type {string} */ sql) => sha256(sql.replace(/\s+/g, ' ').trim());
-  /** @returns {number} how many have run, all of them with the text they have now */
-  const countDone = () => {
-    const done = db.all('SELECT number, checksum FROM lib_migrations WHERE owner = ? ORDER BY number', owner);
-    for (const { number, checksum: before } of done) {
-      const sql = migrations[number - 1];
-      if (sql !== undefined && checksum(sql) === before) continue;
-      throw new Error(`Migration ${number} of the ${owner} has already run on this database, but its text was changed `
-        + 'or removed since. Nothing was changed. While you are still developing, stop the program and delete the data '
-        + `folder ${path.resolve(folder)}. If it holds real data, put back the old text and add the change as a new `
-        + 'migration at the end of the list.');
-    }
-    return done.length;
-  };
-  for (let i = countDone(); i < migrations.length; i++) {
-    const sql = migrations[i];
-    // Otherwise dropping a table that is being rebuilt would delete every row that refers to it. SQLite ignores this
-    // setting inside a transaction.
-    raw.exec('PRAGMA foreign_keys = OFF');
-    try {
-      db.tx(() => {
-        if (countDone() > i) return; // done just now by another process
-        try {
-          if (owner === 'project') applyChecked(raw, db, sql);
-          else raw.exec(sql);
-        } catch (err) {
-          throw new Error(`Migration ${i + 1} failed, nothing of it was kept: ${errorMessage(err)}`, { cause: err });
-        }
-        db.run('INSERT INTO lib_migrations VALUES (?, ?, ?, ?)', owner, i + 1, checksum(sql), now);
-      });
-    } finally {
-      raw.exec('PRAGMA foreign_keys = ON');
-    }
-  }
-}
+Object.setPrototypeOf(Database.prototype, namesWhatExists('db', ['run', 'get', 'all', 'tx']));
 
 /** @param {string} file @returns {DatabaseSync} */
 function openFile(file) {
@@ -342,23 +228,25 @@ function preparePrivateFolder(folder) {
  * @param {string} folder created when it is missing
  * @param {readonly string[]} [migrations] SQL texts in order; each runs once, completely or not at all
  * @param {number} [now]
+ * @param {(message: string) => void} [warn] gets what a migration left behind that the owner should know
  * @returns {Database}
  */
-export function openDatabase(folder, migrations = [], now = Date.now()) {
+export function openDatabase(folder, migrations = [], now = Date.now(), warn = () => {}) {
   if (!Array.isArray(migrations) || migrations.some((sql) => typeof sql !== 'string' || sql.trim() === '')) {
     throw new TypeError('migrations must be a list of SQL texts, for example [`CREATE TABLE … STRICT;`]');
   }
   preparePrivateFolder(folder);
-  return openMigrated(folder, [['foundation', FOUNDATION], ['project', migrations]], now);
+  return openMigrated(folder, [['foundation', FOUNDATION], ['project', migrations]], now, warn);
 }
 
 /** A database file is never renamed, moved or deleted here, whatever is wrong with it.
- * @param {string} folder @param {['foundation' | 'project', readonly string[]][]} lists @param {number} now */
-function openMigrated(folder, lists, now) {
+ * @param {string} folder @param {['foundation' | 'project', readonly string[]][]} lists @param {number} now
+ * @param {(message: string) => void} [warn] */
+function openMigrated(folder, lists, now, warn = () => {}) {
   const raw = openFile(path.join(folder, DATABASE_FILE));
   const db = new Database(raw);
   try {
-    for (const [owner, migrations] of lists) migrate(raw, db, owner, migrations, now, folder);
+    for (const [owner, migrations] of lists) migrate(raw, db, owner, migrations, now, folder, warn);
     return db;
   } catch (err) {
     db.close();

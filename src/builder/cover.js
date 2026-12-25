@@ -100,7 +100,7 @@ async function writeTests(env, file, test, complaint, round) {
     return refuse(`New tests failed with the real code, so either they or ${file.path} are wrong:\n${failed || run.problems.join('; ')}`);
   }
   const withNewTest = { ...env, plan: { ...env.plan, files: [...env.plan.files, test] } };
-  const measured = await measure(withNewTest, file.path, await listProjectFiles(env.projectDir), MEASURE_MS);
-  if (measured.state === 'unnoticed') return refuse(`New tests passed although every function of ${file.path} was switched off, so they check nothing it does.`);
+  const measured = await measure(withNewTest, file.path, await listProjectFiles(env.projectDir), MEASURE_MS, run);
+  if (measured.state === 'unnoticed' || measured.state === 'only values') return refuse(`New tests passed although every function of ${file.path} was switched off, so they check nothing it does.`);
   return { why: '' };
 }

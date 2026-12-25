@@ -137,6 +137,11 @@ export function register(app, routes) {
     if (body.sendTo !== undefined && !isPlainObject(body.sendTo)) {
       throw validationError({ sendTo: 'Must be an object.' });
     }
+    if (body.sendTo === undefined && addresses.length > 0 && !preselected.phone && !preselected.email
+      && !preselected.whatsappAccount) {
+      throw askBack('choose_addresses', 'Choose where messages about this order go, or that none are sent. Nothing was '
+        + 'saved yet.', { customer: customerCard(app, customer) });
+    }
     // An empty or missing address means that the owner left it out.
     const shown = body.sendTo === undefined ? preselected
       : { phone: '', email: '', whatsappAccount: false, ...body.sendTo };

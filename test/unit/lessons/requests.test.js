@@ -8,6 +8,7 @@ import { performance } from 'node:perf_hooks';
 import { LESSON_TAGS, parseLesson } from '../../../src/lessons/format.js';
 import { inferTags, matchLessons } from '../../../src/lessons/match.js';
 import { lessonsForSpec } from '../../../src/lessons/prompt.js';
+import { findTopics } from '../../../src/lessons/topics.js';
 import { sampleLesson } from './sample.js';
 
 const DIR = path.resolve(import.meta.dirname, '../../../knowledge/lessons');
@@ -18,6 +19,9 @@ const CSRF = 'csrf-check-on-every-changing-route';
 const ENCODE = 'encode-for-the-place-of-output';
 const BASELINE = [CSRF, ENCODE];
 const NONE = collection.map((lesson) => lesson.id);
+const ONLY_BASELINE = NONE.filter((id) => !BASELINE.includes(id));
+const PHONE = ['typed-numbers-need-a-country-code', 'drop-the-trunk-zero'];
+const PAGES = ['check-address-at-connect-time', 'web-text-is-data-even-from-store', 'hidden-page-text-reaches-models'];
 
 /** @param {string} text @param {string} [kind] @param {typeof collection} [lessons] */
 const idsFor = (text, kind = 'web', lessons = collection) =>
@@ -119,8 +123,8 @@ const REQUESTS = [
   {
     kind: 'web',
     text: 'A page that shows the training sessions of our football team',
-    needs: [],
-    not: NONE,
+    needs: [...BASELINE],
+    not: ONLY_BASELINE,
   },
   {
     kind: 'web',
@@ -143,14 +147,14 @@ const REQUESTS = [
   {
     kind: 'web',
     text: 'A page about our sales pipeline',
-    needs: [],
-    not: NONE,
+    needs: [...BASELINE],
+    not: ONLY_BASELINE,
   },
   {
     kind: 'web',
     text: 'A page with facts about pregnancy tests',
-    needs: [],
-    not: NONE,
+    needs: [...BASELINE],
+    not: ONLY_BASELINE,
   },
   {
     kind: 'web',
@@ -522,6 +526,338 @@ const REQUESTS = [
     ],
     not: ['tracking-code-proves-one-order'],
   },
+  // Fourth review: a page that "shows" something may take input as well
+  {
+    kind: 'web',
+    text: 'A website for our guesthouse that shows the rooms and prices and takes reservations with name, '
+      + 'phone number and dates',
+    needs: [...BASELINE, ...PHONE],
+    not: ['login-limits-need-both-sides', 'tracking-code-proves-one-order'],
+  },
+  {
+    kind: 'web',
+    text: 'A website that shows our hotel rooms and takes reservations',
+    needs: [...BASELINE],
+    not: ONLY_BASELINE,
+  },
+  {
+    kind: 'web',
+    text: 'A page that shows our dance classes; parents enrol their children',
+    needs: [...BASELINE],
+    not: ONLY_BASELINE,
+  },
+  {
+    kind: 'web',
+    text: 'A page that shows the wedding programme and collects RSVPs from guests',
+    needs: [...BASELINE],
+    not: ONLY_BASELINE,
+  },
+  {
+    kind: 'web',
+    text: 'A page that shows our courses and takes enrolments',
+    needs: [...BASELINE],
+    not: ONLY_BASELINE,
+  },
+  {
+    kind: 'web',
+    text: 'A site that shows our cars and collects enquiries',
+    needs: [...BASELINE],
+    not: ONLY_BASELINE,
+  },
+  {
+    kind: 'web',
+    text: 'A page that shows open jobs and accepts applications',
+    needs: [...BASELINE],
+    not: ONLY_BASELINE,
+  },
+  {
+    kind: 'web',
+    text: 'A website that shows appointment slots and takes appointments from patients',
+    needs: [...BASELINE],
+    not: ONLY_BASELINE,
+  },
+  {
+    kind: 'web',
+    text: 'A page about our charity that takes donations',
+    needs: [...BASELINE],
+    not: ONLY_BASELINE,
+  },
+  {
+    kind: 'web',
+    text: 'A page that shows the stock and an editor for the owner',
+    needs: [...BASELINE],
+    not: ONLY_BASELINE,
+  },
+  {
+    kind: 'web',
+    text: 'A page that shows a map and visitors pin places on it',
+    needs: [...BASELINE],
+    not: ONLY_BASELINE,
+  },
+  {
+    kind: 'web',
+    text: 'A page that shows a photo and players guess the city',
+    needs: [...BASELINE],
+    not: ONLY_BASELINE,
+  },
+  {
+    kind: 'web',
+    text: 'A page that shows a countdown and visitors join the waiting list',
+    needs: [...BASELINE],
+    not: ONLY_BASELINE,
+  },
+  // The request says itself that nothing is typed; then only what is known about people speaks against it
+  {
+    kind: 'web',
+    text: 'A static landing page for our choir, nothing is entered',
+    needs: [],
+    not: NONE,
+  },
+  {
+    kind: 'web',
+    text: 'A static website of our shop where customers order cakes',
+    needs: [...BASELINE],
+    not: PHONE,
+  },
+  {
+    kind: 'web',
+    text: 'A read-only dashboard for staff who log in',
+    needs: [...BASELINE, 'login-limits-need-both-sides'],
+    not: PHONE,
+  },
+  // A phone is a device, or a number that is typed
+  {
+    kind: 'web',
+    text: 'A recipe site that looks good on every phone and on a laptop',
+    needs: [...BASELINE],
+    not: PHONE,
+  },
+  {
+    kind: 'web',
+    text: 'A quiz game people play with their mobile phones',
+    needs: [...BASELINE],
+    not: PHONE,
+  },
+  {
+    kind: 'web',
+    text: 'A phone-friendly page with a contact form',
+    needs: [...BASELINE],
+    not: PHONE,
+  },
+  {
+    kind: 'web',
+    text: 'A site about the history of the telephone',
+    needs: [...BASELINE],
+    not: PHONE,
+  },
+  {
+    kind: 'web',
+    text: 'A live scoreboard for a table football tournament which the referee updates from his phone',
+    needs: [...BASELINE],
+    not: PHONE,
+  },
+  {
+    kind: 'web',
+    text: 'Used phones shop: people browse the phones and send us a question',
+    needs: [...BASELINE],
+    not: PHONE,
+  },
+  {
+    kind: 'web',
+    text: 'A phone repair shop: opening hours, prices and a contact form',
+    needs: [...BASELINE],
+    not: PHONE,
+  },
+  {
+    kind: 'web',
+    text: 'An online shop for ceramics with a contact form. The owner signs in with a password to add '
+      + 'products. Most visitors use a phone.',
+    needs: [...BASELINE, 'login-limits-need-both-sides', 'forms-must-not-reveal-known-customers'],
+    not: PHONE,
+  },
+  {
+    kind: 'web',
+    text: 'Guests leave their name and phone on a waiting list',
+    needs: [...BASELINE, ...PHONE],
+    not: ['login-limits-need-both-sides'],
+  },
+  {
+    kind: 'web',
+    text: 'A contact form with name, e-mail and phone',
+    needs: [...BASELINE, ...PHONE],
+    not: ['login-limits-need-both-sides'],
+  },
+  {
+    kind: 'web',
+    text: 'Leave your telephone and we call you back',
+    needs: [...BASELINE, ...PHONE],
+    not: ['login-limits-need-both-sides'],
+  },
+  {
+    kind: 'web',
+    text: 'Restaurant takeaway orders: customers choose dishes, leave a phone number and get an SMS when the '
+      + 'food is ready',
+    needs: [...BASELINE, 'typed-numbers-need-a-country-code', 'stored-is-not-delivered'],
+    not: ['login-limits-need-both-sides'],
+  },
+  // Software that reads the pages of others
+  {
+    kind: 'capability',
+    text: 'Read a web page and summarise it with AI',
+    needs: PAGES,
+    not: BASELINE,
+  },
+  {
+    kind: 'capability',
+    text: 'Fetch a URL and return the readable text of the page for an AI agent',
+    needs: PAGES,
+    not: BASELINE,
+  },
+  {
+    kind: 'capability',
+    text: 'Download an article from a URL and summarise it',
+    needs: PAGES,
+    not: BASELINE,
+  },
+  {
+    kind: 'workflow',
+    text: 'Every morning read the news websites and let AI write a summary for me',
+    needs: PAGES.slice(1),
+    not: [...BASELINE, 'hours-gate-every-step'],
+  },
+  {
+    kind: 'workflow',
+    text: 'Every Monday, collect the headlines of five news sites, summarise them with AI and e-mail me the result',
+    needs: PAGES.slice(1),
+    not: [...BASELINE, 'hours-gate-every-step'],
+  },
+  {
+    kind: 'capability',
+    text: 'Fetch a web page and return its main text',
+    needs: ['check-address-at-connect-time'],
+    not: NONE.filter((id) => id !== 'check-address-at-connect-time'),
+  },
+  {
+    kind: 'cli',
+    text: 'Print the main text of any article URL',
+    needs: ['check-address-at-connect-time'],
+    not: NONE.filter((id) => id !== 'check-address-at-connect-time'),
+  },
+  {
+    kind: 'web',
+    text: 'A read-it-later app: I paste a link and the server saves the article text',
+    needs: [...BASELINE, 'check-address-at-connect-time'],
+    not: ['web-text-is-data-even-from-store', ...PHONE],
+  },
+  {
+    kind: 'web',
+    text: 'A page where people paste a link and the server shows a preview with title and picture',
+    needs: [...BASELINE, 'check-address-at-connect-time'],
+    not: ['web-text-is-data-even-from-store', ...PHONE],
+  },
+  {
+    kind: 'web',
+    text: 'A blog where people read articles and leave comments',
+    needs: [...BASELINE],
+    not: PAGES,
+  },
+  {
+    kind: 'web',
+    text: 'A bookmark list: I save links with tags',
+    needs: [...BASELINE],
+    not: PAGES,
+  },
+  {
+    kind: 'web',
+    text: 'Visitors open the website and download our brochure',
+    needs: [...BASELINE],
+    not: PAGES,
+  },
+  {
+    kind: 'web',
+    text: 'A QR code page: enter a link and get a QR code',
+    needs: [...BASELINE],
+    not: PAGES,
+  },
+  // Messages are also sent by tools
+  {
+    kind: 'capability',
+    text: 'Send a WhatsApp message to a customer',
+    needs: [
+      'consent-belongs-to-an-address', 'an-opt-out-outlives-other-events', 'messages-go-to-addresses-of-the-request',
+      'plan-for-the-messaging-window-and-price', 'typed-numbers-need-a-country-code',
+    ],
+    not: BASELINE,
+  },
+  {
+    kind: 'cli',
+    text: 'A command-line tool that sends our newsletter to every customer in a list by e-mail',
+    needs: [
+      'consent-belongs-to-an-address', 'an-opt-out-outlives-other-events', 'messages-go-to-addresses-of-the-request',
+    ],
+    not: [...BASELINE, ...PHONE],
+  },
+  {
+    kind: 'cli',
+    text: 'Text my customers when their car is ready, using Twilio',
+    needs: [],
+    not: BASELINE,
+  },
+  // A table that is read is no export; a number of places is no limit on alerts
+  {
+    kind: 'cli',
+    text: 'A tool that reads a bank statement in CSV and prints the spending per category',
+    needs: [],
+    not: NONE,
+  },
+  {
+    kind: 'cli',
+    text: 'Turn a CSV file into a Markdown table',
+    needs: [],
+    not: NONE,
+  },
+  {
+    kind: 'cli',
+    text: 'Compare two CSV files and show the differences',
+    needs: [],
+    not: NONE,
+  },
+  {
+    kind: 'cli',
+    text: 'Merge several spreadsheets into one',
+    needs: [],
+    not: NONE,
+  },
+  {
+    kind: 'cli',
+    text: 'Print the ten largest values of a column in an Excel sheet',
+    needs: [],
+    not: NONE,
+  },
+  {
+    kind: 'cli',
+    text: 'A tool that exports our members as a CSV file',
+    needs: ['exports-without-session-values'],
+    not: BASELINE,
+  },
+  {
+    kind: 'web',
+    text: 'The owner signs in and gets the participants as a spreadsheet',
+    needs: [...BASELINE, 'exports-without-session-values'],
+    not: PAGES,
+  },
+  {
+    kind: 'web',
+    text: 'A course sign-up with at most 12 participants and an e-mail confirmation',
+    needs: [...BASELINE],
+    not: ['alert-limits-bundle-never-drop', 'pauses-survive-clock-changes'],
+  },
+  {
+    kind: 'web',
+    text: 'A course sign-up with at most 12 participants',
+    needs: [...BASELINE, 'limit-records-from-anonymous-input'],
+    not: ['alert-limits-bundle-never-drop', 'pauses-survive-clock-changes'],
+  },
 ];
 
 for (const { kind, text, needs, not } of REQUESTS) {
@@ -552,14 +888,14 @@ test('the kind of software names no topic: a capability is not software about pl
   assert.deepEqual(idsFor('A plug-in manager', 'web', lessons), ['capabilities']);
 });
 
-test('every website gets the two basic lessons, except one that is clearly only looked at', () => {
+test('every website gets the two basic lessons, except one whose request says that nothing is typed', () => {
   const baseline = [...BASELINE].sort();
   for (const text of ['Keep a list of my plants: add one, edit it', 'Something nice for my club', 'A page with a map where neighbours meet',
-    'A page that shows the menu and lets people reserve a table', 'A static site with a contact form', 'No accounts, but people can comment']) {
+    'A page that shows the phases of the moon', 'A page that shows the menu and lets people reserve a table', 'A static site with a contact form', 'No accounts, but people can comment']) {
     assert.deepEqual(idsFor(text).filter((id) => baseline.includes(id)).sort(), baseline, text);
   }
-  for (const text of ['A page that shows the phases of the moon', 'A static website about my village', 'A read-only page with our prices',
-    'A page about our bakery, without forms or a login']) {
+  for (const text of ['A static website about my village', 'A read-only page with our prices', 'A website that is static',
+    'A page about our bakery, without forms or a login', 'A page about my cat, nothing is entered']) {
     assert.deepEqual(idsFor(text), [], text);
   }
   assert.deepEqual(idsFor('Keep a list of my plants: add one, edit it', 'cli').filter((id) => baseline.includes(id)), []);
@@ -575,6 +911,8 @@ test('before the kind of software is decided, a request for a page gets the basi
   assert.deepEqual(ids('A page where visitors leave a greeting').sort(), [...BASELINE].sort());
   assert.deepEqual(ids('A tool that converts miles'), []);
   assert.ok(!ids('A crawler that reads web pages every night').includes(CSRF));
+  // It reads the pages of others and is a website itself.
+  assert.ok(ids('A website where people paste a link and the server shows a preview').includes(CSRF));
 });
 
 test('the baseline keeps its place however many other lessons fit better, but not the whole of a short list', () => {
@@ -629,6 +967,10 @@ test('topics are found in the words people use', () => {
     ['Download the report as a PDF', ['exports']],
     ['Download the list as CSV', ['exports']],
     ['Reads the numbers from a CSV file', []],
+    ['A chart of a CSV', []],
+    ['Save the table as an Excel file', ['exports']],
+    ['Merge two spreadsheets of customers', ['customer-data', 'exports']],
+    ['Send every customer in a CSV file a letter', ['customer-data']],
     ['Download our app', []],
     ['A client portal', ['customer-data', 'auth']],
     ['A function an AI agent can call', []],
@@ -641,6 +983,12 @@ test('topics are found in the words people use', () => {
     ['A name of at most 40 characters', []],
     ['It works on a phone', []],
     ['Call us by phone', []],
+    ['It is phone-friendly', []],
+    ['It fits small phone screens', []],
+    ['People enter a greeting on their phones', []],
+    ['A contact form that works on every phone', ['forms']],
+    ['Enter your phone', ['phone-numbers']],
+    ['An e-mail or a phone', ['email', 'phone-numbers']],
     ['No login and no newsletter', []],
     ['Without a form, a login or a chat', []],
     ['Post the numbers to a channel', ['notifications', 'messaging']],
@@ -665,6 +1013,14 @@ test('topics are found in the words people use', () => {
     // Pages of others, or the own ones
     ['Collected from three competitor websites', ['web-content']],
     ['Monitors web pages for changes', ['web-content']],
+    ['Shows weather taken from other websites', ['web-content']],
+    ['Checks a list of links', ['web-content']],
+    ['Get a web page for my bakery', []],
+    ['Members share links with each other', ['customer-data']],
+    // Somebody supplies the address, so the software makes requests for strangers
+    ['Enter a web address and the page is summarised', ['http', 'web-content']],
+    ['Open a URL and return the title', ['http', 'web-content']],
+    ['Paste a long URL, get a short one', []],
     ['Download our brochure from the website', []],
     // Devices that report by themselves, or people who report about devices
     ['Sensors send their readings to it', ['webhooks']],
@@ -687,6 +1043,25 @@ test('one word that names two topics is one sign; a lesson about a broad topic n
   assert.deepEqual(ids('A page with a password', ['auth', 'deletion']), ['sample-lesson'], 'a topic that says enough');
   assert.deepEqual(ids('Delete the account of a customer', ['deletion', 'privacy']), ['sample-lesson']);
   assert.deepEqual(ids('A page with a password', ['deletion', 'auth']), [], 'the main topic decides');
+});
+
+test('one word for a phone is one sign, however it is written', () => {
+  assert.deepEqual([...findTopics('Guests leave their phone number').get('phone-numbers') ?? []], ['phonenumber']);
+});
+
+test('a request with a long run of spaces is read at once', () => {
+  const start = performance.now();
+  assert.deepEqual(inferTags(`Read${' '.repeat(60_000)}my notes`), []);
+  assert.ok(performance.now() - start < 1000);
+});
+
+test('the lesson about foreign forms does not lock out visitors of a site that hides its referrer', () => {
+  const { rule, counterCase, check } = collection.find(({ id }) => id === CSRF) ?? assert.fail();
+  const text = rule.join('\n');
+  assert.match(text, /accept "Sec-Fetch-Site: same-origin"\. Otherwise refuse a foreign Origin and "null"/);
+  assert.match(text, /no "Referrer-Policy: no-referrer" on pages with forms.*same-origin or strict-origin-when-cross-origin/);
+  assert.match(counterCase, /"null" locks out/);
+  assert.match(check.join('\n'), /real browser and the site's own headers/);
 });
 
 test('"e-mail" is one word, and words that fit everything do not count', () => {
@@ -712,7 +1087,7 @@ test('a rare topic counts more than a common one, severity more than a coinciden
 test('at most three lessons of one family come first, unless nothing else fits', () => {
   const family = (/** @type {string} */ tag, /** @type {number} */ n) =>
     Array.from({ length: n }, (_, i) => sampleLesson({ id: `${tag}-${i}`, applies: [tag], kinds: ['any'] }));
-  const text = 'A chat about uploads with a CSV';
+  const text = 'A chat about uploads with a CSV export';
   const mixed = idsFor(text, 'workflow', [...family('chat', 9), ...family('uploads', 9), ...family('exports', 9)]);
   for (const tag of ['chat', 'uploads', 'exports']) {
     assert.ok(mixed.filter((id) => id.startsWith(tag)).length <= 3, mixed.join());
@@ -734,13 +1109,14 @@ test('an empty collection and 500 lessons', () => {
     ...collection[i % collection.length], id: `lesson-${i}`, applies: [LESSON_TAGS[i % 30], LESSON_TAGS[(i * 7 + 1) % 30]],
   }));
   matchLessons(many, REQUESTS[0]); // the first call also pays for compiling
-  const times = Array.from({ length: 3 }, () => {
-    const start = performance.now();
+  const times = Array.from({ length: 5 }, () => {
+    const start = process.cpuUsage();
     assert.ok(matchLessons(many, REQUESTS[0]).length > 0);
-    return performance.now() - start;
+    const { user, system } = process.cpuUsage(start);
+    return (user + system) / 1000;
   });
-  // The fastest of three: another test may be using the processor.
-  assert.ok(Math.min(...times) < 50, `${Math.min(...times)} ms`);
+  // Processor time and the fastest of five, because other tests run at the same time: about 30 ms on an idle computer.
+  assert.ok(Math.min(...times) < 200, `${Math.min(...times)} ms`);
 });
 
 test('the page about the collection says what the files say', () => {

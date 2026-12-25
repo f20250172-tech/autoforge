@@ -20,9 +20,10 @@ const PLAIN_NUMBER = /^[+-]?\d+(?:[.,]\d+)?$/;
 
 /**
  * The same directly after a character at which some program begins a new cell or line, whatever the file says: with a
- * semicolon as separator, as in most of Europe, `hi;=1+1` is two cells. A plain number stays one here as well.
+ * semicolon as separator, as in most of Europe, `hi;=1+1` is two cells. A plain number stays one here as well, but not
+ * before a comma: that is a decimal sign there, and `-2,3+cmd` is a formula.
  */
-const FORMULA_INSIDE = /([;,\t\r\n]"*)(?=[=+\-@\uff1d\uff0b\uff0d\uff20])(?![+-]?\d+(?:[.,]\d+)?(?:[;,\t\r\n]|$))/g;
+const FORMULA_INSIDE = /([;,\t\r\n]"*)(?=[=+\-@\uff1d\uff0b\uff0d\uff20])(?![+-]?\d+(?:[.,]\d+)?(?:[;\t\r\n]|$))/g;
 
 /** @param {unknown} value @returns {string} */
 function csvCell(value) {

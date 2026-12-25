@@ -308,3 +308,33 @@ test('a provider whose models do not answer is saved, and this is said plainly',
   assert.equal(refused.code, 1);
   assert.match(refused.out, /The test did not succeed: Groq \(free tier\) rejected the key/);
 });
+
+test('providers test is a check: chains of a person stay as they are, only empty ones are filled, and that is shown', async (t) => {
+  const cli = useCli(t, { llm: null });
+  for (const id of ['free', 'paid']) {
+    const server = await useServer(t);
+    const added = await cli.forge(['providers', 'add', '--preset', 'custom', '--id', id, '--url', server.baseUrl]);
+    assert.equal(added.code, 0, added.err);
+  }
+  const added = (await cli.forgeJson(['providers', 'routes'])).json.routes;
+  assert.ok(added.code.some((/** @type {any} */ r) => r.provider === 'paid'), '"providers add" uses a provider for everything');
+
+  const free = [{ provider: 'free', model: 'llama-test' }];
+  const review = [...free, { provider: 'paid', model: 'llama-test' }];
+  const store = (/** @type {any} */ routes) => cli.withApp(({ services }) => services.settings.set('llm.routes', routes));
+  await store({ plan: free, code: free, review, fast: free, chat: free });
+  const same = await cli.forge(['providers', 'test']);
+  assert.equal(same.code, 0, same.err);
+  assert.doesNotMatch(same.out, /Changed/);
+  assert.deepEqual((await cli.forgeJson(['providers', 'routes'])).json.routes, { plan: free, code: free, review, fast: free, chat: free });
+
+  await store({ plan: free, code: free, review, fast: [], chat: free });
+  const filled = await cli.forge(['providers', 'test', 'free']);
+  assert.match(filled.out, /Changed the models for small, quick tasks \(fast\): free \/ .*\. Before: none\./);
+  assert.equal(filled.out.match(/Changed/g)?.length, 1);
+  const { routes } = (await cli.forgeJson(['providers', 'routes'])).json;
+  assert.ok(routes.fast.length > 0);
+  assert.deepEqual([routes.code, routes.review], [free, review]);
+  const again = await cli.forgeJson(['providers', 'test', 'free']);
+  assert.deepEqual(again.json.results[0].routeChanges, []);
+});

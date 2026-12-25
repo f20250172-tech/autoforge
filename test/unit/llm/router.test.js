@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { toLlmError } from '../../../src/llm/client.js';
 import { createLlmRouter, mergeRoutes, stitchText } from '../../../src/llm/router.js';
 import { createSettingsStore } from '../../../src/core/settings.js';
 import { createSecretStore } from '../../../src/core/secrets.js';
@@ -132,16 +133,26 @@ test('throws LlmUnavailableError with the earliest retry time when every route i
   assert.equal(router.nextAvailableAt('code'), clock.now() + 5000);
 });
 
-test('auth failure disables the route', async (t) => {
-  const { router, seen } = setup(t, async (provider) => {
+test('a refused key disables the route when another request some minutes later is refused as well', async (t) => {
+  const { router, seen, clock } = setup(t, async (provider) => {
     if (provider.id === 'a') throw new LlmAuthError('A: bad key', { status: 401 });
     return ok('from b');
   });
-  assert.equal((await router.complete({ ...REQ, cache: false })).providerId, 'b');
-  assert.match(String(router.status().routes.find((r) => r.provider === 'a')?.disabledReason), /bad key/);
+  const state = () => /** @type {any} */ (router.status().routes.find((r) => r.provider === 'a'));
+  const ask = (/** @type {string} */ content) => router.complete({ ...REQ, messages: [{ role: 'user', content }], cache: false });
+  assert.equal((await ask('one')).providerId, 'b');
+  assert.deepEqual([state().disabledReason, state().available, state().cooldownUntil], [null, false, clock.now() + 10 * MINUTE]);
+  assert.match(state().note.text, /^the provider refused a request, .*; asking again at \d\d:\d\d$/);
+  clock.advance(10 * MINUTE);
+  await ask('one');
+  assert.equal(state().disabledReason, null, 'the same request proves nothing new');
+  clock.advance(HOUR);
+  await ask('two');
+  assert.match(state().disabledReason, /bad key/);
+  assert.deepEqual([state().note.state, state().available], ['disabled', false]);
   seen.length = 0;
-  await router.complete({ ...REQ, cache: false });
-  assert.deepEqual(seen.map((s) => s.provider), ['b'], 'disabled route is not attempted again');
+  for (let i = 0; i < 10; i++) await ask('three');
+  assert.deepEqual([...new Set(seen.map((s) => s.provider))], ['b'], 'it is not asked again before an hour has passed');
 });
 
 test('a prompt that is too large for one model goes to the next one, without a cool-down', async (t) => {
@@ -476,7 +487,7 @@ test('while every model is gone, a waiting run notices another model that the pe
   assert.equal((await w.router.complete({ ...REQ, cache: false })).text, 'from new');
 });
 
-test('a model that is not installed is asked again after a minute, and a refused key only after a test', async (t) => {
+test('a model that is not installed is asked again after a minute, a refused key after ten', async (t) => {
   let isInstalled = false;
   const { router, clock, db } = setup(t, async (provider) => {
     if (provider.id === 'b') throw new LlmAuthError('B: bad key', { status: 401 });
@@ -489,9 +500,150 @@ test('a model that is not installed is asked again after a minute, and a refused
     return true;
   });
   const notes = router.status().routes.map((r) => /** @type {any} */ (r).note?.state);
-  assert.deepEqual(notes, ['missing', 'disabled']);
+  assert.deepEqual(notes, ['missing', 'resting']);
   isInstalled = true;
   clock.advance(MINUTE);
   assert.equal((await router.complete({ ...REQ, cache: false })).text, 'here');
   assert.equal(db.get("SELECT last_error FROM llm_route_state WHERE route_key = 'a|m1'")?.last_error, null);
+});
+
+/**
+ * One provider with real error answers. `answer` returns null when the model answers.
+ * @param {import('node:test').TestContext} t @param {string[]} models
+ * @param {(model: string, now: number, text: string) => [status: number, body: any] | null} answer
+ */
+function answering(t, models, answer) {
+  const start = Date.parse('2026-06-01T10:00:00Z');
+  const world = setup(t, async (_provider, _secret, { model, messages }) => {
+    const bad = answer(model, world.clock.now() - start, messages[0].content);
+    if (!bad) return ok(`from ${model}`);
+    const bodyText = typeof bad[1] === 'string' ? bad[1] : JSON.stringify(bad[1]);
+    throw toLlmError(bad[0], typeof bad[1] === 'string' ? null : bad[1], {}, { providerLabel: 'A', now: world.clock.now(), bodyText });
+  });
+  const code = models.map((model) => ({ provider: 'a', model }));
+  world.settings.set('llm.routes', { plan: [], code, review: [], fast: [], chat: [] });
+  /** @param {string} [content] @returns {Promise<any>} the result or the error */
+  const ask = (content = 'write code') => world.router.complete({ ...REQ, messages: [{ role: 'user', content }], cache: false }).catch((err) => err);
+  /** One waiting run, which wakes up when it was told to. @param {number} hours */
+  const wait = async (hours) => {
+    for (;;) {
+      const result = await ask();
+      if (!(result instanceof LlmUnavailableError) || result.retryAt > start + hours * HOUR) return result;
+      world.clock.set(result.retryAt);
+    }
+  };
+  return { ...world, start, ask, wait };
+}
+
+const REFUSED = /** @type {[number, any]} */ ([401, { error: { message: 'User not found.', code: 401 } }]);
+
+test('a key that is really wrong costs two requests per model in the first ten minutes and then one an hour, whoever waits', async (t) => {
+  const one = answering(t, ['m1', 'm2'], () => REFUSED);
+  await one.wait(24);
+  assert.ok(one.seen.length <= 2 * (2 + 24) && one.seen.length >= 2 * 23, `a day of one waiting run: ${one.seen.length}`);
+
+  const many = answering(t, ['m1', 'm2'], () => REFUSED);
+  for (let i = 0; i < 600; i++) { // ten new runs a minute, each with another request
+    await many.ask(`request ${i}`);
+    many.clock.advance(6_000);
+  }
+  assert.ok(many.seen.length <= 2 * 2 + 2, `first hour with 600 runs: ${many.seen.length}`);
+  assert.equal(many.router.status().routes[0].note?.state, 'disabled');
+  many.seen.length = 0;
+  for (let i = 0; i < 600; i++) {
+    await many.ask(`later request ${i}`);
+    many.clock.advance(6_000);
+  }
+  assert.ok(many.seen.length <= 2, `a later hour with 600 runs: ${many.seen.length}`);
+});
+
+test('a passing 401 costs a waiting run ten minutes; one answer also ends the state of a route that was given up', async (t) => {
+  const short = answering(t, ['m1'], (_model, at) => (at < MINUTE ? REFUSED : null));
+  assert.equal((await short.wait(5)).text, 'from m1');
+  assert.equal(short.clock.now() - short.start, 10 * MINUTE);
+
+  const long = answering(t, ['m1'], (_model, at) => (at < 3 * HOUR ? REFUSED : null));
+  await long.ask('one');
+  long.clock.advance(10 * MINUTE);
+  await long.ask('two');
+  assert.equal(long.router.status().routes[0].note?.state, 'disabled');
+  assert.equal((await long.wait(9)).text, 'from m1');
+  assert.ok(long.clock.now() - long.start <= 4 * HOUR + 10 * MINUTE);
+  const [route] = long.router.status().routes;
+  assert.deepEqual([route.available, route.disabledReason, route.note], [true, null, undefined]);
+});
+
+test('one refused prompt does not stop the others: a page of a firewall rests nothing, a plain 403 lets the next request through', async (t) => {
+  for (const body of ['<!DOCTYPE html><html><body>Sorry, you have been blocked</body></html>', { error: { message: 'Forbidden' } }]) {
+    const w = answering(t, ['m1', 'm2'], (_model, _at, text) => (text.includes('kill') ? [403, body] : null));
+    const err = await w.ask('kill the child process');
+    assert.ok(typeof body === 'string' ? err instanceof LlmBadRequestError : err instanceof LlmUnavailableError, String(err));
+    for (let i = 0; i < 3; i++) assert.match((await w.ask(`normal ${i}`)).text, /^from m/);
+    assert.ok(!w.router.status().routes.some((r) => r.disabledReason));
+  }
+});
+
+const DAILY = /** @type {[number, any]} */ ([429, [{ error: {
+  code: 429, status: 'RESOURCE_EXHAUSTED',
+  message: 'Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: gemini-3.6-flash\nPlease retry in 21.36s.',
+  details: [{ violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier', quotaValue: '20' }] }, { retryDelay: '21s' }],
+} }]]);
+const HIGH_DEMAND = /** @type {[number, any]} */ ([503, [{ error: { code: 503, message: 'This model is currently experiencing high demand. Please try again later.' } }]]);
+
+test('a used-up daily allowance is asked for about once an hour, and the waiting build says so and goes on within an hour', async (t) => {
+  const back = 22 * HOUR + 30 * MINUTE;
+  const w = answering(t, ['gemini-3.6-flash'], (_model, at) => (at < back ? DAILY : null));
+  const first = await w.ask();
+  assert.match(first.message, /The daily allowance of gemini-3\.6-flash is used up; it is asked again at \d\d:\d\d\. No other model of the list can do the work meanwhile\./);
+  assert.match(w.router.status().routes[0].note?.text ?? '', /^the daily allowance of this model is used up; asking again at \d\d:\d\d; no other model can take over right now$/);
+  w.clock.set(first.retryAt);
+  assert.equal((await w.wait(30)).text, 'from gemini-3.6-flash');
+  assert.ok(w.seen.length <= 24, `requests in 22 hours: ${w.seen.length}`);
+  assert.ok(w.clock.now() - w.start - back <= HOUR);
+});
+
+test('while a weaker model does the work, the used-up one costs one request an hour, and its note names the other', async (t) => {
+  const w = answering(t, ['gemini-3.6-flash', 'weak'], (model) => (model === 'weak' ? null : DAILY));
+  for (let i = 0; i < 200; i++) {
+    assert.equal((await w.ask()).text, 'from weak');
+    w.clock.advance(25_000);
+  }
+  assert.equal(w.seen.filter((s) => s.model !== 'weak').length, 2);
+  assert.match(w.router.status().routes[0].note?.text ?? '', /; meanwhile the work is done by weak$/);
+
+  const waiting = answering(t, ['gemini-3.6-flash', 'strong'], (model) => (model === 'strong' ? HIGH_DEMAND : DAILY));
+  assert.match((await waiting.ask()).message, /used up; .* Meanwhile strong does the work as soon as it answers; it is asked at \d\d:\d\d\./);
+});
+
+test('a stated waiting time is only the minimum: the pause grows with each failure in a row, up to 15 minutes', async (t) => {
+  let fails = Infinity;
+  const { router, clock, seen, settings } = setup(t, async () => {
+    if (fails-- > 0) throw new LlmRateLimitError('A: slow down', { retryAfterMs: 2_000 });
+    return ok('here');
+  });
+  settings.set('llm.routes', { plan: [], code: [{ provider: 'a', model: 'm1' }], review: [], fast: [], chat: [] });
+  const ask = () => router.complete({ ...REQ, cache: false }).catch((err) => err);
+  const pauses = [];
+  for (let i = 0; i < 8; i++) {
+    const { retryAt } = await ask();
+    pauses.push((retryAt - clock.now()) / 1000);
+    clock.set(retryAt);
+  }
+  assert.deepEqual(pauses, [2, 6, 18, 54, 162, 486, 900, 900]);
+  assert.equal(seen.length, 8);
+  // One answer, and the stated time counts again.
+  fails = 0;
+  assert.equal((await ask()).text, 'here');
+  fails = 1;
+  assert.equal((await ask()).retryAt - clock.now(), 2_000);
+});
+
+test('a free offer that has ended rests an hour with the words of the provider, and another model works', async (t) => {
+  const ended = /** @type {[number, any]} */ ([404, { error: { message: 'This model is unavailable for free. The paid version is available now.', code: 404 } }]);
+  const w = answering(t, ['x:free', 'weak'], (model) => (model === 'weak' ? null : ended));
+  for (let i = 0; i < 20; i++) assert.equal((await w.ask()).text, 'from weak');
+  const [route] = w.router.status().routes;
+  assert.equal(w.seen.filter((s) => s.model === 'x:free').length, 1);
+  assert.deepEqual([route.cooldownUntil, route.note?.state], [w.clock.now() + HOUR, 'resting']);
+  assert.match(route.lastError ?? '', /unavailable for free/);
 });
