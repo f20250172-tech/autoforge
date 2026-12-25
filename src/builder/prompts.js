@@ -6,7 +6,7 @@
  * role and the output format (with one worked example), then a user message with context in tagged sections
  * first and the instruction last. Calls are single-turn and stateless; code is always plain text, never JSON.
  */
-import { END_SENTINEL, singleFileInstructions } from '../agent/protocol.js';
+import { END_SENTINEL, TEST_DISPUTE, singleFileInstructions } from '../agent/protocol.js';
 import { truncateMiddle } from '../core/util.js';
 import { describeStacks } from './stacks.js';
 
@@ -99,6 +99,7 @@ export const REVIEW_SCHEMA = {
         properties: {
           severity: { type: 'string', enum: ['high', 'medium', 'low'] },
           file: { type: 'string' },
+          quote: { type: 'string' },
           title: { type: 'string' },
           detail: { type: 'string' },
           suggestion: { type: 'string' },
@@ -265,7 +266,28 @@ function codeSystem(stack, examplePath, role) {
  * @property {Array<{ path: string, content: string }>} [tests] test files the new file must satisfy
  * @property {string} [feedback] why the previous attempt was rejected
  * @property {string} [current] current content of the file (repairs)
+ * @property {boolean} [mayDispute] the model may object to a test instead of writing the file
  */
+
+/**
+ * What a model may do about a test that it cannot satisfy. Without a way out, weak models make a wrong test pass by
+ * recognising its input.
+ * @param {boolean | undefined} mayDispute
+ */
+function testRules(mayDispute) {
+  return [
+    'Never special-case the inputs of the tests: no comparison with a text or value from a test, no table of expected '
+      + 'answers, no result written into the code. A program checks this and rejects the file. Compute every result, so '
+      + 'that it is right for every input.',
+    mayDispute
+      ? 'If a test expects something that the specification does not support (a miscounted number, an unstated rule), do '
+        + `not write code. Answer with a single line instead:\n${TEST_DISPUTE}: <test file and test name; what it expects; `
+        + 'what the specification says>\nThe test is then examined and, if you are right, corrected. Do not use this when '
+        + 'the code can be corrected.'
+      : 'If a test expects something that the specification does not support, follow the specification: a test that '
+        + 'fails afterwards is examined.',
+  ].join('\n');
+}
 
 /** @param {FileContext['dependencies']} deps */
 function dependencySection(deps) {
@@ -297,6 +319,7 @@ export function sourceFileMessages(c) {
         `Write the complete file ${file.path} now. It must do everything its purpose says` +
           (c.tests?.length ? ', make the tests above pass without changing them,' : '') +
           ` and contain no placeholders. Path line first, one fenced block, then ${END_SENTINEL}.`,
+        c.tests?.length ? testRules(c.mayDispute) : '',
       ]
         .filter(Boolean)
         .join('\n\n'),
@@ -319,6 +342,7 @@ export function testFileMessages(c) {
         `<specification>\n${specDigest(spec, file.covers)}\n</specification>`,
         `<modules_under_test>\nThese modules are about to be written to this contract. Test their observable behaviour only.\n${fileList(c.subjects)}\n</modules_under_test>`,
         dependencySection(c.dependencies),
+        c.current ? `<current_test_file path="${file.path}">\n${c.current.trimEnd()}\n</current_test_file>` : '',
         c.feedback ? `<previous_attempt_rejected>\n${c.feedback}\n</previous_attempt_rejected>` : '',
         `<file_to_write>\npath: ${file.path}\npurpose: ${file.purpose}\n</file_to_write>`,
         [
@@ -328,6 +352,8 @@ export function testFileMessages(c) {
             '(bad input, missing item) where the specification defines it.',
           '- Assert exact, observable results that follow from the specification and the contract. Do not assert incidental ' +
             'details the contract does not promise (exact error wording, ordering that is not specified, internal fields).',
+          '- Work out every expected number and text by hand from the input you wrote, item by item, before you write it down. ' +
+            'Prefer short inputs whose result anybody can check at a glance.',
           '- Rely only on the modules under test and the files shown above. Do not assert the content of other project ' +
             'files (pages, styles, scripts): when a test needs a file on disk, it creates that file itself in a temporary directory.',
           '- Never call process.exit(), and close what you open: a test file must end by itself.',
@@ -363,6 +389,7 @@ export function repairMessages(c) {
         `<file_to_write>\npath: ${file.path}\npurpose: ${file.purpose}${file.exports.length ? `\nmust export exactly: ${file.exports.join(' ; ')}` : ''}\n</file_to_write>`,
         `The checks above failed. Find the cause in ${file.path} and rewrite the COMPLETE corrected file. Keep everything ` +
           `that already works; you cannot change the tests or any other file. Path line first, one fenced block, then ${END_SENTINEL}.`,
+        c.tests?.length ? testRules(c.mayDispute) : '',
       ]
         .filter(Boolean)
         .join('\n\n'),
@@ -372,7 +399,8 @@ export function repairMessages(c) {
 
 /**
  * Ask an independent model whether a failing test or the implementation is at fault.
- * @param {{ spec: Spec, subject: PlanFile, source: string, test: { path: string, content: string }, failure: string }} c
+ * @param {{ spec: Spec, subject: PlanFile, source: string, test: { path: string, content: string }, failure: string,
+ *   claim?: string }} c `claim`: why the engineer who should make the test pass objects to it
  * @returns {ChatMessage[]}
  */
 export function adjudicateMessages(c) {
@@ -382,7 +410,9 @@ export function adjudicateMessages(c) {
       content:
         'You are a careful reviewer. A test keeps failing after several repair attempts. Decide from the specification ' +
         'alone whether the TEST expects something the specification and contract do not require (or is itself broken), ' +
-        'or whether the IMPLEMENTATION is wrong. Be strict: only blame the test when you can name the exact unjustified expectation.',
+        'or whether the IMPLEMENTATION is wrong. Work out the expected result yourself from the input in the test, step by ' +
+        'step, and compare. Be strict: only blame the test when you can name the exact unjustified expectation. Code that ' +
+        'recognises the input of a test and answers with a fixed value is never a correct implementation.',
     },
     {
       role: 'user',
@@ -392,8 +422,9 @@ export function adjudicateMessages(c) {
         `<implementation path="${c.subject.path}">\n${truncateMiddle(c.source, 7000, 'file')}\n</implementation>`,
         `<test path="${c.test.path}">\n${truncateMiddle(c.test.content, 6000, 'file')}\n</test>`,
         `<failure>\n${c.failure}\n</failure>`,
+        c.claim ? `<objection_of_the_engineer>\nThis is a claim, not a fact. Check it.\n${c.claim}\n</objection_of_the_engineer>` : '',
         'Answer as JSON: {"fault": "test" | "implementation", "reason": "one or two sentences naming the exact problem"}.',
-      ].join('\n\n'),
+      ].filter(Boolean).join('\n\n'),
     },
   ];
 }
@@ -417,7 +448,8 @@ export function reviewMessages(c) {
         'You are an independent code reviewer for a project produced by an automated pipeline. Report only real defects ' +
         'you can point to in the code shown: behaviour that contradicts the specification, crashes, missing input ' +
         'validation that lets bad data in, security holes (path traversal, injection, missing escaping), data loss, ' +
-        'leftover placeholders. Do not report style, naming, missing comments, or features that were not specified. ' +
+        'leftover placeholders, results that are written into the code for the inputs of a test. Do not report style, ' +
+        'naming, missing comments, or features that were not specified. ' +
         'An empty issue list is a good answer when the code is sound.',
     },
     {
@@ -427,7 +459,9 @@ export function reviewMessages(c) {
         `<check_results>\n${c.checks}\n</check_results>`,
         `<files>\n${c.files.map((f) => `--- ${f.path} ---\n${f.content.trimEnd()}`).join('\n\n')}\n</files>`,
         'Answer as JSON: {"verdict": "approve" | "changes_needed", "issues": [{"severity": "high" | "medium" | "low", ' +
-          '"file": "path", "title": "short name", "detail": "what is wrong and where", "suggestion": "the concrete fix"}]}. ' +
+          '"file": "path", "quote": "the line or lines the issue is about, copied character for character from that file", ' +
+          '"title": "short name", "detail": "what is wrong and where", "suggestion": "the concrete fix"}]}. ' +
+          'A program looks for the quote in the file; an issue whose quote is not there counts only as a remark. ' +
           '"high" = wrong or unsafe behaviour a user would hit; "medium" = defect in an edge case; "low" = minor.',
       ].join('\n\n'),
     },

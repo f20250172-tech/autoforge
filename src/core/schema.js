@@ -69,7 +69,7 @@ CREATE TABLE llm_calls (                  -- one row per HTTP attempt (the usage
   provider_id       TEXT NOT NULL,
   model             TEXT NOT NULL,        -- model requested
   routed_via        TEXT,                 -- actual upstream "<platform>/<model>" when the proxy reports it
-  status            TEXT NOT NULL,        -- ok | rate_limited | quota | server_error | timeout | network | auth | bad_request | context | empty | invalid_output | cancelled
+  status            TEXT NOT NULL,        -- ok | rate_limited | quota | server_error | timeout | network | auth | model_gone | bad_request | context | empty | invalid_output | cancelled
   http_status       INTEGER,
   prompt_tokens     INTEGER NOT NULL DEFAULT 0,
   completion_tokens INTEGER NOT NULL DEFAULT 0,

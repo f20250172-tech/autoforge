@@ -156,3 +156,14 @@ export function phaseLabel(phase) {
   const known = [...SCRATCH_PHASES, ...BLUEPRINT_PHASES].find(([id]) => id === phase);
   return known ? known[1] : phase ? phase[0].toUpperCase() + phase.slice(1) : '';
 }
+
+/**
+ * What to say next to a model in the list of routes, or '' when its provider still offers it.
+ * @param {any} status answer of GET /api/status @param {string} provider @param {string} model
+ */
+export function goneText(status, provider, model) {
+  const routes = Array.isArray(status?.llm?.routes) ? status.llm.routes : [];
+  const route = routes.find((/** @type {any} */ r) => r.modelGone === true && r.provider === provider && r.model === model);
+  if (!route) return '';
+  return `No longer offered by the provider: remove it.${route.lastError ? ` (${route.lastError})` : ''}`;
+}

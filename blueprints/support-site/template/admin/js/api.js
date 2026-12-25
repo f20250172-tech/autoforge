@@ -5,15 +5,17 @@
 export class ApiError extends Error {
   /**
    * @param {number} status @param {string} message
-   * @param {{ code?: string, fields?: Record<string, string> }} [more]
+   * @param {{ code?: string, fields?: Record<string, string>, details?: any }} [more]
    */
-  constructor(status, message, { code = '', fields = {} } = {}) {
+  constructor(status, message, { code = '', fields = {}, details = null } = {}) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
     /** Messages by field name. */
     this.fields = fields;
+    /** What the page needs to ask a question back, for some codes. */
+    this.details = details;
   }
 }
 
@@ -70,7 +72,8 @@ async function toError(response) {
   let message = error?.message ?? `The server answered with an error (${response.status}).`;
   const wait = Number(response.headers.get('Retry-After'));
   if (response.status === 429 && wait > 0) message += ` You can try again in ${wait} seconds.`;
-  return new ApiError(response.status, message, { code: error?.code, fields: error?.fields });
+  return new ApiError(response.status, message, { code: error?.code, fields: error?.fields,
+    details: error?.details });
 }
 
 /**

@@ -101,8 +101,9 @@ test('runs that prove nothing are not a pass', async (t) => {
     'test/skipped.test.js': `${HEAD}test('s', (t) => t.skip());`,
     'test/hangs.test.js': `${HEAD}test('h', () => new Promise((r) => setTimeout(r, 60_000)));`,
   });
+  // The limit also covers the start of the process, so it is only short where it has to be reached.
   const problems = async (/** @type {string} */ name) =>
-    (await runNodeTests(dir, [`test/${name}.test.js`], { testTimeoutMs: 300 })).problems.join('\n');
+    (await runNodeTests(dir, [`test/${name}.test.js`], name === 'hangs' ? { testTimeoutMs: 300 } : {})).problems.join('\n');
   assert.match(await problems('none'), /none\.test\.js defines no tests/);
   assert.match(await problems('empty'), /no tests were executed/);
   assert.match(await problems('todo'), /marked todo/);

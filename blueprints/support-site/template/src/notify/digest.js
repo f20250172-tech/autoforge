@@ -15,12 +15,17 @@ import { ellipsize, MAX_CHARS, oneLine } from './templates.js';
  * @typedef {{ visitors: number, chats: number, interests: number, orders: number, handoffs: number }} Counts
  * @typedef {{ at: number, eventId: number }} Boundary   everything up to `eventId` was reported at `at`
  *
+ * @typedef {{ id: number, code: string }} NamedOrder
+ * @typedef {{ held: number, orders: NamedOrder[], lost: NamedOrder[] }} Unconfirmed
+ *   `held`: enquiries whose confirmation was left out; `orders`: those whose confirmation waits; `lost`: those whose
+ *   confirmation waited too long and is not sent any more
+ *
  * @typedef {object} DigestOptions
  * @property {(text: string, subject: string) => boolean} sendOwner  whether any channel accepted the message
  * @property {() => number} overflow          visitors without an alert of their own since the last digest
  * @property {() => void} clearOverflow
- * @property {() => number} unconfirmed       confirmations to customers that were held back since the last summary
- * @property {() => void} clearUnconfirmed
+ * @property {() => Unconfirmed} unconfirmed   confirmations to customers that were held back since the last summary
+ * @property {(told: { held: number, orders: number[], lost: number[] }) => void} reported   the owner has read about these
  */
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -40,6 +45,9 @@ const COUNTED = /** @type {const} */ ({
   'chat.handoff': 'handoffs',
 });
 
+/** Orders named in one summary; the others follow in the next one. */
+const MAX_NAMED = 20;
+
 const LABELS = /** @type {const} */ ([
   ['visitors', 'New visitors'],
   ['chats', 'Chats started'],
@@ -50,17 +58,27 @@ const LABELS = /** @type {const} */ ([
 
 /**
  * @param {Counts} counts
- * @param {{ business: string, period: string, publicUrl: string, overflow?: number, unconfirmed?: number }} options
+ * @param {{ business: string, period: string, publicUrl: string, overflow?: number,
+ *   unconfirmed?: number, waitingOrders?: string[], lostOrders?: string[] }} options   the orders by their codes
  * @returns {string | null} null when nothing happened
  */
-export function renderDigest(counts, { business, period, publicUrl, overflow = 0, unconfirmed = 0 }) {
+export function renderDigest(counts, {
+  business, period, publicUrl, overflow = 0, unconfirmed = 0, waitingOrders = [], lostOrders = [],
+}) {
   const lines = LABELS.filter(([key]) => counts[key] > 0).map(([key, label]) => `${label}: ${counts[key]}`);
-  if (lines.length === 0 && overflow === 0 && unconfirmed === 0) return null;
+  if (lines.length + waitingOrders.length + lostOrders.length === 0 && overflow === 0 && unconfirmed === 0) return null;
+  /** @param {string[]} codes */
+  const named = (codes) => codes.slice(0, MAX_NAMED).join(', ')
+    + (codes.length > MAX_NAMED ? ` (${codes.length - MAX_NAMED} more in the next summary)` : '');
   return ellipsize([
     `${oneLine(business, 60)}: ${period}`,
     ...lines,
     ...(overflow > 0 ? [`Visitors without an alert of their own: ${overflow}`] : []),
     ...(unconfirmed > 0 ? [`Confirmations to customers held back, because there were too many: ${unconfirmed}`] : []),
+    ...(waitingOrders.length > 0 ? [`Confirmations of these orders wait until there is room, because there were too `
+      + `many: ${named(waitingOrders)}`] : []),
+    ...(lostOrders.length > 0 ? ['Confirmations of these orders were never sent, because there was no room for three '
+      + `days. Please write to the customers yourself: ${named(lostOrders)}`] : []),
     `${publicUrl}/admin/#/overview`,
   ].join('\n'), MAX_CHARS);
 }
@@ -76,7 +94,7 @@ function localDay(ms) {
  * @param {App} app
  * @param {DigestOptions} options
  */
-export function createDigest(app, { sendOwner, overflow, clearOverflow, unconfirmed, clearUnconfirmed }) {
+export function createDigest(app, { sendOwner, overflow, clearOverflow, unconfirmed, reported }) {
   const { db, clock, config, settings } = app;
 
   /** @param {string} sql @param {number[]} params */
@@ -104,6 +122,15 @@ export function createDigest(app, { sendOwner, overflow, clearOverflow, unconfir
 
   const business = config.business.name;
 
+  /** @param {Unconfirmed} state */
+  const shown = ({ held, orders, lost }) => ({
+    unconfirmed: held, waitingOrders: orders.map(({ code }) => code), lostOrders: lost.map(({ code }) => code),
+  });
+  /** @param {NamedOrder[]} orders */
+  const firstIds = (orders) => orders.slice(0, MAX_NAMED).map(({ id }) => id);
+  /** @param {Unconfirmed} state */
+  const told = ({ held, orders, lost }) => reported({ held, orders: firstIds(orders), lost: firstIds(lost) });
+
   /** Without a starting point, the first digest would report everything that ever happened. */
   const begin = () => {
     if (!readBoundary(DIGEST_KEY)) settings.set(DIGEST_KEY, { at: clock.now(), eventId: eventId('') });
@@ -128,16 +155,18 @@ export function createDigest(app, { sendOwner, overflow, clearOverflow, unconfir
     const waiting = overflow();
     const held = unconfirmed();
     const wanted = settings.effective('notifications').owner.newVisitor === 'digest';
-    if (!wanted && waiting === 0 && held === 0) return false;
+    if (!wanted && waiting === 0 && held.held + held.orders.length + held.lost.length === 0) return false;
     const since = formatDateTime(last.at, config.business.locale, now - last.at < DAY_MS
       ? { timeStyle: 'short' } : { dateStyle: 'medium', timeStyle: 'short' });
     const body = renderDigest(count(last.eventId, upTo), {
-      business, publicUrl: app.publicUrl, period: `since ${since}`, overflow: waiting, unconfirmed: held,
+      business, publicUrl: app.publicUrl, period: `since ${since}`, overflow: waiting,
+      ...shown(held),
     });
     if (body === null) return false;
     clearOverflow();
-    clearUnconfirmed();
-    return sendOwner(body, `Summary since ${since} – ${business}`);
+    const accepted = sendOwner(body, `Summary since ${since} – ${business}`);
+    if (accepted) told(held);
+    return accepted;
   };
 
   /** @returns {number | null} local hour 0–23, null = off */
@@ -165,11 +194,13 @@ export function createDigest(app, { sendOwner, overflow, clearOverflow, unconfir
     // Switched on in the evening for the next morning: `eventId` is then older than a day.
     const after = Math.max(last.eventId, eventId('WHERE ts < ?', Math.min(last.at, now - DAY_MS)));
     settings.set(DAILY_KEY, { at: now, day: today, eventId: upTo });
+    const held = unconfirmed();
     const body = renderDigest(count(after, upTo), {
-      business, publicUrl: app.publicUrl, period: 'daily summary', unconfirmed: unconfirmed(),
+      business, publicUrl: app.publicUrl, period: 'daily summary', ...shown(held),
     });
-    if (body !== null) clearUnconfirmed();
-    return body !== null && sendOwner(body, `Daily summary – ${business}`);
+    const accepted = body !== null && sendOwner(body, `Daily summary – ${business}`);
+    if (accepted) told(held);
+    return accepted;
   };
 
   return {

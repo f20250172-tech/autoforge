@@ -51,10 +51,11 @@ export function checksTable(verify) {
 
 /**
  * README for a from-scratch project.
- * @param {{ spec: Spec, plan: Plan, stack: Stack, verified: boolean }} input
+ * @param {{ spec: Spec, plan: Plan, stack: Stack, verified: boolean, reason?: string }} input `reason`: why a project
+ *   whose checks may all have passed is not verified
  * @returns {string}
  */
-export function renderReadme({ spec, plan, stack, verified }) {
+export function renderReadme({ spec, plan, stack, verified, reason = '' }) {
   const run = stack.run
     ? [
         '```bash',
@@ -98,7 +99,7 @@ export function renderReadme({ spec, plan, stack, verified }) {
     '',
     verified
       ? 'Built and verified by AutoForge. The verification record is in `FORGE_REPORT.md`.'
-      : 'Built by AutoForge. **This project is not verified** — read `FORGE_REPORT.md` before relying on it.',
+      : `Built by AutoForge. **This project is not verified**${reason ? `: ${reason}` : ''} — read \`FORGE_REPORT.md\` before relying on it.`,
     '',
   ].join('\n');
 }
@@ -111,6 +112,8 @@ export function renderReadme({ spec, plan, stack, verified }) {
  * @property {string} [blueprint]
  * @property {string} [stack]
  * @property {'verified' | 'unverified' | 'failed'} status
+ * @property {string} [reason] why a project whose checks may all have passed is not verified
+ * @property {string[]} [secrets] credentials from the request, masked wherever they would appear in the report
  * @property {VerifyResult | null} verify
  * @property {Array<{ path: string, ok: boolean, problems: string[] }>} [files]
  * @property {Array<{ path: string, ok: boolean, detail: string }>} [units]
@@ -134,8 +137,10 @@ export function renderReport(r) {
       ? '**Verified** — every check listed below ran and passed.'
       : r.status === 'unverified'
         ? r.verify?.ok
-          ? '**Not verified** — every check passed, but the project was not accepted. The reason is under "Notes".'
-          : '**Not verified** — at least one check failed or could not run. Details below.'
+          ? r.reason
+            ? `**Not verified** — every check passed, but ${r.reason}.`
+            : '**Not verified** — every check passed, but the project was not accepted. The reason is under "Notes".'
+          : `**Not verified** — at least one check failed or could not run${r.reason ? `, and ${r.reason}` : ''}. Details below.`
         : '**Failed** — the build could not be completed.';
   /** @type {string[]} */
   const out = [
@@ -150,7 +155,7 @@ export function renderReport(r) {
     '',
     '## Request',
     '',
-    redactSecrets(r.request, { bareValues: true })
+    redactSecrets(r.request, { bareValues: true, known: r.secrets })
       .trim()
       .split('\n')
       .map((l) => `> ${l}`)
@@ -187,12 +192,16 @@ export function renderReport(r) {
     else if (r.review.issues.length === 0) out.push('The reviewing model reported no defects.');
     else {
       for (const i of r.review.issues) {
-        const state = r.review.fixed.includes(i.file) ? 'fix applied and re-verified' : i.severity === 'low' ? 'noted' : 'not fixed';
+        const state = i.resolved
+          ? 'fix applied and re-verified'
+          : !i.confirmed
+            ? 'remark only: the code it talks about was not found in that file'
+            : i.severity === 'low' ? 'noted' : 'not fixed';
         out.push(`- (${i.severity}) \`${i.file}\` — ${i.title}: ${i.detail} _[${state}]_`);
       }
     }
   }
   if (r.notes.length) out.push('', '## Notes', '', ...r.notes.map((n) => `- ${n}`));
   out.push('');
-  return redactSecrets(out.join('\n')); // the output of a program may contain credentials as well
+  return redactSecrets(out.join('\n'), { known: r.secrets }); // the output of a program may contain credentials as well
 }

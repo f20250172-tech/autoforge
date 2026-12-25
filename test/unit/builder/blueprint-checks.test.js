@@ -42,12 +42,65 @@ test('skipped tests, and tests dropped by process.exit(0), fail a blueprint chec
 test('a credential in a blueprint project makes it unverified; other commands are judged by their exit code', async (t) => {
   const { dir, verify } = setup(t, "test('x', () => assert.ok(1));");
   const command = (/** @type {number} */ code) => ({ name: 'smoke', cmd: 'node', args: ['-e', `process.exit(${code})`] });
-  assert.equal((await verify(command(0))).ok, true);
-  assert.equal((await verify(command(1))).ok, false);
+  assert.equal((await verify(tests('test/*.test.js'), command(0))).ok, true);
+  assert.equal((await verify(tests('test/*.test.js'), command(1))).ok, false);
   const key = ['ghp', 'aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1eF3hJ5'].join('_');
   fs.writeFileSync(path.join(dir, 'site.config.json'), JSON.stringify({ token: key }));
-  const leaked = await verify(command(0));
+  const leaked = await verify(tests('test/*.test.js'), command(0));
   assert.equal(leaked.ok, false);
   assert.match(leaked.failures[0].title, /github-token.* in site\.config\.json, line 1: ghp_••••/);
   assert.ok(!JSON.stringify(leaked).includes(key));
+});
+
+/** @param {string} dir @param {Record<string, string>} scripts */
+const setScripts = (dir, scripts) => fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ type: 'module', scripts }));
+/** @param {string} cmd @param {string[]} args */
+const run = (cmd, ...args) => ({ name: 'tests', cmd, args });
+
+const WAYS = [
+  run('npm', 'test'), run('npm', 'run', 'check'), run('npm', 't'), run('node', '--run', 'test'), run('node', '--run=check'),
+  run('node', '--test=true', 'test/*.test.js'), run(process.execPath, '--test', 'test/*.test.js'),
+  run('node', '--disable-warning', 'ExperimentalWarning', '--test', 'test/*.test.js'),
+];
+
+test('a test run through npm or node --run is counted like a direct one', async (t) => {
+  const { dir, verify } = setup(t, "test('x', () => assert.equal(process.env.MODE ?? 'none', process.env.WANTED ?? 'none'));");
+  setScripts(dir, { test: 'node --test "test/*.test.js"', check: 'npm run --silent test' });
+  for (const way of WAYS) {
+    const good = await verify(way);
+    assert.deepEqual([good.ok, good.testsPassed], [true, 1], [path.basename(way.cmd), ...way.args].join(' '));
+  }
+  setScripts(dir, { test: 'cross-env MODE=a WANTED=a node --test test/a.test.js && node --test test/a.test.js' });
+  assert.deepEqual([(await verify({ ...run('npm', 'test'), env: { MODE: 'b', WANTED: 'b' } })).testsPassed], [2], 'every command counts');
+});
+
+test('a test run that proves nothing fails, however it is started', async (t) => {
+  const { dir, verify } = setup(t, "test('x', { skip: true }, () => {});");
+  setScripts(dir, { test: 'node --test "test/*.test.js"', check: 'node --run test' });
+  for (const way of WAYS) assert.equal((await verify(way)).ok, false, `skipped: ${way.args.join(' ')}`);
+  fs.rmSync(path.join(dir, 'test'), { recursive: true });
+  for (const way of WAYS) assert.equal((await verify(way)).ok, false, `no file: ${way.args.join(' ')}`);
+});
+
+test('without a counted test run a blueprint project is not verified, and the reason is given', async (t) => {
+  const { dir, verify } = setup(t, "test('x', () => assert.ok(1));");
+  setScripts(dir, { test: 'node smoke.js --test', shell: 'node --test $(ls test/*.js)' });
+  fs.writeFileSync(path.join(dir, 'smoke.js'), 'console.log("fine");');
+  for (const way of [run('npm', 'test'), run('npm', 'run', 'shell'), run('node', 'smoke.js', '--test')]) {
+    const result = await verify(way);
+    assert.equal(result.ok, false, way.args.join(' '));
+    assert.match(result.failures.map((f) => f.title).join(), /no test run could be counted/, way.args.join(' '));
+  }
+  assert.equal((await verify(run('npm', 'test'), tests('test/*.test.js'))).ok, true, 'one counted run is enough');
+});
+
+test('a script that does more than testing still runs as a whole', async (t) => {
+  const { dir, verify } = setup(t, "test('x', () => assert.ok(1));");
+  fs.writeFileSync(path.join(dir, 'lint.js'), 'process.exit(1);');
+  setScripts(dir, { test: 'node lint.js && node --test test/a.test.js' });
+  const result = await verify(run('npm', 'test'));
+  assert.deepEqual([result.ok, result.testsPassed], [false, 1], 'the tests pass, the other command does not');
+  setScripts(dir, { test: 'node --test test/a.test.js', pretest: 'node lint.js' });
+  assert.equal((await verify(run('npm', 'test'))).ok, false, 'npm runs pretest');
+  assert.equal((await verify(run('node', '--run', 'test'))).ok, true, 'node --run does not');
 });

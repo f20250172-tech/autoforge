@@ -114,7 +114,8 @@ test('providers can be added, tested and removed, and their keys are never shown
     });
     assert.equal(added.status, 200);
     assert.equal(added.json.test.ok, true);
-    assert.deepEqual(Object.keys(added.json.test).sort(), ['detail', 'latencyMs', 'models', 'ok']);
+    assert.deepEqual(Object.keys(added.json.test).sort(), ['detail', 'latencyMs', 'models', 'ok', 'probe']);
+    assert.deepEqual(added.json.test.probe.models, [{ model: 'auto', state: 'answers', text: 'auto: answers.' }]);
     assert.deepEqual(added.json.provider.options.models, ['auto', 'gemini-test', 'llama-test']);
     assert.equal(added.json.provider.hasKey, true);
     assert.equal(added.json.provider.keyHint, '••••cdef');
@@ -182,6 +183,32 @@ test('provider input is checked without repeating the key', async (t) => {
     assert.ok(!reply.text.includes(KEY), reply.text);
   }
   assert.deepEqual(app.providers.list(), []);
+});
+
+test('saving and testing a provider leaves out retired models and keeps the order of a person', async (t) => {
+  const { api } = await startWorld(t);
+  const llm = await startFakeLlmServer((body) => (body.model === 'gemini-test'
+    ? { status: 404, json: { error: { message: 'model "gemini-test" not found' } } } : { text: 'OK' }));
+  try {
+    const added = await api('POST', '/api/providers', { preset: 'custom', label: 'Mine', baseUrl: llm.baseUrl });
+    assert.equal(added.status, 200, added.text);
+    assert.deepEqual(added.json.test.probe.models.map((/** @type {any} */ m) => [m.model, m.state]).sort(),
+      [['auto', 'answers'], ['gemini-test', 'gone'], ['llama-test', 'answers']]);
+    const { routes } = (await api('GET', '/api/providers')).json;
+    assert.ok(routes.code.length > 0 && !JSON.stringify(routes).includes('gemini-test'));
+
+    const plan = ['llama-test', 'gemini-test', 'auto'].map((model) => ({ provider: 'mine', model, temperature: 0.1 }));
+    await api('PUT', '/api/routes', { routes: { ...routes, plan } });
+    assert.equal((await api('POST', '/api/providers/mine/test')).json.probe.answered, true);
+    assert.deepEqual((await api('GET', '/api/providers')).json.routes.plan, [plan[0], plan[2]]);
+
+    const calls = llm.requests.length;
+    const off = await api('POST', '/api/providers', { id: 'mine', enabled: false });
+    assert.equal(off.json.test.probe, null, 'switching a provider off tries no models');
+    assert.equal(llm.requests.slice(calls).filter((r) => r.method === 'POST').length, 0);
+  } finally {
+    await llm.close();
+  }
 });
 
 test('routes must be complete and name existing providers', async (t) => {

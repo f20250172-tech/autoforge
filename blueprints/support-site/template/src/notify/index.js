@@ -6,8 +6,12 @@
  * log. What was announced already is remembered in the settings table (`internal.notify.*`), without personal data,
  * so that a repeated event or a restart never produces the same message twice.
  */
+import { repeatsStop } from '../chat/limits.js';
+import { detectIntent } from '../chat/rules.js';
+import { formatCode } from '../orders.js';
 import { errorMessage, isPlainObject, newId, sha256, validationError } from '../util.js';
-import { BUNDLE_CHECK_MS, createAlertBudgets, createConfirmationLimit } from './alerts.js';
+import { BUNDLE_CHECK_MS, createAlertBudgets } from './alerts.js';
+import { createConfirmationLimit } from './confirmations.js';
 import { createDigest, DIGEST_CHECK_MS } from './digest.js';
 import { executeOwnerCommand, parseOwnerCommand } from './owner-commands.js';
 import { recipientsOf } from './recipients.js';
@@ -24,6 +28,8 @@ import { renderCustomer, renderOwner, renderSubject } from './templates.js';
  * @property {(message: { text: string, reply?: (text: string) => unknown }) => Promise<string>} handleOwnerCommand
  *   carries out a command and resolves to the answer, which is also passed to `reply` when given; never rejects. ''
  *   (and no reply) after too many messages in a row that are no commands
+ * @property {() => boolean} mayExplain   whether one more message of the owner that is no command (a picture, a voice
+ *   message) may be answered; counts it
  * @property {(customerId: number, scrub: (text: string) => string) => void} forgetCustomer
  *   for `customers.anonymize`: remove a person from the e-mails that are still waiting
  */
@@ -64,7 +70,8 @@ const EMAIL_EXPIRE_MS = DAY_MS;
 /* ------------------------------------------------------------------------------------ what was sent */
 
 /**
- * @typedef {{ hash: string, at: number, waId: number | null }} SentEntry
+ * @typedef {{ hash: string, at: number, waId: number | null, notes?: number[] }} SentEntry
+ *   `notes`: for updates about an order, the numbers of the order events whose notes are in the message
  * @typedef {(entry: SentEntry, hash: string, now: number) => boolean} SameEvent
  */
 
@@ -99,11 +106,11 @@ function createLedger({ db, settings, clock }) {
       return entry.waId === null
         || db.get('SELECT status FROM wa_messages WHERE id = ?', entry.waId)?.status !== 'failed';
     },
-    /** @param {string} key @param {string} text @param {number | null} [waId] */
-    add(key, text, waId = null) {
+    /** @param {string} key @param {string} text @param {number | null} [waId] @param {number[]} [notes] */
+    add(key, text, waId = null, notes = []) {
       const all = load();
       all.delete(key); // moves it to the end: the map is ordered by age
-      all.set(key, { hash: sha256(text), at: clock.now(), waId });
+      all.set(key, { hash: sha256(text), at: clock.now(), waId, ...(notes.length > 0 ? { notes } : {}) });
       for (const oldest of all.keys()) {
         if (all.size <= MAX_REMEMBERED) break;
         all.delete(oldest);
@@ -147,11 +154,14 @@ function createEmailQueue(app) {
   };
 
   return {
+    /** Whether an e-mail with this topic was not sent yet. @param {string} topic */
+    isWaiting: (topic) => read().some((item) => item.topic === topic),
+
     /** @param {{ to: string, customerId?: number | null, subject: string, text: string, topic?: string,
-     *   bound?: boolean }} email */
-    add({ to, customerId = null, subject, text, topic, bound = false }) {
+     *   replace?: boolean, bound?: boolean }} email   `replace`: instead of the one with the same topic */
+    add({ to, customerId = null, subject, text, topic, replace = true, bound = false }) {
       const now = clock.now();
-      const queue = [...read().filter((item) => topic === undefined || item.topic !== topic), {
+      const queue = [...read().filter((item) => !replace || topic === undefined || item.topic !== topic), {
         id: newId(), to, customerId, subject, text, attempts: 0, createdAt: now, nextAt: now,
         ...(topic === undefined ? {} : { topic }), ...(bound ? { bound: true } : {}),
       }];
@@ -227,7 +237,8 @@ function createEmailQueue(app) {
             break;
           }
           failed++;
-          const final = /** @type {{ permanent?: boolean } | null} */ (err)?.permanent === true || attempts >= EMAIL_ATTEMPTS;
+          const final = /** @type {{ permanent?: boolean } | null} */ (err)?.permanent === true
+            || attempts >= EMAIL_ATTEMPTS;
           if (final) change(id, null);
           else blocked.add(item.to);
           const next = final ? 'and was given up' : 'and will be tried again';
@@ -307,13 +318,14 @@ export function install(app) {
    * @param {string | null} key   identity of the event for this recipient; null = no check
    * @param {string} text @param {SameEvent} isSame
    * @param {() => { id?: number } | void} send
+   * @param {number[]} [notes] see `SentEntry`
    * @returns {boolean} whether the channel accepted it
    */
-  const deliver = (key, text, isSame, send) => {
+  const deliver = (key, text, isSame, send, notes) => {
     try {
       if (key !== null && ledger.has(key, text, isSame)) return false;
       const id = send()?.id;
-      if (key !== null) ledger.add(key, text, typeof id === 'number' ? id : null);
+      if (key !== null) ledger.add(key, text, typeof id === 'number' ? id : null, notes);
       return true;
     } catch (err) {
       log.warn(`A notification could not be queued: ${errorMessage(err)}`, { key, err });
@@ -347,6 +359,7 @@ export function install(app) {
     onListed: (ids) => {
       for (const id of ids) for (const channel of ['wa', 'mail']) ledger.add(`${channel}:owner:chat.message:${id}`, '');
     },
+    room: () => (ownerNumber() !== '' && app.services.whatsapp.ownerTextLength?.()) || Infinity,
   });
 
   /**
@@ -368,6 +381,32 @@ export function install(app) {
       'SELECT created_by FROM order_events WHERE order_id = ? ORDER BY id LIMIT 1', order.id,
     )?.created_by));
 
+  /**
+   * What becomes of an earlier update about the same order that was not sent yet. A newer one takes its place, because
+   * "confirmed" must not arrive after "delivered"; but a note the customer has not got goes along, for it may hold the
+   * number of the parcel.
+   * @param {string} type @param {any} payload @param {string} text without earlier notes
+   * @param {SentEntry | undefined} earlier @param {boolean} isWaiting
+   * @returns {{ text: string, replace: boolean, notes: number[] }}
+   */
+  const withUnsentNotes = (type, payload, text, earlier, isWaiting) => {
+    /** @param {number} id */
+    const event = (id) => app.db.get('SELECT id, note FROM order_events WHERE id = ? AND is_public = 1', id);
+    const current = payload.note ? app.db.get(
+      'SELECT max(id) AS id FROM order_events WHERE order_id = ?', payload.order.id,
+    )?.id : null;
+    const own = current ? [Number(current)] : [];
+    if (!isWaiting) return { text, replace: false, notes: own };
+    const unsent = (earlier?.notes ?? []).map(event)
+      .filter((row) => row?.note && row.note !== payload.note).map((row) => /** @type {any} */ (row));
+    if (unsent.length === 0) return { text, replace: true, notes: own };
+    const notes = [...unsent.map((row) => String(row.note)), payload.note].filter(Boolean);
+    const all = renderCustomer(type, { ...payload, note: notes.join('\n') }, context()) ?? text;
+    // Too long for one message: then the earlier one stays, and is sent first.
+    if (!notes.every((note) => all.includes(note.trim()))) return { text, replace: false, notes: own };
+    return { text: all, replace: true, notes: [...unsent.map((row) => Number(row.id)), ...own] };
+  };
+
   /** @param {string} type @param {any} payload @param {SameEvent} isSame @param {Related} related */
   const tellCustomer = (type, payload, isSame, related) => {
     const { customer } = payload;
@@ -377,35 +416,51 @@ export function install(app) {
     const text = renderCustomer(type, payload, context());
     if (!text) return;
     const key = `customer:${type}:${related.id}`;
+    const isUpdate = type === 'order.status';
     /** @type {(() => boolean)[]} */
     const channels = [];
-    if (whatsapp) {
-      const earlier = type === 'order.status' ? ledger.get(`wa:${key}`)?.waId : null;
-      if (!ledger.has(`wa:${key}`, text, isSame)) {
-        channels.push(() => deliver(`wa:${key}`, text, isSame, () => app.services.whatsapp.enqueue({
-          ...whatsapp, text, purpose: 'customer_update', related,
-          // "Confirmed" must not arrive after "delivered".
-          ...(earlier ? { replaces: earlier } : {}),
-        })));
-      }
+    if (whatsapp && !ledger.has(`wa:${key}`, text, isSame)) {
+      const earlier = isUpdate ? ledger.get(`wa:${key}`) : undefined;
+      const isWaiting = Boolean(earlier?.waId) && app.db.get(
+        'SELECT status FROM wa_messages WHERE id = ?', earlier?.waId ?? null,
+      )?.status === 'queued';
+      const now = withUnsentNotes(type, payload, text, earlier, isWaiting);
+      channels.push(() => deliver(`wa:${key}`, text, isSame, () => app.services.whatsapp.enqueue({
+        ...whatsapp, text: now.text, purpose: 'customer_update', related,
+        ...(now.replace && earlier ? { replaces: earlier.waId } : {}),
+      }), now.notes));
     }
     if (email && app.services.email?.enabled() && !ledger.has(`mail:${key}`, text, isSame)) {
+      const now = withUnsentNotes(type, payload, text, ledger.get(`mail:${key}`), isUpdate && emails.isWaiting(key));
       channels.push(() => deliver(`mail:${key}`, text, isSame, () => emails.add({
-        to: email, customerId: customer.id, text, bound: Boolean(record.contact_bound),
+        to: email, customerId: customer.id, text: now.text, bound: Boolean(record.contact_bound),
         subject: renderSubject('customer', type, payload, context()),
-        ...(type === 'order.status' ? { topic: key } : {}),
-      })));
+        ...(isUpdate ? { topic: key, replace: now.replace } : {}),
+      }), now.notes));
     }
     if (channels.length === 0) return;
-    const isConfirmation = type !== 'order.status' && !isByTeam(payload);
-    if (isConfirmation && !confirmations.mayConfirm()) {
-      confirmations.hold();
-      log.warn('A confirmation to a customer was held back: too many were sent already', { type, id: related.id });
+    const confirms = isUpdate || isByTeam(payload) ? null : payload.order ? 'order' : 'interest';
+    if (confirms !== null && !confirmations.mayConfirm(confirms, record)) {
+      if (confirms === 'order') confirmations.postpone(related.id);
+      else confirmations.hold();
+      log.warn(confirms === 'order'
+        ? 'The confirmation of an order waits: too many were sent already'
+        : 'A confirmation to a customer was held back: too many were sent already', { type, id: related.id });
       return;
     }
     const sent = channels.filter((send) => send()).length;
-    if (isConfirmation && sent > 0) confirmations.count();
+    if (confirms !== null && sent > 0) confirmations.count(confirms, related.id);
   };
+
+  /** Confirmations of orders that had to wait. */
+  const sendPostponed = () => confirmations.sendWaiting((id) => {
+    const order = app.services.orders.getOrder(id);
+    const customer = order && app.services.customers.get(order.customer_id);
+    if (!customer || !switches().customer.orderUpdates) return;
+    // An update about the order was sent in the meantime; it has the code and the link as well.
+    if (['wa', 'mail'].some((channel) => ledger.get(`${channel}:customer:order.status:${id}`))) return;
+    tellCustomer('order.created', { order, customer }, once, { type: 'order', id });
+  });
 
   /** Chat events carry only the conversation; the owner wants to know whose it is. @param {any} payload */
   const withCustomer = (payload) => {
@@ -428,6 +483,15 @@ export function install(app) {
     return entry !== undefined && within(REMINDER_GRACE_MS)(entry, '', app.clock.now());
   }));
 
+  /**
+   * What somebody wants who gets no answer from the assistant.
+   * @param {any} conversation @param {string} text @returns {'person' | 'order' | null}
+   */
+  const wishIn = (conversation, text) => {
+    const { intent, buying } = detectIntent(text, { channel: conversation.channel, offerings: app.config.offerings });
+    return intent === 'handoff' ? 'person' : buying ? 'order' : null;
+  };
+
   // The bus logs what a listener throws and keeps it away from the emitter.
   bus.on('visitor.new', (payload) => {
     if (switches().owner.newVisitor !== 'instant' || (!ownerNumber() && !ownerEmail())) return;
@@ -445,14 +509,16 @@ export function install(app) {
   bus.on('chat.started', (payload) => {
     if (!switches().owner.chatStarted) return;
     const related = about('conversation', payload.conversation);
-    alertOwner('chat.started', withCustomer(payload), related.id, once, budgets.chat, related);
+    alertOwner('chat.started', withCustomer(payload), related.id, once, (alert) => budgets.chat(alert), related);
   });
 
   bus.on('chat.handoff', (payload) => {
     if (!switches().owner.handoff) return;
     const related = about('conversation', payload.conversation);
-    alertOwner('chat.handoff', withCustomer(payload), related.id, within(SAME_HANDOFF_MS),
-      (alert) => budgets.handoff(related.id, alert), related);
+    // Whoever types number after number must not use up the alerts about people who ask for somebody.
+    const isNews = payload.reason === 'contact_limit';
+    alertOwner('chat.handoff', withCustomer(payload), related.id, within(SAME_HANDOFF_MS), (alert) => (
+      isNews ? budgets.chat(alert, { waits: related.id }) : budgets.handoff(related.id, alert)), related);
   });
 
   // Nobody answers automatically in human mode, so the owner has to hear about it (SPEC §6 stage 2).
@@ -460,9 +526,13 @@ export function install(app) {
     const { conversation, message } = payload;
     if (conversation.mode !== 'human' || message.direction !== 'in' || !switches().owner.handoff) return;
     const related = about('conversation', conversation);
-    // The owner heard once that the assistant gave up on somebody who writes without end. That is enough.
-    if (justAlerted(related.id) || conversation.state?.stopped) return;
-    alertOwner('chat.message', withCustomer(payload), related.id, within(REMINDER_INTERVAL_MS),
+    // While the assistant pauses because of a limit, the person has nobody else. Only the text that brought it there,
+    // which may come from a program, is no news; and a wish is not kept back because of an earlier reminder.
+    const urgent = conversation.state?.stopped ? wishIn(conversation, message.body) : null;
+    if (urgent === null && (conversation.state?.stopped
+      ? repeatsStop(app.db, conversation, message.body) : justAlerted(related.id))) return;
+    alertOwner('chat.message', withCustomer(payload), `${related.id}${urgent ? `:${urgent}` : ''}`,
+      within(REMINDER_INTERVAL_MS),
       (alert) => budgets.handoff(related.id, alert), related);
   });
 
@@ -475,8 +545,8 @@ export function install(app) {
     const { owner, customer } = switches();
     const related = about('interest', payload.interest);
     if (owner.interest) {
-      alertOwner('interest.created', payload, related.id, once,
-        fromChat ? budgets.chat : (alert) => budgets.lead('interest', related.id, alert), related);
+      alertOwner('interest.created', payload, related.id, once, (alert) => (fromChat
+        ? budgets.chat(alert, { lead: related.id }) : budgets.lead('interest', related.id, alert)), related);
     }
     // Typed after too many others: the address may belong to anybody.
     const doubtful = fromChat && conversationId
@@ -525,17 +595,28 @@ export function install(app) {
     sendOwner: (text, subject) => sendOwner({ text, subject }),
     overflow: visitors.overflow,
     clearOverflow: visitors.clearOverflow,
-    unconfirmed: confirmations.held,
-    clearUnconfirmed: confirmations.clearHeld,
+    unconfirmed() {
+      const { held, orders, lost } = confirmations.report();
+      /** @param {number[]} ids */
+      const withCode = (ids) => ids.map((id) => ({
+        id, code: formatCode(String(app.db.get('SELECT code FROM orders WHERE id = ?', id)?.code ?? id)),
+      }));
+      return { held, orders: withCode(orders), lost: withCode(lost) };
+    },
+    reported: confirmations.reported,
   });
   digest.begin();
   jobs.every('notify.digest', DIGEST_CHECK_MS, () => digest.run());
-  jobs.every('notify.bundles', BUNDLE_CHECK_MS, () => budgets.run());
+  jobs.every('notify.bundles', BUNDLE_CHECK_MS, () => {
+    budgets.run();
+    sendPostponed();
+  });
   jobs.every('notify.emails', EMAIL_CHECK_MS, (job) => emails.process(job));
 
   /** @type {NotifyService} */
   const service = {
     forgetCustomer: emails.forgetCustomer,
+    mayExplain: () => mayExplainCommands(app),
 
     async sendTest() {
       const to = ownerNumber();

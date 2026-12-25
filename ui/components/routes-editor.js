@@ -1,6 +1,7 @@
 // @ts-check
 /** Which models are used for what: one ordered list per role. AutoForge tries them from top to bottom. */
 import { h, replace, uid } from '../dom.js';
+import { goneText } from '../status.js';
 import { button, input, notice, select } from './ui.js';
 
 const ROLES = [
@@ -36,7 +37,16 @@ export function routesEditor(ctx, providers, routes) {
             route.model = providers.find((p) => p.id === provider.value)?.options?.models?.[0] ?? '';
             draw();
           });
-          model.addEventListener('input', () => { route.model = model.value; });
+          const gone = h('p', { class: 'field-error route-gone' });
+          const showGone = () => {
+            gone.textContent = goneText(ctx.status(), route.provider, route.model.trim());
+            gone.hidden = gone.textContent === '';
+          };
+          showGone();
+          model.addEventListener('input', () => {
+            route.model = model.value;
+            showGone();
+          });
           /** @param {number} by */
           const move = (by) => {
             [list[i], list[i + by]] = [list[i + by], list[i]];
@@ -46,7 +56,7 @@ export function routesEditor(ctx, providers, routes) {
             h('div', { class: 'row-actions' },
               button('Earlier', { small: true, variant: 'quiet', icon: 'up', iconOnly: true, label: `${role.label}: try choice ${i + 1} earlier`, disabled: i === 0, onClick: () => move(-1) }),
               button('Later', { small: true, variant: 'quiet', icon: 'down', iconOnly: true, label: `${role.label}: try choice ${i + 1} later`, disabled: i === list.length - 1, onClick: () => move(1) }),
-              button('Remove', { small: true, variant: 'quiet', icon: 'close', iconOnly: true, label: `${role.label}: remove choice ${i + 1}`, onClick: () => { list.splice(i, 1); draw(); } })));
+              button('Remove', { small: true, variant: 'quiet', icon: 'close', iconOnly: true, label: `${role.label}: remove choice ${i + 1}`, onClick: () => { list.splice(i, 1); draw(); } })), gone);
         }),
         button('Add a model', { small: true, variant: 'quiet', icon: 'plus', label: `Add a model for ${role.label.toLowerCase()}`, onClick: () => {
           list.push({ provider: providers[0].id, model: providers[0].options?.models?.[0] ?? '' });

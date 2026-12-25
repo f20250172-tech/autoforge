@@ -1,8 +1,9 @@
 // @ts-check
 /** Customer routes: search, details with timeline, editing, data export and anonymisation (SPEC §5, §9). */
+import { asId } from '../customers.js';
 import { validationError } from '../util.js';
 import {
-  audit, changedKeys, Fields, found, interestView, notifyOptions, orderView, readId, readListQuery,
+  audit, changedKeys, customerCard, Fields, found, interestView, notifyOptions, orderView, readId, readListQuery,
 } from './admin-util.js';
 
 /** @typedef {import('../app.js').App} App */
@@ -26,6 +27,9 @@ export function register(app, routes) {
       orders: app.db.all('SELECT * FROM orders WHERE customer_id = ? ORDER BY id DESC LIMIT 50', customer.id)
         .map((order) => orderView(app, order)),
       notify: notifyOptions(app, customer),
+      unconfirmed: app.services.customers.unconfirmed(customer),
+      linked: app.services.customers.linked(customer.id)
+        .map((/** @type {import('../customers.js').Customer} */ other) => customerCard(app, other)),
     };
   });
 
@@ -62,10 +66,26 @@ export function register(app, routes) {
     });
   });
 
+  routes.post('customers/:id/merge', async (ctx) => {
+    const from = need(readId(ctx));
+    const { into } = await ctx.readJson();
+    if (!Number.isSafeInteger(into) || into <= 0) throw validationError({ into: 'Choose a customer.' });
+    const customer = app.services.customers.merge(from.id, need(into).id);
+    audit(app, ctx, 'customer.merged', `customer:${customer.id}`, { from: from.id });
+    return { customer };
+  });
+
   routes.delete('customers/:id', (ctx) => {
     const { id } = need(readId(ctx));
-    const customer = app.services.customers.anonymize(id);
-    audit(app, ctx, 'customer.anonymized', `customer:${id}`);
+    /** Linked records and what happens to them. @param {string} name @returns {number[]} */
+    const others = (name) => (ctx.query.get(name) ?? '').split(',').filter(Boolean).map((text) => {
+      const other = asId(text);
+      if (other === null) throw validationError({ [name]: 'Must be a list of customer numbers.' });
+      return other;
+    });
+    const together = others('together');
+    const customer = app.services.customers.anonymize(id, { together, keep: others('keep') });
+    for (const gone of [...together, id]) audit(app, ctx, 'customer.anonymized', `customer:${gone}`);
     return { customer };
   });
 }

@@ -500,12 +500,17 @@ async function httpFetch(input, ctx) {
   const timeout = AbortSignal.timeout(HTTP_TIMEOUT_MS);
   const signal = ctx.signal ? AbortSignal.any([ctx.signal, timeout]) : timeout;
   let url = await checkUrl(input.url, allowLocal);
+  /** @type {number | undefined} */
+  let answered;
   try {
     for (let hops = 0; ; hops++) {
       const res = await sendRequest(url, { method, headers, body, signal, allowLocal });
       const status = res.statusCode ?? 0;
       const { location } = res.headers;
-      if (![301, 302, 303, 307, 308].includes(status) || !location) return await readResponse(res, method);
+      if (![301, 302, 303, 307, 308].includes(status) || !location) {
+        answered = status;
+        return await readResponse(res, method);
+      }
       if (hops >= HTTP_MAX_REDIRECTS) {
         res.destroy();
         throw new ForgeError(`${input.url} redirects more than ${HTTP_MAX_REDIRECTS} times.`, { code: 'E_HTTP' });
@@ -529,8 +534,13 @@ async function httpFetch(input, ctx) {
       throw new TimeoutError(`${url.origin} did not answer completely within ${HTTP_TIMEOUT_MS / 1000} s.`);
     }
     if (err instanceof ForgeError) throw err;
-    throw new ForgeError(`The request to ${url.origin} failed: ${errorMessage(err) || err.code}`, {
-      code: 'E_HTTP', retryable: true, cause: err,
+    const reason = errorMessage(err) || err.code;
+    // Once it has answered, the server has dealt with the request: sending an order again would place it twice.
+    const retryable = answered === undefined || !['POST', 'PATCH'].includes(method);
+    const message = answered === undefined ? `The request to ${url.origin} failed: ${reason}`
+      : `${url.origin} answered with status ${answered}, but the answer cannot be read: ${reason}`;
+    throw new ForgeError(message, {
+      code: 'E_HTTP', retryable, cause: err, details: answered === undefined ? {} : { status: answered },
     });
   }
 }

@@ -221,12 +221,12 @@ test('somebody without a visible number gets updates through the WhatsApp user i
   assert.match(s.phoneGot('US.77').join('\n'), /4711/);
 });
 
-test('an order the owner enters uses every address on the record', async (t) => {
+test('an order the owner enters is bound to the addresses the owner typed', async (t) => {
   const s = await setUp(t);
   const { json } = await s.api('POST', 'orders', { title: 'Oak table', customer: {
     name: 'Ann', phone: `+${VICTIM}`, email: VICTIM_MAIL, waOptIn: true,
   } });
-  assert.deepEqual(contact(json.order), [null, null, null, 0]);
+  assert.deepEqual(contact(json.order), [VICTIM, VICTIM_MAIL, null, 1]);
   await s.progress(json.order.id);
   for (const got of [s.phoneGot(VICTIM), s.mailGot(VICTIM_MAIL)]) assert.match(got.join('\n'), /4711/);
 });
@@ -280,12 +280,12 @@ test('the tracking code from WhatsApp brings the updates of this order there, an
   assert.match(s.mailGot(VICTIM_MAIL).join('\n'), /about the other/);
 });
 
-test('a tracking code binds nothing when the number does not get onto the record', async (t) => {
+test('a tracking code from an unknown number changes neither the record nor what the stranger hears', async (t) => {
   const s = await setUp(t);
   await s.browser().form({ email: VICTIM_MAIL, phone: `+${STRANGER}` });
   const { orderCode } = await s.browser().form({ email: VICTIM_MAIL, kind: 'order' });
   await s.write(VICTIM, `Where is ${orderCode}?`); // the record has the number of the stranger
-  assert.deepEqual(contact(s.byCode(orderCode)), [null, VICTIM_MAIL, null, 1]);
+  assert.equal(s.customers.get(s.byCode(orderCode).customer_id)?.phone, STRANGER);
 
   // The stranger's own order in the victim's name says nothing about the one of the victim.
   const forged = await s.browser().form({ email: VICTIM_MAIL, kind: 'order', message: 'forged' });
@@ -339,4 +339,198 @@ test('the export contains the addresses of a request, and anonymising removes th
     const rows = JSON.stringify(s.db.all(`SELECT * FROM ${name}`));
     for (const secret of [VICTIM, VICTIM_MAIL]) assert.equal(rows.includes(secret), false, `${secret} in ${name}`);
   }
+});
+
+test('a returning customer who adds a second address on another device hears about the order on both', async (t) => {
+  const s = await setUp(t);
+  await s.browser().form({ name: 'Ann Lee', phone: `+${VICTIM}`, kind: 'order' });
+  const { orderCode } = await s.browser().form({
+    name: 'Ann Lee', phone: `+${VICTIM}`, email: VICTIM_MAIL, kind: 'order',
+  });
+  const order = s.byCode(orderCode);
+  assert.equal(s.customers.get(order.customer_id)?.phone, null, 'another record holds the number');
+  const { notify } = (await s.api('GET', `orders/${order.id}`)).json;
+  assert.deepEqual([notify.whatsappTo, notify.emailTo, notify.reason, notify.emailReason],
+    [VICTIM, VICTIM_MAIL, '', '']);
+  await s.progress(order.id);
+  assert.match(s.phoneGot(VICTIM).join('\n'), /4711/);
+  assert.match(s.mailGot(VICTIM_MAIL).join('\n'), /4711/);
+});
+
+test('the same with the e-mail address known first', async (t) => {
+  const s = await setUp(t);
+  await s.browser().form({ name: 'Ann Lee', email: VICTIM_MAIL, kind: 'order' });
+  const { orderCode } = await s.browser().form({
+    name: 'Ann Lee', phone: `+${VICTIM}`, email: VICTIM_MAIL, kind: 'order',
+  });
+  const { notify } = (await s.api('GET', `orders/${s.byCode(orderCode).id}`)).json;
+  assert.deepEqual([notify.whatsappTo, notify.emailTo], [VICTIM, VICTIM_MAIL]);
+});
+
+test('nobody who asked to stop is written to, whichever record holds the number', async (t) => {
+  const s = await setUp(t);
+  await s.browser().form({ phone: '+5491123456789' });
+  const { orderCode } = await s.browser().form({ phone: '+541123456789', email: VICTIM_MAIL, kind: 'order' });
+  const { id } = s.byCode(orderCode);
+  assert.equal(s.byCode(orderCode).contact_wa, 'agreed');
+  await s.write('5491123456789', 'stop');
+  assert.equal(s.byCode(orderCode).contact_wa, 'stopped');
+  const { notify } = (await s.api('GET', `orders/${id}`)).json;
+  assert.deepEqual([notify.whatsapp, notify.email], [false, true]);
+  assert.match(notify.reason, /not agreed/);
+  await s.progress(id);
+  assert.doesNotMatch(s.phoneGot('541123456789').join('\n'), /4711/);
+  // Agreeing again in so many words brings the updates back, also on another device with another address.
+  await s.browser().form({ phone: '+541123456789', email: 'second@victim.example' });
+  assert.equal(s.byCode(orderCode).contact_wa, 'agreed');
+});
+
+test('a number without any consent gets nothing', async (t) => {
+  const s = await setUp(t);
+  const { id } = s.customers.upsertByContact({ name: 'Ann', email: VICTIM_MAIL });
+  const order = s.orders.createOrder({ customerId: id, title: 'T', contact: { phone: VICTIM, email: VICTIM_MAIL } });
+  const notify = async () => (await s.api('GET', `orders/${order.id}`)).json.notify;
+  assert.deepEqual([(await notify()).whatsapp, (await notify()).email], [false, true]);
+  const agreed = s.orders.createOrder({ customerId: id, title: 'T', contact: { phone: VICTIM, consent: true } });
+  assert.deepEqual([agreed.contact_consent, agreed.contact_wa], [1, 'agreed']);
+});
+
+test('when the owner corrects an address, the orders that came with it follow', async (t) => {
+  const s = await setUp(t);
+  const { orderCode } = await s.browser().form({ phone: `+${STRANGER}`, email: VICTIM_MAIL, kind: 'order' });
+  const order = s.byCode(orderCode);
+  await s.api('PATCH', `customers/${order.customer_id}`, { phone: `+${VICTIM}` });
+  await s.progress(order.id);
+  assert.match(s.phoneGot(VICTIM).join('\n'), /4711/);
+  assert.doesNotMatch(s.phoneGot(STRANGER).join('\n'), /4711/, 'the old number may belong to somebody else');
+  await s.api('PATCH', `customers/${order.customer_id}`, { phone: '' });
+  assert.deepEqual(contact(s.byCode(orderCode)), [null, VICTIM_MAIL, null, 1]);
+});
+
+test('releasing an order never takes away the way it had', async (t) => {
+  const s = await setUp(t);
+  await s.browser().form({ phone: `+${VICTIM}` });
+  const { orderCode } = await s.browser().form({ phone: `+${VICTIM}`, email: VICTIM_MAIL, kind: 'order' });
+  const { json } = await s.api('PATCH', `orders/${s.byCode(orderCode).id}`, { contactBound: false });
+  assert.deepEqual([json.notify.whatsappTo, json.notify.emailTo, json.released], [VICTIM, VICTIM_MAIL, null]);
+});
+
+test('details typed by the owner that lead to a prepared record: first a question, nothing stored or sent', async (t) => {
+  const s = await setUp(t);
+  await s.browser().form({ email: VICTIM_MAIL, phone: `+${STRANGER}` });
+  await s.deliver();
+  const body = { title: 'Oak table', customer: { name: 'Victoria Victim', email: VICTIM_MAIL, phone: '' } };
+  const state = () => JSON.stringify(['customers', 'orders', 'wa_messages', 'customer_identities', 'customer_links']
+    .map((table) => s.db.all(`SELECT * FROM ${table}`)));
+  const before = state();
+  const asked = await s.api('POST', 'orders', body);
+  assert.deepEqual([asked.status, asked.json.error.code], [409, 'customer_exists']);
+  assert.match(asked.json.error.message, new RegExp(`customer #1 .*also has \\+${STRANGER}`));
+  const [match] = asked.json.error.details.matches;
+  assert.deepEqual([match.id, match.phone, match.unconfirmed, match.further],
+    [1, STRANGER, ['phone', 'email'], [`+${STRANGER}`]]);
+  assert.equal(state(), before);
+  assert.equal((await s.api('POST', 'orders', { ...body, confirmCustomerId: 99 })).status, 409, 'another record');
+
+  const { json } = await s.api('POST', 'orders', { ...body, confirmCustomerId: 1 });
+  assert.deepEqual(contact(json.order), [null, VICTIM_MAIL, null, 1]);
+  assert.equal(json.order.contact_name, 'Victoria Victim');
+  await s.progress(json.order.id);
+  assert.equal(s.phoneGot(STRANGER).length, 1);
+  s.assertStrangerKnowsNothing(json.order.code);
+  assert.match(s.mailGot(VICTIM_MAIL).join('\n'), /4711/);
+});
+
+test('the other way round, with the number typed by the owner', async (t) => {
+  const s = await setUp(t);
+  await s.browser().form({ phone: `+${VICTIM}`, email: STRANGER_MAIL });
+  await s.deliver();
+  const body = { title: 'T', customer: { name: 'Victoria', phone: `+${VICTIM}`, waOptIn: true } };
+  assert.equal((await s.api('POST', 'orders', body)).status, 409);
+  const { order } = (await s.api('POST', 'orders', { ...body, confirmCustomerId: 1 })).json;
+  await s.progress(order.id);
+  s.assertStrangerKnowsNothing(order.code);
+  assert.match(s.phoneGot(VICTIM).join('\n'), /4711/);
+});
+
+test('a known customer whose record says no more than what the owner typed raises no question', async (t) => {
+  const s = await setUp(t);
+  await s.browser().form({ phone: `+${VICTIM}`, email: VICTIM_MAIL });
+  const res = await s.api('POST', 'orders', { title: 'T', customer: {
+    name: 'Victoria', phone: `+${VICTIM}`, email: VICTIM_MAIL.toUpperCase(),
+  } });
+  assert.equal(res.status, 200, res.text);
+  assert.deepEqual(s.customers.unconfirmed(s.customers.get(1)), [], 'what the owner enters is confirmed');
+});
+
+test('an order for a customer from the list goes to the addresses the owner saw', async (t) => {
+  const s = await setUp(t);
+  await s.browser().form({ email: VICTIM_MAIL, phone: `+${STRANGER}` });
+  const shown = (await s.api('GET', 'customers/1')).json;
+  assert.deepEqual(shown.unconfirmed, ['phone', 'email']);
+  const sendTo = { phone: STRANGER, email: VICTIM_MAIL };
+  const all = await s.api('POST', 'orders', { title: 'T', customerId: 1, sendTo });
+  assert.deepEqual(contact(all.json.order), [STRANGER, VICTIM_MAIL, null, 1]);
+  const some = await s.api('POST', 'orders', { title: 'T', customerId: 1, sendTo: { ...sendTo, phone: '' } });
+  assert.deepEqual(contact(some.json.order), [null, VICTIM_MAIL, null, 1]);
+  assert.equal(some.json.order.contact_name, 'Vic');
+
+  s.customers.update(1, { phone: `+${VICTIM}` });
+  const changed = await s.api('POST', 'orders', { title: 'T', customerId: 1, sendTo });
+  assert.deepEqual([changed.status, changed.json.error.code], [409, 'contact_changed']);
+  assert.equal(s.orders.listOrders().total, 2);
+  assert.deepEqual((await s.api('GET', 'customers/1')).json.unconfirmed, ['email']);
+  assert.equal((await s.api('POST', 'orders', { title: 'T', customerId: 1, sendTo: 'x' })).status, 400);
+});
+
+test('a number counts as confirmed once somebody wrote from it', async (t) => {
+  const s = await setUp(t);
+  await s.browser().form({ phone: `+${VICTIM}` });
+  assert.deepEqual(s.customers.unconfirmed(s.customers.get(1)), ['phone']);
+  await s.write(VICTIM, 'Hello');
+  assert.deepEqual(s.customers.unconfirmed(s.customers.get(1)), []);
+});
+
+test('the name of the real person never gets into a record that a stranger prepared', async (t) => {
+  const s = await setUp(t);
+  const stranger = s.browser();
+  await stranger.say('I want a quote for a table', `${VICTIM_MAIL} +${STRANGER}`);
+  assert.equal(s.customers.get(1)?.name, '');
+  await s.browser().form({ name: 'Victoria Victim', email: VICTIM_MAIL, kind: 'order' });
+  assert.equal(s.customers.get(1)?.name, '');
+  await s.browser().form({ name: 'Whoever', phone: `+${STRANGER}` });
+  await s.deliver();
+  assert.doesNotMatch(s.phoneGot(STRANGER).join('\n'), /Victoria/);
+});
+
+test('the name typed with a request is kept when the record has another one', async (t) => {
+  const s = await setUp(t);
+  const shared = s.browser();
+  await shared.form({ name: 'Peter Miller', email: 'home@miller.example', kind: 'order' });
+  const { orderCode } = await shared.form({ name: 'Anna Miller', email: 'home@miller.example', kind: 'order' });
+  const { json } = await s.api('GET', `orders/${s.byCode(orderCode).id}`);
+  assert.deepEqual([json.customer.name, json.order.contact_name], ['Peter Miller', 'Anna Miller']);
+  assert.equal((await s.api('GET', `interests/${json.order.interest_id}`)).json.interest.contact_name, 'Anna Miller');
+  assert.equal((await s.api('GET', 'orders?q=anna')).json.total, 1);
+  assert.equal((await s.api('GET', 'interests?q=anna')).json.total, 1);
+  assert.deepEqual((await s.api('GET', 'customers?q=anna')).json.items.map((/** @type {any} */ c) => c.id), [1]);
+  assert.match((await s.api('GET', 'export/orders.csv')).text, /Requested by[^]*Anna Miller/);
+  assert.match((await s.api('GET', 'overview')).text, /created for Anna Miller/);
+  assert.match(JSON.stringify(s.customers.exportData(1)), /Anna Miller/);
+  s.customers.anonymize(1);
+  for (const { name } of s.db.all("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE '%fts%'")) {
+    assert.doesNotMatch(JSON.stringify(s.db.all(`SELECT * FROM ${name}`)), /Anna|Peter|Miller/, name);
+  }
+});
+
+test('the code of an order sent from WhatsApp brings its updates there, also when strangers know the customer', async (t) => {
+  const s = await setUp(t);
+  await s.browser().form({ email: VICTIM_MAIL, kind: 'order' });
+  const { orderCode } = await s.browser().form({ email: VICTIM_MAIL, kind: 'order', message: 'from the laptop' });
+  const { id, customer_id: customerId } = s.byCode(orderCode);
+  s.orders.addSender(id, { phone: `+${VICTIM}`, userId: null });
+  assert.deepEqual([contact(s.byCode(orderCode)), s.byCode(orderCode).contact_wa],
+    [[VICTIM, VICTIM_MAIL, null, 1], 'agreed']);
+  assert.equal(s.customers.get(customerId)?.phone, null, 'the record of the customer does not change');
+  assert.deepEqual(contact(s.orders.getOrder(1)), [null, VICTIM_MAIL, null, 1], 'nor does another order');
 });

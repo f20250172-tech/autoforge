@@ -4,16 +4,16 @@
  * The control flow is a fixed workflow with programmatic gates; no model ever decides that work is finished.
  */
 import path from 'node:path';
-import { ForgeError, LlmInvalidOutputError, rethrowIfControl } from '../core/errors.js';
+import { ForgeError, LlmInvalidOutputError } from '../core/errors.js';
 import { cleanPath } from '../agent/protocol.js';
+import { adjudicate, objectionRejected, rewriteTest } from './adjudicate.js';
 import { returnToSafePoint, takeSafePoint } from './checkpoints.js';
+import { describeFitted } from './fitted.js';
 import { runNodeTests } from './gates.js';
-import { dependencyContext, generateFile, readProjectFile } from './generate.js';
+import { dependencyContext, findFittedFiles, generateFile, readProjectFile } from './generate.js';
 import { isProjectFile } from './projects.js';
 import {
-  ADJUDICATE_SCHEMA,
   PLAN_SCHEMA,
-  adjudicateMessages,
   planMessages,
   repairMessages,
   sourceFileMessages,
@@ -84,7 +84,7 @@ export function validatePlan(plan, spec, stack, limits) {
   for (const f of files) {
     const clean = cleanPath(f.path);
     if (clean !== f.path) errors.push(`"${f.path}" is not a clean project-relative path (use forward slashes, no leading "./", no spaces)`);
-    else if (!isProjectFile(f.path)) errors.push(`"${f.path}" would not be delivered with the project (the top-level folder data/ is for runtime data; .env files and databases are never included); put source files under src/ or public/`);
+    else if (!isProjectFile(f.path)) errors.push(`"${f.path}" would not be delivered with the project (the top-level folder data/ is for runtime data; settings files such as .env and .npmrc, and databases, are never included); put source files under src/ or public/`);
     if (byPath.has(f.path)) errors.push(`"${f.path}" is listed twice`);
     byPath.set(f.path, f);
     if (stack.scaffolded.includes(f.path)) errors.push(`"${f.path}" already exists in this stack; remove it from the plan`);
@@ -165,7 +165,7 @@ export async function writePlan(ctx, spec, stack, limits) {
   /** @type {string[]} */
   let errors = [];
   for (let attempt = 1; attempt <= 3; attempt++) {
-    const { value, result } = await ctx.services.llm.completeJson({
+    const { value } = await ctx.services.llm.completeJson({
       role: 'plan',
       messages: planMessages(spec, stack, { maxFiles: limits.maxFiles, errors }),
       schema: PLAN_SCHEMA,
@@ -192,7 +192,6 @@ export async function writePlan(ctx, spec, stack, limits) {
     if (Array.isArray(raw.dependencies) && raw.dependencies.length > 0) plan.dependencies = raw.dependencies;
     errors = validatePlan(plan, spec, stack, limits);
     if (errors.length === 0) return plan;
-    ctx.services.llm.forget?.(result);
     ctx.log('warn', `plan attempt ${attempt} rejected: ${errors.length} problem(s)`, { errors: errors.slice(0, 6) });
   }
   throw new LlmInvalidOutputError(`The model could not produce a valid plan after 3 attempts. Last problems: ${errors.slice(0, 5).join('; ')}`, {
@@ -287,8 +286,8 @@ export async function buildUnits(ctx, env) {
     if (testContents.length > 0) {
       const isLast = done === sources.length - 1;
       const check = await ctx.step(`unit-check:${file.path}`, async () => {
-        const run = await runNodeTests(env.projectDir, testContents.map((t) => t.path), { signal: env.signal, timeoutMs: 120_000 });
-        return { ok: run.ok, pass: run.summary.pass, detail: run.ok ? '' : describeTestRun(run).slice(0, 600) };
+        const run = await checkUnit(env, file, testContents.map((t) => t.path));
+        return { ok: run.ok, pass: run.pass, detail: run.failure.slice(0, 600) };
       });
       if (check.ok) {
         env.log('info', `unit ${file.path}: ${check.pass} test(s) pass`);
@@ -312,7 +311,7 @@ export async function buildUnits(ctx, env) {
     const unit = await ctx.step(`unit:${file.path}`, async () => {
       const blocked = await returnToSafePoint(env.projectDir, safe, env.signal);
       if (blocked) throw new ForgeError(`${blocked} Check that the project folder can be written to, then retry.`, { code: 'E_RESTORE' });
-      return settleUnit(ctx, env, file, tests);
+      return settleUnit(env, file, tests);
     });
     units.push({ path: file.path, ok: unit.ok, detail: unit.detail });
     const entry = files.find((f) => f.path === file.path);
@@ -325,140 +324,132 @@ export async function buildUnits(ctx, env) {
 }
 
 /**
- * @param {RunContext} ctx @param {BuildEnv} env @param {PlanFile} file @param {PlanFile[]} tests
+ * Run the tests of a unit. Passing them by recognising their inputs is a failure like any other.
+ * @param {BuildEnv} env @param {PlanFile} file @param {string[]} testPaths
+ * @returns {Promise<{ ok: boolean, pass: number, failure: string, failingFile: string, problems: string[],
+ *   atFault: Array<{ file: string, problem: string }> }>} `atFault`: set when nothing is wrong but the tests themselves
+ */
+async function checkUnit(env, file, testPaths) {
+  const run = await runNodeTests(env.projectDir, testPaths, { signal: env.signal, timeoutMs: 120_000 });
+  const fitted = (await findFittedFiles(env)).filter((hit) => hit.file === file.path);
+  const problems = [...run.problems, ...fitted.map((hit) => `${hit.file} ${describeFitted(hit)}`)];
+  return {
+    ok: run.ok && fitted.length === 0,
+    pass: run.summary.pass,
+    failure: [run.ok ? '' : describeTestRun(run), ...fitted.map((hit) => `FAILED: ${hit.file} ${describeFitted(hit)}.`)].filter(Boolean).join('\n\n'),
+    failingFile: run.summary.failures[0]?.file || run.atFault[0]?.file || fitted[0]?.test || '',
+    problems,
+    atFault: run.summary.failures.length === 0 && fitted.length === 0 ? run.atFault : [],
+  };
+}
+
+/**
+ * Repair a unit until its tests pass: at most three repairs and one rewrite. A model that objects to a test, or a unit
+ * that still fails, gets an independent verdict on whether the test is at fault.
+ * @param {BuildEnv} env @param {PlanFile} file @param {PlanFile[]} tests
  * @returns {Promise<{ ok: boolean, detail: string, repairs: number, verdict?: string }>}
  */
-async function settleUnit(ctx, env, file, tests) {
-  const testPaths = tests.map((t) => t.path).filter((p) => readProjectFile(env.projectDir, p) !== null);
-  if (testPaths.length === 0) return { ok: true, detail: 'no tests', repairs: 0 };
-  const run = () => runNodeTests(env.projectDir, testPaths, { signal: env.signal, timeoutMs: 120_000 });
-  const testContents = () => testPaths.map((p) => ({ path: p, content: readProjectFile(env.projectDir, p) ?? '' }));
-  let result = await run();
-  let repairs = 0;
-  while (!result.ok && repairs < 3) {
-    repairs++;
-    const failure = describeTestRun(result);
-    env.log('info', `unit ${file.path}: tests failing, repair ${repairs}/3`, { problems: result.problems });
-    await generateFile(
-      env,
-      file,
-      (feedback) =>
-        repairMessages({
-          spec: env.spec,
-          stack: env.stack,
-          plan: env.plan,
-          file,
-          dependencies: dependencyContext(env, file.dependsOn, { fullBudgetChars: 8000 }),
-          tests: testContents(),
-          current: readProjectFile(env.projectDir, file.path) ?? '',
-          failure: feedback ? `${failure}\n\n${feedback}` : failure,
-        }),
-      { salt: `repair${repairs}`, purpose: 'build.repair', maxAttempts: 2 },
-    );
-    result = await run();
-  }
-  if (result.ok) {
-    env.log('info', `unit ${file.path}: ${result.summary.pass} test(s) pass${repairs ? ` after ${repairs} repair(s)` : ''}`);
-    return { ok: true, detail: `${result.summary.pass} test(s) pass`, repairs };
-  }
-
-  // Fresh start: a rewrite without the failed history often succeeds where further patching does not.
-  env.log('info', `unit ${file.path}: rewriting from scratch after ${repairs} failed repairs`);
-  await generateFile(
+async function settleUnit(env, file, tests) {
+  const present = tests.filter((t) => readProjectFile(env.projectDir, t.path) !== null);
+  if (present.length === 0) return { ok: true, detail: 'no tests', repairs: 0 };
+  const check = () => checkUnit(env, file, present.map((t) => t.path));
+  const testContents = () => present.map((t) => ({ path: t.path, content: readProjectFile(env.projectDir, t.path) ?? '' }));
+  /** @param {string} failure @param {{ salt: string, mayDispute: boolean }} options */
+  const repair = (failure, options) => generateFile(
     env,
     file,
-    (feedback) =>
-      sourceFileMessages({
-        spec: env.spec,
-        stack: env.stack,
-        plan: env.plan,
-        file,
-        dependencies: dependencyContext(env, file.dependsOn),
-        tests: testContents(),
-        feedback:
-          feedback ??
-          `An earlier implementation kept failing these tests. Write the file again from scratch, reading every test assertion carefully.\nLast failure:\n${describeTestRun(result).slice(0, 2000)}`,
-      }),
-    { salt: 'fresh', purpose: 'build.fresh', maxAttempts: 2 },
+    (feedback) => repairMessages({
+      spec: env.spec,
+      stack: env.stack,
+      plan: env.plan,
+      file,
+      dependencies: dependencyContext(env, file.dependsOn, { fullBudgetChars: 8000 }),
+      tests: testContents(),
+      current: readProjectFile(env.projectDir, file.path) ?? '',
+      failure: feedback ? `${failure}\n\n${feedback}` : failure,
+      mayDispute: options.mayDispute,
+    }),
+    { ...options, purpose: 'build.repair', maxAttempts: 2 },
   );
-  result = await run();
-  if (result.ok) return { ok: true, detail: `${result.summary.pass} test(s) pass after a rewrite`, repairs: repairs + 1 };
+  /** @param {string} failure @param {{ salt: string, mayDispute: boolean }} options */
+  const startAfresh = (failure, options) => generateFile(
+    env,
+    file,
+    (feedback) => sourceFileMessages({
+      spec: env.spec,
+      stack: env.stack,
+      plan: env.plan,
+      file,
+      dependencies: dependencyContext(env, file.dependsOn),
+      tests: testContents(),
+      feedback: feedback
+        ?? `An earlier implementation kept failing these tests. Write the file again from scratch, reading every test assertion carefully.\nLast failure:\n${failure.slice(0, 2000)}`,
+      mayDispute: options.mayDispute,
+    }),
+    { ...options, purpose: 'build.fresh', maxAttempts: 2 },
+  );
+  const passed = (/** @type {string} */ how) => {
+    env.log('info', `unit ${file.path}: ${result.pass} test(s) pass${how}`);
+    return { ok: true, detail: `${result.pass} test(s) pass${how}`, repairs };
+  };
 
-  // Still failing: is the test asking for something the specification never promised?
-  const failing = result.summary.failures[0];
-  const suspect = tests.find((t) => t.path === failing?.file) ?? tests[0];
-  let verdict = 'implementation';
-  let reason = '';
-  try {
-    const { value } = await ctx.services.llm.completeJson({
-      role: 'review',
-      messages: adjudicateMessages({
-        spec: env.spec,
-        subject: file,
-        source: readProjectFile(env.projectDir, file.path) ?? '',
-        test: { path: suspect.path, content: readProjectFile(env.projectDir, suspect.path) ?? '' },
-        failure: describeTestRun(result).slice(0, 3000),
-      }),
-      schema: ADJUDICATE_SCHEMA,
-      schemaName: 'verdict',
-      purpose: 'build.adjudicate',
-      runId: env.runId,
-      signal: env.signal,
-      maxRepairs: 1,
-    });
-    const v = /** @type {{ fault: string, reason: string }} */ (value);
-    verdict = v.fault;
-    reason = v.reason;
-  } catch (err) {
-    rethrowIfControl(err);
-    if (!(err instanceof ForgeError)) throw err;
-    env.log('warn', `unit ${file.path}: the reviewer could not decide (${err.message}); keeping the tests as they are`);
+  let result = await check();
+  let repairs = 0;
+  let claim = '';
+
+  // A test that is skipped or asserts nothing cannot be satisfied by any implementation: it is the one to write again.
+  const worthless = result.atFault[0];
+  const own = worthless && present.find((t) => t.path === worthless.file);
+  if (own) {
+    env.log('info', `unit ${file.path}: ${own.path} proves nothing (${worthless.problem}); writing it again`);
+    await rewriteTest(env, file, { fault: 'test', test: own, reason: `${worthless.problem}.` }, 'worthless');
+    result = await check();
+    if (result.ok) return passed(` after ${own.path} was written again`);
+    // The project check reports it and the repair loop has another go; changing the implementation would not help.
+    if (result.atFault.length > 0) return { ok: false, detail: result.failure.slice(0, 1200), repairs };
   }
-  if (verdict === 'test') {
-    env.log('info', `unit ${file.path}: reviewer blames the test ${suspect.path}: ${reason}`);
-    const subjects = /** @type {PlanFile[]} */ (suspect.dependsOn.map((d) => env.plan.files.find((f) => f.path === d)).filter((d) => d && d.kind === 'source'));
-    await generateFile(
-      env,
-      suspect,
-      (feedback) =>
-        testFileMessages({
-          spec: env.spec,
-          stack: env.stack,
-          plan: env.plan,
-          file: suspect,
-          subjects,
-          dependencies: dependencyContext(env, [file.path]),
-          feedback: feedback ?? `A reviewer found this test file at fault: ${reason}\nWrite it again so that it only checks what the specification and the contract promise. The module it tests now exists and is shown above.`,
-        }),
-      { salt: 'adjudicated', purpose: 'build.test', maxAttempts: 2 },
-    );
-    result = await run();
+
+  while (!result.ok && repairs < 3 && claim === '') {
+    repairs++;
+    env.log('info', `unit ${file.path}: tests failing, repair ${repairs}/3`, { problems: result.problems });
+    const earlier = repairs > 1 ? `This is repair number ${repairs}; the earlier ones did not make the tests pass.\n\n` : '';
+    claim = (await repair(`${earlier}${result.failure}`, { salt: `repair${repairs}`, mayDispute: true })).dispute ?? '';
+    if (claim === '') result = await check();
+  }
+  if (result.ok) return passed(repairs ? ` after ${repairs} repair(s)` : '');
+
+  if (claim === '') {
+    // Fresh start: a rewrite without the failed history often succeeds where further patching does not.
+    env.log('info', `unit ${file.path}: rewriting from scratch after ${repairs} failed repairs`);
+    repairs++;
+    claim = (await startAfresh(result.failure, { salt: 'fresh', mayDispute: true })).dispute ?? '';
+    if (claim === '') result = await check();
+    if (result.ok) return passed(' after a rewrite');
+  }
+
+  // Is the test asking for something the specification never promised?
+  const verdict = await adjudicate(env, file, present, { failure: result.failure, failingFile: result.failingFile, claim, salt: file.path });
+  if (verdict.fault === 'test') {
+    await rewriteTest(env, file, verdict, 'adjudicated');
+    result = await check();
     if (!result.ok) {
-      await generateFile(
-        env,
-        file,
-        (feedback) =>
-          repairMessages({
-            spec: env.spec,
-            stack: env.stack,
-            plan: env.plan,
-            file,
-            dependencies: dependencyContext(env, file.dependsOn, { fullBudgetChars: 8000 }),
-            tests: testContents(),
-            current: readProjectFile(env.projectDir, file.path) ?? '',
-            failure: feedback ? `${describeTestRun(result)}\n\n${feedback}` : describeTestRun(result),
-          }),
-        { salt: 'post-adjudication', purpose: 'build.repair', maxAttempts: 2 },
-      );
-      result = await run();
+      repairs++;
+      await repair(result.failure, { salt: 'post-adjudication', mayDispute: false });
+      result = await check();
+    }
+  } else if (claim !== '') {
+    // The objection took the place of a repair, so the repairs that are left are still due.
+    const rejected = objectionRejected(verdict, claim);
+    for (let more = 1; more <= 2 && !result.ok; more++) {
+      repairs++;
+      const options = { salt: `objection-rejected${more}`, mayDispute: false };
+      const failure = `${rejected}\n\n${result.failure}`;
+      await (more === 1 ? repair(failure, options) : startAfresh(failure, options));
+      result = await check();
     }
   }
-  return {
-    ok: result.ok,
-    detail: result.ok ? `${result.summary.pass} test(s) pass` : describeTestRun(result).slice(0, 1200),
-    repairs: repairs + 1,
-    verdict,
-  };
+  if (result.ok) return { ...passed(verdict.fault === 'test' ? ' after a wrong test was corrected' : ''), verdict: verdict.fault };
+  return { ok: false, detail: result.failure.slice(0, 1200), repairs, verdict: verdict.fault };
 }
 
 /** @param {string} id @returns {Stack} */

@@ -10,7 +10,6 @@ import { CANCELLED } from './config.js';
 import { asId, cleanText, customerSearch, likePattern, normalizeEmail, paging, pick } from './customers.js';
 import { isUniqueViolation } from './db.js';
 import { HttpError, validationError } from './util.js';
-import { samePhone } from './whatsapp/phone.js';
 
 /** @typedef {import('./app.js').App} App */
 /** @typedef {import('./db.js').Row} Row */
@@ -22,17 +21,22 @@ import { samePhone } from './whatsapp/phone.js';
  * @typedef {'web_form' | 'web_chat' | 'whatsapp' | 'admin'} SourceChannel
  * @typedef {'system' | 'admin' | 'owner_whatsapp'} Actor
  *
- * @typedef {{ phone?: string | null, email?: string | null, waUserId?: string | null }} RequestContact
- *   the addresses that came with a request (digits with country code), typed or proved by a WhatsApp message.
- *   Messages about it go to no other address, so an empty object means: to nobody. Leave the whole object out only for
- *   what the owner enters; then every address of the customer counts
+ * @typedef {{ name?: string, phone?: string | null, email?: string | null, waUserId?: string | null,
+ *   consent?: boolean }} RequestContact
+ *   the name and the addresses that came with a request (digits with country code), typed or proved by a WhatsApp
+ *   message. Messages about it go to no other address, so without addresses: to nobody. `consent`: the person agreed to
+ *   WhatsApp messages with this request. Without the whole object every address of the customer counts
  * @typedef {import('./notify/recipients.js').Binding} Binding
  *
- * @typedef {Binding & { id: number, customer_id: number, visitor_id: string | null, conversation_id: number | null,
- *   kind: InterestKind, offering_key: string | null, offering_name: string, message: string, quantity: number | null,
+ * @typedef {Binding & { contact_name: string, contact_consent: number, contact_wa?: Consent }} RequestColumns
+ *   `contact_wa`: whether WhatsApp messages may go to the address that came with the request, at the moment of reading
+ * @typedef {import('./customers.js').WhatsappConsent} Consent
+ *
+ * @typedef {RequestColumns & { id: number, customer_id: number, visitor_id: string | null,
+ *   conversation_id: number | null, kind: InterestKind, offering_key: string | null, offering_name: string, message: string, quantity: number | null,
  *   status: InterestStatus, source_channel: SourceChannel, order_id: number | null, note: string,
  *   created_at: number, updated_at: number }} Interest row of `interests`
- * @typedef {Binding & { id: number, code: string, customer_id: number, interest_id: number | null, title: string,
+ * @typedef {RequestColumns & { id: number, code: string, customer_id: number, interest_id: number | null, title: string,
  *   details: string, amount: number | null, currency: string, status: string, eta: number | null,
  *   created_at: number, updated_at: number }} Order row of `orders`
  * @typedef {{ id: number, order_id: number, status: string, note: string, is_public: number, created_by: Actor,
@@ -45,7 +49,7 @@ import { samePhone } from './whatsapp/phone.js';
  *   sourceChannel: SourceChannel }} InterestInput
  * @typedef {{ customerId: number, interestId?: number | null, title: string, details?: string,
  *   amount?: number | null, eta?: number | null, contact?: RequestContact, by?: Actor }} OrderInput
- *   without `contact`, an order for an enquiry takes over the addresses of the enquiry
+ *   without `contact`, an order for an enquiry takes over the name and the addresses of the enquiry
  * @typedef {{ status?: string, q?: string, limit?: unknown, offset?: unknown }} ListOptions
  *
  * @typedef {object} PublicTracking
@@ -72,11 +76,12 @@ import { samePhone } from './whatsapp/phone.js';
  * @property {(code: string) => Order | null} getOrderByCode         any notation
  * @property {(options?: ListOptions) => { items: (Order & CustomerColumns)[], total: number }} listOrders  newest first
  * @property {(id: number, patch: Record<string, any>) => Order} updateOrder
- *   title, details, amount, eta; `contactBound: false` releases the order: from then on its messages go to all
- *   addresses of the customer
+ *   title, details, amount, eta; `contactBound: false` releases the order: from then on its messages go to the
+ *   addresses on the customer's record; those that came with the order only fill a gap there
  * @property {(id: number, sender: { phone?: string | null, userId?: string | null }) => Order} addSender
- *   somebody sent the code of this order from WhatsApp and `customers.linkWhatsapp` accepted them: an order that came
- *   without a WhatsApp address gets this one, if the customer's record holds it
+ *   somebody sent the code of this order from WhatsApp: an order that came without a WhatsApp address gets this one.
+ *   That holds also when `customers.linkWhatsapp` refused to put the address on the customer's record. Whoever knows the
+ *   code sees the same on the tracking page, and no other order changes
  * @property {(id: number, statusKey: string, options?: { note?: string, notifyCustomer?: boolean, isPublic?: boolean,
  *   by?: Actor }) => Order} setStatus   `isPublic: false` keeps the event and its note off the tracking page
  * @property {(orderId: number) => OrderEvent[]} listEvents          oldest first, including private ones
@@ -158,9 +163,11 @@ function readTitle(value) {
   return title;
 }
 
+/** @typedef {Binding & { contact_name: string, contact_consent: number }} ContactColumns */
+
 /**
  * @param {RequestContact | undefined} contact
- * @returns {Binding | null} null: not given
+ * @returns {ContactColumns | null} null: not given
  */
 function readContact(contact) {
   if (contact === undefined) return null;
@@ -172,13 +179,14 @@ function readContact(contact) {
   if (contact.email && email === null) throw validationError({ email: 'Enter a valid e-mail address.' });
   return {
     contact_phone: phone, contact_email: email, contact_wa_user_id: cleanText(contact.waUserId, 200) || null,
-    contact_bound: 1,
+    contact_bound: 1, contact_name: cleanText(contact.name, 120), contact_consent: contact.consent === true ? 1 : 0,
   };
 }
 
-/** @type {Binding} The owner entered it. */
+/** @type {ContactColumns} */
 const UNBOUND = Object.freeze({
-  contact_phone: null, contact_email: null, contact_wa_user_id: null, contact_bound: 0,
+  contact_phone: null, contact_email: null, contact_wa_user_id: null, contact_bound: 0, contact_name: '',
+  contact_consent: 0,
 });
 
 const CUSTOMER_COLUMNS = 'c.name AS customer_name, c.phone AS customer_phone, c.email AS customer_email';
@@ -197,13 +205,18 @@ export function createOrderService(app, { randomCode = generateCode } = {}) {
   const labelOf = (key) => labels.get(key)
     ?? key.replace(/_+/g, ' ').trim().replace(/^./, (first) => first.toUpperCase());
 
+  /** The rule for messages (src/notify/recipients.js) needs to know what the holder of the number agreed to.
+   * @param {Row | undefined} row @returns {any} */
+  const withConsent = (row) => (row === undefined ? null
+    : { ...row, contact_wa: app.services.customers.consentFor(row) });
+
   /** @param {unknown} id @returns {Interest | null} */
-  const getInterest = (id) => /** @type {any} */ (db.get('SELECT * FROM interests WHERE id = ?', asId(id)) ?? null);
+  const getInterest = (id) => withConsent(db.get('SELECT * FROM interests WHERE id = ?', asId(id)));
   /** @param {unknown} id @returns {Order | null} */
-  const getOrder = (id) => /** @type {any} */ (db.get('SELECT * FROM orders WHERE id = ?', asId(id)) ?? null);
+  const getOrder = (id) => withConsent(db.get('SELECT * FROM orders WHERE id = ?', asId(id)));
   /** @param {unknown} code @returns {Order | null} */
-  const getOrderByCode = (code) => /** @type {any} */ (
-    db.get('SELECT * FROM orders WHERE code = ?', normalizeCodeInput(code)) ?? null);
+  const getOrderByCode = (code) => (
+    withConsent(db.get('SELECT * FROM orders WHERE code = ?', normalizeCodeInput(code))));
 
   /** @param {unknown} id @returns {Interest} */
   const needInterest = (id) => {
@@ -265,8 +278,9 @@ export function createOrderService(app, { randomCode = generateCode } = {}) {
     if (q) {
       const own = search(q);
       const byCustomer = customerSearch(q, 'c');
-      where.push(`(${own.sql} OR ${byCustomer.sql})`);
-      params.push(...own.params, ...byCustomer.params);
+      const byContact = customerSearch(q, 't', 'contact_');
+      where.push(`(${own.sql} OR ${byCustomer.sql} OR ${byContact.sql})`);
+      params.push(...own.params, ...byCustomer.params, ...byContact.params);
     }
     const rest = `FROM ${from} ${where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''}`;
     const items = db.all(
@@ -308,6 +322,13 @@ export function createOrderService(app, { randomCode = generateCode } = {}) {
             visitor_id: earlier.visitor_id ?? input.visitorId,
             conversation_id: earlier.conversation_id ?? input.conversationId,
             ...contact,
+            ...(contact ? {
+              contact_name: contact.contact_name || earlier.contact_name,
+              // Consent belongs to the number it was given for.
+              contact_consent: contact.contact_consent || (earlier.contact_consent
+                && contact.contact_phone === earlier.contact_phone
+                && contact.contact_wa_user_id === earlier.contact_wa_user_id ? 1 : 0),
+            } : {}),
           });
           return { interest: needInterest(earlier.id), created: false };
         }
@@ -315,9 +336,11 @@ export function createOrderService(app, { randomCode = generateCode } = {}) {
         const { lastInsertRowid } = db.run(
           'INSERT INTO interests (customer_id, visitor_id, conversation_id, kind, offering_key, offering_name, '
             + 'message, quantity, source_channel, contact_phone, contact_email, contact_wa_user_id, contact_bound, '
-            + 'created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            + 'contact_name, contact_consent, created_at, updated_at) '
+            + 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
           customer.id, input.visitorId, input.conversationId, kind, offering.key, offering.name, message, quantity,
-          channel, to.contact_phone, to.contact_email, to.contact_wa_user_id, to.contact_bound, now, now,
+          channel, to.contact_phone, to.contact_email, to.contact_wa_user_id, to.contact_bound, to.contact_name,
+          to.contact_consent, now, now,
         );
         return { interest: needInterest(lastInsertRowid), created: true };
       });
@@ -381,10 +404,12 @@ export function createOrderService(app, { randomCode = generateCode } = {}) {
             try {
               return db.run(
                 'INSERT INTO orders (code, customer_id, interest_id, title, details, amount, currency, status, eta, '
-                  + 'contact_phone, contact_email, contact_wa_user_id, contact_bound, created_at, updated_at) '
-                  + 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                  + 'contact_phone, contact_email, contact_wa_user_id, contact_bound, contact_name, '
+                  + 'contact_consent, created_at, updated_at) '
+                  + 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                 randomCode(), customer.id, interest?.id, title, details, amount, config.business.currency, status, eta,
-                to.contact_phone, to.contact_email, to.contact_wa_user_id, to.contact_bound, now, now,
+                to.contact_phone, to.contact_email, to.contact_wa_user_id, to.contact_bound, to.contact_name,
+                to.contact_consent, now, now,
               ).lastInsertRowid;
             } catch (err) {
               if (!isUniqueViolation(err) || attempt >= CODE_ATTEMPTS) throw err;
@@ -449,10 +474,11 @@ export function createOrderService(app, { randomCode = generateCode } = {}) {
         const order = needOrder(id);
         const customer = app.services.customers.get(order.customer_id);
         const digits = phone && phone.replace(/^\+/, '');
-        if (!customer || !order.contact_bound || order.contact_phone || order.contact_wa_user_id) return order;
+        if (!customer || customer.anonymized_at !== null || !order.contact_bound || order.contact_phone
+          || order.contact_wa_user_id) return order;
+        // Asking for the order is consent to hear about it, but does not take back an earlier "stop" (`consentFor`).
         write('orders', order.id, {
-          contact_phone: samePhone(customer.phone, digits) ? digits : null,
-          contact_wa_user_id: userId && customer.wa_user_id === userId ? userId : null,
+          contact_phone: digits || null, contact_wa_user_id: userId || null, contact_consent: 1,
         });
         return needOrder(order.id);
       });

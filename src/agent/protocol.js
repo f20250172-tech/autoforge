@@ -15,6 +15,8 @@
 import { stripThink } from '../llm/text.js';
 
 export const END_SENTINEL = 'END_OF_FILE';
+/** Starts an answer that is no file: the model holds that a test contradicts the specification. */
+export const TEST_DISPUTE = 'TEST_CONTRADICTS_SPEC';
 
 const FILE_OPEN = /^[ \t]*={3,}[ \t]*FILE:[ \t]*(.+?)[ \t]*={3,}[ \t]*$/;
 const FILE_CLOSE = /^[ \t]*={3,}[ \t]*END[ \t_]?FILE[ \t]*={3,}[ \t]*$/;
@@ -116,6 +118,22 @@ export function parseSingleFile(text, options = {}) {
   const content = body(close).replace(/\s+$/, '');
   if (content === '') return { ok: false, reason: 'empty', path };
   return { ok: true, path, content: `${content}\n`, warnings };
+}
+
+/**
+ * Whether the answer is a dispute (`TEST_CONTRADICTS_SPEC: <reason>`) in place of a file.
+ * @param {unknown} text raw model output
+ * @returns {string | null} the reason ('' when none was given), null when the answer is something else
+ */
+export function parseDispute(text) {
+  const lines = stripThink(text).split(/\r?\n/);
+  const at = lines.findIndex((line) => line.replace(/^[\s`*#>-]+/, '').startsWith(TEST_DISPUTE));
+  // Behind a complete file the words are a remark; the file is what counts.
+  if (at === -1 || lines.slice(0, at).filter((line) => FENCE_OPEN.test(line)).length > 1) return null;
+  const first = lines[at].slice(lines[at].indexOf(TEST_DISPUTE) + TEST_DISPUTE.length);
+  return [first, ...lines.slice(at + 1)]
+    .filter((line) => !FENCE_OPEN.test(line) && line.trim() !== END_SENTINEL)
+    .join(' ').replace(/\s+/g, ' ').replace(/^[\s:`*-]+/, '').trim().slice(0, 1_000);
 }
 
 /**
@@ -477,16 +495,33 @@ export function cutToLastCompleteLine(partial, tail = 12) {
 /** Fence lines in a text; an odd number means that a code sample inside it is still open. @param {string[]} lines */
 const countFences = (lines) => lines.filter((l) => FENCE_OPEN.test(l)).length;
 
+/** How many of the first lines must be the same for a continuation to be the file from its start. */
+const RESTART_LINES = 3;
+/** Sentences to the reader, which models put in front of a continuation or write in place of one. */
+const TO_THE_READER = new RegExp([
+  "^(?:i(?:'|’)?m sorry|i am sorry|sorry[,.!]|i apologi[sz]e|apologies[,.!]|unfortunately,? i\\b|i (?:cannot|can(?:'|’)t|don(?:'|’)t) )",
+  '^(?:sure|certainly|of course|okay|ok|understood|absolutely)[,.!:]',
+  "^(?:here(?:'|’)?s|here (?:is|are)|below is|this is|continuing(?: with| from)?|i(?:'|’)ll continue|let me continue|the following is)"
+    + '\\b.{0,80}(?:\\b(?:rest|remaining|remainder|continu\\w*|(?:complete|full|whole|corrected) (?:file|code|page|version))\\b.{0,60}[:.]'
+    + '|\\b(?:file|code)\\b.{0,60}:)\\s*$',
+].join('|'), 'i');
+
+/** @param {string[]} lines @returns {string[]} the first lines that are not blank, without space at their ends */
+const firstLines = (lines) => lines.filter((l) => l.trim() !== '').slice(0, RESTART_LINES).map((l) => l.trimEnd());
+
 /**
  * Join a truncated body with its continuation, removing a repeated overlap of up to `maxOverlap` lines and any
- * fence or sentinel the continuation carries.
+ * fence or sentinel the continuation carries. A continuation that starts with the first lines of the file is the
+ * whole file again and replaces the first part.
  *
  * `complete` says whether the model finished the file: the continuation ends with the sentinel, or it closes the code
- * block that the first answer opened. A polite refusal does neither, and must not end up in the file.
+ * block that the first answer opened. A polite refusal does neither, and must not end up in the file. `prose` says
+ * that the continuation starts with a sentence to the reader instead of the next line of the file; such a result is
+ * never complete, because nobody can tell where the sentence ends and the file goes on.
  * @param {string} kept
  * @param {unknown} continuationText
  * @param {number} [maxOverlap]
- * @returns {{ content: string, overlap: number, complete: boolean }}
+ * @returns {{ content: string, overlap: number, complete: boolean, restarted: boolean, prose: boolean }}
  */
 export function stitchContinuation(kept, continuationText, maxOverlap = 40) {
   let cont = stripThink(continuationText).replace(/\r\n/g, '\n').split('\n');
@@ -496,13 +531,27 @@ export function stitchContinuation(kept, continuationText, maxOverlap = 40) {
   while (cont.length && cont[cont.length - 1].trim() === '') cont.pop();
   const closed = cont.length > 0 && FENCE_CLOSE.test(cont[cont.length - 1]);
   if (closed) cont.pop();
+
+  // The whole file again, with or without the path line, an introduction and a code block of its own.
+  const start = firstLines(prev);
+  const from = cont.findIndex((l) => l.trim() !== '' && l.trimEnd() === start[0]);
+  if (from !== -1 && start.join('').length >= 12 && firstLines(cont.slice(from)).every((l, i) => l === start[i])
+    && firstLines(cont.slice(from)).length === start.length && isIntroduction(cont.slice(0, from))) {
+    const body = cont.slice(from);
+    return {
+      content: `${body.join('\n').replace(/\s+$/, '')}\n`, overlap: 0, restarted: true, prose: false,
+      complete: countFences(body) % 2 === 0 && (sentinelAt !== -1 || closed),
+    };
+  }
+
   const firstCode = cont.findIndex((l) => l.trim() !== '');
+  const prose = firstCode !== -1 && TO_THE_READER.test(cont[firstCode].trim());
   if (firstCode !== -1 && FENCE_OPEN.test(cont[firstCode]) && (countFences(prev) + countFences(cont)) % 2 === 1) {
     cont = cont.slice(firstCode + 1); // the model opened the code block again
   }
   // Still one fence too many: the model wrote prose and then a block of its own, not the rest of this file.
   const balanced = (countFences(prev) + countFences(cont)) % 2 === 0;
-  const complete = balanced && (sentinelAt !== -1 || closed);
+  const complete = !prose && balanced && (sentinelAt !== -1 || closed);
   let overlap = 0;
   for (let k = Math.min(maxOverlap, prev.length, cont.length); k > 0; k--) {
     let same = true;
@@ -517,7 +566,17 @@ export function stitchContinuation(kept, continuationText, maxOverlap = 40) {
       break;
     }
   }
-  return { content: `${[...prev, ...cont.slice(overlap)].join('\n').replace(/\s+$/, '')}\n`, overlap, complete };
+  const content = `${[...prev, ...cont.slice(overlap)].join('\n').replace(/\s+$/, '')}\n`;
+  return { content, overlap, complete, restarted: false, prose };
+}
+
+/** Whether the lines before a repeated file are none of its own: blank, a path, a sentence, the start of the block. */
+function isIntroduction(/** @type {string[]} */ lines) {
+  const written = lines.filter((l) => l.trim() !== '');
+  if (written.length === 0) return true;
+  if (written.length > 4) return false;
+  return FENCE_OPEN.test(written[written.length - 1]) || (written.length === 1 && cleanPath(written[0]) !== null)
+    || written.every((l) => TO_THE_READER.test(l.trim()));
 }
 
 /**

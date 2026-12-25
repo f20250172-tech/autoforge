@@ -157,3 +157,66 @@ test('the pinned fetch behaves like fetch where its callers need it', async (t) 
   setTimeout(() => controller.abort(), 20);
   await assert.rejects(waiting, { name: 'AbortError' });
 });
+
+/** Answers that fetch reads without complaint. @type {Record<string, [number, Record<string, string | number>, Buffer | string]>} */
+const TOLERATED = {
+  '/204': [204, { 'Content-Encoding': 'gzip' }, ''],
+  '/205': [205, { 'Content-Encoding': 'br' }, ''],
+  '/304': [304, { 'Content-Encoding': 'gzip' }, ''],
+  '/length0': [202, { 'Content-Encoding': 'br', 'Content-Length': 0 }, ''],
+  '/chunked0': [200, { 'Content-Encoding': 'gzip' }, ''],
+  '/deflate0': [200, { 'Content-Encoding': 'deflate' }, ''],
+  '/raw': [200, { 'Content-Encoding': 'deflate' }, zlib.deflateRawSync('text')],
+  '/zlib': [200, { 'Content-Encoding': 'deflate' }, zlib.deflateSync('text')],
+  '/mislabelled': [200, { 'Content-Encoding': 'deflate' }, zlib.gzipSync('text')],
+  '/gzip-cut': [200, { 'Content-Encoding': 'gzip' }, zlib.gzipSync('text').subarray(0, -8)],
+  '/br': [201, { 'Content-Encoding': 'BR' }, zlib.brotliCompressSync('text')],
+  '/twice': [200, { 'Content-Encoding': 'gzip, br' }, zlib.brotliCompressSync(zlib.gzipSync('text'))],
+  '/identity': [200, { 'Content-Encoding': 'identity' }, 'text'],
+  '/unknown': [200, { 'Content-Encoding': 'something' }, 'text'],
+};
+
+test('empty and carelessly compressed answers keep their status and their text', async (t) => {
+  const port = await serve(t, (req, res) => {
+    const [status, headers, body] = TOLERATED[String(req.url)];
+    req.resume().on('end', () => {
+      res.writeHead(status, headers);
+      res.flushHeaders(); // the body does not arrive together with the headers
+      res.end(body);
+    });
+  });
+  const { settings, web } = world(t);
+  settings.set('research', { allowLocal: true });
+  const tools = createToolRegistry();
+  registerBuiltinTools(tools);
+  const ctx = /** @type {any} */ ({ services: { settings, web }, workspace: null, runId: null, log() {} });
+  const pinned = createPinnedFetch({ allowLocal: true });
+  for (const [url, [status, , body]] of Object.entries(TOLERATED)) {
+    const href = `http://127.0.0.1:${port}${url}`;
+    const expected = { status, text: body.length === 0 ? '' : 'text' };
+    const response = await pinned(href, { method: 'POST', body: '{"order":1}' });
+    const text = await new Response(/** @type {any} */ (response.body)).text();
+    assert.deepEqual({ status: response.status, text }, expected, `pinned fetch ${url}`);
+    /** @type {any} */
+    const result = await tools.invoke('http.fetch', { url: href, method: 'POST', body: { order: 1 } }, ctx);
+    assert.deepEqual({ status: result.status, text: result.text }, expected, `http.fetch ${url}`);
+  }
+});
+
+test('ending the reading of a compressed answer ends the connection, also while the server is silent', async (t) => {
+  let isClosed = false;
+  const port = await serve(t, (_req, res) => {
+    res.on('close', () => (isClosed = true));
+    res.writeHead(200, { 'Content-Encoding': 'gzip' });
+    res.write(zlib.gzipSync('text').subarray(0, 12));
+  });
+  const response = await createPinnedFetch({ allowLocal: true })(`http://127.0.0.1:${port}/`);
+  const reader = /** @type {ReadableStream<Uint8Array>} */ (response.body).getReader();
+  const reading = reader.read().catch(() => {});
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await reader.cancel();
+  await reading;
+  const started = Date.now();
+  while (!isClosed && Date.now() - started < 5_000) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.ok(isClosed);
+});

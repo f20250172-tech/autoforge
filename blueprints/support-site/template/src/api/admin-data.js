@@ -45,6 +45,10 @@ const CUSTOMER_COLUMNS = [
   ['Customer', (r) => r.customer_name],
   ['Phone', (r) => formatPhone(r.customer_phone)],
   ['E-mail', (r) => r.customer_email],
+  // What came with this very request; the customer's record may say something else.
+  ['Requested by', (r) => r.contact_name],
+  ['Request phone', (r) => formatPhone(r.contact_phone)],
+  ['Request e-mail', (r) => r.contact_email],
 ];
 
 /** @type {Record<string, { sql: string, columns: Column[] }>} */

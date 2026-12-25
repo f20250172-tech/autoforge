@@ -7,6 +7,9 @@
  * A row is claimed in the database before it is sent, so two workers can never send it twice. When the process dies
  * between claiming and recording the result nobody knows whether WhatsApp got the message; it is sent again after two
  * minutes, because a rare duplicate is better than a lost order confirmation.
+ *
+ * Only messages that belong together wait for each other: the parts of one text, the updates about one order, the
+ * replies in one conversation. Everything else passes a message that is waiting for another attempt.
  */
 import { isUniqueViolation } from '../db.js';
 import { redactText } from '../log.js';
@@ -38,6 +41,8 @@ import { canonicalPhone, maskPhone, normalizePhone, phoneVariants, storedPhone }
  * @property {() => DriverStatus} status
  * @property {(message: OutgoingMessage) => Promise<SendResult>} send   throws `DeliveryError`
  * @property {number} maxTextLength                       longer texts are split into several messages
+ * @property {(message: Pick<OutgoingMessage, 'to' | 'userId' | 'purpose'>) => number} [maxTextLengthFor]
+ *   when it depends on the person and the moment, such as an approved template with a short variable
  * @property {boolean} [paced]                            false: nothing leaves the machine, so no speed limit
  * @property {() => boolean} [canSend]                    default: state is `ready`
  * @property {(who: { phone: string | null, userId: string | null }) => DeliveryOutlook} [outlook]
@@ -67,14 +72,16 @@ import { canonicalPhone, maskPhone, normalizePhone, phoneVariants, storedPhone }
 export class DeliveryError extends Error {
   /**
    * @param {string} message
-   * @param {{ permanent?: boolean, retryDelaysMs?: readonly number[], cause?: unknown }} [options]
-   *   `retryDelaysMs`: pauses after the 1st, 2nd … failed attempt, instead of the usual schedule
+   * @param {{ permanent?: boolean, retryDelaysMs?: readonly number[], offline?: boolean, cause?: unknown }} [options]
+   *   `retryDelaysMs`: pauses after the 1st, 2nd … failed attempt, instead of the usual schedule; `offline`: there was
+   *   no connection at all, so the message certainly did not arrive and all others would fail as well
    */
-  constructor(message, { permanent = false, retryDelaysMs, cause } = {}) {
+  constructor(message, { permanent = false, retryDelaysMs, offline = false, cause } = {}) {
     super(message, cause === undefined ? undefined : { cause });
     this.name = 'DeliveryError';
     this.permanent = permanent;
     this.retryDelaysMs = retryDelaysMs;
+    this.offline = offline;
   }
 }
 
@@ -86,6 +93,8 @@ const STUCK_MS = 2 * 60_000;
 const SEND_TIMEOUT_MS = 100_000;
 /** "Your order is ready" must not arrive days late, when a connection comes back at last. */
 const EXPIRE_MS = 24 * 60 * 60_000;
+/** Without a connection the whole queue waits this long. */
+const OFFLINE_PAUSE_MS = 60_000;
 const GLOBAL_GAP_MS = 1000;
 const BURST = 5;
 const REFILL_MS = 6000;
@@ -164,7 +173,8 @@ function checkTemplate(value) {
  * @param {import('../events.js').EventBus} deps.bus
  * @param {() => WaDriver} deps.getDriver
  * @param {() => string} deps.defaultCountry
- * @param {(who: { phone: string | null, userId: string | null }) => boolean} deps.mayWriteTo   customer who opted in
+ * @param {(who: { phone: string | null, userId: string | null }, about: { type: string, id: number } | null) =>
+ *   boolean} deps.mayWriteTo   whether this person agreed to messages, at all or about this record
  * @param {(ms: number) => void} deps.wakeIn          call processOutbox again after that time
  * @param {(message: Row) => void} [deps.onSent]      after a message left; must not throw
  */
@@ -178,11 +188,20 @@ export function createOutbox({ db, clock, log, bus, getDriver, defaultCountry, m
   /** Meta may report "delivered" before the answer to our own request arrives. @type {Map<string, StatusUpdate>} */
   const earlyStatuses = new Map();
   let lastSendAt = -Infinity;
+  /** No connection was possible a moment ago. */
+  let offlineUntil = 0;
 
   /** @param {number} id @returns {Row | null} */
   const getMessage = (id) => {
     const row = db.get('SELECT * FROM wa_messages WHERE id = ?', id);
     return row ? toMessage(row) : null;
+  };
+
+  /** Most characters of a message to this person now. @param {{ phone: string | null, wa_user_id: string | null,
+   *  purpose: any }} row */
+  const maxLength = ({ phone, wa_user_id: userId, purpose }) => {
+    const driver = getDriver();
+    return driver.maxTextLengthFor?.({ to: phone, userId, purpose }) ?? driver.maxTextLength;
   };
 
   /** @param {number} id @param {string} status */
@@ -219,13 +238,16 @@ export function createOutbox({ db, clock, log, bus, getDriver, defaultCountry, m
 
   /**
    * SPEC §8: customers must have opted in, except for replies in a conversation they started.
-   * @param {{ purpose: string, phone: string | null, wa_user_id: string | null, conversation_id: number | null }} row
+   * @param {{ purpose: string, phone: string | null, wa_user_id: string | null, conversation_id: number | null,
+   *   related_type: string | null, related_id: number | null }} row
    * @returns {string | null} why the message must not be sent
    */
   const refusal = (row) => {
     if (row.purpose !== 'customer_update' && row.purpose !== 'chat_reply') return null;
     const who = { phone: row.phone, userId: row.wa_user_id };
-    if (mayWriteTo(who)) return null;
+    const about = row.related_type !== null && row.related_id !== null
+      ? { type: row.related_type, id: row.related_id } : null;
+    if (mayWriteTo(who, about)) return null;
     if (row.purpose === 'customer_update') return 'Not sent: this customer has not agreed to WhatsApp messages.';
     if (lastInbound(who)) return null;
     const started = row.conversation_id !== null && db.get(
@@ -259,9 +281,12 @@ export function createOutbox({ db, clock, log, bus, getDriver, defaultCountry, m
     const template = checkTemplate(input.template);
 
     const now = clock.now();
-    const who = { purpose, phone, wa_user_id: userId || null, conversation_id: conversationId };
+    const who = {
+      purpose, phone, wa_user_id: userId || null, conversation_id: conversationId,
+      related_type: related?.type ?? null, related_id: related?.id ?? null,
+    };
     const problem = refusal(who);
-    const parts = template ? [text.trim()] : splitText(text, getDriver().maxTextLength);
+    const parts = template ? [text.trim()] : splitText(text, maxLength(who));
     if (!problem && input.replaces) dropObsolete(input.replaces);
     const ids = db.tx(() => parts.map((body) => db.run(
       'INSERT INTO wa_messages (direction, phone, wa_user_id, body, kind, template, purpose, status, error, '
@@ -306,12 +331,6 @@ export function createOutbox({ db, clock, log, bus, getDriver, defaultCountry, m
 
   /** @param {Row} row */
   const keyOf = (row) => (row.phone ? canonicalPhone(row.phone) : `id:${row.wa_user_id}`);
-
-  /** Like `keyOf`, but also finds the number of somebody who is addressed by user id. @param {Row} row */
-  const recipientOf = (row) => {
-    const phone = row.phone ?? (row.wa_user_id ? phoneOfUser(row.wa_user_id) : null);
-    return phone ? canonicalPhone(phone) : `id:${row.wa_user_id}`;
-  };
 
   /** @param {string} key @param {number} now @returns {number} milliseconds until this person may get a message */
   const recipientWait = (key, now) => {
@@ -371,9 +390,18 @@ export function createOutbox({ db, clock, log, bus, getDriver, defaultCountry, m
   };
 
   /**
-   * The message that may go out now: of every recipient only the oldest waiting one counts. While it waits for another
-   * attempt, newer messages to the same person wait behind it, or they would read "delivered" before "confirmed" and
-   * the end of a long text before its beginning.
+   * Messages that belong together (SQL): replies in one conversation, updates about one order, else the parts of one
+   * text, which were stored in the same moment.
+   */
+  const GROUP = "CASE WHEN purpose = 'chat_reply' THEN 'chat:' || COALESCE(conversation_id, phone, wa_user_id) "
+    + "WHEN purpose = 'customer_update' AND related_type = 'order' THEN 'order:' || related_id "
+    + "ELSE purpose || ':' || COALESCE(phone, 'id:' || wa_user_id) || ':' || COALESCE(related_type, '') || ':' "
+    + "|| COALESCE(related_id, '') || ':' || created_at END";
+
+  /**
+   * The message that may go out now: of messages that belong together only the oldest waiting one counts, or a customer
+   * would read "delivered" before "confirmed" and the end of a long text before its beginning. Others do not wait: an
+   * alert about a new order must not stand behind a less important one that WhatsApp refuses for the moment.
    * @param {boolean} paced
    * @returns {Row | null}
    */
@@ -381,25 +409,19 @@ export function createOutbox({ db, clock, log, bus, getDriver, defaultCountry, m
     const now = clock.now();
     // A row in `sending` was left behind by a crash, or belongs to another process: it is older all the same.
     const first = db.all(
-      'SELECT MIN(id) AS id, phone, wa_user_id FROM wa_messages '
-        + "WHERE direction = 'out' AND status IN ('queued', 'sending') "
-        + "GROUP BY COALESCE(phone, 'id:' || wa_user_id) ORDER BY 1",
+      'SELECT * FROM (SELECT id, phone, wa_user_id, status, attempts, next_attempt_at, '
+        + `ROW_NUMBER() OVER (PARTITION BY ${GROUP} ORDER BY id) AS place FROM wa_messages `
+        + "WHERE direction = 'out' AND status IN ('queued', 'sending')) "
+        + "WHERE place = 1 AND status = 'queued' ORDER BY id",
     );
-    /** @type {Set<string>} */
-    const seen = new Set();
     let shortest = Infinity;
-    for (const { id, ...who } of first) {
-      const key = recipientOf(who);
-      if (seen.has(key)) continue; // another spelling of the same number
-      seen.add(key);
-      const row = /** @type {Row} */ (getMessage(id));
-      if (row.status !== 'queued') continue;
+    for (const row of first) {
       const planned = Math.max(0, (row.next_attempt_at ?? 0) - now);
-      // No first attempt lies in the future, and no pause is longer than the last one, unless the computer's clock was
-      // set back. Waiting for the old time could take hours.
-      const retry = row.attempts === 0 || planned > RETRY_DELAYS_MS[3] ? 0 : planned;
+      // No pause is longer than the last one, and before the first attempt there is at most the one without connection,
+      // unless the computer's clock was set back. Waiting for the old time could take hours.
+      const retry = planned > (row.attempts === 0 ? OFFLINE_PAUSE_MS : RETRY_DELAYS_MS[3]) ? 0 : planned;
       const wait = Math.max(retry, paced ? recipientWait(keyOf(row), now) : 0);
-      if (wait <= 0) return row;
+      if (wait <= 0) return getMessage(row.id);
       shortest = Math.min(shortest, wait);
     }
     if (shortest < Infinity) wakeIn(shortest);
@@ -465,14 +487,29 @@ export function createOutbox({ db, clock, log, bus, getDriver, defaultCountry, m
     const message = errorMessage(err);
     const delays = err?.retryDelaysMs ?? RETRY_DELAYS_MS;
     const who = maskPhone(row.phone) || 'a WhatsApp user';
-    if (err?.permanent === true || row.attempts >= MAX_ATTEMPTS) {
+    if (err?.permanent === true || (row.attempts >= MAX_ATTEMPTS && err?.offline !== true)) {
       giveUp(row.id, err?.permanent === true ? message
         : withEnding(message, `It was given up after ${row.attempts} attempts. ${SEND_AGAIN}`));
       log.warn(`WhatsApp message to ${who} failed: ${message}`, { id: row.id, attempts: row.attempts });
       return;
     }
-    const delay = delays[Math.min(row.attempts, delays.length) - 1];
     const now = clock.now();
+    if (err?.offline === true) {
+      if (now - row.created_at >= EXPIRE_MS) {
+        giveUp(row.id, withEnding(message, `It was given up after 24 hours. ${SEND_AGAIN}`));
+        return;
+      }
+      // Costs nothing and says nothing about this message, so it is no attempt.
+      offlineUntil = now + OFFLINE_PAUSE_MS;
+      db.run(
+        "UPDATE wa_messages SET status = 'queued', attempts = attempts - 1, error = ?, next_attempt_at = ?, "
+          + 'updated_at = ? WHERE id = ?',
+        withEnding(redactText(message), 'It will be tried again.'), offlineUntil, now, row.id,
+      );
+      log.warn(`WhatsApp messages are waiting: ${message}`);
+      return;
+    }
+    const delay = delays[Math.min(row.attempts, delays.length) - 1];
     db.run(
       "UPDATE wa_messages SET status = 'queued', error = ?, next_attempt_at = ?, updated_at = ? WHERE id = ?",
       withEnding(redactText(message), 'It will be tried again.'), now + delay, now, row.id,
@@ -494,6 +531,8 @@ export function createOutbox({ db, clock, log, bus, getDriver, defaultCountry, m
         const driver = getDriver();
         if (!(driver.canSend?.() ?? driver.status().state === 'ready')) break;
         const paced = driver.paced !== false;
+        const offline = offlineUntil - clock.now();
+        if (offline > 0 && offline <= OFFLINE_PAUSE_MS) break; // the regular run comes back every few seconds
         const wait = lastSendAt + GLOBAL_GAP_MS - clock.now();
         if (paced && wait > 0 && wait <= GLOBAL_GAP_MS) {
           if (nextDue(false)) wakeIn(wait);
@@ -508,7 +547,7 @@ export function createOutbox({ db, clock, log, bus, getDriver, defaultCountry, m
           result.failed += giveUp(due.id, problem);
           continue;
         }
-        if (splitIfNeeded(due, driver.maxTextLength)) continue;
+        if (splitIfNeeded(due, maxLength(/** @type {any} */ (due)))) continue;
         const row = claim(due);
         if (!row) continue;
         if (paced) {

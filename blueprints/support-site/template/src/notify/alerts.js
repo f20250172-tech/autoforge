@@ -4,16 +4,23 @@
  *
  * A message storm must not make the phone useless nor use up the month's free WhatsApp messages. But whatever a visitor
  * can do without effort, such as opening chats, must never use up the allowance of what the owner has to know. So there
- * are three separate budgets:
+ * are three separate budgets, with a hard bound for the messages of any 24 hours:
  *
- * - news about chats: held back for a while when there are too many; this is announced once;
- * - people who wait for a person: never held back for good; what is too much comes together in one message;
- * - orders and enquiries from the form: the same, with a budget of its own.
+ * - news about chats: held back for a while when there are too many; this is announced, and enquiries that were noted
+ *   in a chat meanwhile are listed when the pause is over. At most CHAT_ALERTS_PER_DAY (200) alerts, and one notice and
+ *   one list per pause; before every pause come 12 alerts or 12 expire, so there are at most 34 pauses: 268 messages.
+ * - people who wait for a person: never held back for good; what is too much comes together in bundles, and while the
+ *   flood lasts they come less often. At most HANDOFFS_PER_DAY (60) single alerts and 40 bundles: 100 messages.
+ *   (Bundles after 0, 10, 20, 30, 60, 90, 120 minutes, then every 60; only 3 quiet hours start this again. The most is
+ *   five such starts in a day with 37 bundles.)
+ * - orders and enquiries from the form: at most LEAD_ALERTS_PER_DAY (200) alerts and 24 bundles: 224 messages.
+ *
+ * Bundles are written for the length that arrives in one piece now. What does not fit follows with the next one, and
+ * counts as announced only when its message was handed over.
  *
  * The state lives in the settings table, so that it survives a restart. It holds times and record numbers only.
  */
 import { formatCode } from '../orders.js';
-import { isPlainObject } from '../util.js';
 
 /** @typedef {import('../app.js').App} App */
 /** @typedef {'order' | 'interest'} LeadType */
@@ -28,33 +35,53 @@ export const CHAT_ALERT_WINDOW_MS = 10 * MINUTE_MS;
 export const CHAT_ALERT_PAUSE_MS = 30 * MINUTE_MS;
 /** Somebody patient could stay below the limit above all day long. */
 export const CHAT_ALERTS_PER_DAY = 200;
+/** The longest pause: until enough of the alerts of a day are older than a day. */
+const MAX_PAUSE_MS = DAY_MS;
+export const CHAT_MESSAGES_PER_DAY = 268;
 
 /** Conversations in which somebody waits for a person; one conversation counts once within the window. */
 export const HANDOFFS_PER_WINDOW = 12;
 export const HANDOFF_WINDOW_MS = 10 * MINUTE_MS;
-export const HANDOFF_BUNDLE_MS = 10 * MINUTE_MS;
+/** Single alerts, whichever conversation they are about. */
+export const HANDOFFS_PER_DAY = 60;
+/** Pauses between bundles; each one is used three times before the next longer one. */
+export const HANDOFF_BUNDLE_STEPS_MS = Object.freeze([10 * MINUTE_MS, 30 * MINUTE_MS, HOUR_MS]);
+const BUNDLES_PER_STEP = 3;
+/** Without a bundle for so long the flood is over. */
+const FLOOD_OVER_MS = 3 * HOUR_MS;
+export const HANDOFF_MESSAGES_PER_DAY = 100;
 
 export const LEAD_ALERTS_PER_DAY = 200;
 export const LEAD_BUNDLE_MS = HOUR_MS;
+export const LEAD_MESSAGES_PER_DAY = LEAD_ALERTS_PER_DAY + DAY_MS / LEAD_BUNDLE_MS;
 
 /** Often enough for a bundle to be on time. */
 export const BUNDLE_CHECK_MS = 30 * 1000;
 
 const FLOOD_KEY = 'internal.notify.flood';
-/** Below the 4096 characters of one WhatsApp message. What does not fit follows with the next bundle. */
+/** Nobody reads more than this at once, however much WhatsApp allows. */
 const MAX_BUNDLE_CHARS = 3500;
-
-/**
- * @param {string[]} lines @returns {number} how many of them fit into one message
- */
-function fitting(lines) {
-  let room = MAX_BUNDLE_CHARS;
-  const end = lines.findIndex((line) => (room -= line.length + 1) < 0);
-  return end < 0 ? lines.length : Math.max(1, end);
-}
 
 /** @param {number} count @param {string} one @param {string} many */
 const counted = (count, one, many) => `${count} ${count === 1 ? one : many}`;
+
+/**
+ * A message with as many of the lines as fit.
+ * @param {{ head: string[], lines: string[], tail?: string[], room: number }} parts
+ * @returns {{ text: string, shown: number }}
+ */
+function compose({ head, lines, tail = [], room }) {
+  const more = (/** @type {number} */ count) => `${count} more follow in the next message.`;
+  /** @param {number} shown */
+  const text = (shown) => [
+    ...head, ...lines.slice(0, shown), ...(shown < lines.length ? [more(lines.length - shown)] : []), ...tail,
+  ].filter(Boolean).join('\n');
+  if (text(lines.length).length <= room) return { text: text(lines.length), shown: lines.length };
+  let left = room - text(0).length;
+  const end = lines.findIndex((line) => (left -= line.length + 1) < 0);
+  const shown = Math.max(1, end < 0 ? lines.length : end);
+  return { text: text(shown), shown };
+}
 
 /**
  * @param {App} app
@@ -62,8 +89,9 @@ const counted = (count, one, many) => `${count} ${count === 1 ? one : many}`;
  * @param {(bundle: Bundle) => boolean} deps.send   whether any channel accepted the message
  * @param {(type: 'handoff' | LeadType) => boolean} deps.wanted   whether the owner wants such alerts and can get them
  * @param {(conversationIds: number[]) => void} deps.onListed     the owner was just told that these wait
+ * @param {() => number} deps.room   characters that reach the owner in one piece now
  */
-export function createAlertBudgets(app, { send, wanted, onListed }) {
+export function createAlertBudgets(app, { send, wanted, onListed, room }) {
   const { settings, clock, db, log } = app;
 
   const read = () => {
@@ -76,16 +104,25 @@ export function createAlertBudgets(app, { send, wanted, onListed }) {
     /** A time in the future means that the clock was set back. @param {unknown} value */
     const past = (value) => (typeof value === 'number' && value <= now ? value : 0);
     const pausedUntil = Number.isFinite(saved.chatPausedUntil) ? Number(saved.chatPausedUntil) : 0;
+    const pausedAt = Number.isFinite(saved.chatPausedAt) ? Number(saved.chatPausedAt) : 0;
+    // The clock was set back: such a pause would last until the old time comes again.
+    const isStale = pausedAt > now || pausedUntil > now + MAX_PAUSE_MS;
     return {
       now,
       chat: recent(saved.chat, DAY_MS),
-      /** 0: no pause. An end that has passed stays here until the owner was told who is still waiting. */
-      chatPausedUntil: Math.min(pausedUntil, now + DAY_MS),
+      /** 0: no pause. An end that has passed stays here until the owner was told what the pause has hidden. */
+      chatPausedUntil: isStale ? Math.min(pausedUntil, now) : pausedUntil,
+      chatPausedAt: isStale ? 0 : pausedAt,
+      /** Enquiries from chats that were noted during the pause. */
+      chatLeads: /** @type {number[]} */ (list(saved.chatLeads).filter(Number.isSafeInteger)),
       /** Conversation and time. */
       handoffs: /** @type {[number, number][]} */ (list(saved.handoffs)
         .filter((item) => Array.isArray(item) && recent([item[1]], HANDOFF_WINDOW_MS).length > 0)),
+      /** Times of the single alerts about people who wait. */
+      singles: recent(saved.singles, DAY_MS),
       waiting: /** @type {number[]} */ (list(saved.waiting).filter(Number.isSafeInteger)),
-      waitingSentAt: past(saved.waitingSentAt),
+      /** Times of the bundles about them. */
+      bundles: recent(saved.bundles, DAY_MS),
       leads: recent(saved.leads, DAY_MS),
       held: /** @type {[LeadType, number][]} */ (list(saved.held).filter(Array.isArray)),
       heldSentAt: past(saved.heldSentAt),
@@ -97,6 +134,8 @@ export function createAlertBudgets(app, { send, wanted, onListed }) {
     settings.set(FLOOD_KEY, state);
   };
 
+  const length = () => Math.min(room(), MAX_BUNDLE_CHARS);
+
   const inbox = `${app.publicUrl}/admin/#/inbox`;
 
   /** Somebody waits for a person, or wrote again after the team had taken over. */
@@ -106,49 +145,23 @@ export function createAlertBudgets(app, { send, wanted, onListed }) {
   const stillWaits = (id) => (
     db.get(`SELECT CASE WHEN ${WAITING} THEN 1 ELSE 0 END AS yes FROM conversations WHERE id = ?`, id)?.yes !== 0);
 
+  /** People we know come first: a program can open any number of chats, but hardly be a customer in them.
+   * @param {number[]} ids */
+  const knownFirst = (ids) => {
+    const known = new Set(db.all(
+      "SELECT id FROM conversations WHERE id IN (SELECT value FROM json_each(?)) AND (channel = 'whatsapp' "
+        + 'OR customer_id IS NOT NULL)', JSON.stringify(ids),
+    ).map((row) => Number(row.id)));
+    return [...ids.filter((id) => known.has(id)), ...ids.filter((id) => !known.has(id))];
+  };
+
+  /** Nobody has looked at it yet. @param {number} id */
+  const isNewLead = (id) => db.get("SELECT status = 'new' AS yes FROM interests WHERE id = ?", id)?.yes === 1;
+
   /** @param {number} id */
   const chatLine = (id) => {
     const row = db.get('SELECT channel, state FROM conversations WHERE id = ?', id);
     return `#${id}${row?.channel === 'whatsapp' ? ' on WhatsApp' : ''}: ${inbox}/${id}`;
-  };
-
-  /**
-   * One message about several conversations. What does not fit stays for the next one.
-   * @param {number[]} ids @param {string} reason first sentence @param {'waiting' | 'still waiting'} word
-   */
-  const sendWaiting = (ids, reason, word) => {
-    const lines = ids.map(chatLine);
-    const shown = fitting(lines);
-    const listed = ids.slice(0, shown);
-    const title = `${counted(ids.length, 'chat is', 'chats are')} ${word} for a person`;
-    const accepted = send({
-      subject: title,
-      text: [
-        `${title}: ${inbox}`, reason, ...lines.slice(0, shown),
-        ...(shown < ids.length ? [`${ids.length - shown} more follow in the next message.`] : []),
-      ].filter(Boolean).join('\n'),
-    });
-    const now = clock.now();
-    write({ waiting: accepted ? ids.slice(shown) : ids, waitingSentAt: now });
-    if (accepted) onListed(listed);
-  };
-
-  /** The pause is over: who asked for a person in the meantime, or before, and still has no answer? */
-  const endPause = () => {
-    write({ chatPausedUntil: 0 });
-    if (!wanted('handoff')) return;
-    const ids = db.all(`SELECT id FROM conversations WHERE ${WAITING} ORDER BY id`).map((row) => Number(row.id));
-    if (ids.length > 0) sendWaiting(ids, 'Alerts about new chats are on again.', 'still waiting');
-  };
-
-  const sendHandoffs = () => {
-    const ids = wanted('handoff') ? read().waiting.filter(stillWaits) : [];
-    if (ids.length === 0) {
-      write({ waiting: [] });
-      return;
-    }
-    sendWaiting(ids, 'Many people need somebody at the same time, so these alerts come together, at most one message '
-      + `every ${HANDOFF_BUNDLE_MS / MINUTE_MS} minutes.`, 'waiting');
   };
 
   /** @param {[LeadType, number]} lead */
@@ -158,24 +171,97 @@ export function createAlertBudgets(app, { send, wanted, onListed }) {
     return `New order ${typeof code === 'string' ? formatCode(code) : `#${id}`}: ${app.publicUrl}/admin/#/orders/${id}`;
   };
 
+  /** Time until the next bundle about people who wait may be sent; 0 = now. @param {number[]} [bundles] */
+  const bundlePause = (bundles = read().bundles) => {
+    const now = clock.now();
+    let run = 0;
+    for (let later = now; run < bundles.length; run++) {
+      const at = bundles[bundles.length - 1 - run];
+      if (later - at >= FLOOD_OVER_MS) break;
+      later = at;
+    }
+    if (run === 0) return 0;
+    const step = Math.min(Math.floor((run - 1) / BUNDLES_PER_STEP), HANDOFF_BUNDLE_STEPS_MS.length - 1);
+    return Math.max(0, bundles[bundles.length - 1] + HANDOFF_BUNDLE_STEPS_MS[step] - now);
+  };
+
+  /**
+   * One message about enquiries from chats and people who wait. What does not fit stays for the next one.
+   * @param {{ chats: number[], leads: number[], reason: string, word: 'waiting' | 'still waiting' }} what
+   */
+  const sendWaiting = ({ chats, leads, reason, word }) => {
+    const title = [
+      leads.length > 0 ? counted(leads.length, 'new enquiry from a chat', 'new enquiries from chats') : '',
+      chats.length > 0 ? `${counted(chats.length, 'chat is', 'chats are')} ${word} for a person` : '',
+    ].filter(Boolean).join(', ');
+    const { text, shown } = compose({
+      head: [`${title}: ${inbox}`, reason],
+      lines: [...leads.map((id) => leadLine(['interest', id])), ...chats.map(chatLine)],
+      room: length(),
+    });
+    const accepted = send({ subject: title, text });
+    const { now, bundles } = read();
+    const shownChats = Math.max(0, shown - leads.length);
+    write({
+      bundles: [...bundles, now],
+      waiting: accepted ? chats.slice(shownChats) : chats,
+      chatLeads: accepted ? leads.slice(shown) : leads,
+    });
+    if (accepted) onListed(chats.slice(0, shownChats));
+  };
+
+  const newChatLeads = () => (wanted('interest') ? read().chatLeads.filter(isNewLead) : []);
+
+  /** The pause is over: which enquiries came, and who asked for a person meanwhile, or before, without an answer? */
+  const endPause = () => {
+    write({ chatPausedUntil: 0, chatPausedAt: 0 });
+    const chats = wanted('handoff')
+      ? db.all(`SELECT id FROM conversations WHERE ${WAITING} ORDER BY id`).map((row) => Number(row.id)) : [];
+    const leads = newChatLeads();
+    write({ chatLeads: leads });
+    if (chats.length + leads.length > 0) {
+      sendWaiting({
+        chats: knownFirst(chats), leads, reason: 'Alerts about new chats are on again.', word: 'still waiting',
+      });
+    }
+  };
+
+  const sendHandoffs = () => {
+    const { waiting, chatPausedUntil, chatLeads } = read();
+    const chats = wanted('handoff') ? waiting.filter(stillWaits) : [];
+    const leads = chatPausedUntil > 0 ? [] : newChatLeads();
+    if (chats.length + leads.length === 0) {
+      write({ waiting: [], ...(chatPausedUntil > 0 ? {} : { chatLeads: [] }) });
+      return;
+    }
+    sendWaiting({
+      chats: knownFirst(chats),
+      leads,
+      reason: chats.length === 0 ? '' : 'Many people need somebody at the same time, so these alerts come together, '
+        + 'for now at most one message every '
+        + `${Math.round(bundlePause([...read().bundles, clock.now()]) / MINUTE_MS)} minutes.`,
+      word: 'waiting',
+    });
+    // Hidden by the pause, not listed: they still come when it is over.
+    if (chatPausedUntil > 0) write({ chatLeads });
+  };
+
   const sendLeads = () => {
-    const leads = read().held.filter(([type]) => wanted(type));
+    // An order is worth more than an enquiry, and a program can send any number of either.
+    const all = read().held.filter(([type]) => wanted(type));
+    const leads = [...all.filter(([type]) => type === 'order'), ...all.filter(([type]) => type !== 'order')];
     if (leads.length === 0) {
       write({ held: [] });
       return;
     }
-    const lines = leads.map(leadLine);
-    const shown = fitting(lines);
     const title = counted(leads.length, 'more order or enquiry', 'more orders and enquiries');
-    const accepted = send({
-      subject: title,
-      text: [
-        `${title}:`, ...lines.slice(0, shown),
-        ...(shown < leads.length ? [`${leads.length - shown} more follow in the next message.`] : []),
-        `More than ${LEAD_ALERTS_PER_DAY} arrived within 24 hours, so further ones come together, at most one message `
-          + 'an hour.',
-      ].join('\n'),
+    const { text, shown } = compose({
+      head: [`${title}:`],
+      lines: leads.map(leadLine),
+      tail: ['Very many alerts were sent within 24 hours, so further ones come together, at most one message an hour.'],
+      room: length(),
     });
+    const accepted = send({ subject: title, text });
     write({ held: accepted ? leads.slice(shown) : leads, heldSentAt: clock.now() });
   };
 
@@ -184,8 +270,29 @@ export function createAlertBudgets(app, { send, wanted, onListed }) {
     let state = read();
     if (state.chatPausedUntil > 0 && state.now >= state.chatPausedUntil) endPause();
     state = read();
-    if (state.waiting.length > 0 && state.now - state.waitingSentAt >= HANDOFF_BUNDLE_MS) sendHandoffs();
+    const something = state.waiting.length > 0 || (state.chatLeads.length > 0 && state.chatPausedUntil === 0);
+    if (something && bundlePause() === 0) sendHandoffs();
     if (state.held.length > 0 && state.now - state.heldSentAt >= LEAD_BUNDLE_MS) sendLeads();
+  };
+
+  /** @param {LeadType} type @param {number} id */
+  const holdLead = (type, id) => {
+    const { held } = read();
+    if (!held.some(([t, i]) => t === type && i === id)) write({ held: [...held, [type, id]] });
+  };
+
+  /**
+   * An alert is left out because of the pause. The list at its end names the enquiry, and every chat that waits. A
+   * pause after too many alerts in a day may last for hours; then the bundles about enquiries and waiting people are
+   * sooner.
+   * @param {{ lead?: number, waits?: number }} about
+   */
+  const hold = ({ lead, waits }) => {
+    const { chatLeads, waiting, chatPausedUntil, chatPausedAt } = read();
+    const isLong = chatPausedUntil - chatPausedAt > CHAT_ALERT_PAUSE_MS;
+    if (lead !== undefined && isLong) holdLead('interest', lead);
+    else if (lead !== undefined && !chatLeads.includes(lead)) write({ chatLeads: [...chatLeads, lead] });
+    if (waits !== undefined && isLong && !waiting.includes(waits)) write({ waiting: [...waiting, waits] });
   };
 
   return {
@@ -194,28 +301,36 @@ export function createAlertBudgets(app, { send, wanted, onListed }) {
     /**
      * News about chats: a new conversation, or a wish somebody mentioned in one.
      * @param {() => boolean} alert sends the alert and tells whether it was accepted
+     * @param {{ lead?: number, waits?: number }} [about] what must not be forgotten in a pause: the number of an
+     *   enquiry, or of a chat that waits for a person
      * @returns {boolean} whether the owner got it
      */
-    chat(alert) {
+    chat(alert, about = {}) {
       run();
       const { now, chat, chatPausedUntil } = read();
-      if (chatPausedUntil > now) return false;
+      if (chatPausedUntil > now) {
+        hold(about);
+        return false;
+      }
       const burst = chat.filter((t) => t > now - CHAT_ALERT_WINDOW_MS).length >= CHAT_ALERTS_PER_WINDOW;
       if (!burst && chat.length < CHAT_ALERTS_PER_DAY) {
         const accepted = alert();
         if (accepted) write({ chat: [...chat, now] });
         return accepted;
       }
-      const until = burst ? now + CHAT_ALERT_PAUSE_MS : chat[chat.length - CHAT_ALERTS_PER_DAY] + DAY_MS;
-      write({ chatPausedUntil: until });
+      // Long enough for several new alerts, or every single one would be followed by another notice.
+      const until = burst ? now + CHAT_ALERT_PAUSE_MS : Math.max(now + CHAT_ALERT_PAUSE_MS + MINUTE_MS,
+        chat[chat.length - CHAT_ALERTS_PER_DAY + CHAT_ALERTS_PER_WINDOW - 1] + DAY_MS);
+      write({ chatPausedUntil: until, chatPausedAt: now });
+      hold(about);
       const minutes = Math.max(1, Math.round((until - now) / MINUTE_MS));
-      const length = minutes < 120 ? counted(minutes, 'minute', 'minutes') : `${Math.round(minutes / 60)} hours`;
+      const duration = minutes < 120 ? counted(minutes, 'minute', 'minutes') : `${Math.round(minutes / 60)} hours`;
       const why = burst ? `more than ${CHAT_ALERTS_PER_WINDOW} alerts in ${CHAT_ALERT_WINDOW_MS / MINUTE_MS} minutes`
         : `more than ${CHAT_ALERTS_PER_DAY} alerts in 24 hours`;
       send({
         subject: 'Alerts about new chats are paused',
         text: `Many new chats at once (${why}). To keep your phone usable, alerts about new chats are paused for `
-          + `${length}. You still hear about orders and about everybody who asks for a person. Nothing is lost: `
+          + `${duration}. You still hear about orders and about everybody who asks for a person. Nothing is lost: `
           + inbox,
       });
       log.warn('Alerts about new chats are paused', { minutes });
@@ -228,12 +343,15 @@ export function createAlertBudgets(app, { send, wanted, onListed }) {
      */
     handoff(id, alert) {
       run();
-      const { now, handoffs, waiting } = read();
+      const { now, handoffs, singles, waiting } = read();
       const isCounted = handoffs.some(([known]) => known === id);
-      if (isCounted || handoffs.length < HANDOFFS_PER_WINDOW) {
-        const accepted = alert();
-        if (accepted) write({ waiting: waiting.filter((other) => other !== id) });
-        if (accepted && !isCounted) write({ handoffs: [...handoffs, [id, now]] });
+      if (singles.length < HANDOFFS_PER_DAY && (isCounted || handoffs.length < HANDOFFS_PER_WINDOW)) {
+        if (!alert()) return;
+        write({
+          singles: [...singles, now],
+          waiting: waiting.filter((other) => other !== id),
+          handoffs: isCounted ? handoffs : [...handoffs, [id, now]],
+        });
         return;
       }
       if (waiting.includes(id)) return;
@@ -247,53 +365,13 @@ export function createAlertBudgets(app, { send, wanted, onListed }) {
      */
     lead(type, id, alert) {
       run();
-      const { now, leads, held } = read();
+      const { now, leads } = read();
       if (leads.length < LEAD_ALERTS_PER_DAY) {
         if (alert()) write({ leads: [...leads, now] });
         return;
       }
-      if (held.some(([t, i]) => t === type && i === id)) return;
-      write({ held: [...held, [type, id]] });
+      holdLead(type, id);
       run();
-    },
-  };
-}
-
-/* ------------------------------------------------------------------------------- confirmations */
-
-/** Anybody can type somebody else's address into the form or the chat, and the confirmation goes there. */
-export const CONFIRMATIONS_PER_HOUR = 20;
-export const CONFIRMATIONS_PER_DAY = 100;
-
-const CONFIRMATIONS_KEY = 'internal.notify.confirmations';
-
-/** Counts the confirmations to customers of the last 24 hours and those that were held back. @param {App} app */
-export function createConfirmationLimit({ settings, clock }) {
-  const read = () => {
-    const now = clock.now();
-    const saved = settings.get(CONFIRMATIONS_KEY, null);
-    /** @type {number[]} */
-    const times = isPlainObject(saved) && Array.isArray(saved.times)
-      ? saved.times.filter((/** @type {any} */ t) => typeof t === 'number' && t <= now && t > now - DAY_MS) : [];
-    return { now, times, held: isPlainObject(saved) && Number.isInteger(saved.held) ? Number(saved.held) : 0 };
-  };
-  return {
-    mayConfirm() {
-      const { now, times } = read();
-      return times.length < CONFIRMATIONS_PER_DAY
-        && times.filter((t) => t > now - HOUR_MS).length < CONFIRMATIONS_PER_HOUR;
-    },
-    count() {
-      const { now, times, held } = read();
-      settings.set(CONFIRMATIONS_KEY, { times: [...times, now], held });
-    },
-    hold() {
-      const { times, held } = read();
-      settings.set(CONFIRMATIONS_KEY, { times, held: held + 1 });
-    },
-    held: () => read().held,
-    clearHeld() {
-      settings.set(CONFIRMATIONS_KEY, { times: read().times, held: 0 });
     },
   };
 }

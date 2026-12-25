@@ -143,6 +143,8 @@ resumes exactly where it stopped — after a crash, a restart, or a night's slee
 | `forge workflow generate "<description>"` | have a workflow written for you |
 | `forge research ask "<question>"` | research the web into the research base |
 | `forge cap list` / `forge incorporate <project>` | capabilities; install something AutoForge built |
+| `forge providers test` | try the models; those a provider no longer offers are left out |
+| `forge providers routes` | which models are used for what |
 | `forge doctor` | check the installation |
 
 (`forge` = `node bin/forge.js`.) The dashboard offers the same things with live progress.

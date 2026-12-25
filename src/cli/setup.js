@@ -7,7 +7,7 @@ import { PROVIDER_PRESETS } from '../llm/providers.js';
 import { UsageError } from './args.js';
 import { warnRestart } from './outcome.js';
 import {
-  PROVIDER_FLAGS, activateProvider, addFromFlags, checkProvider, completeUrl, printAdded, publicProvider,
+  PROVIDER_FLAGS, activateProvider, addFromFlags, checkModels, completeUrl, printAdded, printProbe, publicProvider,
   restoreProvider,
 } from './provider-setup.js';
 
@@ -146,9 +146,10 @@ export async function askForProvider(ctx, app) {
   try {
     for (;;) {
       const provider = await askForAccess(ctx, app, preset, app.providers.get(preset.id));
-      out.print('Testing the connection...');
-      const test = await checkProvider(ctx, app, provider);
+      out.print('Testing the connection and the models. This can take a minute or two...');
+      const test = await checkModels(ctx, app, provider);
       out.print(test.detail, test.ok ? 'green' : 'yellow');
+      printProbe(ctx, test);
       const next = test.ok ? 'save' : await prompter.choose(
         'What now?',
         [
@@ -160,7 +161,7 @@ export async function askForProvider(ctx, app) {
       );
       if (next === 'retry') continue;
       if (next === 'skip') return null;
-      activateProvider(app, provider.id, test.models);
+      activateProvider(app, provider.id, test);
       isSaved = true;
       out.print(`Saved ${provider.label}.`, 'green');
       if (test.models.length === 0 && provider.kind !== 'freellmapi') {

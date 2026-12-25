@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { PROVIDER_PRESETS } from '../../../src/llm/providers.js';
 import { buildTree } from '../../../ui/components/file-browser.js';
+import { describeTest } from '../../../ui/components/provider-form.js';
 import { groupCapabilities } from '../../../ui/views/capabilities.js';
 import { groupPresets } from '../../../ui/views/setup.js';
 
@@ -86,4 +87,17 @@ test('the file tree keeps odd names apart from objects', () => {
   assert.deepEqual([...tree.dirs.keys()], ['a', '__proto__']);
   assert.equal(tree.dirs.get('a')?.dirs.get('b')?.files[0].path, 'a/b/c.js');
   assert.equal(tree.files[0].name, 'constructor');
+});
+
+test('the result of a provider test says "It works" only when a model answered', () => {
+  const models = [{ model: 'a', state: 'gone', text: 'a: no longer offered' }, { model: 'b', state: 'answers', text: 'b: answers.' }];
+  const works = describeTest({ ok: true, detail: 'Connected.', probe: { answered: true, summary: '', models } });
+  assert.deepEqual([works.tone, works.title, works.advice], ['ok', 'It works.', '']);
+  assert.deepEqual(works.models, [{ ok: false, text: 'a: no longer offered' }, { ok: true, text: 'b: answers.' }]);
+  const silent = describeTest({ ok: true, detail: 'Connected.', probe: { answered: false, summary: 'No model answered.', models: [models[0]] } });
+  assert.deepEqual([silent.tone, silent.advice], ['warn', 'No model answered.']);
+  assert.doesNotMatch(silent.title, /It works/);
+  const failed = describeTest({ ok: false, detail: 'rejected the key', probe: null });
+  assert.deepEqual([failed.tone, failed.text, failed.models], ['bad', 'rejected the key', []]);
+  assert.equal(describeTest({ ok: true }).tone, 'ok');
 });

@@ -2,8 +2,8 @@
 /** Adding and testing model providers; shared by `forge setup` and `forge providers`. */
 import { ConfigError } from '../core/errors.js';
 import { LLM_ROLES } from '../core/schema.js';
-import { PROVIDER_PRESETS, defaultRoutesFor, getPreset, normalizeBaseUrl, testProvider } from '../llm/providers.js';
-import { mergeRoutes } from '../llm/router.js';
+import { GONE_ADVICE, applyProbe, testWithModels } from '../llm/probe.js';
+import { PROVIDER_PRESETS, getPreset, normalizeBaseUrl, testProvider } from '../llm/providers.js';
 import { UsageError } from './args.js';
 import { oneLine } from './output.js';
 
@@ -11,7 +11,7 @@ import { oneLine } from './output.js';
 /** @typedef {import('../types.js').ProviderConfig} ProviderConfig */
 /** @typedef {import('../types.js').RoutesByRole} RoutesByRole */
 /** @typedef {import('./context.js').CommandContext} CommandContext */
-/** @typedef {Awaited<ReturnType<typeof testProvider>>} TestResult */
+/** @typedef {import('../llm/probe.js').ProviderTest} TestResult */
 
 /** What the roles in the routes are used for. @type {Record<import('../types.js').Role, string>} */
 export const ROLE_TEXT = {
@@ -70,9 +70,8 @@ export function completeUrl(preset, text) {
 }
 
 /**
- * Test a provider. The result never contains its key.
+ * Test the connection to a provider, without using up any of its allowance. The result never contains its key.
  * @param {CommandContext} ctx @param {App} app @param {ProviderConfig} provider
- * @returns {Promise<TestResult>}
  */
 export async function checkProvider(ctx, app, provider) {
   const result = await testProvider(provider, app.providers.secretOf(provider), { signal: ctx.interruptible() });
@@ -81,14 +80,36 @@ export async function checkProvider(ctx, app, provider) {
 }
 
 /**
- * Store what a test found, and use the provider for every kind of work.
- * @param {App} app @param {string} id @param {string[]} models
+ * Test a provider and try the models that would be used. The result never contains its key.
+ * @param {CommandContext} ctx @param {App} app @param {ProviderConfig} provider
+ * @returns {Promise<TestResult>}
  */
-export function activateProvider(app, id, models) {
+export async function checkModels(ctx, app, provider) {
+  const secret = app.providers.secretOf(provider);
+  const result = await testWithModels(app.services, provider, secret, { signal: ctx.interruptible() });
+  ctx.interruptible().throwIfAborted();
+  return result;
+}
+
+/**
+ * Store what a test found, and use the provider for every kind of work.
+ * @param {App} app @param {string} id @param {TestResult} test
+ */
+export function activateProvider(app, id, { models, probe }) {
+  const before = app.providers.get(id);
   if (models.length > 0) app.providers.setModels(id, models);
   const provider = app.providers.get(id);
-  if (provider) mergeRoutes(app.services.settings, defaultRoutesFor(provider));
+  if (provider) applyProbe(app.services.settings, before, provider, probe, { fill: 'every role' });
   app.services.llm.reload();
+}
+
+/** One line for every model that was tried. @param {CommandContext} ctx @param {TestResult} test */
+export function printProbe(ctx, { ok, probe }) {
+  if (!probe) return;
+  for (const { state, text } of probe.models) {
+    ctx.out.print(`  ${oneLine(text)}`, state === 'answers' ? 'green' : 'yellow');
+  }
+  if (ok && probe.summary) ctx.out.print(probe.summary, 'yellow');
 }
 
 /**
@@ -114,8 +135,8 @@ export async function addFromFlags(ctx, app) {
     ...(apiKey ? { apiKey } : {}),
     enabled: true,
   });
-  const test = await checkProvider(ctx, app, saved);
-  activateProvider(app, saved.id, test.models);
+  const test = await checkModels(ctx, app, saved);
+  activateProvider(app, saved.id, test);
   return { provider: app.providers.get(saved.id) ?? saved, test };
 }
 
@@ -133,6 +154,7 @@ export function printAdded(ctx, { provider, test }) {
   const { out } = ctx;
   out.print(`Saved ${provider.label} (${provider.baseUrl}).`);
   out.print(test.ok ? test.detail : `The test did not succeed: ${test.detail}`, test.ok ? 'green' : 'yellow');
+  printProbe(ctx, test);
   if (!test.ok) out.info(`Test it again with: ${ctx.cmd(`providers test ${provider.id}`)}`);
   return test.ok ? 0 : 1;
 }
@@ -153,6 +175,23 @@ export function printRoutes(ctx, routes) {
         .join(', ') || 'none',
     })),
   );
+}
+
+/**
+ * Routes to models that their provider does not offer, each once, with what can be done about it.
+ * @param {CommandContext} ctx @param {App} app
+ */
+export function goneRoutes(ctx, app) {
+  /** @type {Map<string, { provider: string, model: string, text: string }>} */
+  const found = new Map();
+  for (const { provider, model, modelGone, lastError } of app.services.llm.status().routes) {
+    if (!modelGone) continue;
+    const reason = lastError ? ` (${oneLine(lastError).slice(0, 200)})` : '';
+    const text = `${oneLine(provider)} / ${oneLine(model)}: ${GONE_ADVICE}${reason}`;
+    found.set(`${provider}|${model}`, { provider, model, text });
+  }
+  const fix = `Test the provider again, which leaves such models out: ${ctx.cmd('providers test')}`;
+  return { routes: [...found.values()], fix };
 }
 
 /**

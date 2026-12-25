@@ -4,6 +4,11 @@
  *
  * A build that is resumed after a pause gets its own answers back and spends no quota twice. A new build, and one that
  * a person retries, asks again: repeating the answers that led to a failure can only lead to the same failure.
+ *
+ * Within a run rejected answers stay in the cache too. A step that is interrupted starts again from its beginning; if
+ * it had to pay for its rejected attempts again, a step that needs more requests than one quota window allows would
+ * never end. No request is answered twice with the same rejected answer, because every further attempt has another
+ * salt and tells the model why the one before was rejected.
  */
 
 /** @typedef {import('../types.js').LlmRouter} LlmRouter */
@@ -22,7 +27,7 @@ export function withRunCache(ctx) {
   const llm = {
     ...services.llm,
     complete: (request) => services.llm.complete(scoped(request)),
-    completeJson: (request) => services.llm.completeJson(scoped(request)),
+    completeJson: (request) => services.llm.completeJson({ ...scoped(request), keepRejected: true }),
   };
   return Object.create(ctx, { services: { value: Object.create(services, { llm: { value: llm, enumerable: true } }) } });
 }

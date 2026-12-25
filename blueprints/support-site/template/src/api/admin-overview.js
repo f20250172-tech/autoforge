@@ -46,8 +46,8 @@ const SENTENCES = {
     return { text: `Chat${id ? ` #${id}` : ''} is waiting for a person`, link: id ? `#/inbox/${id}` : null };
   },
   'interest.created': (_app, payload) => {
-    const { id, kind, offering_name: offering } = part(payload.interest);
-    const { name } = part(payload.customer);
+    const { id, kind, offering_name: offering, contact_name: typed } = part(payload.interest);
+    const name = typed || part(payload.customer).name;
     return {
       text: `New ${KINDS[kind] ?? 'enquiry'}${name ? ` from ${preview(name, 60)}` : ''}`
         + `${offering ? ` about ${preview(offering, 60)}` : ''}`,
@@ -55,8 +55,8 @@ const SENTENCES = {
     };
   },
   'order.created': (_app, payload) => {
-    const { id, code } = part(payload.order);
-    const { name } = part(payload.customer);
+    const { id, code, contact_name: typed } = part(payload.order);
+    const name = typed || part(payload.customer).name;
     return {
       text: `Order ${formatCode(code ?? '')} created${name ? ` for ${preview(name, 60)}` : ''}`,
       link: id ? `#/orders/${id}` : null,

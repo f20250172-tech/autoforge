@@ -8,6 +8,7 @@ import {
   LlmBadRequestError,
   LlmContextError,
   LlmEmptyResponseError,
+  LlmModelGoneError,
   LlmNetworkError,
   LlmQuotaError,
   LlmRateLimitError,
@@ -91,7 +92,7 @@ test('error mapping: 401, 429 with Retry-After, quota, context, bad request, 5xx
 
   await assert.rejects(run({ status: 400, json: { error: { message: 'too many tokens', code: 'request_token_budget' } } }), LlmContextError);
   await assert.rejects(run({ status: 413, json: { error: { message: 'prompt too big' } } }), LlmContextError);
-  await assert.rejects(run({ status: 404, json: { error: { message: 'Model not found: zzz', code: 'model_not_found' } } }), LlmBadRequestError);
+  await assert.rejects(run({ status: 404, json: { error: { message: 'Model not found: zzz', code: 'model_not_found' } } }), LlmModelGoneError);
   await assert.rejects(run({ status: 502, json: { error: { message: 'all providers failed' } } }), LlmServerError);
   await assert.rejects(run({ status: 503, headers: { 'Retry-After': '30' }, json: { error: { message: 'unavailable' } } }), (err) => {
     assert.ok(err instanceof LlmServerError);

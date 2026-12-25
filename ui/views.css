@@ -161,6 +161,7 @@
 .role legend + * { clear: both; }
 .route-list { display: grid; justify-items: start; gap: var(--space-2); margin-top: var(--space-3); }
 .route { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.4fr) auto; align-items: center; gap: var(--space-2); width: 100%; }
+.route-gone { grid-column: 2 / -1; margin: 0; overflow-wrap: anywhere; }
 
 @media (max-width: 48rem) {
   .card, .build-form { padding: var(--space-4); }

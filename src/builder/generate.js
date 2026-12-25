@@ -7,8 +7,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolveInside } from '../core/fsx.js';
-import { END_SENTINEL, cutToLastCompleteLine, exportSurface, parseSingleFile, stitchContinuation } from '../agent/protocol.js';
-import { auditSource, checkSyntax, importSmoke, testFileProblems } from './gates.js';
+import {
+  END_SENTINEL, TEST_DISPUTE, cutToLastCompleteLine, exportSurface, parseDispute, parseSingleFile, stitchContinuation,
+} from '../agent/protocol.js';
+import { describeFitted, findFittedCode } from './fitted.js';
+import { auditSource, checkSyntax, fileAdvice, importSmoke } from './gates.js';
+import { listProjectFiles } from './projects.js';
 
 /**
  * @typedef {import('../types.js').LlmRouter} LlmRouter
@@ -31,6 +35,7 @@ import { auditSource, checkSyntax, importSmoke, testFileProblems } from './gates
  * @property {Stack} stack
  * @property {Set<string>} known project-relative paths that exist or are planned
  * @property {(level: 'debug' | 'info' | 'warn' | 'error', message: string, data?: Record<string, unknown>) => void} log
+ * @property {string[]} [secrets] credentials that the person wrote into the request
  */
 
 /**
@@ -39,6 +44,8 @@ import { auditSource, checkSyntax, importSmoke, testFileProblems } from './gates
  * @property {number} attempts
  * @property {string[]} problems problems of the last attempt (empty when ok)
  * @property {string | null} model model that wrote the accepted (or last) version
+ * @property {string} [dispute] the model did not write the file, because it holds that a test contradicts the
+ *   specification; this is its reason
  */
 
 const JS_EXT = new Set(['.js', '.mjs']);
@@ -102,28 +109,48 @@ export function dependencyContext(env, paths, options = {}) {
 }
 
 /**
+ * Source code of the project that recognises the inputs of its tests, see `fitted.js`.
+ * @param {Pick<BuildEnv, 'projectDir' | 'spec' | 'plan'>} env
+ * @param {string[]} [files] all files of the project, when they are already listed
+ * @returns {Promise<import('./fitted.js').Fitted[]>}
+ */
+export async function findFittedFiles(env, files) {
+  const all = files ?? await listProjectFiles(env.projectDir);
+  const read = (/** @type {string[]} */ names) => names.map((file) => ({ file, content: readProjectFile(env.projectDir, file) ?? '' }));
+  const isTest = (/** @type {string} */ file) => file.startsWith('test/');
+  const isJs = (/** @type {string} */ file) => /\.(?:js|mjs|cjs)$/.test(file);
+  const tests = read(all.filter((f) => isTest(f) && isJs(f)));
+  if (tests.length === 0) return [];
+  return findFittedCode({
+    tests,
+    sources: read(all.filter((f) => !isTest(f) && isJs(f))),
+    // The saved specification is weighed on its own below, and the manifest of a capability holds sample inputs.
+    others: read(all.filter((f) => !isTest(f) && /\.(?:html?|json|css|svg)$/.test(f) && !['forge.spec.json', 'capability.json'].includes(f))).map((f) => f.content),
+    specification: { spec: env.spec, plan: env.plan },
+  });
+}
+
+/**
  * Run the gates on a file that has just been written to disk.
  * @param {BuildEnv} env
  * @param {PlanFile} file
  * @param {string} content
- * @param {{ syntaxOk?: boolean }} [known] result of a syntax check made just before; its problem is not repeated here
- * @returns {Promise<string[]>} problems (empty = accepted)
+ * @returns {Promise<{ problems: string[], advice: string[] }>} no `problems` = usable; `advice` is worth one more try
  */
-export async function gateFile(env, file, content, known = {}) {
+export async function gateFile(env, file, content) {
   /** @type {string[]} */
   const problems = [];
   const ext = path.posix.extname(file.path).toLowerCase();
-  const lines = content.split('\n').length;
-  if (lines > 420) problems.push(`the file has ${lines} lines; keep it under 300 by moving logic into the other planned files or simplifying`);
   const audit = auditSource(file.path, content, {
     zeroDependency: env.stack.zeroDependency, knownFiles: env.known, entryFiles: env.stack.entryFiles,
   });
   problems.push(...audit.problems);
-  const syntax = known.syntaxOk === undefined
-    ? await checkSyntax(env.projectDir, file.path, { signal: env.signal })
-    : { ok: known.syntaxOk, detail: '' };
-  if (!syntax.ok && known.syntaxOk === undefined) problems.push(`syntax error:\n${syntax.detail}`);
-  if (file.kind === 'test') problems.push(...testFileProblems(content));
+  const syntax = await checkSyntax(env.projectDir, file.path, { signal: env.signal });
+  if (!syntax.ok) problems.push(`syntax error:\n${syntax.detail}`);
+  if (file.kind !== 'test' && JS_EXT.has(ext)) {
+    const fitted = (await findFittedFiles(env)).filter((hit) => hit.file === file.path);
+    problems.push(...fitted.map((hit) => `${describeFitted(hit)}. If the test expects something wrong, follow the specification; a failing test is examined`));
+  }
   const isModule = JS_EXT.has(ext) && file.kind === 'source' && !env.stack.entryFiles.includes(file.path) && !file.path.startsWith('public/');
   if (isModule && syntax.ok && audit.ok) {
     const smoke = await importSmoke(env.projectDir, file.path, { signal: env.signal });
@@ -133,98 +160,142 @@ export async function gateFile(env, file, content, known = {}) {
       if (missing.length) problems.push(`missing export(s): ${missing.join(', ')} (the file exports: ${smoke.exports.join(', ') || 'nothing'})`);
     }
   }
-  return problems;
+  return { problems, advice: fileAdvice(file.kind, content) };
+}
+
+/** How often the rest of a cut-off file is asked for before the file is requested again. */
+const MAX_CONTINUATIONS = 2;
+
+/**
+ * Ask for the rest of a file that was cut off.
+ * @param {BuildEnv} env @param {PlanFile} file
+ * @param {ChatMessage[]} messages the request for the file @param {string} answer the answer that was cut off
+ * @param {string} partial what it holds of the file
+ * @param {{ purpose: string, salt: string }} options
+ * @returns {Promise<string | null>} the complete file, null when it could not be completed
+ */
+async function finishFile(env, file, messages, answer, partial, options) {
+  // Stitched on the last complete line.
+  const { kept, lastLines } = cutToLastCompleteLine(partial);
+  const again = `Continue the file ${file.path} from exactly after these last lines (do not repeat them, no commentary), `
+    + `then close the code fence and write ${END_SENTINEL}:\n\n${lastLines}`;
+  let refused = '';
+  for (let attempt = 1; attempt <= MAX_CONTINUATIONS; attempt++) {
+    /** @type {ChatMessage[]} */
+    const request = [
+      ...messages,
+      { role: 'assistant', content: answer },
+      { role: 'user', content: `Your answer was cut off before the file was complete. ${refused}${again}` },
+    ];
+    const more = await env.llm.complete({
+      role: 'code',
+      messages: request,
+      purpose: `${options.purpose}.continue`,
+      runId: env.runId,
+      signal: env.signal,
+      continueOnLength: false,
+      cacheSalt: `${options.salt}#cont${attempt === 1 ? '' : attempt}`,
+    });
+    const stitched = stitchContinuation(kept, more.text);
+    if (stitched.complete) return stitched.content;
+    if (!stitched.prose) return null; // cut off again, or something else than this file
+    refused = 'Your last continuation began with a sentence to the reader, which would have ended up in the file. '
+      + 'Your first line must be the next line of the file itself. ';
+    env.log('warn', `rejected a continuation of ${file.path}: it began with a sentence instead of the file`);
+  }
+  return null;
 }
 
 /**
- * Generate one file: up to `maxAttempts` model calls, each followed by the gates; rejected attempts are fed back and
- * forgotten by the answer cache, so that a later attempt never gets the same unusable answer again.
+ * Generate one file: up to `maxAttempts` model calls, each followed by the gates; the reasons for a rejection are part
+ * of the next request. Rejected answers stay in the answer cache: a build that pauses in the middle of a step gets them
+ * back and goes on where it was, while a retry or another build never sees them (`run-cache.js`).
  * The best attempt stays on disk even when no attempt passes, so later steps and the final report can see it.
  * @param {BuildEnv} env
  * @param {PlanFile} file
  * @param {(feedback: string | undefined) => ChatMessage[]} buildMessages
- * @param {{ salt?: string, purpose?: string, maxAttempts?: number }} [options]
+ * @param {{ salt?: string, purpose?: string, maxAttempts?: number, mayDispute?: boolean }} [options]
+ *   `mayDispute`: the prompt allowed the model to object to a test instead of writing the file
  * @returns {Promise<GenerateResult>}
  */
 export async function generateFile(env, file, buildMessages, options = {}) {
   const maxAttempts = options.maxAttempts ?? 3;
+  const purpose = options.purpose ?? 'build.file';
   /** @type {string | undefined} */
   let feedback;
-  /** @type {{ content: string, problems: string[] } | null} */
+  /** @type {{ content: string, problems: string[], advice: string[] } | null} */
   let best = null;
   /** @type {string | null} */
   let model = null;
   /** @type {string[]} */
   let problems = [];
+  /** Whether an acceptable version has been sent back once because of advice. */
+  let advised = false;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const messages = buildMessages(feedback);
     const salt = `${file.path}#${options.salt ?? 'gen'}#${attempt}`;
     const result = await env.llm.complete({
       role: 'code',
       messages,
-      purpose: options.purpose ?? 'build.file',
+      purpose,
       runId: env.runId,
       signal: env.signal,
       continueOnLength: false,
       cacheSalt: salt,
     });
     model = result.routedVia ?? `${result.providerId}/${result.model}`;
-    const used = [result];
-    const forget = () => used.forEach((answer) => env.llm.forget?.(answer));
+    const dispute = parseDispute(result.text);
+    if (dispute && options.mayDispute) {
+      env.log('info', `the model objects to a test of ${file.path}: ${dispute}`, { model });
+      if (best) writeProjectFile(env.projectDir, file.path, best.content);
+      return { ok: false, attempts: attempt, problems: [`a test contradicts the specification: ${dispute}`], model, dispute };
+    }
     let parsed = parseSingleFile(result.text, { expectedPath: file.path, finishReason: result.finishReason });
 
     if (!parsed.ok && parsed.reason === 'truncated' && parsed.partial && parsed.partial.trim() !== '') {
-      // One continuation turn, stitched on the last complete line.
-      const { kept, lastLines } = cutToLastCompleteLine(parsed.partial);
-      const more = await env.llm.complete({
-        role: 'code',
-        messages: [
-          ...messages,
-          { role: 'assistant', content: result.text },
-          {
-            role: 'user',
-            content:
-              `Your answer was cut off before the file was complete. Continue the file ${file.path} from exactly after ` +
-              `these last lines (do not repeat them, no commentary), then close the code fence and write ${END_SENTINEL}:\n\n${lastLines}`,
-          },
-        ],
-        purpose: `${options.purpose ?? 'build.file'}.continue`,
-        runId: env.runId,
-        signal: env.signal,
-        continueOnLength: false,
-        cacheSalt: `${salt}#cont`,
-      });
-      used.push(more);
-      const stitched = stitchContinuation(kept, more.text);
-      if (stitched.complete) parsed = { ok: true, path: file.path, content: stitched.content, warnings: ['stitched from a continuation'] };
+      const content = await finishFile(env, file, messages, result.text, parsed.partial, { purpose, salt });
+      if (content !== null) parsed = { ok: true, path: file.path, content, warnings: ['stitched from a continuation'] };
     }
 
     if (!parsed.ok) {
-      forget();
       problems =
-        parsed.reason === 'truncated'
-          ? ['your answer was cut off before the file ended: write a shorter, simpler file that fits in one answer']
-          : parsed.reason === 'no-fence'
-            ? ['the answer contained no fenced code block: reply with the path line, ONE fenced block with the complete file, then ' + END_SENTINEL]
-            : parsed.reason === 'empty'
-              ? ['the code block was empty']
-              : [`the answer was for a different file (${parsed.path ?? 'no path'}); write ${file.path}`];
+        dispute !== null
+          ? [options.mayDispute
+            ? `after ${TEST_DISPUTE} say which expectation of which test contradicts which sentence of the specification`
+            : `${TEST_DISPUTE} is no answer here: write the file as the specification says`]
+          : parsed.reason === 'truncated'
+            ? ['your answer was cut off before the file ended: write a shorter, simpler file that fits in one answer']
+            : parsed.reason === 'no-fence'
+              ? ['the answer contained no fenced code block: reply with the path line, ONE fenced block with the complete file, then ' + END_SENTINEL]
+              : parsed.reason === 'empty'
+                ? ['the code block was empty']
+                : [`the answer was for a different file (${parsed.path ?? 'no path'}); write ${file.path}`];
       env.log('warn', `rejected output for ${file.path} (attempt ${attempt}): ${problems[0]}`, { model });
-      feedback = problems.join('\n');
+      feedback = `${attemptNote(attempt)}${problems.join('\n')}`;
       continue;
     }
 
     writeProjectFile(env.projectDir, file.path, parsed.content);
-    problems = await gateFile(env, file, parsed.content);
-    if (!best || problems.length < best.problems.length) best = { content: parsed.content, problems };
-    if (problems.length === 0) {
+    const gate = await gateFile(env, file, parsed.content);
+    problems = gate.problems;
+    const isBetter = !best || problems.length < best.problems.length
+      || (problems.length === best.problems.length && gate.advice.length < best.advice.length);
+    if (isBetter) best = { content: parsed.content, ...gate };
+    if (problems.length === 0 && (gate.advice.length === 0 || advised || attempt === maxAttempts)) {
+      if (best && !isBetter) writeProjectFile(env.projectDir, file.path, best.content);
       env.log('info', `wrote ${file.path} (${parsed.content.split('\n').length} lines, attempt ${attempt})`, { model });
       return { ok: true, attempts: attempt, problems: [], model };
     }
-    forget();
-    env.log('warn', `${file.path} failed its gates (attempt ${attempt}): ${problems[0].split('\n')[0]}`, { model, problems: problems.length });
-    feedback = `Your previous version of ${file.path} was rejected by the automatic checks:\n${problems.slice(0, 8).map((p) => `- ${p}`).join('\n')}\nFix every point and write the complete file again.`;
+    const reasons = [...problems, ...gate.advice];
+    if (problems.length === 0) advised = true;
+    env.log('warn', `${file.path} failed its gates (attempt ${attempt}): ${reasons[0].split('\n')[0]}`, { model, problems: reasons.length });
+    feedback = `${attemptNote(attempt)}Your previous version of ${file.path} was rejected by the automatic checks:\n${reasons.slice(0, 8).map((p) => `- ${p}`).join('\n')}\nFix every point and write the complete file again.`;
   }
   if (best) writeProjectFile(env.projectDir, file.path, best.content);
+  // A usable version from an earlier attempt counts, even when the attempt after the advice went wrong.
+  if (best && best.problems.length === 0) return { ok: true, attempts: maxAttempts, problems: [], model };
   return { ok: false, attempts: maxAttempts, problems: best ? best.problems : problems, model };
 }
+
+/** Two rejections for the same reason must not lead to the same request again. @param {number} attempt that failed */
+const attemptNote = (attempt) => (attempt === 1 ? '' : `This is rejection number ${attempt}; the same answer again will be rejected again.\n`);

@@ -204,14 +204,20 @@ export function createCapabilityRegistry({ db, clock, paths, logger, getServices
   /**
    * Make `next` the active version: database rows, tools, blueprint and workflows together, or nothing at all.
    * @param {CapabilityRecord} next
-   * @param {{ undoFiles?: () => Promise<void>, workflowMode?: WorkflowMode, replaced?: CapabilityRecord }} [options]
+   * @param {{ undoFiles?: () => Promise<void>, workflowMode?: WorkflowMode, replaced?: CapabilityRecord,
+   *   isInstall?: boolean }} [options]
    *   `undoFiles` puts replaced files back before the previous version is registered again; `replaced` describes the
-   *   copy that is kept of files of the same version
+   *   copy that is kept of files of the same version; `isInstall`: a rollback must come back to what was in use
    * @returns {Promise<CapabilityRecord>}
    */
   async function activate(next, options = {}) {
     const previous = current(next.name);
     const { startAgain, ...origin } = next.origin;
+    if (options.isInstall) {
+      delete origin.replacedVersion;
+      const inUse = previous?.version === next.version ? options.replaced : previous;
+      if (inUse && needsMarker(next, inUse)) origin.replacedVersion = inUse.version;
+    }
     const record = { ...next, origin, status: /** @type {const} */ ('active') };
     try {
       db.tx(() => {
@@ -220,7 +226,13 @@ export function createCapabilityRegistry({ db, clock, paths, logger, getServices
            WHERE name = ? AND version <> ? AND status IN ('active', 'disabled')`,
           [record.name, record.version],
         );
-        if (options.replaced) saveRecord({ ...options.replaced, status: 'superseded' });
+        if (options.replaced) {
+          saveRecord({ ...options.replaced, status: 'superseded' });
+          // The replaced files have another version number now; whatever leads back to them has to follow.
+          for (const other of versionsOf(record.name).filter((r) => r.origin.replacedVersion === record.version)) {
+            saveRecord({ ...other, origin: { ...other.origin, replacedVersion: options.replaced.version } });
+          }
+        }
         registerRuntime(record);
         const mode = options.workflowMode ?? (previous?.status === 'active' ? 'upgrade' : 'activate');
         const notices = saveWorkflows(record, mode, previous?.origin.startAgain);
@@ -244,6 +256,26 @@ export function createCapabilityRegistry({ db, clock, paths, logger, getServices
       throw err;
     }
     return record;
+  }
+
+  /**
+   * Going back by version number finds an update of the same origin. With several origins the numbers say nothing: the
+   * first build of another project is 1.0.0, whatever it replaces.
+   * @param {CapabilityRecord} next @param {CapabilityRecord} inUse what it takes the place of
+   */
+  function needsMarker(next, inUse) {
+    if (originKey(next.origin) !== originKey(inUse.origin)) return true;
+    const below = versionsOf(next.name)
+      .find((r) => r.status !== 'failed' && compareVersions(r.version, next.version) < 0);
+    return below !== undefined && below.version !== inUse.version && originKey(below.origin) !== originKey(next.origin);
+  }
+
+  /** The version that a rollback activates. @param {CapabilityRecord} now */
+  function rollbackTarget(now) {
+    const candidates = versionsOf(now.name).filter((r) => r.status === 'superseded');
+    return candidates.find((r) => r.version === now.origin.replacedVersion)
+      // Going back repeatedly walks down the versions; only from the oldest one does it return to the newest.
+      ?? candidates.find((r) => compareVersions(r.version, now.version) < 0) ?? candidates[0];
   }
 
   /* ───────────── installation ───────────── */
@@ -272,7 +304,8 @@ export function createCapabilityRegistry({ db, clock, paths, logger, getServices
       if (known && known.status !== 'failed' && (await hashDir(snapshot)) === (await hashDir(known.dir))) {
         // The same files passed all checks before. Installing them again still means "use this version".
         const isSame = originKey(known.origin) === originKey(origin);
-        return known.status === 'active' && isSame ? known : await activate(isSame ? known : { ...known, origin });
+        return known.status === 'active' && isSame ? known
+          : await activate(isSame ? known : { ...known, origin }, { isInstall: true });
       }
 
       const validation = await runChecks(manifest, snapshot, scratch, signal);
@@ -283,7 +316,7 @@ export function createCapabilityRegistry({ db, clock, paths, logger, getServices
       const record = await activate(
         { name, version, kind: manifest.kind, dir: target, manifest, status: 'active', origin, validation,
           installedAt: clock.now() },
-        { undoFiles: files.undo, replaced: copy },
+        { undoFiles: files.undo, replaced: copy, isInstall: true },
       );
       await files.commit();
       if (copy) await dropOldCopies(name, version);
@@ -326,7 +359,10 @@ export function createCapabilityRegistry({ db, clock, paths, logger, getServices
 
   /** @param {string} name @param {string} version */
   async function dropOldCopies(name, version) {
-    const copies = versionsOf(name).filter((r) => r.status === 'superseded' && r.version.startsWith(`${version}+`));
+    const versions = versionsOf(name);
+    const promised = new Set(versions.map((r) => r.origin.replacedVersion)); // where a rollback will go
+    const copies = versions.filter((r) => r.status === 'superseded' && r.version.startsWith(`${version}+`)
+      && r.origin.replacedVersion === undefined && !promised.has(r.version));
     for (const old of copies.slice(MAX_REPLACED_COPIES)) {
       db.run('DELETE FROM capabilities WHERE name = ? AND version = ?', [name, old.version]);
       await removeQuietly(old.dir);
@@ -562,11 +598,12 @@ export function createCapabilityRegistry({ db, clock, paths, logger, getServices
     }),
     rollback: (name) => exclusive(async () => {
       const now = requireCurrent(name);
-      const candidates = versionsOf(name).filter((r) => r.status === 'superseded');
-      // Going back repeatedly walks down the versions; only from the oldest one does it return to the newest.
-      const target = candidates.find((r) => compareVersions(r.version, now.version) < 0) ?? candidates[0];
+      const target = rollbackTarget(now);
       if (!target) throw new ConflictError(`Capability ${name} has no earlier version to go back to.`, { name });
       const record = await activate(target);
+      // Only the first rollback after a replacement goes there; otherwise two versions would alternate for ever.
+      const { replacedVersion, ...origin } = now.origin;
+      if (replacedVersion) saveRecord({ ...now, status: 'superseded', origin });
       logger.info(`Capability ${name} rolled back from ${now.version} to ${record.version}`);
       return record;
     }),

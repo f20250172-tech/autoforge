@@ -29,6 +29,14 @@ const NATIONAL_LENGTHS = Object.freeze({
   971: [8, 9],
 });
 
+/**
+ * Countries whose national numbers are dialled with a leading zero that is dropped after the country code: "+44 07911"
+ * is a mistake for "+44 7911 …". Only countries where no international number begins with that zero. Italy (39) and
+ * Ivory Coast (225) must never be here: there the zero belongs to the number.
+ */
+const TRUNK_ZERO = new Set(['44', '49', '33', '31', '32', '41', '43', '61', '64', '27', '91', '81', '82', '90', '20',
+  '234', '254', '62', '60', '66', '63', '92', '880', '94', '46', '358', '353', '972', '971', '966']);
+
 const MIN_DIGITS = 8;
 const MAX_DIGITS = 15;
 
@@ -49,13 +57,7 @@ const MAX_NATIONAL = 11;
  */
 export function normalizePhone(input, defaultCountry = '') {
   if (typeof input !== 'string' && typeof input !== 'number') return null;
-  const text = String(input)
-    // Numbers copied from contact lists and web pages carry invisible direction marks and typographic spaces/dashes.
-    .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '')
-    .normalize('NFKC')
-    .replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (c) => String(c.charCodeAt(0) & 0xf))
-    .replace(/[\u2010-\u2015\u2212]/g, '-')
-    .trim();
+  const text = plainText(String(input));
   if (text.length > 40 || !/^\(?\s*\+?[\d\s().\-/]+$/.test(text)) return null;
 
   const country = /^[1-9]\d{0,3}$/.test(defaultCountry) ? defaultCountry : '';
@@ -76,7 +78,7 @@ export function normalizePhone(input, defaultCountry = '') {
       const code = trunk[0].slice(0, trunk[0].lastIndexOf('(')).replace(/\D/g, '');
       digits = code + digits.slice(code.length + 1);
     }
-    return checked(digits);
+    return checked(withoutTrunkZero(digits));
   }
   if (!country) return null;
   if (digits.startsWith('0')) {
@@ -84,6 +86,60 @@ export function normalizePhone(input, defaultCountry = '') {
     return checked(country + (country === '39' ? digits : digits.replace(/^0/, '')));
   }
   return checked(withCountry(digits, country));
+}
+
+/** @param {string} input */
+function plainText(input) {
+  return input
+    // Numbers copied from contact lists and web pages carry invisible direction marks and typographic spaces/dashes.
+    .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '')
+    .normalize('NFKC')
+    .replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (c) => String(c.charCodeAt(0) & 0xf))
+    .replace(/[\u2010-\u2015\u2212]/g, '-')
+    .trim();
+}
+
+/** Without the zero that is only dialled inside the country. @param {string} digits with country code */
+function withoutTrunkZero(digits) {
+  for (let length = 2; length <= 3; length++) {
+    if (digits[length] === '0' && TRUNK_ZERO.has(digits.slice(0, length))) {
+      return digits.slice(0, length) + digits.slice(length + 1);
+    }
+  }
+  return digits;
+}
+
+/**
+ * A local number of the default country, for texts in which nothing else says that the digits are a phone number: the
+ * length must be right, and where numbers are dialled with a leading zero it must be there, or the digits be grouped
+ * like a phone number.
+ * @param {string} input
+ * @param {string} defaultCountry calling code; '' = there are no local numbers
+ * @returns {string | null} digits with country code
+ */
+export function nationalPhone(input, defaultCountry) {
+  const text = plainText(input);
+  const digits = text.replace(/\D/g, '');
+  const phone = defaultCountry && !text.includes('+') ? normalizePhone(text, defaultCountry) : null;
+  if (!phone?.startsWith(defaultCountry)) return null;
+  const national = phone.length - defaultCountry.length;
+  const lengths = NATIONAL_LENGTHS[defaultCountry];
+  const fits = lengths ? lengths.includes(national) : national >= 7 && national <= MAX_NATIONAL;
+  const isDialled = !TRUNK_ZERO.has(defaultCountry) || digits.startsWith('0') || /\d\D+\d/.test(text);
+  return fits && isDialled ? phone : null;
+}
+
+/**
+ * What to tell somebody whose number was refused.
+ * @param {unknown} input what they typed
+ * @returns {string}
+ */
+export function phoneProblem(input) {
+  const text = typeof input === 'string' ? plainText(input) : '';
+  if (/^tel:/i.test(text) || /\d[\s,;(]*(?:ext(?:ension)?|extn|x|#)\W*\d+\W*$/i.test(text)) {
+    return 'Enter only the number itself, without "tel:" and without an extension, for example +1 555 010 0200.';
+  }
+  return 'Enter a valid phone number including the country code, for example +1 555 010 0200.';
 }
 
 /** @param {string | null} digits */
@@ -100,7 +156,9 @@ function withCountry(digits, country) {
   const lengths = NATIONAL_LENGTHS[country];
   if (digits.startsWith(country)) {
     const rest = digits.length - country.length;
-    if (lengths ? lengths.includes(rest) : rest >= 7) return digits;
+    if (lengths ? lengths.includes(rest) : rest >= 7) return withoutTrunkZero(digits);
+    const without = withoutTrunkZero(digits);
+    if (lengths?.includes(without.length - country.length) && without !== digits) return without;
   }
   if (lengths ? lengths.includes(digits.length) : digits.length <= MAX_NATIONAL) return country + digits;
   // Too long or too short for a number of this country.

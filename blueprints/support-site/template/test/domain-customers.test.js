@@ -101,7 +101,9 @@ test('merge rules: phone, then WhatsApp user id, then e-mail; conflicts leave a 
   assert.doesNotMatch(all.notes, /e@x/);
   const repeat = customers.upsertByContact({ phone: '+15550100201', waUserId: 'US.123', email: 'e@x.example' }, trusted);
   assert.equal(repeat.notes, all.notes, 'noted once');
-  assert.deepEqual(customers.get(mail.id), mail);
+  const { notes, ...rest } = customers.get(mail.id);
+  assert.deepEqual({ ...rest, notes: '' }, mail);
+  assert.match(notes, /Customer #1 gave the e-mail address of this customer; possibly the same person\.$/);
   assert.equal(customers.upsertByContact({ waUserId: 'US.123', email: 'e@x.example' }).id, user.id);
 
   const filled = customers.upsertByContact({ email: 'e@x.example', phone: '+15550100202', waOptIn: true }, trusted);

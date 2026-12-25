@@ -15,6 +15,7 @@ import {
   LlmEmptyResponseError,
   LlmError,
   LlmInvalidOutputError,
+  LlmModelGoneError,
   LlmNetworkError,
   LlmQuotaError,
   LlmRateLimitError,
@@ -67,6 +68,10 @@ const DEFAULTS = {
 };
 
 const CACHE_MAX_BYTES = 200 * 1024 * 1024;
+/** A model that a provider has retired does not come back within minutes; a mistake on their side is gone by then. */
+const MODEL_GONE_COOLDOWN_MS = 24 * 3600_000;
+/** How often a waiting run looks whether somebody has configured another model, when every one it has is retired. */
+const ALL_GONE_RETRY_MS = 3600_000;
 const CONTINUE_PROMPT =
   'Your previous message was cut off by the output limit. Continue EXACTLY where it stopped: start with the next ' +
   'character, do not repeat anything already written, and do not add any commentary.';
@@ -77,6 +82,7 @@ function ledgerStatus(err) {
   if (err instanceof LlmQuotaError) return 'quota';
   if (err instanceof LlmRateLimitError) return 'rate_limited';
   if (err instanceof LlmAuthError) return 'auth';
+  if (err instanceof LlmModelGoneError) return 'model_gone';
   if (err instanceof LlmContextError) return 'context';
   if (err instanceof LlmBadRequestError) return 'bad_request';
   if (err instanceof LlmTimeoutError) return 'timeout';
@@ -456,6 +462,7 @@ export function createLlmRouter(deps) {
 
   /** @param {number} failures @param {unknown} err @returns {number} cool-down in ms */
   function cooldownFor(failures, err) {
+    if (err instanceof LlmModelGoneError) return MODEL_GONE_COOLDOWN_MS;
     if (err instanceof LlmError && err.retryAfterMs !== undefined) return Math.max(1000, err.retryAfterMs);
     if (err instanceof LlmQuotaError) return 3600_000;
     if (err instanceof LlmEmptyResponseError) return 2000;
@@ -567,7 +574,12 @@ export function createLlmRouter(deps) {
         if (lastTooLarge) throw lastTooLarge;
         if (lastBadRequest) throw lastBadRequest;
       }
-      const retryAt = earliest === Infinity ? clock.now() + 5 * 60_000 : earliest;
+      let retryAt = earliest === Infinity ? clock.now() + 5 * 60_000 : earliest;
+      // Only a person can help here, and the run should go on soon after they did. Waking up costs no request.
+      if (list.some(isModelGone) && list.every((route) => isModelGone(route) || availability(route).disabled)) {
+        retryAt = Math.min(retryAt, clock.now() + ALL_GONE_RETRY_MS);
+        reasons.push('No configured model is offered by its provider any more: choose others under Models');
+      }
       const unique = [...new Set(reasons)].slice(-3).join(' | ');
       throw new LlmUnavailableError(`No model is available for "${role}" right now. ${unique}`.trim(), {
         retryAt,
@@ -579,7 +591,7 @@ export function createLlmRouter(deps) {
 
   /** @type {LlmRouter['completeJson']} */
   async function completeJson(request) {
-    const { schema, schemaName, example, maxRepairs = 2, ...rest } = request;
+    const { schema, schemaName, example, maxRepairs = 2, keepRejected = false, ...rest } = request;
     const instruction = [
       `Reply with ONE JSON value${schemaName ? ` (${schemaName})` : ''} and nothing else: no prose, no markdown fences.`,
       'It must validate against this JSON Schema:',
@@ -592,6 +604,8 @@ export function createLlmRouter(deps) {
     const baseMessages = [...rest.messages, { role: 'user', content: instruction }];
     let messages = baseMessages;
     let problems = '';
+    /** @type {LlmResult[]} */
+    const rejected = [];
     for (let attemptNo = 0; attemptNo <= maxRepairs; attemptNo++) {
       const result = await complete({
         ...rest,
@@ -609,16 +623,19 @@ export function createLlmRouter(deps) {
           .map((e) => `- ${e.path || '(root)'}: ${e.message}`)
           .join('\n');
       }
-      forget(result); // otherwise the next run would get the same useless answer without asking a model
+      rejected.push(result);
       messages = [
         ...baseMessages,
         { role: 'assistant', content: truncateMiddle(result.text, 6000, 'previous answer') },
         {
           role: 'user',
-          content: `That answer was rejected:\n${problems}\nReply again with ONLY the corrected, complete JSON value.`,
+          content: `That answer (attempt ${attemptNo + 1}) was rejected:\n${problems}\nReply again with ONLY the corrected, complete JSON value.`,
         },
       ];
     }
+    // Otherwise the same request would fail for ever without a model being asked. Only now: when the attempts were
+    // interrupted (used-up quota), the next try must not pay for the same rejected answers again.
+    if (!keepRejected) rejected.forEach(forget);
     throw new LlmInvalidOutputError(
       `The model did not produce valid JSON${schemaName ? ` for ${schemaName}` : ''} after ${maxRepairs + 1} attempts: ${problems}`,
       { details: { schemaName: schemaName ?? null, problems } },
@@ -635,6 +652,16 @@ export function createLlmRouter(deps) {
       if (!a.disabled) earliest = Math.min(earliest, a.at);
     }
     return earliest === Infinity ? clock.now() + 5 * 60_000 : earliest;
+  }
+
+  /** Whether the last call of a route failed because the provider does not offer the model. @param {Route} route */
+  function isModelGone(route) {
+    if (readState(keyOf(route)).cooldownUntil <= clock.now()) return false;
+    const last = db.get(
+      'SELECT status FROM llm_calls WHERE provider_id = ? AND model = ? AND cached = 0 ORDER BY id DESC LIMIT 1',
+      [route.provider, route.model],
+    );
+    return last?.status === 'model_gone';
   }
 
   /** @returns {RouterStatus} */
@@ -654,6 +681,7 @@ export function createLlmRouter(deps) {
           consecutiveFailures: s.failures,
           lastError: a.reason ?? s.lastError,
           disabledReason: a.disabled ? a.reason : null,
+          ...(isModelGone(route) ? { modelGone: true } : {}),
         });
       }
     }

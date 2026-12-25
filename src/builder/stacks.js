@@ -7,6 +7,7 @@
  * failures of unattended code generation, so third-party imports are rejected mechanically and `npm install`
  * is never run on generated code.
  */
+import { PROJECT_GITIGNORE } from './projects.js';
 
 /**
  * @typedef {import('../types.js').Spec} Spec
@@ -30,8 +31,6 @@
  * @property {boolean} needsTests whether the plan must contain model-written test files
  */
 
-/** `/data/` with a leading slash: only the runtime data at the top, `src/data/` is source code. */
-const GITIGNORE = 'node_modules/\n/data/\n*.log\n.env\n.env.*\n!.env.example\n.DS_Store\n';
 
 /** @param {string} slug @param {string} description @param {Record<string, string>} scripts @param {Record<string, unknown>} [extra] */
 function packageJson(slug, description, scripts, extra = {}) {
@@ -181,7 +180,7 @@ export const STACKS = Object.freeze([
     scaffolded: ['package.json', '.gitignore'],
     scaffold: ({ slug, spec }) => ({
       'package.json': packageJson(slug, spec.summary, { start: 'node server.js', test: 'node --test "test/*.test.js"' }),
-      '.gitignore': GITIGNORE,
+      '.gitignore': PROJECT_GITIGNORE,
     }),
     run: { cmd: 'node', args: ['server.js'], portEnv: 'PORT', defaultPort: 3000, healthPath: '/healthz' },
     probes: [
@@ -213,7 +212,7 @@ export const STACKS = Object.freeze([
     scaffolded: ['package.json', '.gitignore'],
     scaffold: ({ slug, spec }) => ({
       'package.json': packageJson(slug, spec.summary, { start: 'node bin/cli.js', test: 'node --test "test/*.test.js"' }, { bin: { [slug]: 'bin/cli.js' } }),
-      '.gitignore': GITIGNORE,
+      '.gitignore': PROJECT_GITIGNORE,
     }),
     run: null,
     probes: [],
@@ -238,7 +237,7 @@ export const STACKS = Object.freeze([
     scaffolded: ['package.json', '.gitignore', 'server.js', 'test/site.test.js'],
     scaffold: ({ slug, spec }) => ({
       'package.json': packageJson(slug, spec.summary, { start: 'node server.js', test: 'node --test "test/*.test.js"' }),
-      '.gitignore': GITIGNORE,
+      '.gitignore': PROJECT_GITIGNORE,
       'server.js': STATIC_SERVER,
       'test/site.test.js': STATIC_SITE_TEST,
     }),
@@ -281,7 +280,7 @@ export const STACKS = Object.freeze([
     scaffolded: ['package.json', '.gitignore'],
     scaffold: ({ slug, spec }) => ({
       'package.json': packageJson(slug, spec.summary, { test: 'node --test "test/*.test.js"' }),
-      '.gitignore': GITIGNORE,
+      '.gitignore': PROJECT_GITIGNORE,
     }),
     run: null,
     probes: [],

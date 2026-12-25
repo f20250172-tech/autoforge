@@ -19,6 +19,10 @@ import { clamp, HttpError, randomToken, sha256, validationError } from './util.j
 
 export const SESSION_COOKIE = 'admin_session';
 export const SESSION_MS = 12 * 60 * 60 * 1000;
+/** Marks a browser in which an admin signed in before. It opens nothing by itself. */
+export const DEVICE_COOKIE = 'admin_device';
+export const DEVICE_MS = 180 * 24 * 60 * 60 * 1000;
+export const MAX_DEVICES = 10;
 export const PASSWORD_MIN = 8;
 export const PASSWORD_MAX = 200;
 
@@ -27,14 +31,27 @@ const DEFAULT_COST = Object.freeze({ N: 2 ** 15, r: 8, p: 3 });
 const KEY_BYTES = 32;
 
 const LOGIN_PER_ADDRESS = { limit: 5, windowMs: 60_000 };
-/** Failures only, from all addresses together: above it, guessing from many addresses is slowed down. */
-const LOGIN_PER_USER = { limit: 30, windowMs: 60_000 };
 /**
- * What each address may still do while a user name is above that limit. Never nothing: otherwise anybody could keep the
- * owner out by sending wrong passwords all the time.
+ * Failures only, from all addresses together. Above it the name is under attack: a browser that signed in before goes on
+ * as usual, so nobody can keep the owner out by sending wrong passwords all the time, and all other addresses share
+ * LOGIN_UNDER_ATTACK.
+ *
+ * Worst case for guessing, however many addresses take part: 30 + 10 = 40 passwords a minute, 57,600 a day. The hash
+ * limits it as well: at most three of these checks run at a time.
  */
-const LOGIN_UNDER_ATTACK = { limit: 1, windowMs: 60_000 };
-const TOO_MANY_LOGINS = 'Too many sign-in attempts. Please wait a minute.';
+const LOGIN_PER_USER = { limit: 30, windowMs: 60_000 };
+const LOGIN_UNDER_ATTACK = { limit: 10, windowMs: 60_000 };
+/** Failures from one browser that is known, whatever addresses it uses. */
+const LOGIN_PER_DEVICE = { limit: 10, windowMs: 60_000 };
+/** Each check keeps a processor core busy and needs 32 MB. */
+const MAX_CHECKS = 4;
+/** Of these, for browsers that signed in before. */
+const RESERVED_CHECKS = 1;
+const BUSY_RETRY_MS = 2000;
+const TOO_MANY_LOGINS = 'Too many sign-in attempts. Please wait a minute, or use a browser in which '
+  + 'you signed in before.';
+
+const TOO_BUSY = 'Several sign-ins are being checked at the moment. Please try again in a few seconds.';
 
 /**
  * @param {string} password
@@ -104,15 +121,17 @@ function generatePassword() {
  * @property {(env: { ADMIN_USERNAME: string, ADMIN_PASSWORD: string }) =>
  *   Promise<{ created: boolean, username: string | null, generatedPassword: string | null }>} ensureAdminUser
  *   creates the first admin when there is none; a generated password is returned here and never again
- * @property {(input: { username: unknown, password: unknown, ipKey: string, ua?: string }) =>
- *   Promise<{ token: string, session: Session }>} login      throws HttpError 400, 401 or 429
+ * @property {(input: { username: unknown, password: unknown, ipKey: string, ua?: string, device?: string }) =>
+ *   Promise<{ token: string, session: Session, device: string }>} login      throws HttpError 400, 401 or 429
+ *   `device`: value of DEVICE_COOKIE, sent by the browser and to be stored there
  * @property {(adminId: number, ua?: string) => { token: string, session: Session }} createSession
  * @property {(token: string | undefined) => Session | null} verifySession
  * @property {(token: string | undefined) => void} destroySession
- * @property {() => number} deleteExpiredSessions
- * @property {(adminId: number, current: unknown, next: unknown, keepTokenHash?: string) =>
- *   Promise<void>} changePassword
- *   signs out all other sessions of the admin; throws HttpError 400 or 429
+ * @property {(adminId: number) => void} signOutEverywhere    ends all sessions and forgets all browsers
+ * @property {() => number} deleteExpiredSessions             sessions; expired browsers are removed as well
+ * @property {(adminId: number, current: unknown, next: unknown, keepTokenHash?: string,
+ *   device?: string) => Promise<void>} changePassword
+ *   signs out all other sessions of the admin and forgets all browsers except `device`; throws HttpError 400 or 429
  * @property {(username: string, password: string) => Promise<{ created: boolean }>} setPassword
  *   for the command line: no current password needed; creates the user only when there is no admin at all
  * @property {(action: string, target?: string | number, detail?: Record<string, unknown>,
@@ -133,6 +152,29 @@ function generatePassword() {
 export function createAuth({ db, clock = Date, limiter = createRateLimiter({ clock }), cost = DEFAULT_COST }) {
   /** @type {Promise<string> | undefined} */
   let decoyHash;
+  /** Password checks of sign-ins that run right now, by `known browser`. */
+  const running = { known: 0, others: 0 };
+
+  /** @param {number | undefined} adminId @param {string | undefined} device @returns {boolean} */
+  const isKnownDevice = (adminId, device) => adminId !== undefined && Boolean(device) && String(device).length <= 200
+    && db.get('SELECT 1 AS yes FROM admin_devices WHERE token_hash = ? AND admin_id = ? AND last_used_at > ?',
+      sha256(String(device)), adminId, clock.now() - DEVICE_MS) !== undefined;
+
+  /** @param {number} adminId @param {string | undefined} device @returns {string} value for the cookie */
+  const rememberDevice = (adminId, device) => {
+    const now = clock.now();
+    if (device && isKnownDevice(adminId, device)) {
+      db.run('UPDATE admin_devices SET last_used_at = ? WHERE token_hash = ?', now, sha256(device));
+      return device;
+    }
+    const token = randomToken();
+    db.run('INSERT INTO admin_devices (token_hash, admin_id, created_at, last_used_at) VALUES (?, ?, ?, ?)',
+      sha256(token), adminId, now, now);
+    // The one that was not used for the longest time makes room.
+    db.run('DELETE FROM admin_devices WHERE admin_id = ?1 AND rowid NOT IN (SELECT rowid FROM admin_devices '
+      + 'WHERE admin_id = ?1 ORDER BY last_used_at DESC, rowid DESC LIMIT ?2)', adminId, MAX_DEVICES);
+    return token;
+  };
 
   const adminCount = () => Number(db.get('SELECT COUNT(*) AS n FROM admin_users')?.n);
 
@@ -219,29 +261,51 @@ export function createAuth({ db, clock = Date, limiter = createRateLimiter({ clo
       return { created: true, username: env.ADMIN_USERNAME, generatedPassword: generated };
     },
 
-    async login({ username, password, ipKey, ua }) {
+    async login({ username, password, ipKey, ua, device }) {
       if (typeof username !== 'string' || typeof password !== 'string' || username.trim() === '' || password === '') {
         throw validationError({
           ...(typeof username === 'string' && username.trim() ? {} : { username: 'Please enter your user name.' }),
           ...(typeof password === 'string' && password ? {} : { password: 'Please enter your password.' }),
         });
       }
-      const addressKey = `login:${ipKey}`;
-      const userKey = `login-user:${sha256(username.trim().toLowerCase())}`;
-      const reservedKey = `${userKey}:${ipKey}`;
-      const attempt = limiter.hit(addressKey, LOGIN_PER_ADDRESS);
-      if (!attempt.allowed) throw tooManyRequests(attempt.retryAfterMs, TOO_MANY_LOGINS);
-      if (!limiter.hit(userKey, LOGIN_PER_USER).allowed) {
-        const reserved = limiter.hit(reservedKey, LOGIN_UNDER_ATTACK);
-        if (!reserved.allowed) throw tooManyRequests(reserved.retryAfterMs, TOO_MANY_LOGINS);
-      }
-
       const row = username.length <= 64
         ? db.get('SELECT id, username, password_hash FROM admin_users WHERE username = ?', username.trim())
         : undefined;
-      // An unknown name costs the same time as a wrong password, so names cannot be discovered by measuring.
-      decoyHash ??= hashPassword(randomToken(), cost);
-      const correct = await verifyPassword(password.slice(0, 1000), row?.password_hash ?? await decoyHash);
+      const deviceKey = `login-device:${sha256(device ?? '')}`;
+      // A copied cookie must not allow guessing without end: after too many failures it counts as any other browser.
+      const isKnown = isKnownDevice(row?.id, device) && limiter.hit(deviceKey, LOGIN_PER_DEVICE).allowed;
+      // Before anything is counted: whoever is turned away here did not get to try a password.
+      const isBusy = running.known + running.others >= MAX_CHECKS
+        || (!isKnown && running.others >= MAX_CHECKS - RESERVED_CHECKS);
+      if (isBusy) {
+        if (isKnown) limiter.uncount(deviceKey);
+        throw tooManyRequests(BUSY_RETRY_MS, TOO_BUSY);
+      }
+
+      const addressKey = `login:${ipKey}`;
+      const userKey = `login-user:${sha256(username.trim().toLowerCase())}`;
+      const attempt = limiter.hit(addressKey, LOGIN_PER_ADDRESS);
+      if (!attempt.allowed) throw tooManyRequests(attempt.retryAfterMs, TOO_MANY_LOGINS);
+      let countedBy = userKey;
+      if (!isKnown && !limiter.hit(userKey, LOGIN_PER_USER).allowed) {
+        countedBy = `${userKey}:others`;
+        const shared = limiter.hit(countedBy, LOGIN_UNDER_ATTACK);
+        if (!shared.allowed) {
+          limiter.uncount(addressKey); // no password was tried, and the place may be free in a moment
+          throw tooManyRequests(shared.retryAfterMs, TOO_MANY_LOGINS);
+        }
+      }
+
+      const group = isKnown ? 'known' : 'others';
+      running[group]++;
+      let correct = false;
+      try {
+        // An unknown name costs the same time as a wrong password, so names cannot be discovered by measuring.
+        decoyHash ??= hashPassword(randomToken(), cost);
+        correct = await verifyPassword(password.slice(0, 1000), row?.password_hash ?? await decoyHash);
+      } finally {
+        running[group]--;
+      }
       const signedIn = row && correct ? db.tx(() => {
         // The check takes a moment. A password that was replaced meanwhile must not open a session any more: the
         // change has already signed everybody else out.
@@ -249,14 +313,17 @@ export function createAuth({ db, clock = Date, limiter = createRateLimiter({ clo
         const created = createSession(row.id, ua);
         db.run('UPDATE admin_users SET last_login_at = ? WHERE id = ?', clock.now(), row.id);
         audit('login', row.username, {}, row.id);
-        return created;
+        return { ...created, device: rememberDevice(row.id, device) };
       }) : null;
       if (!signedIn) {
         // The typed name is not recorded when unknown: people paste their password into the wrong field.
         audit('login.failed', row?.username ?? '(unknown user)');
         throw new HttpError(401, 'The user name or password is not correct.', { code: 'invalid_credentials' });
       }
-      for (const key of [addressKey, userKey, reservedKey]) limiter.reset(key);
+      limiter.reset(addressKey);
+      // The failures of others stay counted: a sign-in of the owner must not give an attacker a fresh start.
+      if (isKnown) limiter.reset(deviceKey);
+      else limiter.uncount(countedBy);
       return signedIn;
     },
 
@@ -265,9 +332,19 @@ export function createAuth({ db, clock = Date, limiter = createRateLimiter({ clo
     destroySession(token) {
       if (token) db.run('DELETE FROM admin_sessions WHERE token_hash = ?', sha256(token));
     },
-    deleteExpiredSessions: () => db.run('DELETE FROM admin_sessions WHERE expires_at <= ?', clock.now()).changes,
+    signOutEverywhere(adminId) {
+      db.tx(() => {
+        db.run('DELETE FROM admin_sessions WHERE admin_id = ?', adminId);
+        db.run('DELETE FROM admin_devices WHERE admin_id = ?', adminId);
+        audit('logout.everywhere', '', {}, adminId);
+      });
+    },
+    deleteExpiredSessions() {
+      db.run('DELETE FROM admin_devices WHERE last_used_at <= ?', clock.now() - DEVICE_MS);
+      return db.run('DELETE FROM admin_sessions WHERE expires_at <= ?', clock.now()).changes;
+    },
 
-    async changePassword(adminId, current, next, keepTokenHash = '') {
+    async changePassword(adminId, current, next, keepTokenHash = '', device = '') {
       const problem = passwordProblem(next);
       if (problem) throw validationError({ newPassword: problem });
       const attempt = limiter.hit(`password:${adminId}`, LOGIN_PER_ADDRESS);
@@ -283,6 +360,7 @@ export function createAuth({ db, clock = Date, limiter = createRateLimiter({ clo
         if (!hasPasswordHash(adminId, row.password_hash)) throw notCorrect();
         db.run('UPDATE admin_users SET password_hash = ? WHERE id = ?', hash, adminId);
         db.run('DELETE FROM admin_sessions WHERE admin_id = ? AND token_hash <> ?', adminId, keepTokenHash);
+        db.run('DELETE FROM admin_devices WHERE admin_id = ? AND token_hash <> ?', adminId, sha256(device));
         audit('password.changed', '', {}, adminId);
       });
       limiter.reset(`password:${adminId}`);
@@ -302,6 +380,7 @@ export function createAuth({ db, clock = Date, limiter = createRateLimiter({ clo
         if (row) {
           db.run('UPDATE admin_users SET password_hash = ? WHERE id = ?', hash, row.id);
           db.run('DELETE FROM admin_sessions WHERE admin_id = ?', row.id);
+          db.run('DELETE FROM admin_devices WHERE admin_id = ?', row.id);
         } else insertAdmin(username, hash);
         audit('password.set', username, { by: 'command line' });
         return { created: !row };
@@ -333,15 +412,17 @@ export function install(app) {
       throw new HttpError(403, 'Please sign in from the admin page of this site.', { code: 'cross_site' });
     }
     const body = await ctx.readJson();
-    const { token, session } = await auth.login({
+    const { token, session, device } = await auth.login({
       username: body.username,
       password: body.password,
       ipKey: ctx.ipKey,
       ua: String(ctx.req.headers['user-agent'] ?? ''),
+      device: ctx.cookies[DEVICE_COOKIE],
     });
     auth.destroySession(ctx.cookies[SESSION_COOKIE]);
     const maxAgeSec = clamp((session.expiresAt - app.clock.now()) / 1000, 0, SESSION_MS / 1000);
     ctx.setCookie(SESSION_COOKIE, token, { ...cookie, maxAgeSec });
+    ctx.setCookie(DEVICE_COOKIE, device, { ...cookie, maxAgeSec: DEVICE_MS / 1000 });
     return publicSession(session);
   });
 
@@ -349,6 +430,12 @@ export function install(app) {
     auth.destroySession(ctx.cookies[SESSION_COOKIE]);
     auth.audit('logout', '', {}, ctx.admin?.id);
     ctx.setCookie(SESSION_COOKIE, '', { ...cookie, maxAgeSec: 0 });
+    return { ok: true };
+  });
+
+  app.router.post('/admin/api/logout-everywhere', ...auth.guard, (ctx) => {
+    auth.signOutEverywhere(ctx.admin?.id ?? 0);
+    for (const name of [SESSION_COOKIE, DEVICE_COOKIE]) ctx.setCookie(name, '', { ...cookie, maxAgeSec: 0 });
     return { ok: true };
   });
 
@@ -360,7 +447,8 @@ export function install(app) {
 
   app.router.post('/admin/api/password', ...auth.guard, async (ctx) => {
     const body = await ctx.readJson();
-    await auth.changePassword(ctx.admin?.id ?? 0, body.currentPassword, body.newPassword, ctx.session?.tokenHash);
+    await auth.changePassword(ctx.admin?.id ?? 0, body.currentPassword, body.newPassword, ctx.session?.tokenHash,
+      ctx.cookies[DEVICE_COOKIE]);
     return { ok: true };
   });
 

@@ -363,6 +363,32 @@ describe('dashboard with the mock API', { skip: browser ? false : reason }, () =
     assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
     await close();
   });
+
+  test('models that are not offered any more are marked, and a test of the provider removes them from the list', async (t) => {
+    const mock = await startMockDashboard();
+    t.after(() => mock.close());
+    const [provider] = mock.state.providers;
+    const route = { provider: provider.id, model: 'retired-model' };
+    mock.state.routes.code = [route, { provider: provider.id, model: 'auto' }];
+    mock.state.routeStates = [{ role: 'code', ...route, modelGone: true, lastError: `closed to new users ${XSS}` }];
+    const { page, close } = await openPage(mock.signInUrl);
+    await page.goto(`${mock.origin}/#/settings/providers`);
+    const list = page.getByRole('group', { name: 'Writing code' });
+    await list.getByText(/No longer offered by the provider: remove it\. \(closed to new users/).waitFor();
+    assert.equal(await page.locator('.route-gone:visible').count(), 1);
+
+    const text = 'retired-model: no longer offered by the provider, so it is left out (closed).';
+    mock.state.probe = { answered: false, summary: 'No model answered just now.', keyProblem: null, models: [{ model: 'retired-model', state: 'gone', text }] };
+    mock.state.routes.code = [{ provider: provider.id, model: 'auto' }];
+    mock.state.routeStates = [];
+    await page.getByRole('button', { name: `Test ${provider.label}` }).click();
+    await page.getByText('The connection works, the models do not answer yet.').waitFor();
+    await page.getByText(text).waitFor();
+    await page.getByText('No model answered just now.').waitFor();
+    await until(async () => (await list.getByLabel(/choice 1: model/).inputValue()) === 'auto', 'the list of models is up to date');
+    assert.equal(await page.locator('.route-gone:visible').count(), 0);
+    await close();
+  });
 });
 
 describe('dashboard with the real server', { skip: browser ? false : reason }, () => {

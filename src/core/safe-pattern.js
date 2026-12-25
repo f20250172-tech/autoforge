@@ -8,7 +8,8 @@
  *
  * Method: the pattern becomes a small automaton (one position per character it can match, edges between positions
  * that can follow each other). Two things make a pattern slow:
- *  - a repeated group can match the same text in two different ways: exponential time, always refused;
+ *  - a repeated group can match the same text in two different ways: exponential time, always refused. A group that
+ *    can be empty is such a group when it must repeat, as in `(a?){30}`: any of the rounds may be the empty ones;
  *  - characters can move from one repetition to a later one (`\d+\d+`): each such pair multiplies the time by the
  *    length of the text, so the product is limited. A pattern without `^` is tried at every position of the text,
  *    which counts as one more repetition.
@@ -25,6 +26,12 @@ export const MAX_PATTERN_INPUT_CHARS = 10_000;
 
 /** Most steps that the longest text may take, which is about a second. */
 const MAX_STEPS = 2e8;
+/** Ways to match nothing multiply the steps without using up any text. */
+const MAX_EMPTY_WAYS = 1_000;
+/** Longest text that a condition behind other characters, such as the `(?!\d{3})` in `\d+(?!\d{3})`, may look at. */
+const MAX_CONDITION_CHARS = 16;
+/** Text that repeats itself (`abab…`) can make a sequence of different characters fit at some of the places. */
+const LITERAL_DISCOUNT = 20;
 const MAX_EDGES = 10_000;
 const MAX_LOOPS = 60;
 const MAX_PAIR_STEPS = 200_000;
@@ -40,7 +47,8 @@ const MAX_PAIR_STEPS = 200_000;
  */
 /**
  * `positions[i]` is what the i-th character of the pattern matches; `edges[i]` are the positions that can follow it.
- * @typedef {{ positions: CharSet[], edges: Set<number>[], loops: Loop[] }} Automaton
+ * `weights[i]` is how often it is repeated when that is a fixed number: 20 for `\w{20}`, otherwise 1.
+ * @typedef {{ positions: CharSet[], edges: Set<number>[], loops: Loop[], weights: number[] }} Automaton
  */
 
 class Unsupported extends Error {}
@@ -54,10 +62,13 @@ const UNUSUAL = 'has an unusual form that cannot be checked';
 const COMPLICATED = 'is too complicated to be checked';
 const NESTED = 'repeats a group in which the same text can be matched in several ways, such as "(a+)+" or "(a|a)*", '
   + 'which can take practically for ever. Separate the repetitions by a character that occurs in none of them';
+const OPTIONAL = 'repeats a group that can also be empty, such as "(a?){30}", which can take practically for ever. '
+  + 'Repeat the character itself, as in "a{0,30}", or let the group match at least one character';
 const ADJACENT = 'has repetitions that can match the same characters one after another, such as ".*.*" or "\\d+\\d+", '
   + 'which can take minutes. Remove one of them, separate them by a character that the others do not match, or start '
   + 'the pattern with "^"';
-const MISPLACED_CONDITION = 'has a repetition inside "(?=", "(?!" or "(?<", which is only allowed at the beginning';
+const MISPLACED_CONDITION = 'has a repetition or a long text inside "(?=", "(?!" or "(?<", which is only allowed at '
+  + 'the beginning';
 
 /** @type {Map<string, string | null>} */
 const verdicts = new Map();
@@ -93,7 +104,7 @@ function examine(source) {
 
 class PatternParser {
   /** @type {Automaton} */
-  automaton = { positions: [], edges: [], loops: [] };
+  automaton = { positions: [], edges: [], loops: [], weights: [] };
   /** Found in a condition such as `(?=…)`. @type {string | null} */
   problem = null;
 
@@ -106,13 +117,15 @@ class PatternParser {
   #isAnchored = false;
   /** Conditions that contain a repetition. */
   #heavyConditions = 0;
+  /** In how many ways the part so far can match nothing: `(|)` in two, `(|)(|)` in four. */
+  #emptyWays = 1;
 
   /** @param {string} source */
   constructor(source) {
     this.#source = source;
     const whole = this.#alternatives();
     if (this.#at < source.length) throw new Unsupported(UNUSUAL);
-    this.problem ??= tooManySteps(this.automaton, whole, this.#isAnchored);
+    this.problem ??= tooManySteps(this.automaton, whole, this.#isAnchored, this.#emptyWays);
   }
 
   /** @param {string} text */
@@ -138,6 +151,7 @@ class PatternParser {
     } while (this.#take('|'));
     this.#atStart = atStart;
     this.#isAnchored = isAnchored;
+    this.#emptyWays *= Math.max(1, parts.filter((p) => p.empty).length);
     return {
       first: parts.flatMap((p) => p.first), last: parts.flatMap((p) => p.last), empty: parts.some((p) => p.empty),
     };
@@ -151,8 +165,14 @@ class PatternParser {
       const from = this.automaton.positions.length;
       const wasAnchored = this.#isAnchored;
       const conditions = this.#heavyConditions;
+      const emptyWays = this.#emptyWays;
+      this.#emptyWays = 1;
       const item = this.#item();
       const [min, max] = this.#quantifier();
+      // Every round can choose again, also where the group as a whole is not empty: `(a(b*|c*))*`.
+      if (this.#emptyWays > 1 && max > 1) this.#emptyWays **= max;
+      this.#emptyWays *= emptyWays;
+      if (this.#emptyWays > MAX_EMPTY_WAYS) throw new Unsupported(NESTED);
       if (min === 0) this.#isAnchored = wasAnchored; // `(^a)?b` can begin anywhere
       if (max > 1 && this.#heavyConditions > conditions) throw new Unsupported(MISPLACED_CONDITION);
       const part = this.#repeated(item, from, min, max);
@@ -170,7 +190,8 @@ class PatternParser {
   /** @returns {Part} */
   #item() {
     if (this.#take('^')) {
-      this.#isAnchored = true; // after something else it can only fail, which is quick
+      // Behind other characters it only fails, after those were tried at every place of the text.
+      if (this.#atStart) this.#isAnchored = true;
       return NOTHING;
     }
     if (this.#take('$') || this.#take('\\b') || this.#take('\\B')) return NOTHING;
@@ -201,14 +222,15 @@ class PatternParser {
    */
   #lookaround() {
     const outside = { automaton: this.automaton, atStart: this.#atStart, isAnchored: this.#isAnchored };
-    this.automaton = { positions: [], edges: [], loops: [] };
+    this.automaton = { positions: [], edges: [], loops: [], weights: [] };
     const condition = this.#alternatives();
     this.#close();
-    if (this.automaton.loops.length > 0) {
+    const length = this.automaton.weights.reduce((sum, weight) => sum + weight, 0);
+    if (this.automaton.loops.length > 0 || length > MAX_CONDITION_CHARS) {
       if (!outside.atStart) throw new Unsupported(MISPLACED_CONDITION);
       this.#heavyConditions++;
     }
-    this.problem ??= tooManySteps(this.automaton, condition, outside.isAnchored);
+    this.problem ??= tooManySteps(this.automaton, condition, outside.isAnchored, this.#emptyWays);
     this.automaton = outside.automaton;
     this.#atStart = outside.atStart;
     this.#isAnchored = outside.isAnchored;
@@ -219,6 +241,7 @@ class PatternParser {
   #character(set) {
     const index = this.automaton.positions.push(set) - 1;
     this.automaton.edges.push(new Set());
+    this.automaton.weights.push(1);
     return { first: [index], last: [index], empty: false };
   }
 
@@ -228,12 +251,16 @@ class PatternParser {
    * @returns {Part}
    */
   #repeated(part, from, min, max) {
-    const { positions, edges, loops } = this.automaton;
+    const { positions, edges, loops, weights } = this.automaton;
     if (max === 0) return NOTHING;
+    // Rounds beyond the minimum must match something, so an optional group is harmless in `(a?)*`.
+    if (part.empty && min > 1 && part !== NOTHING) throw new Unsupported(OPTIONAL);
     const result = { ...part, empty: part.empty || min === 0 };
     if (max === 1 || part.first.length === 0) return result;
-    // One character exactly n times: there is nothing to try.
-    if (positions.length === from + 1 && min === max && !edges[from].has(from)) return result;
+    if (positions.length === from + 1 && min === max && !edges[from].has(from)) {
+      weights[from] = max; // one character exactly n times: there is nothing to try, but there is something to read
+      return result;
+    }
     this.#link(part.last, part.first, true);
     if (isAmbiguous(this.automaton, from)) throw new Unsupported(NESTED);
     loops.push({ from, to: positions.length - 1, set: normalise(positions.slice(from).flat()), max });
@@ -377,9 +404,10 @@ function isAmbiguous({ positions, edges }, from) {
 /**
  * Estimate the number of steps for the longest text that does not match.
  * @param {Automaton} automaton @param {Part} whole @param {boolean} isAnchored
+ * @param {number} emptyWays by how much the ways to match nothing multiply the steps
  * @returns {string | null}
  */
-function tooManySteps(automaton, whole, isAnchored) {
+function tooManySteps(automaton, whole, isAnchored, emptyWays) {
   // Trying again from every place of the text is a repetition of "any character" in front. Everything moves up by one.
   const positions = [ALL, ...automaton.positions];
   const edges = [whole.first, ...automaton.edges].map((next) => new Set([...next].map((i) => i + 1)));
@@ -390,8 +418,45 @@ function tooManySteps(automaton, whole, isAnchored) {
     edges[0].add(0);
     loops.push(toLoop({ from: 0, to: 0, set: ALL, max: Infinity }));
   }
+  const weights = [1, ...automaton.weights];
+  const isLoop = positions.map((_, i) => loops.some((l) => l.from <= i && i <= l.to));
+  let budget = MAX_PAIR_STEPS;
+
+  /**
+   * What follows a repetition is read again for every length that the repetition can have: `.+\w{200}x`. That only
+   * takes long when it fits at (nearly) every place, which means that one character can fit all of it.
+   * @param {Loop & { length: number }} loop @param {number} waysHere
+   */
+  function readsTooMuch(loop, waysHere) {
+    // On average the end of the text cuts the reading, or the repetition, short by half.
+    const allowed = (2 * MAX_STEPS) / (waysHere * loop.length);
+    const starts = [...edges[loop.to]].filter((to) => to > loop.to && !isLoop[to]);
+    return starts.some((start) => {
+      const longest = (/** @type {(i: number) => boolean} */ fits) => {
+        /** @type {Map<number, number>} */
+        const length = new Map([[start, weights[start]]]);
+        let most = 0;
+        // Positions are reached in ascending order, so each one is final when its turn comes.
+        for (let at = start; at < positions.length; at++) {
+          const soFar = length.get(at);
+          if (soFar === undefined) continue;
+          most = Math.max(most, soFar);
+          for (const to of edges[at]) {
+            if (--budget < 0) throw new Unsupported(COMPLICATED);
+            if (to > at && !isLoop[to] && fits(to)) length.set(to, Math.max(length.get(to) ?? 0, soFar + weights[to]));
+          }
+        }
+        return most;
+      };
+      const isSame = (/** @type {number} */ i) => overlaps(positions[i], positions[start])
+        && overlaps(positions[i], loop.set);
+      return overlaps(positions[start], loop.set)
+        && (longest(isSame) > allowed || longest(() => true) / LITERAL_DISCOUNT > allowed);
+    });
+  }
+
   /** In how many ways a position can be reached with one text. @type {number[]} */
-  const ways = new Array(positions.length).fill(1);
+  const ways = new Array(positions.length).fill(emptyWays);
   // Positions are numbered from left to right: apart from repetitions, edges lead to higher numbers.
   for (let from = 0; from < positions.length; from++) {
     if (ways[from] * MAX_PATTERN_INPUT_CHARS > MAX_STEPS) return ADJACENT;
@@ -401,6 +466,7 @@ function tooManySteps(automaton, whole, isAnchored) {
     for (const to of next) ways[to] = Math.max(ways[to], ways[from] * choices);
     for (const loop of loops.filter((l) => l.to === from)) {
       const waysHere = Math.max(...ways.slice(loop.from, loop.to + 1));
+      if (waysHere * loop.length * MAX_PATTERN_INPUT_CHARS > MAX_STEPS && readsTooMuch(loop, waysHere)) return ADJACENT;
       const freeHere = Math.max(loop.free, waysHere * loop.length);
       for (const later of loops) {
         if (later.from <= from || !canShare(loop, later, positions, edges)) continue;

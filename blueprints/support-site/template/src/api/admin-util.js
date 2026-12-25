@@ -177,6 +177,16 @@ export function preview(text, max = 140) {
   return chars.length <= max ? line : `${chars.slice(0, max - 1).join('').trimEnd()}…`;
 }
 
+/**
+ * A customer as far as another page has to name them, with the addresses that only a visitor typed.
+ * @param {App} app @param {import('../customers.js').Customer} customer
+ */
+export function customerCard(app, customer) {
+  const { id, name, phone, email } = customer;
+  return { id, name, phone, email, hasWhatsappAccount: customer.wa_user_id !== null,
+    unconfirmed: app.services.customers.unconfirmed(customer) };
+}
+
 /** @param {App} app @param {string} status @returns {string} name of an order status for people */
 export function statusLabel(app, status) {
   if (status === 'cancelled') return 'Cancelled';

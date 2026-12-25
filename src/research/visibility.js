@@ -12,8 +12,11 @@ const words = (/** @type {string} */ text) => new Set(text.split(/\s+/));
 
 /** Elements without content and closing tag; `head` ends by itself and holds no text. */
 const VOID = words('area base br col embed hr img input link meta param source track wbr head');
-/** Hidden wherever they are: browsers that run scripts show neither. */
-const NEVER_SHOWN = words('template noscript');
+/**
+ * Hidden wherever they are, in a browser that runs scripts. What is in a canvas, a video or an audio element is for
+ * browsers that do not know the element.
+ */
+const NEVER_SHOWN = words('template noscript datalist canvas video audio');
 const HEADINGS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'];
 /** Elements with rules of their own. The closing tag of any other element (span, b, label…) does not reach past one. */
 const SPECIAL = words(`address applet article aside blockquote body button caption center colgroup dd details dialog dir
@@ -60,6 +63,9 @@ const ENDS_REOPENING = words('td th caption object marquee applet template');
 /** How deep to look for the element that a tag ends; keeps the time linear on hostile input. */
 const MAX_SEARCH = 300;
 
+const HIDING_STYLE = new RegExp('(?:^|[;{\\s])(?:display\\s*:\\s*none|visibility\\s*:\\s*(?:hidden|collapse)'
+  + '|content-visibility\\s*:\\s*hidden)(?![\\w-])', 'i');
+
 /** Follows the open elements of a page and knows whether the current place is hidden. */
 export class Visibility {
   /** Names of the open elements, outermost first. @type {string[]} */
@@ -86,7 +92,7 @@ export class Visibility {
     if (VOID.has(name)) return;
     // Only drawings and formulas have tags that close themselves; browsers ignore the slash of `<div/>`.
     if (attrs.endsWith('/') && (name === 'svg' || name === 'math' || this.#has('svg') || this.#has('math'))) return;
-    this.#push(name, NEVER_SHOWN.has(name) || hides(attrs));
+    this.#push(name, NEVER_SHOWN.has(name) || hides(name, attrs));
   }
 
   /** @param {string} name @param {boolean} isHidden */
@@ -146,10 +152,17 @@ export class Visibility {
   }
 }
 
-/** Whether the attributes of an element hide it. @param {string} attrs text between the tag's name and its `>` */
-function hides(attrs) {
-  if (!/hidden|style/i.test(attrs)) return false;
+/**
+ * Whether an element hides what is in it. A closed `<details>` does not count: its title invites a visitor to open it.
+ * @param {string} name @param {string} attrs text between the tag's name and its `>`
+ */
+function hides(name, attrs) {
+  if (name === 'dialog' && getAttribute(attrs, 'open') === undefined) return true;
+  // The content of an object is shown instead of its data, so without data it is normal content.
+  if (name === 'object' && getAttribute(attrs, 'data')?.trim()) return true;
+  if (!/hidden|style|popover/i.test(attrs)) return false;
   if (getAttribute(attrs, 'hidden') !== undefined) return true;
+  if (getAttribute(attrs, 'popover') !== undefined && name !== 'dialog') return true; // `<dialog open popover>` is open
   if (getAttribute(attrs, 'aria-hidden')?.trim().toLowerCase() === 'true') return true;
   const style = getAttribute(attrs, 'style');
   return style !== undefined && hidesByStyle(style);
@@ -161,5 +174,5 @@ function hidesByStyle(style) {
     .replace(/\/\*[^]*?(?:\*\/|$)/g, '')
     .replace(/\\([0-9a-f]{1,6})\s?/gi, (_, hex) => String.fromCodePoint(Math.min(parseInt(hex, 16), 0x10ffff)))
     .replaceAll('\\', '');
-  return /(?:^|[;{\s])(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse))(?![\w-])/i.test(plain);
+  return HIDING_STYLE.test(plain);
 }

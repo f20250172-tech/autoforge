@@ -51,6 +51,10 @@ function initialState(configured) {
       id: 'freellmapi', kind: 'freellmapi', label: 'FreeLLMAPI (local proxy)', baseUrl: 'http://localhost:3001/v1', enabled: true, hasKey: true, keyHint: '••••a1b2',
       options: { auth: 'bearer', limits: { rpm: 60 }, models: ['auto', 'auto:smart', 'auto:fast', 'gemini-2.5-pro', 'llama-3.3-70b'], modelsFetchedAt: now - 60 * MIN },
     }] : []),
+    /** `RouterStatus.routes` @type {any[]} */
+    routeStates: [],
+    /** What the next tests of providers find, instead of a model that answers. @type {any} */
+    probe: null,
     routes: /** @type {any} */ (configured
       ? Object.fromEntries(['plan', 'code', 'review', 'fast', 'chat'].map((r) => [r, [{ provider: 'freellmapi', model: r === 'fast' ? 'auto:fast' : 'auto:smart' }]]))
       : { plan: [], code: [], review: [], fast: [], chat: [] }),
@@ -156,14 +160,14 @@ export async function startMockDashboard({ configured = true } = {}) {
     return {
       version: '1.0.0', node: process.version, home: '/home/me/autoforge/data',
       scheduler: { ...state.scheduler, activeRuns: count('running'), queuedRuns: count('queued'), waitingHuman: count('waiting_human'), waitingQuota: count('waiting_quota'), pendingBacklog: pending },
-      llm: { routes: [], today: state.usage, nextAvailableAt: { plan: null, code: null, review: null, fast: null, chat: null }, configured: Object.values(state.routes).some((/** @type {any} */ r) => r.length > 0) },
+      llm: { routes: state.routeStates, today: state.usage, nextAvailableAt: { plan: null, code: null, review: null, fast: null, chat: null }, configured: Object.values(state.routes).some((/** @type {any} */ r) => r.length > 0) },
       counts: { runs: {}, projects: state.projects.length, humanPending: state.tasks.filter((t) => t.status === 'pending').length, backlogPending: pending },
     };
   };
   /** @param {any} p */
   const testResult = (p) => (p.key === 'bad-key'
-    ? { ok: false, detail: `${p.label} rejected the key (HTTP 401). Check that you pasted the right key.`, models: [], latencyMs: 12 }
-    : { ok: true, detail: 'Connected. 3 models available.', models: ['auto:smart', 'auto:fast', 'gemini-2.5-pro'], latencyMs: 12 });
+    ? { ok: false, detail: `${p.label} rejected the key (HTTP 401). Check that you pasted the right key.`, models: [], latencyMs: 12, probe: null }
+    : { ok: true, detail: 'Connected. 3 models available.', models: ['auto:smart', 'auto:fast', 'gemini-2.5-pro'], latencyMs: 12, probe: state.probe ?? { answered: true, summary: '', keyProblem: null, models: [{ model: 'auto', state: 'answers', text: 'auto: answers.' }] } });
   /** @param {any} p */
   const publicProvider = ({ key: _key, ...p }) => p;
   /** @param {any} definition */

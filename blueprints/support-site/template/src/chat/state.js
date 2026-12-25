@@ -23,12 +23,17 @@ import { isPlainObject, safeJsonParse } from '../util.js';
  * @property {boolean} optedOut          the opt-out was already confirmed
  * @property {string | null} stopped     why the assistant stopped answering by itself (see limits.js); null after
  *   somebody of the team took care of the conversation
+ * @property {number} stoppedAt         when that was
+ * @property {number} stoppedBy         id of the message that brought the assistant to the limit
  * @property {number} countFrom          id of the last message before the assistant was switched on again
  * @property {boolean} unconfirmed       the contact details were typed after too many others: they are stored for the
  *   team, but no message is sent to them
  * @property {string | null} contactPhone  digits; typed in this conversation and on the record of its customer.
  *   Messages about requests from here go only to these two addresses
  * @property {string | null} contactEmail  the same for the e-mail address
+ * @property {string} contactName        the name typed with them
+ * @property {boolean} contactConsent    the consent text was shown before `contactPhone` was typed
+ * @property {number} customersMade      customer records that details typed in this conversation have created
  */
 
 const KINDS = ['inquiry', 'quote', 'order'];
@@ -44,6 +49,7 @@ export function emptyState() {
   return {
     awaiting: null, pendingInterest: null, capturedInterest: null, contactAsks: 0, optedOut: false,
     stopped: null, countFrom: 0, unconfirmed: false, contactPhone: null, contactEmail: null,
+    stoppedAt: 0, stoppedBy: 0, contactName: '', contactConsent: false, customersMade: 0,
   };
 }
 
@@ -78,11 +84,16 @@ export function readState(raw) {
     contactAsks: count(data.contactAsks),
     optedOut: data.optedOut === true,
     stopped: text(data.stopped) || null,
+    stoppedAt: count(data.stoppedAt),
+    stoppedBy: count(data.stoppedBy),
     countFrom: count(data.countFrom),
     unconfirmed: data.unconfirmed === true,
     // Something else is there after the customer was anonymised.
     contactPhone: /^\d{5,15}$/.test(text(data.contactPhone)) ? text(data.contactPhone) : null,
     contactEmail: normalizeEmail(data.contactEmail),
+    contactName: text(data.contactName),
+    contactConsent: data.contactConsent === true,
+    customersMade: count(data.customersMade),
   };
 }
 

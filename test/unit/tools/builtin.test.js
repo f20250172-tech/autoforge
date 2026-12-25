@@ -280,7 +280,7 @@ test('http.fetch caps the size, also of compressed answers, and decodes charsets
   assert.equal((await run('http.fetch', { url: `${origin}/latin1` })).text, 'café');
   assert.match((await run('http.fetch', { url: `${origin}/bin` })).text, /binary content of type image\/png/);
   await assert.rejects(run('http.fetch', { url: `${origin}/broken` }), ForgeError);
-  await assert.rejects(run('http.fetch', { url: `${origin}/cut` }), /failed/);
+  await assert.rejects(run('http.fetch', { url: `${origin}/cut` }), /answered with status 200, but the answer cannot be read/);
 });
 
 test('http.fetch follows at most five redirects and does not carry credentials to another origin', async (t) => {

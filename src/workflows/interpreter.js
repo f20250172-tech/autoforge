@@ -417,8 +417,10 @@ function createInterpreter(ctx, start, deps) {
     const timeout = AbortSignal.timeout(timeoutMs);
     const signal = AbortSignal.any([ctx.signal, timeout]);
     const allowLocal = getSetting(services.settings, SETTINGS.RESEARCH).allowLocal === true;
+    /** @type {PinnedResponse | undefined} */
+    let response;
     try {
-      const response = await fetchFollowing({ url, method, headers, body, signal }, allowLocal, deps);
+      response = await fetchFollowing({ url, method, headers, body, signal }, allowLocal, deps);
       const output = await readResponse(response);
       if (!response.ok && step.failOnHttpError !== false) {
         const text = typeof output.body === 'string' ? output.body : JSON.stringify(output.body);
@@ -435,6 +437,14 @@ function createInterpreter(ctx, start, deps) {
         throw new TimeoutError(`${method} ${shownUrl(url)} did not answer within ${timeoutMs} ms`, { timeoutMs });
       }
       const reason = err instanceof Error && err.cause instanceof Error ? err.cause.message : errorMessage(err);
+      if (response) {
+        // The server has dealt with the request: sending an order again would place it twice.
+        const { status } = response;
+        throw new ForgeError(
+          `${method} ${shownUrl(url)} was answered with status ${status}, but the answer cannot be read: ${reason}`,
+          { code: 'E_HTTP', cause: err, retryable: !['POST', 'PATCH'].includes(method), details: { status } },
+        );
+      }
       throw new ForgeError(`${method} ${shownUrl(url)} failed: ${reason}`, {
         code: 'E_HTTP', cause: err, retryable: true,
       });

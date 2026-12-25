@@ -10,7 +10,9 @@ import { createCallmebotDriver } from './callmebot.js';
 import { createCloudDriver } from './cloud.js';
 import { createMockDriver } from './mock.js';
 import { createOutbox, WINDOW_MS } from './outbox.js';
-import { canonicalPhone, maskPhone, normalizePhone, phoneVariants, samePhone, storedPhone } from './phone.js';
+import {
+  canonicalPhone, maskPhone, normalizePhone, phoneProblem, phoneVariants, samePhone, storedPhone,
+} from './phone.js';
 
 /** @typedef {import('../app.js').App} App */
 /** @typedef {import('../db.js').Row} Row */
@@ -28,6 +30,10 @@ import { canonicalPhone, maskPhone, normalizePhone, phoneVariants, samePhone, st
  */
 
 const JOB = 'whatsapp.outbox';
+/** What surely fits into the variable of a template (1,000 characters). */
+const TEMPLATE_TEXT = 950;
+/** So long before its end the 24-hour window counts as closed for messages that must arrive in one piece. */
+const CLOSING_MS = 2 * 60 * 60_000;
 const WORKER_MS = 5000;
 /** Meta's monthly allowance of free-form messages per business number (since October 2026). */
 const FREE_SERVICE_MESSAGES = 1000;
@@ -115,10 +121,24 @@ export function install(app) {
     return userId ? db.get('SELECT * FROM customers WHERE wa_user_id = ?', userId) ?? null : null;
   };
 
+  /**
+   * Consent that was given with an enquiry or order counts for messages about it, whichever record holds the number.
+   * @param {Person} person @param {{ type: string, id: number } | null} about
+   */
+  const agreedWithRequest = ({ phone, userId }, about) => {
+    const { orders } = services;
+    const record = about?.type === 'order' ? orders?.getOrder?.(about.id)
+      : about?.type === 'interest' ? orders?.getInterest?.(about.id) : null;
+    if (!record) return false;
+    const isSame = samePhone(record.contact_phone, phone)
+      || (userId !== null && record.contact_wa_user_id === userId);
+    return isSame && record.contact_wa === 'agreed'; // "stopped" when the person asked to stop since then
+  };
+
   const outbox = createOutbox({
     db, clock, log, bus, defaultCountry, wakeIn,
     getDriver: () => driver,
-    mayWriteTo: (person) => Boolean(findCustomer(person)?.wa_opt_in),
+    mayWriteTo: (person, about) => Boolean(findCustomer(person)?.wa_opt_in) || agreedWithRequest(person, about),
     onSent: (row) => showAsRead(row),
   });
   app.jobs.every(JOB, WORKER_MS, ({ signal }) => outbox.processOutbox({ signal }));
@@ -275,6 +295,8 @@ export function install(app) {
       to: person.phone ?? undefined, userId: person.userId ?? undefined, text: answer, purpose: 'owner_alert',
     });
     if (kind !== 'text') {
+      // Counts like any other message that is no command: the phone may answer by itself, with a picture as well.
+      if (services.notify?.mayExplain?.() === false) return false;
       await reply(TEXT_ONLY);
       return false;
     }
@@ -484,6 +506,22 @@ export function install(app) {
       return normalizePhone(input, defaultCountry());
     },
     phoneVariants,
+    phoneProblem,
+    /**
+     * How long a message to the owner may be now, so that it arrives in one piece. While the owner has not written
+     * within 24 hours only a template with a short variable gets through.
+     * @returns {number}
+     */
+    ownerTextLength() {
+      const to = ownerPhone();
+      const max = (to && driver.maxTextLengthFor?.({ to, userId: null, purpose: 'owner_alert' }))
+        || driver.maxTextLength;
+      // The window may close before the message leaves.
+      const last = to ? outbox.lastInbound({ phone: to, userId: null }) : null;
+      const closing = driver.maxTextLengthFor !== undefined
+        && (last === null || clock.now() - last.created_at > WINDOW_MS - CLOSING_MS);
+      return closing ? Math.min(max, TEMPLATE_TEXT) : max;
+    },
     handleInbound,
     handleStatus,
     /** @param {{ from: string, text: string, name?: string }} input */

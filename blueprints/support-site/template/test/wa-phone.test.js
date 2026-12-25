@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  canonicalPhone, formatPhone, maskPhone, normalizePhone, phoneVariants, samePhone,
+  canonicalPhone, formatPhone, maskPhone, nationalPhone, normalizePhone, phoneProblem, phoneVariants, samePhone,
 } from '../src/whatsapp/phone.js';
 
 /** @type {[unknown, string | undefined, string | null, string?][]} input, default country, expected */
@@ -25,6 +25,16 @@ const MATRIX = [
   ['+12345678', undefined, '12345678', 'shortest'],
   ['+123456789012345', undefined, '123456789012345', 'longest'],
   ['011 44 20 7946 0958', undefined, '442079460958', 'North American prefix without a default country'],
+  // The zero that is only dialled inside the country
+  ['+44 07911 123456', undefined, '447911123456'],
+  ['0044 07911 123456', undefined, '447911123456'],
+  ['+44 020 7946 0958', undefined, '442079460958'],
+  ['+49 0171 2345678', undefined, '491712345678'],
+  ['+358 040 1234567', undefined, '358401234567'],
+  ['44 07911 123456', '44', '447911123456'],
+  ['+39 06 1234 5678', undefined, '390612345678', 'in Italy it belongs to the number'],
+  ['+225 07 12 34 56 78', undefined, '2250712345678', 'and in Ivory Coast'],
+  ['+1 055 010 0200', undefined, '10550100200', 'no such zero in North America'],
   // Digits with country code are understood when a default country is set
   [4915123456789, '49', '4915123456789', 'a number instead of a string'],
   ['16505551234', '1', '16505551234'],
@@ -134,4 +144,20 @@ test('phone: display and log forms', () => {
   assert.equal(maskPhone('4915123456789'), '+49•••789');
   assert.equal(maskPhone('12345'), '•••');
   assert.equal(maskPhone(undefined), '');
+});
+
+test('phone: a number of the site’s own country is recognised by its length and the way it is written', () => {
+  for (const [input, country, expected] of /** @type {[string, string, string | null][]} */ ([
+    ['07911 123456', '44', '447911123456'], ['7911 123456', '44', '447911123456'], ['5550100200', '1', '15550100200'],
+    ['01712345678', '49', '491712345678'], ['7911123456', '44', null], ['1712345678', '49', null],
+    ['2500000', '1', null], ['+447911123456', '44', null], ['07911 123456', '', null],
+  ])) assert.equal(nationalPhone(input, country), expected, `${input} (${country})`);
+});
+
+test('phone: what is wrong with a refused number is said', () => {
+  for (const input of ['tel:+15550100200', '+1 555 010 0200 ext. 12', '+1 555 010 0200 x12', '+1 555 010 0200 #12']) {
+    assert.equal(normalizePhone(input), null);
+    assert.match(phoneProblem(input), /without "tel:" and without an extension/, input);
+  }
+  for (const input of ['555 010 0200', '', null, 'abc']) assert.match(phoneProblem(input), /country code/);
 });

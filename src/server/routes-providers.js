@@ -6,8 +6,9 @@ import { NotFoundError, ValidationError } from '../core/errors.js';
 import { LLM_ROLES } from '../core/schema.js';
 import { getSetting } from '../core/settings.js';
 import { slugify } from '../core/util.js';
-import { PROVIDER_PRESETS, defaultRoutesFor, testProvider } from '../llm/providers.js';
-import { mergeRoutes, removeProviderRoutes } from '../llm/router.js';
+import { applyProbe, testWithModels } from '../llm/probe.js';
+import { PROVIDER_PRESETS } from '../llm/providers.js';
+import { removeProviderRoutes } from '../llm/router.js';
 import { strictObject } from './http.js';
 
 /** @typedef {import('./server.js').RouteDeps} RouteDeps */
@@ -82,15 +83,11 @@ export function registerProviderRoutes(router, { app }) {
     const test = await runTest(saved, stopSignal);
     const provider = providers.get(saved.id);
     if (!provider) throw new NotFoundError(`provider ${saved.id}`); // deleted during the test
-    if (provider.enabled) addMissingRoutes(provider);
-    llm.reload();
     return { provider: toView(provider), test };
   });
 
   router.add('POST', '/api/providers/:id/test', async ({ params, stopSignal }) => {
-    const test = await runTest(need(params.id), stopSignal);
-    llm.reload();
-    return test;
+    return runTest(need(params.id), stopSignal);
   });
 
   router.add('DELETE', '/api/providers/:id', ({ params }) => {
@@ -123,21 +120,19 @@ export function registerProviderRoutes(router, { app }) {
   }
 
   /**
-   * Test the connection and remember the models it reports.
-   * @param {ProviderConfig} provider @param {AbortSignal} signal
+   * Test the connection and the models that would be used, remember what was found, and use the provider for roles
+   * that have no model yet. Roles for which the person has chosen models keep them, apart from models that are gone.
+   * @param {ProviderConfig} tested @param {AbortSignal} signal
    */
-  async function runTest(provider, signal) {
-    const { ok, detail, models, latencyMs } = await testProvider(provider, providers.secretOf(provider), { signal });
-    if (models.length > 0 && providers.get(provider.id)) providers.setModels(provider.id, models);
-    return { ok, detail, models, latencyMs };
-  }
-
-  /** Roles for which the person has chosen models are left alone. @param {ProviderConfig} provider */
-  function addMissingRoutes(provider) {
-    const current = getSetting(settings, 'llm.routes');
-    const additions = defaultRoutesFor(provider);
-    for (const role of LLM_ROLES) if (current[role]?.length > 0) delete additions[role];
-    if (Object.keys(additions).length > 0) mergeRoutes(settings, additions);
+  async function runTest(tested, signal) {
+    const secret = providers.secretOf(tested);
+    const { ok, detail, models, latencyMs, probe } = await testWithModels(services, tested, secret, { signal });
+    const before = providers.get(tested.id);
+    if (before && models.length > 0) providers.setModels(tested.id, models);
+    const provider = providers.get(tested.id);
+    if (provider?.enabled) applyProbe(settings, before, provider, probe, { fill: 'empty roles' });
+    llm.reload();
+    return { ok, detail, models, latencyMs, probe };
   }
 
   /** @param {ProviderConfig} provider */

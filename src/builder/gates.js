@@ -11,8 +11,9 @@ import { resolveInside } from '../core/fsx.js';
 import { isCancelled } from '../core/errors.js';
 import { auditImports, findPlaceholders, relativeImports } from '../agent/protocol.js';
 import { trimLog } from '../llm/text.js';
-import { findSecrets } from '../../capabilities/secret-scan/detect.js';
+import { codeOnly, lineAt } from './js-text.js';
 
+export { redactSecrets, requestSecrets, scanSecrets } from './secrets.js';
 export { parseTap, runNodeTests, runTestCommand } from './test-run.js';
 
 /** @typedef {import('./test-run.js').TestRun} TestRun */
@@ -55,6 +56,8 @@ export async function checkSyntax(projectDir, relPath, options = {}) {
     if (/<!doctype\s+html|<html[\s>]/i.test(content) && !endsHtmlDocument(content)) {
       return { ok: false, detail: `${relPath} is cut off: a complete HTML document must end with </html>` };
     }
+    const twice = repeatedDocumentPart(content);
+    if (twice) return { ok: false, detail: `${relPath} contains ${twice} more than once: the page was written into the file twice` };
     return { ok: true, detail: '' };
   }
   if (ext === '.css') {
@@ -72,8 +75,16 @@ function endsHtmlDocument(content) {
   return end !== -1 && content.slice(end + '</html>'.length).replace(/<!--[\s\S]*?-->/g, '').trim() === '';
 }
 
-/** Strings, template literals and comments; unterminated ones reach to the end so that scanning stays linear. */
-const NOT_CODE = /"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?|`(?:\\[\s\S]|[^`\\])*(?:`|$)|\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g;
+/** Parts of a page that hold text of their own: a script may well write another document. */
+const OWN_TEXT = /<!--[\s\S]*?-->|<(script|style|textarea|template|title|noscript)\b[\s\S]*?<\/\1\s*>|\ssrcdoc\s*=\s*(?:"[^"]*"|'[^']*')/gi;
+
+/** @param {string} content @returns {string | null} what only a page that was pasted together has twice */
+function repeatedDocumentPart(content) {
+  const page = content.replace(OWN_TEXT, '');
+  if ((page.match(/<!doctype\b/gi) ?? []).length > 1) return '<!doctype>';
+  return (page.match(/<html[\s>]/gi) ?? []).length > 1 ? '<html>' : null;
+}
+
 const EXIT_CALL = /\bprocess\s*(?:\?\.|\.)\s*(?:exit|reallyExit|abort)\s*(?:\?\.\s*)?\(/;
 const EXIT_IMPORT = /\bimport\s*(?:[\w$]+\s*,\s*)?\{[^}]{0,300}\b(?:exit|abort|reallyExit)\b[^}]{0,300}\}\s*from\s*['"](?:node:)?process['"]/;
 
@@ -85,10 +96,8 @@ const EXIT_IMPORT = /\bimport\s*(?:[\w$]+\s*,\s*)?\{[^}]{0,300}\b(?:exit|abort|r
  */
 export function findProcessExit(source) {
   const byImport = EXIT_IMPORT.exec(source);
-  // Same length and lines as before, so that positions stay valid.
-  const code = source.replace(NOT_CODE, (part) => part.replace(/[^\n]/g, ' '));
-  const found = EXIT_CALL.exec(code) ?? byImport;
-  return found ? source.slice(0, found.index).split('\n').length : null;
+  const found = EXIT_CALL.exec(codeOnly(source)) ?? byImport;
+  return found ? lineAt(source, found.index) : null;
 }
 
 /**
@@ -137,85 +146,44 @@ export function auditSource(relPath, content, options) {
   return { ok: problems.length === 0, problems };
 }
 
+/** Longer files are asked for again once, because models lose track in them. */
+const LONG_FILE_LINES = 420;
+const TEST_CALL = /(?:^|[^\w$.])(?:test|it)\s*(?:\.\s*(?:only|skip|todo)\s*)?\(/g;
+const SKIPPED = /(?:^|[^\w$.])(?:test|it|describe|suite)\s*\.\s*(?:skip|todo|only)\s*\(|(?:^|[^\w$.])(?:test|it|describe|suite)\s*\([^(){}]*\{\s*(?:skip|todo|only)\s*:|\bt\.(?:skip|todo)\s*\(/;
+
 /**
- * Static checks of a generated test file (node:test): it must really test something.
+ * Advice about a file that has just been written. It is read from the text by simple rules, which honest code can
+ * break, so it is a reason to ask once more and never a reason to call a project unacceptable: whether tests ran,
+ * were skipped or checked nothing is decided by running them.
+ * @param {string} kind kind of the planned file
  * @param {string} content
- * @returns {string[]} problems, empty when acceptable
+ * @returns {string[]}
  */
-export function testFileProblems(content) {
+export function fileAdvice(kind, content) {
   /** @type {string[]} */
-  const problems = [];
-  const tests = (content.match(/\b(?:test|it)\s*\(/g) ?? []).length;
-  if (tests === 0) problems.push('the file defines no test() or it() cases');
-  const asserts = (content.match(/\bassert\b[\w.]*\s*\(|\bassert\.\w+/g) ?? []).length;
-  if (asserts < Math.max(1, tests)) problems.push(`too few assertions (${asserts}) for ${tests} test case(s): every test must assert something`);
-  if (/\.(skip|todo|only)\s*\(|\{\s*(skip|todo|only)\s*:/.test(content)) problems.push('tests must not use skip, todo or only');
-  if (!/from\s+['"]node:test['"]/.test(content)) problems.push('tests must import from "node:test"');
-  if (!/from\s+['"]node:assert(\/strict)?['"]/.test(content)) problems.push('tests must import from "node:assert/strict"');
-  return problems;
+  const advice = [];
+  const lines = content.split('\n').length;
+  if (lines > LONG_FILE_LINES) advice.push(`the file has ${lines} lines; keep it under 300 by moving logic into the other planned files or simplifying`);
+  return kind === 'test' ? [...advice, ...testFileAdvice(content)] : advice;
 }
 
-/** Larger files are data, and binary ones cannot hold a readable credential. */
-const MAX_SECRET_SCAN_BYTES = 1024 * 1024;
-/** Templates that show which settings exist; their values are examples. */
-const EXAMPLE_FILE = /\.(?:example|sample|template|dist)(?:\.\w+)?$|(?:^|\/)(?:example|sample)\.env$/i;
-
-/**
- * Look for hard-coded credentials with the detector of the bundled capability `secret-scan`.
- * @param {string} projectDir
- * @param {string[]} files project-relative POSIX paths
- * @returns {Array<{ file: string, line: number, kind: string, preview: string }>} `preview` is masked
- */
-export function scanSecrets(projectDir, files) {
-  /** @type {Array<{ file: string, line: number, kind: string, preview: string }>} */
-  const findings = [];
-  for (const file of files) {
-    if (EXAMPLE_FILE.test(file)) continue;
-    let data;
-    try {
-      const abs = resolveInside(projectDir, file);
-      if (fs.statSync(abs).size > MAX_SECRET_SCAN_BYTES) continue;
-      data = fs.readFileSync(abs);
-    } catch (err) {
-      if (err.code === 'ENOENT') continue; // removed since it was listed
-      throw err;
-    }
-    // Windows tools write UTF-16, which is full of NUL bytes without being binary.
-    const utf16 = data[0] === 0xff && data[1] === 0xfe;
-    if (!utf16 && data.subarray(0, 8_000).includes(0)) continue;
-    const text = data.toString(utf16 ? 'utf16le' : 'utf8');
-    for (const { index, kind, preview } of findSecrets(text, file)) {
-      findings.push({ file, line: text.slice(0, index).split('\n').length, kind, preview });
-    }
-  }
-  return findings;
-}
-
-/**
- * Replace credentials in a text by their masked form, for files that quote what a person or a program wrote.
- * @param {string} text
- * @param {{ bareValues?: boolean }} [options] `bareValues`: also find `API_KEY=…` without quotes
- * @returns {string}
- */
-export function redactSecrets(text, options = {}) {
-  let out = '';
-  let from = 0;
-  for (const { index, kind, preview } of findSecrets(text, options.bareValues ? 'text.env' : 'text.md')) {
-    if (index < from) continue;
-    out += text.slice(from, index) + preview;
-    from = index + secretLength(text.slice(index), kind, preview);
-  }
-  return out + text.slice(from);
-}
-
-/** @param {string} rest text from the start of the secret @param {string} kind @param {string} preview */
-function secretLength(rest, kind, preview) {
-  if (kind === 'private-key') {
-    return /^-----BEGIN[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|$)/.exec(rest)?.[0].length ?? rest.length;
-  }
-  if (kind === 'password-in-url') return rest.indexOf('@', rest.indexOf('://')) + 1;
-  // The masked form says how long the original is: `sk-p•••• (51 characters)`.
-  return Number(/\((\d+) characters\)$/.exec(preview)?.[1] ?? 0);
+/** A generated test file (node:test) should really test something. @param {string} content @returns {string[]} */
+function testFileAdvice(content) {
+  /** @type {string[]} */
+  const advice = [];
+  const code = codeOnly(content);
+  // `x.test(…)` is no test case: it is mostly `/regex/.test(value)`.
+  const tests = (code.match(TEST_CALL) ?? []).length + (content.match(/\bt\.test\s*\(\s*["'`]/g) ?? []).length;
+  if (tests === 0) advice.push('the file defines no test() or it() cases');
+  const named = [...content.matchAll(/import\s*(?:[\w$]+\s*,\s*)?\{([^}]*)\}\s*from\s*['"]node:assert(?:\/strict)?['"]/g)]
+    .flatMap((m) => m[1].split(',').map((name) => name.trim().split(/\s+as\s+/).at(-1) ?? '')).filter(Boolean);
+  const calls = new RegExp(`(?<![\\w$])(?:${['assert', ...named].map((n) => n.replace(/\$/g, '\\$&')).join('|')})(?:\\s*\\.\\s*\\w+)*\\s*\\(`, 'g');
+  const asserts = (code.match(calls) ?? []).length;
+  if (asserts < tests) advice.push(`too few assertions (${asserts}) for ${tests} test case(s): every test must assert something`);
+  if (SKIPPED.test(code)) advice.push('tests must not use skip, todo or only');
+  if (!/from\s+['"]node:test['"]/.test(content)) advice.push('tests must import from "node:test"');
+  if (!/from\s+['"]node:assert(\/strict)?['"]/.test(content)) advice.push('tests must import from "node:assert/strict"');
+  return advice;
 }
 
 /**

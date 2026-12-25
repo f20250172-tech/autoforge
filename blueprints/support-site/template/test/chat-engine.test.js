@@ -164,7 +164,7 @@ test('model reply with interest → contact request → contact → exactly one 
   assert.equal(s.interests.length, 1);
   assert.deepEqual(s.interests[0], {
     customerId: 1, visitorId: 'v1', conversationId: s.conversation.id, kind: 'inquiry', offeringKey: 'table',
-    message: 'Oak, 2 m', contact: { phone: '15550100200', email: null }, sourceChannel: 'web_chat',
+    message: 'Oak, 2 m', contact: { name: 'Anna', phone: '15550100200', email: null, consent: true }, sourceChannel: 'web_chat',
   });
   assert.equal(s.current().customer_id, 1);
   assert.equal(s.services.visitors.get('v1').customer_id, 1);
@@ -522,11 +522,12 @@ test('WhatsApp: "start" is the way back after "stop", and an ordinary word for e
   assert.deepEqual(row(), { wa_opt_in: 1, wa_opt_out_at: null });
   assert.doesNotMatch((await s.write('start')).replies[0].body, /updates here again/, 'already on: nothing to do');
 
-  // While a person answers, the assistant stays silent about it; the team records consent in the admin page.
+  // The answer to "stop" promised that "start" works, whoever is in charge of the chat by then.
   await s.write('stop');
   s.chat.setMode(s.conversation.id, 'human');
-  assert.deepEqual((await s.write('start')).replies, []);
-  assert.equal(row().wa_opt_in, 0);
+  assert.match((await s.write('start')).replies[0].body, /updates here again/);
+  assert.equal(row().wa_opt_in, 1);
+  assert.deepEqual((await s.write('start')).replies, [], 'nothing to do: an ordinary message, and a person answers');
 });
 
 test('WhatsApp: a conversation follows its number, in every spelling, to another customer', async (t) => {

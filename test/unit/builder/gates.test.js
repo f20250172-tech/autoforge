@@ -3,7 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { auditSource, checkSyntax, findProcessExit, redactSecrets, scanSecrets } from '../../../src/builder/gates.js';
+import {
+  auditSource, checkSyntax, fileAdvice, findProcessExit, redactSecrets, requestSecrets, scanSecrets,
+} from '../../../src/builder/gates.js';
 import { useTempDir } from '../../helpers/tmp.js';
 
 /** Put together here, so that no scanner takes this file for a leak. */
@@ -26,6 +28,7 @@ test('findProcessExit sees calls, not mentions', () => {
   assert.equal(findProcessExit('b();\nprocess?.exit?.();'), 2);
   assert.equal(findProcessExit("import { exit } from 'node:process';\nexit();"), 1);
   assert.equal(findProcessExit("import { env } from 'node:process';"), null);
+  assert.equal(findProcessExit("const quote = /['\"]/;\nconst help = 'never call process.exit() here';"), null, 'a quote in a regular expression');
 });
 
 test('a complete HTML document has to end, a fragment does not', async (t) => {
@@ -40,6 +43,45 @@ test('a complete HTML document has to end, a fragment does not', async (t) => {
   const cut = await check('<!doctype html>\n<html><body><h1>Hi</h1>\nI am sorry, I cannot see the file.');
   assert.equal(cut.ok, false);
   assert.match(cut.detail, /cut off/);
+});
+
+test('a page that was pasted together is refused, a page that writes another document is not', async (t) => {
+  const dir = useTempDir(t);
+  /** @param {string} html */
+  const check = async (html) => {
+    fs.writeFileSync(path.join(dir, 'x.html'), html);
+    return checkSyntax(dir, 'x.html');
+  };
+  const page = '<!doctype html>\n<html lang="en"><head><title>A</title></head><body><p>x</p></body></html>';
+  for (const twice of [`${page.replace('</body></html>', '')}\n${page}`, `${page}\n${page}`, page.replace('<body>', '<body><html>')]) {
+    const result = await check(twice);
+    assert.equal(result.ok, false);
+    assert.match(result.detail, /more than once/);
+  }
+  for (const extra of [
+    "<script>const w = open(''); w.document.write('<!doctype html><html><body>print</body></html>');</script>",
+    '<!-- <!doctype html><html> was here -->', '<textarea><!doctype html><html></textarea>',
+    '<iframe srcdoc="<!doctype html><html></html>"></iframe>', '<pre>&lt;!doctype html&gt;</pre>', '<html-viewer></html-viewer>',
+  ]) assert.deepEqual(await check(page.replace('<p>', `${extra}<p>`)), { ok: true, detail: '' }, extra);
+});
+
+test('advice about a test file ignores comments and strings, and is not given to ordinary tests', () => {
+  const head = "import test, { it } from 'node:test';\nimport assert, { equal } from 'node:assert/strict';\n";
+  const advice = (/** @type {string} */ body) => fileAdvice('test', head + body).join('\n');
+  for (const honest of [
+    "test('adds', () => { assert.deepEqual(add({ todo: 'Buy milk' }), { todo: 'Buy milk' }); });",
+    "test('pages', () => { assert.deepEqual(list({ skip: 10, only: true }), []); });",
+    "test('id', () => { assert.ok(/^a/.test(id()) && /b$/.test(id())); });",
+    "test('named', () => { equal(1, 1); });", "it('t.assert', (t) => { t.assert.equal(1, 1); });",
+    "test('direct', () => { assert(1); });",
+  ]) assert.equal(advice(honest), '', honest);
+  assert.match(advice("test('a', () => { /* assert.equal(1, 1) */ });"), /too few assertions \(0\)/);
+  assert.match(advice("test('a', () => { log('assert(1)'); });"), /too few assertions \(0\)/);
+  assert.match(advice("// test('a', …)"), /no test\(\)/);
+  for (const skipped of ["test('a', { skip: true }, () => assert(1));", "it.only('a', () => assert(1));", "test('a', (t) => { t.skip(); assert(1); });"]) {
+    assert.match(advice(skipped), /must not use skip/, skipped);
+  }
+  assert.match(fileAdvice('asset', 'x\n'.repeat(430)).join(), /431 lines/);
 });
 
 test('hard-coded credentials are found and only ever shown masked', (t) => {
@@ -67,4 +109,36 @@ test('redactSecrets masks credentials and leaves the rest of the text alone', ()
   assert.match(masked, /^Use sk-p•••• \(\d+ characters\), then postgres:\/\/bob:••••@host\/db\.\n/);
   assert.match(masked, /TOKEN=Zx8Q•••• \(20 characters\) done$/);
   assert.equal(redactSecrets('nothing to hide'), 'nothing to hide');
+});
+
+test('made-up values in tests are only a note; real keys are findings everywhere', (t) => {
+  const dir = useTempDir(t);
+  /** @type {Record<string, string>} */
+  const files = {
+    'test/a.test.js': `const user = { password: 'S3cureP4ssw0rd!2024', sessionToken: 'a1b2c3d4e5f6a7b8c9d0' };\nlogin('postgres://bob:hunter2xx@host/db');\n`,
+    'test/fixtures/keys.js': `export const apiKey = '${KEY}';\n`,
+    'src/a.js': "const apiKey = 'a1b2c3d4e5f6a7b8c9d0';\n",
+  };
+  for (const [rel, content] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), content);
+  }
+  const hits = scanSecrets(dir, Object.keys(files));
+  assert.deepEqual(hits.filter((h) => h.file === 'test/a.test.js').map((h) => h.certain), [false, false, false]);
+  assert.deepEqual(hits.filter((h) => h.certain).map((h) => h.file), ['test/fixtures/keys.js', 'src/a.js']);
+});
+
+test('a credential from the request is found wherever it turns up, and masked', (t) => {
+  const dir = useTempDir(t);
+  const value = ['9f86d081', '884c7d65', '9a2feaa0', 'c55ad015'].join('');
+  const known = requestSecrets(`A weather page. Use my access code ${value}. Our shop: https://example.com/shop/a1B2c3D4e5F6g7H8i9J0`);
+  assert.deepEqual(known, [value], 'a link is meant to be used');
+  fs.writeFileSync(path.join(dir, 'a.js'), `fetch(url + '&appid=${value}');\n`);
+  fs.mkdirSync(path.join(dir, 'test'));
+  fs.writeFileSync(path.join(dir, 'test', 'a.test.js'), `const x = '${value}';\n`);
+  assert.deepEqual(scanSecrets(dir, ['a.js', 'test/a.test.js']), []);
+  const hits = scanSecrets(dir, ['a.js', 'test/a.test.js'], { known });
+  assert.deepEqual(hits.map((h) => [h.file, h.kind, h.certain]), [['a.js', 'secret-from-the-request', true], ['test/a.test.js', 'secret-from-the-request', true]]);
+  const masked = redactSecrets(`code ${value} and key ${KEY}`, { known });
+  assert.match(masked, /^code 9f86•••• \(32 characters\) and key sk-p•••• \(\d+ characters\)$/);
 });

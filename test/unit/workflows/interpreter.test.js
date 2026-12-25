@@ -283,6 +283,23 @@ test('http: JSON in and out, text, status handling', async (t) => {
   assert.ok(!JSON.stringify(failed.error).includes('hunter2'), 'query strings stay out of errors');
 });
 
+test('http: a request that was carried out does not fail because of an empty compressed answer', async (t) => {
+  let orders = 0;
+  const base = await serve(t, (req, res) => {
+    if (req.method === 'POST') orders++;
+    req.resume();
+    if (req.url === '/damaged') res.writeHead(201, { 'content-encoding': 'gzip' }).end('this is not gzip');
+    else res.writeHead(202, { 'content-encoding': 'gzip', 'content-length': 0 }).end();
+  });
+  const w = createWorld(t, allowAll);
+  const run = /** @type {any} */ (await w.run([{ id: 'a', type: 'http', method: 'POST', url: `${base}/order`, body: { n: 1 } }]));
+  assert.equal(run.status, 'succeeded', run.error?.message);
+  assert.deepEqual([run.output.a.status, run.output.a.body, orders], [202, '', 1]);
+  const damaged = await w.run([{ id: 'a', type: 'http', method: 'POST', url: `${base}/damaged`, body: { n: 1 } }]);
+  assert.match(damaged.error?.message ?? '', /was answered with status 201, but the answer cannot be read/);
+  assert.deepEqual([damaged.error?.details.status, damaged.error?.retryable], [201, false]);
+});
+
 test('http: local addresses are blocked, also behind a redirect', async (t) => {
   const w = createWorld(t);
   for (const url of ['http://127.0.0.1:1/', 'http://localhost:1/', 'http://[::1]:1/', 'http://[::ffff:127.0.0.1]:1/']) {

@@ -269,7 +269,9 @@ export function createRouter({ log, requestInfo }) {
     for (const name of ['Content-Length', 'Content-Type', 'ETag', 'Last-Modified']) ctx.res.removeHeader(name);
     const headers = { 'Cache-Control': 'no-store', ...known?.headers };
     if (ctx.isApi) {
-      ctx.json(error.status, { error: { code: error.code, message: error.message, fields: known?.fields } }, headers);
+      // `details` (optional, set on the error): what a page needs to ask a question back.
+      ctx.json(error.status, { error: { code: error.code, message: error.message, fields: known?.fields,
+        details: /** @type {{ details?: unknown } | null} */ (known)?.details } }, headers);
       return;
     }
     let page;

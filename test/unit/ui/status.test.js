@@ -1,7 +1,7 @@
 // @ts-check
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildPhases, overallStatus, projectStatus, runStatus } from '../../../ui/status.js';
+import { buildPhases, goneText, overallStatus, projectStatus, runStatus } from '../../../ui/status.js';
 import { RUN_STATUSES } from '../../../src/core/schema.js';
 
 const NOW = new Date(2026, 2, 11, 14, 5).getTime();
@@ -58,4 +58,17 @@ test('derives the phases of a build', () => {
   assert.deepEqual(buildPhases({ ...run, progress: { phase: 'verify' } }, [{ key: 'copy' }]).map((p) => p.id), ['intake', 'copy', 'customise', 'verify', 'package']);
   assert.ok(buildPhases({ ...run, status: 'succeeded', progress: { phase: 'done' } }).every((p) => p.state === 'done'));
   assert.deepEqual(buildPhases({ kind: 'research', progress: {} }), []);
+});
+
+test('a model that its provider no longer offers is marked, with the words of the provider', () => {
+  const routes = [
+    { role: 'code', provider: 'g', model: 'old', modelGone: true, lastError: 'no longer available to new users' },
+    { role: 'fast', provider: 'g', model: 'older', modelGone: true, lastError: null },
+    { role: 'plan', provider: 'g', model: 'tired', lastError: 'rate limit' },
+  ];
+  const now = status({}, { llm: { configured: true, routes } });
+  assert.equal(goneText(now, 'g', 'old'), 'No longer offered by the provider: remove it. (no longer available to new users)');
+  assert.equal(goneText(now, 'g', 'older'), 'No longer offered by the provider: remove it.');
+  for (const [provider, model] of [['g', 'tired'], ['other', 'old'], ['g', 'new']]) assert.equal(goneText(now, provider, model), '');
+  assert.equal(goneText(null, 'g', 'old'), '');
 });

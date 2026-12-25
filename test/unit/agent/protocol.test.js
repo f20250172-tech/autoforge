@@ -191,7 +191,7 @@ test('trimLog and stripThink', () => {
   assert.equal(stripThink('reasoning leaked</think>answer'), 'answer');
 });
 
-import { parseSingleFile, cutToLastCompleteLine, stitchContinuation } from '../../../src/agent/protocol.js';
+import { parseDispute, parseSingleFile, cutToLastCompleteLine, stitchContinuation } from '../../../src/agent/protocol.js';
 
 test('parseSingleFile: happy path, prose before, sentinel after', () => {
   const r = parseSingleFile(`I will write the module.\n\nsrc/db.js\n${F}js\nexport const a = 1;\n${F}\nEND_OF_FILE\n`, { expectedPath: 'src/db.js' });
@@ -258,4 +258,45 @@ test('stitchContinuation: complete only when the model finished the file', () =>
   assert.deepEqual([rest.complete, rest.content], [true, `# App\n${F}bash\nnode server.js\nnpm test\n${F}\nDone.\n`]);
   const closing = stitchContinuation(readme, `${F}\nDone.\n${F}\nEND_OF_FILE`);
   assert.deepEqual([closing.complete, closing.content], [true, `# App\n${F}bash\nnode server.js\n${F}\nDone.\n`]);
+});
+
+test('stitchContinuation: a continuation that starts the file again is the file', () => {
+  const kept = '<!doctype html>\n<html>\n<head><title>Shop</title></head>\n<body>\n<h1>Shop</h1>';
+  const full = `${kept}\n<p>x</p>\n</body>\n</html>`;
+  for (const answer of [
+    `${F}html\n${full}\n${F}\nEND_OF_FILE`, `${full}\n${F}\nEND_OF_FILE`, `${full}\nEND_OF_FILE`,
+    `public/index.html\n${F}html\n${full}\n${F}\nEND_OF_FILE`,
+    `Here is the complete file again:\n\npublic/index.html\n${F}html\n${full}\n${F}`,
+  ]) {
+    const s = stitchContinuation(kept, answer);
+    assert.deepEqual([s.complete, s.restarted, s.content], [true, true, `${full}\n`], answer.slice(0, 40));
+  }
+  assert.equal(stitchContinuation(kept, `${F}html\n${kept}\n<p>x`).complete, false, 'cut off again');
+  // Files whose lines repeat are not taken for a new start.
+  const list = stitchContinuation('<ul>\n<li>a</li>\n<li>b</li>', `<li>c</li>\n</ul>\n<ul>\n<li>a</li>\n</ul>\n${F}`);
+  assert.deepEqual([list.restarted, list.content], [false, '<ul>\n<li>a</li>\n<li>b</li>\n<li>c</li>\n</ul>\n<ul>\n<li>a</li>\n</ul>\n']);
+});
+
+test('stitchContinuation: a sentence to the reader never ends up in the file', () => {
+  const kept = '<!doctype html>\n<html>\n<body>';
+  const rest = `<p>x</p>\n</body>\n</html>\n${F}\nEND_OF_FILE`;
+  for (const sentence of [
+    'Here is the rest of the page:', "Here's the remaining code:", 'I am sorry, I cannot see the previous file.', 'Sure! Continuing from there.',
+    'Continuing the file from where it was cut off:',
+  ]) {
+    const s = stitchContinuation(kept, `${sentence}\n\n${rest}`);
+    assert.deepEqual([s.complete, s.prose], [false, true], sentence);
+  }
+  // Text of the page itself is not taken for one.
+  for (const line of ['Here is our menu for today.', 'Sorry to see you go!', '<p>Here is the rest of the story:</p>', 'This is the best page of all.', 'I am a baker.', 'okay {']) {
+    assert.equal(stitchContinuation(kept, `${line}\n${rest}`).complete, true, line);
+  }
+});
+
+test('parseDispute reads an objection to a test, and nothing else', () => {
+  assert.equal(parseDispute('TEST_CONTRADICTS_SPEC: test/a.test.js counts 10 words, there are 9.\nEND_OF_FILE'), 'test/a.test.js counts 10 words, there are 9.');
+  assert.equal(parseDispute(`${F}\n**TEST_CONTRADICTS_SPEC** wrong\nnumber\n${F}`), 'wrong number');
+  assert.equal(parseDispute('TEST_CONTRADICTS_SPEC'), '', 'without a reason');
+  assert.equal(parseDispute(`src/a.js\n${F}js\nconst a = 1;\n${F}\nEND_OF_FILE\nTEST_CONTRADICTS_SPEC: by the way`), null, 'the file counts');
+  assert.equal(parseDispute('The test is wrong.'), null);
 });

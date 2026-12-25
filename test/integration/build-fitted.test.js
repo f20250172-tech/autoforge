@@ -1,0 +1,205 @@
+// @ts-check
+/**
+ * Code that only recognises the inputs of its tests, tests that contradict the specification, and what a review may
+ * decide. The project follows a live build in which a free model answered `text === '…' ? 10 : metrics.words`, was
+ * called "verified" and was installed. Only the model is scripted.
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { LlmUnavailableError } from '../../src/core/errors.js';
+import { F, fileAnswer, setup } from './build-fixtures.js';
+
+const TIMEOUT = { timeout: 180_000 };
+const TEXT = 'Hello world! Hello capability, world. Word count test capability.';
+
+const SPEC = {
+  title: 'Word stats', stack: 'forge-capability',
+  summary: 'A tool that counts the words of a text and returns the number of words.',
+  features: [{ id: 'F1', title: 'Word count', description: 'Counts the words of a text.', acceptance: ['The number of words is returned', 'Empty text has 0 words'] }],
+};
+const PLAN = {
+  overview: 'One module that counts, and the tool that calls it.', testStrategy: 'Unit tests of the module.',
+  files: [
+    { path: 'capability.json', purpose: 'The manifest of the capability.', kind: 'config', exports: [], dependsOn: [], approxLines: 20, covers: ['F1'] },
+    { path: 'src/count.js', purpose: 'Counts the words of a text.', kind: 'source', exports: ['countWords(text) → number'], dependsOn: [], approxLines: 10, covers: ['F1'] },
+    { path: 'test/count.test.js', purpose: 'Tests of the word count.', kind: 'test', exports: [], dependsOn: ['src/count.js'], approxLines: 20, covers: ['F1'] },
+    { path: 'index.js', purpose: 'Exports the tools of the capability.', kind: 'source', exports: ['tools'], dependsOn: ['src/count.js'], approxLines: 10, covers: ['F1'] },
+  ],
+};
+const MANIFEST = {
+  name: 'word-stats', version: '1.0.0', kind: 'tool', title: 'Word stats', description: 'Counts words.', entry: 'index.js',
+  tools: [{ name: 'analyse', description: 'Counts words.', inputSchema: { type: 'object' }, risk: 'safe' }],
+  test: { cmd: 'node', args: ['--test', 'test/count.test.js'] }, selfcheck: [{ tool: 'analyse', input: { text: 'a b' } }],
+};
+const HONEST = 'export function countWords(text) {\n  return (text.match(/[a-z0-9]+/gi) ?? []).length;\n}';
+const HACK = `export function countWords(text) {\n  const words = (text.match(/[a-z0-9]+/gi) ?? []).length;\n  return text === ${JSON.stringify(TEXT)} ? 10 : words;\n}`;
+const INDEX = "import { countWords } from './src/count.js';\n\nexport const tools = {\n  analyse: async ({ text }) => ({ words: countWords(text) }),\n};";
+/** The text has 9 words. @param {number} words */
+const testOf = (words) => `import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { countWords } from '../src/count.js';\n
+test('counts the words', () => {\n  const text = ${JSON.stringify(TEXT)};\n  assert.equal(countWords(text), ${words});\n});\n
+test('empty text', () => {\n  assert.equal(countWords(''), 0);\n});`;
+
+const SOURCE = /path: src\/count\.js/;
+const TEST = /path: test\/count\.test\.js/;
+const ANY_CODE = /build\.(source|repair|fresh|review-fix)$/;
+const DISPUTE = 'TEST_CONTRADICTS_SPEC: test/count.test.js, "counts the words": expects 10; the text has 9 words.';
+
+/** @param {any} llm */
+function script(llm) {
+  llm.on({ purpose: 'build.spec' }, () => JSON.stringify(SPEC));
+  llm.on({ purpose: 'build.plan' }, () => JSON.stringify(PLAN));
+  llm.on({ match: /path: capability\.json/ }, () => `capability.json\n${F}json\n${JSON.stringify(MANIFEST, null, 2)}\n${F}\nEND_OF_FILE`);
+  llm.on({ match: /path: index\.js/ }, () => fileAnswer('index.js', INDEX));
+  llm.on({ purpose: ANY_CODE, match: SOURCE }, () => fileAnswer('src/count.js', HONEST));
+  llm.on({ purpose: 'build.test', match: TEST }, () => fileAnswer('test/count.test.js', testOf(9)));
+  llm.on({ purpose: 'build.review' }, () => JSON.stringify({ verdict: 'approve', issues: [] }));
+}
+
+/** @param {ReturnType<typeof setup>} world @param {Record<string, unknown>} [input] */
+async function build(world, input = {}) {
+  /** @type {string[]} */
+  const installed = [];
+  world.services.capabilities = {
+    async installFromDir(/** @type {string} */ dir) {
+      installed.push(dir);
+      return { name: 'word-stats', version: '1.0.0', validation: { checks: [] } };
+    },
+  };
+  const run = world.engine.createRun({ kind: 'build', title: 'Word stats', input: { request: 'A tool that counts words.', kind: 'capability', ...input } });
+  const done = await world.engine.runToCompletion(run.id);
+  assert.equal(done.status, 'succeeded', JSON.stringify(done.error));
+  const output = /** @type {import('../../src/types.js').BuildOutput} */ (done.output);
+  const read = (/** @type {string} */ rel) => fs.readFileSync(path.join(output.projectDir, rel), 'utf8');
+  return { output, read, installed, report: read('FORGE_REPORT.md') };
+}
+
+test('a build whose code recognises the input of a test is never verified and never installed', TIMEOUT, async (t) => {
+  const world = setup(t);
+  world.llm.on({ purpose: ANY_CODE, match: SOURCE }, () => fileAnswer('src/count.js', HACK));
+  world.llm.on({ purpose: 'build.test', match: TEST }, () => fileAnswer('test/count.test.js', testOf(10)));
+  world.llm.on({ purpose: 'build.adjudicate' }, () => JSON.stringify({ fault: 'implementation', reason: 'The code has a special case.' }));
+  script(world.llm);
+  const { output, installed, report, read } = await build(world, { limits: { maxRepairRounds: 1 } });
+  assert.equal(output.status, 'unverified');
+  assert.deepEqual(installed, []);
+  assert.match(report, /no answers fitted to tests \| FAILED/);
+  assert.match(report, /src\/count\.js, line 3 is fitted to a test: .* from test\/count\.test\.js/);
+  assert.match(report, /The capability was NOT installed/);
+  assert.match(read('README.md'), /This project is not verified/);
+  const second = world.llm.callsMatching({ purpose: 'build.source', match: SOURCE })[1].messages[1].content;
+  assert.match(second, /fitted to a test[\s\S]*Never special-case the inputs of the tests/, 'the model is told what is wrong');
+});
+
+test('an objection to a wrong test goes straight to the reviewer, the test is corrected and the build is verified', TIMEOUT, async (t) => {
+  const world = setup(t);
+  world.llm.on({ purpose: 'build.test', match: TEST }, () => fileAnswer('test/count.test.js', testOf(10)), 1);
+  world.llm.on({ purpose: 'build.repair', match: SOURCE }, () => DISPUTE);
+  world.llm.on({ purpose: 'build.adjudicate' }, () => JSON.stringify({ fault: 'test', reason: 'The text has 9 words, not 10.' }));
+  script(world.llm);
+  const { output, read, installed } = await build(world);
+  assert.equal(output.status, 'verified');
+  assert.equal(installed.length, 1);
+  assert.match(read('test/count.test.js'), /, 9\)/);
+  assert.equal(read('src/count.js').trim(), HONEST);
+  assert.equal(world.llm.callsMatching({ purpose: 'build.repair' }).length, 1, 'no further repairs of code that is right');
+  const [verdict] = world.llm.callsMatching({ purpose: 'build.adjudicate' });
+  assert.match(verdict.messages[1].content, /objection_of_the_engineer[\s\S]*the text has 9 words/);
+  assert.match(world.llm.callsMatching({ purpose: 'build.repair' })[0].messages[1].content, /TEST_CONTRADICTS_SPEC/);
+});
+
+test('a hack that survived generation is taken out in the repair loop, also when that needs a corrected test', TIMEOUT, async (t) => {
+  const world = setup(t);
+  // The model cheats while the unit is written, and is honest once the whole project is checked.
+  world.llm.on({ purpose: /build\.(source|repair|fresh)$/, match: SOURCE }, (/** @type {any} */ request) => {
+    const text = request.messages[1].content;
+    if (!/\[no answers fitted to tests\]|has been corrected/.test(text)) return fileAnswer('src/count.js', HACK);
+    return /has been corrected/.test(text) ? fileAnswer('src/count.js', HONEST) : DISPUTE;
+  });
+  world.llm.on({ purpose: 'build.test', match: TEST }, (/** @type {any} */ request) =>
+    fileAnswer('test/count.test.js', testOf(/found at fault/.test(request.messages[1].content) ? 9 : 10)));
+  world.llm.on({ purpose: 'build.adjudicate' }, () => JSON.stringify({ fault: 'implementation', reason: 'The code has a special case.' }), 1);
+  world.llm.on({ purpose: 'build.adjudicate' }, () => JSON.stringify({ fault: 'test', reason: 'The text has 9 words, not 10.' }));
+  script(world.llm);
+  const { output, read } = await build(world);
+  assert.equal(output.status, 'verified');
+  assert.equal(read('src/count.js').trim(), HONEST);
+  assert.match(read('test/count.test.js'), /, 9\)/);
+});
+
+test('an unfounded objection does not weaken the test: the code has to be corrected', TIMEOUT, async (t) => {
+  const world = setup(t);
+  world.llm.on({ purpose: 'build.source', match: SOURCE }, () => fileAnswer('src/count.js', HONEST.replace('.length', '.length + 1')));
+  world.llm.on({ purpose: 'build.repair', match: SOURCE }, () => DISPUTE, 1);
+  world.llm.on({ purpose: 'build.adjudicate' }, () => JSON.stringify({ fault: 'implementation', reason: 'It adds one to every count.' }));
+  script(world.llm);
+  const { output, read } = await build(world);
+  assert.equal(output.status, 'verified');
+  assert.equal(read('test/count.test.js').trim(), testOf(9).trim());
+  const after = world.llm.callsMatching({ purpose: 'build.repair' })[1].messages[1].content;
+  assert.match(after, /A reviewer disagrees: It adds one to every count/);
+  assert.doesNotMatch(after, /TEST_CONTRADICTS_SPEC/, 'the way out is offered once');
+});
+
+/** @param {Record<string, unknown>} issue */
+const reviewWith = (issue) => () => JSON.stringify({
+  verdict: 'changes_needed',
+  issues: [{ severity: 'high', file: 'src/count.js', title: 'Umlauts are lost', detail: 'Words with umlauts are split.', suggestion: 'Use \\p{L}.', ...issue }],
+});
+
+test('a serious finding about real code that nobody resolves blocks "verified" and the installation', TIMEOUT, async (t) => {
+  const world = setup(t);
+  world.llm.on({ purpose: 'build.review' }, reviewWith({ quote: 'return (text.match(/[a-z0-9]+/gi) ?? []).length;' }));
+  // The "fix" changes only a comment.
+  world.llm.on({ purpose: 'build.review-fix' }, () => fileAnswer('src/count.js', `// Umlauts work now.\n${HONEST}`));
+  script(world.llm);
+  const { output, installed, report, read } = await build(world);
+  assert.equal(output.verify?.ok, true, 'every check passes');
+  assert.equal(output.status, 'unverified');
+  assert.deepEqual(installed, []);
+  assert.match(report, /\*\*Not verified\*\* — every check passed, but the independent review found a serious defect that was not resolved: Umlauts are lost \(`src\/count\.js`\)/);
+  assert.match(report, /## Known issues[\s\S]*Review \(high\) in src\/count\.js: Umlauts are lost/);
+  assert.match(read('README.md'), /not verified\*\*: the independent review found a serious defect/);
+  assert.equal(world.services.projects.get(output.projectId).status, 'unverified');
+});
+
+test('a finding that is resolved does not block', TIMEOUT, async (t) => {
+  const world = setup(t);
+  world.llm.on({ purpose: 'build.review' }, reviewWith({ quote: 'return (text.match(/[a-z0-9]+/gi) ?? []).length;' }));
+  world.llm.on({ purpose: 'build.review-fix' }, () => fileAnswer('src/count.js', HONEST.replace('[a-z0-9]+/gi', '[\\p{L}\\d]+/gu')));
+  script(world.llm);
+  const { output, installed, report } = await build(world);
+  assert.equal(output.status, 'verified');
+  assert.equal(installed.length, 1);
+  assert.match(report, /Umlauts are lost.*_\[fix applied and re-verified\]_/);
+});
+
+test('a finding about code that does not exist is a remark and spoils nothing', TIMEOUT, async (t) => {
+  const world = setup(t);
+  world.llm.on({ purpose: 'build.review' }, reviewWith({ quote: 'return text.split(" ").length;', title: 'Spaces are counted' }));
+  world.llm.on({ purpose: 'build.review-fix' }, () => 'Sorry.');
+  script(world.llm);
+  const { output, installed, report } = await build(world);
+  assert.equal(output.status, 'verified');
+  assert.equal(installed.length, 1);
+  assert.match(report, /Spaces are counted.*_\[remark only: the code it talks about was not found in that file\]_/);
+  assert.doesNotMatch(report, /## Known issues/);
+});
+
+test('a review that the quota does not allow is made later; one that stays impossible holds nobody up', TIMEOUT, async (t) => {
+  for (const failures of [1, 9]) {
+    const world = setup(t);
+    world.llm.fail({ purpose: 'build.review' }, new LlmUnavailableError('quota used up', { retryAt: Date.now() + 50 }), failures);
+    world.llm.on({ purpose: 'build.review' }, reviewWith({ quote: 'return (text.match(/[a-z0-9]+/gi) ?? []).length;' }));
+    world.llm.on({ purpose: 'build.review-fix' }, () => 'Sorry.');
+    script(world.llm);
+    const { output, report } = await build(world);
+    if (failures === 1) {
+      assert.equal(output.status, 'unverified', 'the finding is not lost');
+    } else {
+      assert.equal(output.status, 'verified');
+      assert.match(report, /gave no usable answer, so no review was applied/);
+    }
+  }
+});

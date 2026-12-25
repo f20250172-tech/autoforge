@@ -8,8 +8,8 @@ import { removeProviderRoutes } from '../llm/router.js';
 import { UsageError, didYouMean } from './args.js';
 import { warnRestart } from './outcome.js';
 import {
-  PROVIDER_FLAGS, activateProvider, addFromFlags, checkProvider, printAdded, printRoutes, publicProvider,
-  requireProvider,
+  PROVIDER_FLAGS, activateProvider, addFromFlags, checkModels, goneRoutes, printAdded, printProbe, printRoutes,
+  publicProvider, requireProvider,
 } from './provider-setup.js';
 import { askForProvider } from './setup.js';
 
@@ -138,22 +138,25 @@ export const providerCommands = [
   },
   {
     name: 'providers test',
-    summary: 'Check that providers answer and accept their key',
+    summary: 'Check that providers answer and accept their key, and try their models',
+    details: 'Up to six models of each provider get one tiny request. A model that the provider no longer offers is '
+      + 'left out from then on. The order that you have chosen yourself stays as it is.',
     positionals: [{ name: 'id' }],
     examples: ['providers test', 'providers test freellmapi'],
     async run(ctx) {
       const app = await ctx.openApp();
       const providers = ctx.args.id ? [requireProvider(app, ctx.args.id)] : app.providers.list();
-      /** @type {Array<{ id: string, ok: boolean, detail: string, models: string[], latencyMs: number }>} */
+      /** @type {Array<{ id: string } & import('./provider-setup.js').TestResult>} */
       const results = [];
       for (const provider of providers) {
-        const result = await checkProvider(ctx, app, provider);
-        if (result.ok) activateProvider(app, provider.id, result.models);
+        const result = await checkModels(ctx, app, provider);
+        if (result.ok) activateProvider(app, provider.id, result);
         results.push({ id: provider.id, ...result });
         ctx.out.print(
           `[${result.ok ? 'ok' : 'FAILED'}] ${provider.label}: ${result.detail}`,
           result.ok ? 'green' : 'red',
         );
+        printProbe(ctx, result);
       }
       ctx.out.json({ results });
       if (results.length === 0) ctx.out.print(`No provider is set up. Add one with: ${ctx.cmd('setup')}`);
@@ -185,8 +188,13 @@ export const providerCommands = [
     details: 'If the first model does not answer, the next one in the row is used.',
     examples: ['providers routes'],
     async run(ctx) {
-      const routes = getSetting((await ctx.openApp()).services.settings, 'llm.routes');
-      if (!ctx.out.json({ routes })) printRoutes(ctx, routes);
+      const app = await ctx.openApp();
+      const routes = getSetting(app.services.settings, 'llm.routes');
+      const gone = goneRoutes(ctx, app);
+      if (ctx.out.json({ routes, gone: gone.routes.map(({ provider, model }) => ({ provider, model })) })) return 0;
+      printRoutes(ctx, routes);
+      for (const { text } of gone.routes) ctx.out.print(text, 'yellow');
+      if (gone.routes.length > 0) ctx.out.info(gone.fix);
       return 0;
     },
   },

@@ -166,7 +166,8 @@ test('migrations create every table of SPEC §3 and run once', (t) => {
   assert.equal(schemaVersion(db), MIGRATIONS.at(-1)?.version);
   const tables = db.all("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'kb_fts%' ORDER BY name").map((r) => r.name);
   assert.deepEqual(tables, [
-    'admin_sessions', 'admin_users', 'audit_log', 'conversations', 'customer_claims', 'customer_identities', 'customers',
+    'admin_devices', 'admin_sessions', 'admin_users', 'audit_log', 'conversations', 'customer_claims', 'customer_identities',
+    'customer_links', 'customers',
     'event_log', 'interests', 'kb_articles',
     'messages', 'order_events', 'orders', 'page_views', 'settings', 'visitors', 'wa_messages',
   ]);

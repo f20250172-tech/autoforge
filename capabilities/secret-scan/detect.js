@@ -35,12 +35,23 @@ const FORMATS = [
   { kind: 'meta-access-token', re: /\bEAA[A-Za-z0-9]{60,500}\b/g, strict: true },
 ];
 
+/** Header and payload of a JSON Web Token are JSON (`{"` is `eyJ`); the signature makes it usable. */
+const WEB_TOKEN = /\beyJ[\w-]{8,2000}\.eyJ[\w-]{8,4000}\.[\w-]{16,1000}(?![\w-])/g;
+/** The token that jwt.io shows and every tutorial copies: `{"sub":"1234567890",…`. */
+const SAMPLE_WEB_TOKEN = /\.eyJzdWIiOiIxMjM0NTY3ODkwI/;
+/** `'Bearer …'` and `'Basic …'` as they are sent in an Authorization header. */
+const AUTHORIZATION = /(["'\x60])(Bearer|Basic|Token)\s{1,3}([\w+/=.~-]{8,2000})\1/gi;
+
 const PRIVATE_KEY = /-----BEGIN ((?:[A-Z0-9]{1,12} ){0,3})PRIVATE KEY(?: BLOCK)?-----/g;
 const URL_PASSWORD = /\b([a-z][a-z0-9+.-]{1,20}):\/\/([^\s:/?#@"'`<>]{0,100}):([^\s/?#@"'`<>]{4,200})@[\w[]/gi;
 
 const SECRET_NAME = '(?:api[_-]?key|secret|token|passw(?:or)?d|passphrase|pwd|credential'
   + '|(?:auth|access|private|encryption|signing)[_-]?key)';
 const ASSIGN = String.raw`(?<![\w])([\w.-]{0,60}${SECRET_NAME}[\w.-]{0,40})["'\x60]?\]?\s{0,10}(?:=>|:=|=|:)\s{0,10}`;
+/** `OPENWEATHER_KEY`, `mapsKey`: any name that ends in "key". Case matters, or `monkey` would count. */
+const KEY_ASSIGNMENT = /(?<![\w])([\w.-]{0,60}(?:_KEY|-KEY|_key|-key|[a-z\d]Key))["'\x60]?\]?\s{0,10}(?::=|=|:)\s{0,10}(["'\x60])([^"'\x60\s]{16,512})\2/g;
+/** Keys that everybody may see or that only name a place. */
+const HARMLESS_KEY = /(?:public|site|cache|primary|foreign|storage|sort|partition|row|object|group|idempotency|translation|i18n)[_-]?key$/i;
 /** `apiKey: '…'`, `API_KEY = "…"`, `"secret": "…"` */
 const QUOTED_ASSIGNMENT = new RegExp(String.raw`${ASSIGN}(["'\x60])([^"'\x60\s]{16,512})\2`, 'gi');
 /** `API_KEY=…` in files whose values need no quotes. */
@@ -55,6 +66,11 @@ const PLACEHOLDER = new RegExp([
 ].join('|'), 'i');
 /** Passwords of local development databases in documentation and defaults. */
 const COMMON_PASSWORD = /^(?:pass(?:word)?|pwd|secret|user|postgres|root|admin|test)$/i;
+/** The value is the digest of something, as the name says. */
+const HASH_NAME = /hash|digest|checksum|fingerprint|integrity|sha-?\d|md5|etag/i;
+const PLAIN_HASH = /^(?:[a-z]+\d*[-:])?(?:[\da-f]{32}|[\da-f]{40}|[\da-f]{56}|[\da-f]{64}|[\da-f]{96}|[\da-f]{128})$/i;
+/** Identifies something, wherever it stands; nothing in it says that it is secret. */
+const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 /** `${API_KEY}`, `$API_KEY`, `%API_KEY%`, `{{ key }}`, `<key>`, `process.env.X`, `os.environ[…]` */
 const REFERENCE = /\$\{|^\$\w+$|^%\w+%$|\{\{|^<.*>$|process\.env|import\.meta\.env|environ|getenv|secrets\./i;
 
@@ -88,17 +104,29 @@ export function findSecrets(text, file) {
       add(kind, match.index, match[0]);
     }
   }
+  for (const match of text.matchAll(WEB_TOKEN)) {
+    if (!SAMPLE_WEB_TOKEN.test(match[0]) && !isPlaceholder(match[0])) add('json-web-token', match.index, match[0]);
+  }
+  for (const match of text.matchAll(AUTHORIZATION)) {
+    const [all, , scheme, value] = match;
+    if (scheme.toLowerCase() === 'basic' ? !isBasicLogin(value) : !isGenericSecret('', value)) continue;
+    add('authorization-header', match.index + all.lastIndexOf(value), value);
+  }
   for (const match of text.matchAll(URL_PASSWORD)) {
     const [all, scheme, user, password] = match;
     if (isPlaceholder(password) || COMMON_PASSWORD.test(password)) continue;
     add('password-in-url', match.index, all, `${scheme}://${user.slice(0, 20)}:••••@`);
   }
   for (const match of text.matchAll(QUOTED_ASSIGNMENT)) {
-    if (isGenericSecret(match[3])) add('hard-coded-secret', match.index + match[0].lastIndexOf(match[3]), match[3]);
+    if (isGenericSecret(match[1], match[3])) add('hard-coded-secret', match.index + match[0].lastIndexOf(match[3]), match[3]);
+  }
+  for (const match of text.matchAll(KEY_ASSIGNMENT)) {
+    if (HARMLESS_KEY.test(match[1]) || !isGenericSecret(match[1], match[3])) continue;
+    add('hard-coded-secret', match.index + match[0].lastIndexOf(match[3]), match[3]);
   }
   if (BARE_VALUE_FILE.test(file)) {
     for (const match of text.matchAll(BARE_ASSIGNMENT)) {
-      if (isGenericSecret(match[2])) add('hard-coded-secret', match.index + match[0].lastIndexOf(match[2]), match[2]);
+      if (isGenericSecret(match[1], match[2])) add('hard-coded-secret', match.index + match[0].lastIndexOf(match[2]), match[2]);
     }
   }
   return hits.sort((a, b) => a.index - b.index);
@@ -109,10 +137,57 @@ function isPlaceholder(value) {
   return PLACEHOLDER.test(value) || REFERENCE.test(value);
 }
 
-/** @param {string} value */
-function isGenericSecret(value) {
+/** @param {string} name of the variable or property, '' when there is none @param {string} value */
+function isGenericSecret(name, value) {
   if (isPlaceholder(value) || /:\/\/|^\.{0,2}\//.test(value)) return false; // URLs and paths
+  if (UUID.test(value) || (HASH_NAME.test(name) && PLAIN_HASH.test(value))) return false;
   return looksRandom(value);
+}
+
+/** Whether a Basic value holds `user:password` with a password that is not an example. @param {string} value */
+function isBasicLogin(value) {
+  if (!/^[A-Za-z\d+/]+={0,2}$/.test(value)) return false;
+  const [, password] = /^[^:\0-\x1f]*:([^\0-\x1f]{4,})$/.exec(Buffer.from(value, 'base64').toString('utf8')) ?? [];
+  return password !== undefined && !isPlaceholder(password) && !COMMON_PASSWORD.test(password);
+}
+
+/**
+ * Whether a finding of this kind is certain by its format alone (the prefix of a provider, a private key). The others
+ * are judged by the name in front of a value and by how random it looks, which made-up test values can match.
+ * @param {string} kind
+ */
+export function identifiesItself(kind) {
+  return kind === 'private-key' || FORMATS.some((format) => format.kind === kind);
+}
+
+/** What stands in front of a value that is meant to be seen. */
+const PUBLIC_LABEL = /\b(?:address|wallet|iban|bic|account|place[ _-]?id|\w*[ _-]id|number|no\.?|reference|order|tracking|hash|commit|version|isbn|vat|public key|site key|measurement|property|video|channel|playlist|embed)\W{0,3}(?:is|are|=|:)?\W{0,3}$/i;
+const SECRET_LABEL = /key|token|secret|passw|pwd|credential|auth/i;
+
+/**
+ * Values in a person's own words that look like generated credentials, whatever they are called there. Links, and
+ * identifiers that are labelled as such, are meant to be used openly and are left out.
+ * @param {string} text
+ * @returns {string[]}
+ */
+export function randomValuesIn(text) {
+  /** @type {Set<string>} */
+  const values = new Set();
+  for (const { 0: word, index } of text.matchAll(/[^\s"'\x60<>(),;|\[\]{}]{14,2000}/g)) {
+    if (/^(?:https?:\/\/|www\.)/i.test(word)) {
+      // Of a link only a parameter that says it is secret counts.
+      for (const [, name, value] of word.matchAll(/[?&#]([\w.-]{1,60})=([^&#]{14,2000})/g)) {
+        if (SECRET_LABEL.test(name) && isGenericSecret(name, value)) values.add(value);
+      }
+      continue;
+    }
+    const [, name = '', value = ''] = /^(?:([\w.-]{1,80})(?:=|:))?(.*?)[.!?:]*$/.exec(word) ?? [];
+    const before = `${text.slice(Math.max(0, index - 40), index)}${name}`;
+    if (value.includes('@') || !isGenericSecret('', value)) continue;
+    if (PUBLIC_LABEL.test(name === '' ? before : `${before}:`) && !SECRET_LABEL.test(before.slice(-25))) continue;
+    values.add(value);
+  }
+  return [...values];
 }
 
 /**

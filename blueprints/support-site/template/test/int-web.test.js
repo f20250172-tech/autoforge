@@ -158,6 +158,8 @@ test('order form: one alert, one confirmation, then an update with every new sta
 
   s.clock.advance(MINUTE);
   s.orders.setStatus(order.id, 'in_progress', { note: 'The wood is here', by: 'admin' });
+  // Delivered; an update that still waits would hand its note on to the next one.
+  for (let i = 0; i < 3; i++) await s.whatsapp.processOutbox();
   s.clock.advance(MINUTE);
   s.orders.setStatus(order.id, 'ready', { note: 'Shelf 7', isPublic: false, by: 'admin' });
   s.orders.setStatus(order.id, 'shipped', { notifyCustomer: false, by: 'admin' });

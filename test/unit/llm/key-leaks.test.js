@@ -93,6 +93,31 @@ test('a 401 that repeats the key does not reveal it, neither in JSON nor in a st
   assert.equal(inStream.details.inStream, true);
 });
 
+test('a key that the server escapes in its own JSON is not revealed', async (t) => {
+  const key = 'AbC1/dEf2+GhI3/jKl4+mNoP5==';
+  const answers = [
+    (/** @type {string} */ json) => json.replaceAll('/', '\\/'),
+    (/** @type {string} */ json) => json.replaceAll('+', '\\u002B').replaceAll('/', '\\u002f'),
+    (/** @type {string} */ json) => JSON.stringify({ inner: json.replaceAll('/', '\\/') }),
+    (/** @type {string} */ json) => `<p>${json.replaceAll('+', '&#x2B;')}</p>`,
+  ];
+  let write = answers[0];
+  const base = await serve(t, (req, res) => {
+    const given = String(req.headers.authorization).slice(7);
+    res.writeHead(401, { 'Content-Type': 'application/json' });
+    res.end(write(JSON.stringify({ detail: `Invalid key: ${given}`, user: Buffer.from(`user:${given}`).toString('base64') })));
+  });
+  for (write of answers) {
+    const err = await failure(chatCompletion(provider(base, { auth: 'bearer' }), key, REQUEST));
+    assert.match(err.message, /Invalid key: ••••P5==/);
+    const answer = await requestJson(base, { headers: { Authorization: `Bearer ${key}` } });
+    for (const text of [err.message, err.stack, JSON.stringify(err), answer.text]) {
+      assert.doesNotMatch(text, /dEf2|GhI3/);
+      assert.ok(!text.includes(Buffer.from(`user:${key}`).toString('base64').slice(8, 20)), text);
+    }
+  }
+});
+
 test('a key in a custom header is not revealed either', async (t) => {
   const base = await serve(t, (req, res) => {
     res.writeHead(400, { 'Content-Type': 'application/json' });

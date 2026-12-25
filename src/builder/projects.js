@@ -20,11 +20,28 @@ import { newId, safeJsonParse, slugify } from '../core/util.js';
 const HIDDEN_NAMES = ['node_modules', '.git'];
 /** Runtime data of the project (databases, uploads). Only at the top: `src/data/prices.js` is a source file. */
 const DATA_DIR = 'data';
+/** SQLite and other single-file databases, with the files SQLite keeps next to them. */
+const DATABASE = /\.(?:db3?|sqlite3?)(?:-(?:wal|shm|journal))?$/;
+/** Every SQLite database starts with these 16 bytes, whatever it is called. */
+const SQLITE_HEADER = Buffer.from('SQLite format 3\0');
+/** Files with real settings: `.env` in all its variants, and the settings of direnv and npm. */
+const SETTINGS = /^\.env|^\.npmrc$/;
+/** Only shows which settings exist. */
+const SETTINGS_TEMPLATE = /^\.env(?:[._-][\w-]+)*[._-](?:example|sample|template)$/;
+
+/** The same rule for git, so that a built project does not commit what a download leaves out. */
+export const PROJECT_GITIGNORE = [
+  'node_modules/', '/data/', '*.log',
+  ...['db', 'db3', 'sqlite', 'sqlite3'].flatMap((ending) => [`*.${ending}`, `*.${ending}-wal`, `*.${ending}-shm`, `*.${ending}-journal`]),
+  '.env*', '!.env.example', '!.env.sample', '!.env.template', '!.env.*.example', '!.env.*.sample', '!.env.*.template',
+  '.npmrc', '.DS_Store', '',
+].join('\n');
 
 /**
  * The one rule for what belongs to a project: decides which files are listed, checked, exported and downloaded.
  * Left out are installed packages, the history, runtime data, databases, and files with real settings (`.env`), which
- * hold passwords and keys. `.env.example` only shows which settings exist and stays.
+ * hold passwords and keys. `.env.example` only shows which settings exist and stays. Databases with another name are
+ * recognised by their content, see `listProjectFiles`.
  * @param {string} rel POSIX path relative to the project, of a file or a directory
  * @returns {boolean}
  */
@@ -33,9 +50,28 @@ export function isProjectFile(rel) {
   if (parts[0] === DATA_DIR || parts.some((part) => HIDDEN_NAMES.includes(part))) return false;
   return !parts.some((part) => {
     const name = part.toLowerCase(); // `.ENV` is the same file as `.env` on Windows and macOS
-    if (name === '.env' || (name.startsWith('.env.') && name !== '.env.example')) return true;
-    return /\.db(?:-(?:wal|shm|journal))?$/.test(name);
+    return DATABASE.test(name) || (SETTINGS.test(name) && !SETTINGS_TEMPLATE.test(name));
   });
+}
+
+/** @param {string} file absolute @returns {boolean} */
+function isSqliteFile(file) {
+  let handle;
+  try {
+    if (!fs.statSync(file).isFile()) return false; // opening a named pipe would wait for ever
+    handle = fs.openSync(file, 'r');
+    const head = Buffer.alloc(SQLITE_HEADER.length);
+    return fs.readSync(handle, head, 0, head.length, 0) === head.length && head.equals(SQLITE_HEADER);
+  } catch {
+    return false; // unreadable or gone: whoever reads it next reports that
+  } finally {
+    if (handle !== undefined) fs.closeSync(handle);
+  }
+}
+
+/** The complete rule for the files of a folder. @param {string} dir @returns {(rel: string) => boolean} */
+function projectFilter(dir) {
+  return (rel) => isProjectFile(rel) && !isSqliteFile(path.join(dir, rel));
 }
 
 /**
@@ -45,16 +81,31 @@ export function isProjectFile(rel) {
  * @returns {Promise<string[]>}
  */
 export function listProjectFiles(dir, options = {}) {
-  return listFiles(dir, { filter: isProjectFile, maxFiles: options.maxFiles });
+  return listFiles(dir, { filter: projectFilter(dir), maxFiles: options.maxFiles });
 }
+
+/** More names than this would not be read by anybody. */
+const MAX_LEFT_OUT = 20;
 
 /**
  * Pack a project into a ZIP file that can be passed on.
  * @param {string} dir @param {string} outFile
- * @returns {Promise<{ files: number, bytes: number }>}
+ * @returns {Promise<{ files: number, bytes: number, leftOut: string[] }>} `leftOut`: databases and settings files that
+ *   are not in the archive, so that the person can be told
  */
-export function packProject(dir, outFile) {
-  return createZip(dir, outFile, { filter: isProjectFile });
+export async function packProject(dir, outFile) {
+  const filter = projectFilter(dir);
+  /** @type {Set<string>} */
+  const leftOut = new Set();
+  const packed = await createZip(dir, outFile, {
+    filter(rel) {
+      if (filter(rel)) return true;
+      const name = path.posix.basename(rel);
+      if (!HIDDEN_NAMES.includes(name) && leftOut.size < MAX_LEFT_OUT) leftOut.add(rel);
+      return false;
+    },
+  });
+  return { ...packed, leftOut: [...leftOut].sort() };
 }
 
 /** @param {any} row @returns {Project} */
@@ -96,6 +147,18 @@ export function createProjectStore({ db, clock, paths }) {
   function get(id) {
     const row = db.get('SELECT * FROM projects WHERE id = ?', [id]);
     return row ? toProject(row) : undefined;
+  }
+
+  /**
+   * Whether the folder of a project may be deleted, whatever its row says: only below the projects folder, or directly
+   * in the place where projects were built before they moved into the data directory.
+   * @param {Project} project
+   */
+  function mayDelete(project) {
+    const dir = path.resolve(project.dir);
+    if (dir.startsWith(path.resolve(paths.projectsDir) + path.sep)) return true;
+    const formerDefault = path.join(path.resolve(paths.root), 'projects');
+    return path.dirname(dir) === formerDefault && path.basename(dir) === project.slug;
   }
 
   return {
@@ -147,13 +210,21 @@ export function createProjectStore({ db, clock, paths }) {
     archive(id, options = {}) {
       const current = get(id);
       if (!current) throw new NotFoundError(`project ${id}`);
-      if (options.deleteFiles) {
-        // Only ever delete inside the projects directory, whatever the row says.
-        const dir = path.resolve(current.dir);
-        const root = path.resolve(paths.projectsDir) + path.sep;
-        if (dir.startsWith(root)) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      const dir = path.resolve(current.dir);
+      const existed = fs.existsSync(dir);
+      if (options.deleteFiles && mayDelete(current)) {
+        fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
       }
       db.run("UPDATE projects SET status = 'archived', updated_at = ? WHERE id = ?", [clock.now(), id]);
+      const filesDeleted = options.deleteFiles === true && !fs.existsSync(dir);
+      let message = `Its files are still in ${dir} .`;
+      if (!existed) message = 'Its files were already gone.';
+      else if (filesDeleted) message = 'Its files were deleted.';
+      else if (options.deleteFiles) {
+        message = `Its files were NOT deleted, because the folder is outside the projects folder of AutoForge: ${dir} . `
+          + 'They may hold passwords and customer data; delete that folder yourself if you no longer need it.';
+      }
+      return { filesDeleted, dir, message };
     },
   };
 }

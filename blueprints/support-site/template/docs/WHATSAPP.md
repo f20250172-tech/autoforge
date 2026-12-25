@@ -173,6 +173,8 @@ Without a template the message is marked *failed* in the admin page, with the re
   they send that prepared message, the window is open.
 - Write any command to the site once a day, and your own alerts arrive as free text.
 
+A template has room for 1,000 characters. The site sends longer texts in several messages, and each of them is billed.
+
 ### Create the two templates
 
 Open **WhatsApp Manager > Message templates > Create template**
@@ -289,13 +291,14 @@ too. The site takes care of it like this:
   When the order came without a number, its updates go to this number from then on.
 - Whoever sends `stop` or `unsubscribe`, or says it in a sentence such as "stop contacting me", "please remove me from your
   list", "don't message me again" or "no more messages", gets no more updates. When a message mentions stopping but is not
-  clear, the answer is "Send STOP to end all updates". The site remembers this: a tracking code sent later is still
+  clear, the answer is "Send STOP to end all updates". That goes for questions such as "No more updates?", for "Stop
+  calling me", and for messages that also ask for something else. The site remembers this: a tracking code sent later is still
   answered, but it does not switch the updates back on. Only the person's own word does: `start` on WhatsApp, the consent
   box of the form, or you ticking the consent on their customer page after they told you so.
 
 Confirmations and updates go only to a number that came with the enquiry or order itself: typed in the form, given in the
-chat, or the one that wrote to you. A number that is on the customer's record for another reason gets nothing, because a
-stranger may have typed it. The page of the order shows the reason, and you can allow all addresses of the customer there
+chat, or the one that wrote to you. Another number on the customer's record gets nothing, because a stranger may have typed
+it. The page of the order shows where updates go, and you can switch to the addresses of the customer's record there
 (see [ADMIN.md](ADMIN.md#move-an-order-and-tell-the-customer)). Orders you enter yourself use the customer's record.
 
 The site never sends updates to customers who did not agree. If you enter a customer by hand, tick the consent only when the
@@ -316,14 +319,17 @@ so please look into the inbox regularly.
 
 In every case the assistant knows when to stop, because each reply counts as a service message and the other side may be a
 program too. One person gets at most 15 automatic replies in an hour and 40 in 24 hours. It stops earlier when the same
-message arrives three times in a row, or after three answers in a row that were only "I'm not sure". The chat then waits for
-a person, and you get one alert. Your own answers and updates about orders do not count.
+message arrives three times within half an hour, or after three answers in a row that were only "I'm not sure". The person is
+told once that your team takes over, the chat waits for you, and you get an alert.
+[ADMIN.md](ADMIN.md#chats) explains when the assistant goes on by itself. Your own answers and updates about orders do not
+count.
 
 ## When something does not work
 
 First look at the page **WhatsApp** in the admin area. It shows the state of the connection and the reason next to every
 failed message. After you fixed the cause, send the message again from there. A message that waits for another attempt says
-"It will be tried again"; newer messages to the same person wait behind it, so that they arrive in the right order. A failure
+"It will be tried again". Newer messages of the same chat or about the same order wait behind it, so that they arrive in the
+right order; all others pass it. Without a connection to WhatsApp everything waits, for up to 24 hours. A failure
 that WhatsApp reports later, after it had accepted the message, is final: nothing is sent again by itself.
 
 ### The webhook cannot be verified

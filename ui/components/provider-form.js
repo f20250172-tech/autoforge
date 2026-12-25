@@ -54,7 +54,7 @@ export function providerForm(ctx, { preset, provider, onSaved }) {
   async function save() {
     const problem = check();
     if (problem) return;
-    replace(result, h('p', { class: 'meta' }, 'Saving and testing the connection…'));
+    replace(result, h('p', { class: 'meta' }, 'Saving, then testing the connection and the models. This can take a minute or two…'));
     /** @type {any} */
     const body = { baseUrl: url.value.trim(), label: label.value.trim() };
     if (saved) body.id = saved.id;
@@ -128,12 +128,30 @@ function keyHint(preset) {
   ];
 }
 
+/**
+ * What a test has to say. A connection without any model that answers is not "It works".
+ * @param {any} test @returns {{ tone: 'ok' | 'warn' | 'bad', title: string, text: string, models: Array<{ ok: boolean, text: string }>, advice: string }}
+ */
+export function describeTest(test) {
+  const tried = Array.isArray(test.probe?.models) ? test.probe.models : [];
+  const models = tried.map((/** @type {any} */ m) => ({ ok: m.state === 'answers', text: String(m.text) }));
+  const text = String(test.detail ?? (test.ok ? 'Connected.' : 'The connection does not work.'));
+  if (!test.ok) return { tone: 'bad', title: 'It does not work yet.', text, models, advice: 'Your entries were saved. Correct them if needed, then test again.' };
+  const isAnswered = !test.probe || test.probe.answered === true;
+  return {
+    tone: isAnswered ? 'ok' : 'warn',
+    title: isAnswered ? 'It works.' : 'The connection works, the models do not answer yet.',
+    text, models, advice: isAnswered ? '' : String(test.probe.summary ?? ''),
+  };
+}
+
 /** @param {HTMLElement} container @param {any} test */
 export function showTest(container, test) {
   if (!test) return replace(container);
-  const detail = String(test.detail ?? (test.ok ? 'Connected.' : 'The connection does not work.'));
-  return replace(container, notice(test.ok ? 'ok' : 'bad', h('p', null, h('strong', null, test.ok ? 'It works. ' : 'It does not work yet. '), detail),
-    test.ok ? null : h('p', null, 'Your entries were saved. Correct them if needed, then test again.')));
+  const { tone, title, text, models, advice } = describeTest(test);
+  return replace(container, notice(tone, h('p', null, h('strong', null, `${title} `), text),
+    models.length > 0 ? h('ul', null, models.map((m) => h('li', null, m.text))) : null,
+    advice ? h('p', null, advice) : null));
 }
 
 /** @param {string} text */

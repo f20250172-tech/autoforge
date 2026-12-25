@@ -142,16 +142,16 @@ export function saveInterest(app, ctx, form) {
   const offering = offerings.find((o) => o.key === form.offeringKey);
 
   // The same form again within a few minutes is a retry after a lost answer, a double click or a reloaded
-  // confirmation page: it gets the first answer, and nothing is stored or announced twice. With other addresses it is
+  // confirmation page: it gets the first answer, and nothing is stored or announced twice. With other details it is
   // another request: at a shared computer the first one may belong to somebody else, who would get the messages.
-  const contact = { phone: form.phone, email: form.email };
+  const contact = { name: form.name, phone: form.phone, email: form.email, consent: form.phone !== null };
   const earlier = app.db.get(
     'SELECT i.id, o.code AS order_code FROM interests i LEFT JOIN orders o ON o.id = i.order_id '
       + "WHERE i.visitor_id = ? AND i.customer_id = ? AND i.source_channel = 'web_form' AND i.kind = ? "
       + "AND coalesce(i.offering_key, '') = ? AND i.message = ? AND coalesce(i.quantity, 0) = ? AND i.created_at > ? "
-      + 'AND i.contact_phone IS ? AND i.contact_email IS ? ORDER BY i.id DESC LIMIT 1',
+      + 'AND i.contact_phone IS ? AND i.contact_email IS ? AND i.contact_name = ? ORDER BY i.id DESC LIMIT 1',
     visitor.id, customer.id, form.kind, form.offeringKey ?? '', form.message, form.quantity ?? 0,
-    app.clock.now() - SAME_FORM_MS, contact.phone, contact.email,
+    app.clock.now() - SAME_FORM_MS, contact.phone, contact.email, contact.name,
   );
   const repeated = earlier !== undefined && (form.kind !== 'order' || typeof earlier.order_code === 'string');
 

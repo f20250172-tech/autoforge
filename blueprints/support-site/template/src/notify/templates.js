@@ -38,6 +38,12 @@ const REASONS = /** @type {Record<string, string>} */ ({
   visitor_request: 'asked for it', assistant: 'the assistant could not help',
 });
 
+/** Contact details were typed after too many others and are only in the chat (chat/engine.js). */
+const CONTACT_LIMIT = 'contact_limit';
+
+/** These stops end by themselves. */
+const PASSING = ['same_text', 'limit_hour'];
+
 /** Why the assistant stopped answering somebody on WhatsApp (chat/limits.js). */
 const STOPPED = /** @type {Record<string, string>} */ ({
   limit_hour: `it sent ${REPLIES_PER_HOUR} automatic replies to this person within an hour`,
@@ -163,6 +169,16 @@ const chatTitle = (conversation) => {
   return `${id === null ? 'chat' : `chat #${id}`}${conversation.channel === 'whatsapp' ? ' on WhatsApp' : ''}`;
 };
 
+/**
+ * The name typed with a request, when it is not the one on the record: another member of the family, or a stranger who
+ * typed the address of a customer.
+ * @param {Record<string, any>} request enquiry or order @param {string} known name of the customer
+ */
+function requestedBy(request, known) {
+  const typed = oneLine(request.contact_name, 120);
+  return typed.toLowerCase() === known.toLowerCase() ? '' : field('Requested by', typed);
+}
+
 /** Host of the page a visitor came from; the full address may be long and says little. @param {unknown} referrer */
 function sourceOf(referrer) {
   const text = oneLine(referrer, 500);
@@ -205,12 +221,23 @@ const OWNER = {
   'chat.handoff'(payload, ctx) {
     const conversation = record(payload.conversation);
     const reason = oneLine(payload.reason);
+    if (reason === CONTACT_LIMIT) {
+      return message([
+        `Contact details in ${chatTitle(conversation)} need your attention`,
+        field('From', person(conversation, record(payload.customer))),
+        'Too many were typed from the same place, so they were not stored as a customer. You find them in the chat.',
+        adminLink(ctx, 'inbox', idOf(conversation)),
+      ]);
+    }
     if (Object.hasOwn(STOPPED, reason)) {
       const id = idOf(conversation);
       return message([
         `The assistant stopped answering in ${chatTitle(conversation)}: ${STOPPED[reason]}.`,
         field('From', person(conversation, record(payload.customer))),
-        `Please have a look.${id === null ? '' : ` "ai on ${id}" switches it on again.`}`,
+        PASSING.includes(reason) ? 'The person was told that your team takes over. If you do not answer, the assistant '
+          + 'goes on when they write something else, or after 3 hours.'
+          : `The person was told that your team takes over.${id === null ? '' : ` "ai on ${id}" switches the assistant `
+            + 'on again.'}`,
         adminLink(ctx, 'inbox', id),
       ]);
     }
@@ -229,6 +256,7 @@ const OWNER = {
     const offering = oneLine(interest.offering_name, 100);
     return message([
       name ? `${title} from ${name}` : title,
+      requestedBy(interest, name),
       field('Phone', reach(customer)),
       field('E-mail', oneLine(customer.email, 254)),
       field('About', offering),
@@ -244,6 +272,7 @@ const OWNER = {
       `New order ${displayCode(order.code)}`.trim(),
       oneLine(order.title, 200),
       field('Customer', person({}, record(payload.customer))),
+      requestedBy(order, oneLine(record(payload.customer).name, 120)),
       field('Amount', typeof order.amount === 'number'
         ? formatMoney(order.amount, order.currency || business.currency, business.locale) : ''),
       adminLink(ctx, 'orders', idOf(order)),
@@ -258,11 +287,12 @@ const LINK_LIKE = /:\/\/|\bwww\b|@|[\p{L}\p{N}_-]\s?[.\u3002]\p{L}{2,}/iu;
 
 /**
  * The name for a greeting. Anybody can type any "name" together with somebody else's address, and the message comes
- * from the business: one that contains an address or a phone number is left out.
- * @param {Record<string, any>} customer
+ * from the business: one that contains an address or a phone number is left out. The name on the record of a customer
+ * is told to nobody who may only have typed the address: a request is answered with the name that came with it.
+ * @param {Record<string, any>} request enquiry or order @param {Record<string, any>} customer
  */
-function greetingName(customer) {
-  const name = oneLine(customer.name, 120);
+function greetingName(request, customer) {
+  const name = oneLine(request.contact_bound ? request.contact_name : customer.name, 120);
   const plain = name.normalize('NFKC');
   return LINK_LIKE.test(plain) || plain.replace(/\D/g, '').length >= 5 ? '' : name;
 }
@@ -280,7 +310,7 @@ function stageMessage(payload, ctx, extra) {
   const link = trackingLink(ctx, order.code);
   const text = ellipsize(fillPlaceholders(template, {
     code: displayCode(order.code),
-    name: greetingName(record(payload.customer)),
+    name: greetingName(order, record(payload.customer)),
     business: business.name,
     status: statusLabel(ctx, order.status),
     link,
@@ -298,7 +328,7 @@ const CUSTOMER = {
     const interest = record(payload.interest);
     return message([
       fillPlaceholders('Hi {name}, thank you for contacting {business}.', {
-        name: greetingName(record(payload.customer)), business: ctx.config.business.name,
+        name: greetingName(interest, record(payload.customer)), business: ctx.config.business.name,
       }),
       fillPlaceholders(`We have received your ${KIND_NOUNS[interest.kind] ?? KIND_NOUNS.inquiry} ({offering}) `
         + 'and will get back to you as soon as we can.', { offering: oneLine(interest.offering_name, 100) }),

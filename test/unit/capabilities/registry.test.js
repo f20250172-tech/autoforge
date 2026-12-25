@@ -249,9 +249,68 @@ describe('versions', () => {
     const other = await registry.installFromDir(
       greeter(root, '1.0.0', { code: NEW_CODE }), { origin: { projectId: 'prj_B' }, replace: true },
     );
-    assert.deepEqual([await version(), other.origin], ['new', { projectId: 'prj_B' }]);
+    assert.deepEqual([await version(), other.origin.projectId], ['new', 'prj_B']);
     assert.deepEqual((await registry.rollback('greeter')).origin, { projectId: 'prj_A', runId: 'run_1' });
     assert.equal(await version(), '1.0.0');
+  });
+
+  test('the first rollback after a replacement by another origin returns to what was in use', async (t) => {
+    const { root, registry } = setup(t);
+    const A = { projectId: 'prj_A' };
+    const B = { projectId: 'prj_B' };
+    /** @param {string} number @param {string} text @param {{ projectId: string }} origin */
+    const install = (number, text, origin) => registry.installFromDir(greeter(root, number, {
+      code: `export const tools = { greet: async () => ({ version: '${text}' }) };`,
+    }), { origin, replace: true });
+    const inUse = async () => /** @type {any} */ (await registry.invokeTool('greeter', 'greet', {})).version;
+    /** @param {string[]} expected */
+    const goBack = async (...expected) => {
+      for (const text of expected) {
+        await registry.rollback('greeter');
+        assert.equal(await inUse(), text);
+      }
+    };
+    await install('1.0.0', 'A old', A);
+    await install('1.1.0', 'A in use', A);
+    const replaced = await install('1.0.0', 'B', B);
+    assert.equal(replaced.origin.replacedVersion, '1.1.0');
+    await goBack('A in use');
+    assert.equal(registry.list().some((r) => r.origin.replacedVersion), false, 'only the first one');
+    await goBack('B', 'A old', 'A in use');
+
+    // Updates of the new origin are taken back one by one, also when a version of the old one is in between.
+    await install('1.0.0', 'B again', B);
+    await install('1.2.0', 'B newer', B);
+    await goBack('B again', 'A in use');
+
+    // A replaced version that is off comes back as well, and rebuilding does not push it out of the kept copies.
+    registry.disable('greeter');
+    for (const text of ['B1', 'B2', 'B3', 'B4', 'B5', 'B6']) await install('1.1.0', text, B);
+    assert.equal(await inUse(), 'B6');
+    await goBack('B5');
+    const kept = async () => {
+      for (let i = 0; i < 6; i++) {
+        if (await inUse() === 'A in use') return true;
+        await registry.rollback('greeter');
+      }
+      return false;
+    };
+    assert.ok(await kept(), 'the version of the other project can still be reached');
+  });
+
+  test('a rollback finds replaced files that have got another version number', async (t) => {
+    const { root, registry } = setup(t);
+    const files = (/** @type {string} */ number, /** @type {string} */ text) => greeter(root, number, {
+      code: `export const tools = { greet: async () => ({ version: '${text}' }) };`,
+    });
+    const inUse = async () => /** @type {any} */ (await registry.invokeTool('greeter', 'greet', {})).version;
+    await registry.installFromDir(files('1.0.0', 'A1'), { origin: { projectId: 'prj_A' } });
+    await registry.installFromDir(files('2.0.0', 'B'), { origin: { projectId: 'prj_B' }, replace: true });
+    await registry.installFromDir(files('1.0.0', 'A2'), { origin: { projectId: 'prj_A' }, replace: true });
+    for (const expected of ['B', 'A1']) {
+      await registry.rollback('greeter');
+      assert.equal(await inUse(), expected);
+    }
   });
 
   test('replacing a capability by the same files makes it belong to the new origin', async (t) => {

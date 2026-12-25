@@ -13,6 +13,7 @@ import {
   LlmBadRequestError,
   LlmContextError,
   LlmInvalidOutputError,
+  LlmModelGoneError,
   LlmRateLimitError,
   LlmServerError,
   LlmUnavailableError,
@@ -292,4 +293,70 @@ test('no provider configured is a ConfigError with guidance; mergeRoutes appends
     { provider: 'a', model: 'm1' },
     { provider: 'b', model: 'm2' },
   ]);
+});
+
+test('rejected answers are kept while the attempts go on, so that a pause does not cost them again', async (t) => {
+  let left = 2;
+  let good = false;
+  const { router, clock, seen } = setup(t, async () => {
+    if (left <= 0) throw new LlmRateLimitError('quota used up', { retryAfterMs: 3600_000 });
+    left--;
+    return ok(good ? '{"good": true}' : 'no JSON at all');
+  });
+  const request = { ...REQ, schema: { type: /** @type {const} */ ('object') } };
+  await assert.rejects(router.completeJson(request), LlmUnavailableError);
+  clock.advance(2 * 3600_000);
+  left = 2;
+  good = true;
+  const before = seen.length;
+  assert.deepEqual((await router.completeJson(request)).value, { good: true });
+  assert.equal(seen.length - before, 1, 'the two rejected answers were not asked for again');
+});
+
+test('a run that owns its cache keeps its rejected answers for good', async (t) => {
+  const { router, seen } = setup(t, async () => ok('no JSON at all'));
+  const request = { ...REQ, schema: { type: /** @type {const} */ ('object') }, maxRepairs: 1, cacheSalt: 'run_1|x', keepRejected: true };
+  await assert.rejects(router.completeJson(request), LlmInvalidOutputError);
+  await assert.rejects(router.completeJson(request), LlmInvalidOutputError);
+  assert.equal(seen.length, 2);
+});
+
+test('a model that the provider no longer offers is asked once a day, and the state says so', async (t) => {
+  const SENTENCE = 'This model models/gemini-2.5-pro is no longer available to new users.';
+  const { router, seen, clock, db } = setup(t, async (provider) => {
+    if (provider.id === 'a') throw new LlmModelGoneError(`A: ${SENTENCE}`, { status: 404 });
+    return ok('from b');
+  });
+  const ask = () => router.complete({ ...REQ, cache: false });
+  for (let i = 0; i < 12; i++) assert.equal((await ask()).providerId, 'b', 'the other routes answer at once');
+  assert.equal(seen.filter((s) => s.provider === 'a').length, 1);
+  assert.deepEqual(db.all("SELECT status, http_status FROM llm_calls WHERE provider_id = 'a'"), [{ status: 'model_gone', http_status: 404 }]);
+  const state = () => router.status().routes.find((r) => r.provider === 'a');
+  assert.deepEqual([state()?.modelGone, state()?.available, state()?.cooldownUntil], [true, false, clock.now() + 24 * 3600_000]);
+  assert.ok(state()?.lastError?.includes(SENTENCE));
+  assert.equal(router.status().routes.find((r) => r.provider === 'b')?.modelGone, undefined);
+
+  clock.advance(24 * 3600_000 + 1);
+  assert.equal(state()?.available, true, 'asked again after a day: providers make mistakes too');
+  assert.equal(state()?.modelGone, undefined);
+  await ask();
+  assert.equal(seen.filter((s) => s.provider === 'a').length, 2);
+});
+
+test('when every model is gone, a waiting run looks for new routes every hour and is told what to do', async (t) => {
+  const { router, seen, clock, settings } = setup(t, async (provider, _secret, request) => {
+    if (request.model === 'new') return ok('from the new model');
+    throw new LlmModelGoneError(`${provider.id}: model not found`, { status: 404 });
+  });
+  await assert.rejects(router.complete({ ...REQ, cache: false }), (err) => {
+    assert.ok(err instanceof LlmUnavailableError);
+    assert.equal(err.retryAt, clock.now() + 3600_000);
+    assert.match(err.message, /choose others under Models/);
+    return true;
+  });
+  clock.advance(3600_000);
+  await assert.rejects(router.complete({ ...REQ, cache: false }), LlmUnavailableError);
+  assert.equal(seen.length, 2, 'looking costs no request');
+  settings.set('llm.routes', { plan: [], code: [{ provider: 'a', model: 'new' }], review: [], fast: [], chat: [] });
+  assert.equal((await router.complete({ ...REQ, cache: false })).text, 'from the new model');
 });

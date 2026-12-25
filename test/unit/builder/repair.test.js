@@ -3,7 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { isWorse, pickRepairTargets, repairProject } from '../../../src/builder/repair.js';
+import { isWorse, pickRepairTargets, quotesRealCode, repairProject } from '../../../src/builder/repair.js';
+import { FITTED_CHECK } from '../../../src/builder/verify.js';
 import { useTempDir } from '../../helpers/tmp.js';
 
 /** @param {string} check @param {string[]} files */
@@ -21,6 +22,27 @@ test('a change is worse when it lowers the score or adds a lasting defect', () =
   assert.equal(isWorse(result(0.7, failure('secrets', 'src/a.js')), revealed), true);
   assert.equal(isWorse(result(0.6, failure('tests', 'src/a.js')), revealed), true);
   assert.equal(isWorse(result(1), revealed), false);
+
+  const fitted = result(0.99, failure(FITTED_CHECK, 'src/a.js'));
+  assert.equal(isWorse(revealed, fitted), false, 'without the fixed answer the test fails, which is the truth');
+  assert.equal(isWorse(fitted, revealed), true, 'and writing a fixed answer is no repair');
+  const worthless = result(0.9, { ...failure('tests', 'test/a.test.js'), ownFault: true });
+  assert.equal(isWorse(revealed, worthless), false);
+});
+
+test('a finding of the reviewer counts only when it quotes code that is in the file', () => {
+  const code = 'export function f(text) {\n  const words = text === "x y" ? 10 : count(text);\n  return words;\n}\n';
+  const issue = (/** @type {string | undefined} */ quote, detail = 'It is wrong.') =>
+    /** @type {any} */ ({ severity: 'high', file: 'a.js', title: 'Wrong', detail, suggestion: '', quote });
+  for (const quote of ['const words = text === "x y" ? 10 : count(text);', '  const   words=text === "x y"', '```js\nconst words = text === "x y" ? 10 : count(text);\nreturn words;\n```', 'export function f(text) { ... return words;']) {
+    assert.equal(quotesRealCode(issue(quote), code), true, quote);
+  }
+  assert.equal(quotesRealCode(issue(undefined, 'It says `const words = text === "x y" ? 10`.'), code), true, 'quoted in the description');
+  for (const quote of [undefined, '', 'words', 'return', 'const total = text.length;', 'export function f(text) { ... return total;', '...']) {
+    assert.equal(quotesRealCode(issue(quote), code), false, String(quote));
+  }
+  assert.equal(quotesRealCode(issue(undefined, 'The export `analyse({ text: string }) -> Result` is missing in `a.js`.'), code), false);
+  assert.equal(quotesRealCode(issue('const words = text'), undefined), false, 'a file that nobody showed');
 });
 
 test('a test file is rewritten only when the file itself is at fault', () => {
@@ -28,6 +50,7 @@ test('a test file is rewritten only when the file itself is at fault', () => {
   const targets = (/** @type {any[]} */ ...failures) => pickRepairTargets(env, failures, 2).map((f) => f.path);
   assert.deepEqual(targets(failure('tests', 'src/a.js', 'test/a.test.js')), ['src/a.js']);
   assert.deepEqual(targets(failure('files', 'test/a.test.js')), ['test/a.test.js']);
+  assert.deepEqual(targets({ ...failure('tests', 'test/a.test.js'), ownFault: true }), ['test/a.test.js']);
   assert.deepEqual(targets(failure('tests', 'src/a.js'), failure('secrets', 'test/a.test.js')), ['test/a.test.js', 'src/a.js']);
 });
 

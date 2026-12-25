@@ -1,16 +1,16 @@
 // @ts-check
 /**
  * Customers: contact details, merging by phone / WhatsApp user id / e-mail, timeline, export and anonymisation
- * (SPEC §4 "customers", §13). Owns the tables customers, customer_identities and customer_claims.
+ * (SPEC §4 "customers", §13). Owns the tables customers, customer_identities, customer_claims and customer_links.
  *
  * Anybody can type somebody else's address into a form or a chat. An address in the customer's row can receive
  * messages about this customer (which ones: src/notify/recipients.js), so it gets in there only from the admin, from
  * a browser or chat that belongs to the customer already, or from WhatsApp, where the sender's number is proved. What
- * a stranger adds to a known address becomes a separate customer with a note for the owner, and two rows are never
- * merged automatically. Details that are already known are never replaced by what a visitor types; the admin can
- * change them with `update`. The one exception is `linkWhatsapp`: whoever writes from a number and knows the code of
- * an order has proved to be its customer, unless somebody without any proof has placed orders for that customer
- * (`customer_claims`).
+ * a stranger adds to a known address becomes a separate customer; both rows get a note and a link (`customer_links`),
+ * and only the owner can merge them (`merge`). Details that are already known are never replaced by what a visitor
+ * types; the admin can change them with `update`. The one exception is `linkWhatsapp`: whoever writes from a number and
+ * knows the code of an order has proved to be its customer, unless somebody without any proof has placed orders for that
+ * customer (`customer_claims`).
  */
 import { clamp, HttpError, isPlainObject, nowIso, safeJsonParse, validationError } from './util.js';
 
@@ -20,7 +20,8 @@ import { clamp, HttpError, isPlainObject, nowIso, safeJsonParse, validationError
 /**
  * @typedef {{ id: number, name: string, phone: string | null, wa_user_id: string | null, email: string | null,
  *   wa_opt_in: number, wa_opt_in_at: number | null, wa_opt_out_at: number | null, notes: string, source: string,
- *   anonymized_at: number | null, created_at: number, updated_at: number }} Customer row of `customers`;
+ *   anonymized_at: number | null, phone_confirmed_at: number | null, email_confirmed_at: number | null,
+ *   created_at: number, updated_at: number }} Customer row of `customers`;
  *   `wa_opt_out_at`: when the person asked not to be written to ("stop"). Until they agree again in so many words
  *   (the consent box of a form, "start" on WhatsApp, or the admin records it), nothing switches the updates back on
  *
@@ -31,6 +32,11 @@ import { clamp, HttpError, isPlainObject, nowIso, safeJsonParse, validationError
  * @property {number | null} [actingCustomerId]  the customer that the visitor or conversation is linked to already
  * @property {boolean} [trusted]  the caller proves the identifiers: the admin area (also assumed for
  *   `source: 'admin'`), or a WhatsApp message (`source: 'whatsapp'`) that came from this very number or user id
+ * @property {boolean} [createNew]  false: null instead of a new customer. Default true
+ *
+ * @typedef {{ customer: Customer, further: string[] }} ContactMatch
+ *   a customer who has one of the given addresses; `further`: their addresses that were not given, for people
+ * @typedef {'agreed' | 'stopped' | 'none'} WhatsappConsent
  *
  * @typedef {'page_view' | 'message' | 'interest' | 'order' | 'order_event' | 'whatsapp'} TimelineType
  * @typedef {{ type: TimelineType, at: number, title: string, detail: string,
@@ -38,9 +44,12 @@ import { clamp, HttpError, isPlainObject, nowIso, safeJsonParse, validationError
  *   `ref` names the record to open: a conversation for messages, an order for order events
  *
  * @typedef {object} CustomerService
- * @property {(contact: ContactInput, options?: UpsertOptions) => Customer} upsertByContact
+ * @property {(contact: ContactInput, options?: UpsertOptions) => any} upsertByContact
  *   throws a validation error without usable contact. An existing customer gets additional addresses only from trusted
- *   input or from the acting customer; otherwise a separate customer holds the new ones
+ *   input or from the acting customer; otherwise a separate customer holds the new ones. Returns the customer, or null
+ *   when `createNew` is false and a new one would have been needed; then nothing was stored
+ * @property {(contact: ContactInput) => ContactMatch[]} matches
+ *   who has these addresses already, without storing anything; the first one is whom trusted input would extend
  * @property {(id: number) => Customer | null} get
  * @property {(phone: string) => Customer | null} getByPhone        any notation and any spelling of the same number
  * @property {(options?: { q?: string, limit?: unknown, offset?: unknown }) =>
@@ -53,15 +62,32 @@ import { clamp, HttpError, isPlainObject, nowIso, safeJsonParse, validationError
  *   record that only exists because of an earlier message from there (`isShell`) is merged into the customer; null
  *   when the address belongs to somebody else, or when strangers placed orders for this customer and so may know a code
  * @property {(id: number) => Customer} recordOptOut                the person asked not to be written to
+ * @property {(request: { contact_phone?: string | null, contact_wa_user_id?: string | null, contact_consent?: number,
+ *   created_at: number }) => WhatsappConsent} consentFor
+ *   whether WhatsApp messages about an enquiry or order may go to the address that came with it. "stopped": whoever
+ *   has this number asked not to be written to
+ * @property {(customer: Customer) => ('phone' | 'email')[]} unconfirmed
+ *   addresses that only a visitor typed: neither entered by the owner nor used to write from
+ * @property {(id: number) => Customer[]} linked        records that are possibly the same person, oldest first
+ * @property {(id: number, into: number) => Customer} merge
+ *   the owner confirms that both are one person: everything moves to `into`, and record `id` disappears
  * @property {(id: number, options?: { limit?: number }) => TimelineEntry[]} timeline  newest first, 200 by default
  * @property {(id: number) => Record<string, any> | null} exportData
- * @property {(id: number) => Customer} anonymize                   cannot be undone
+ * @property {(id: number, options?: { together?: readonly number[], keep?: readonly number[] }) => Customer} anonymize
+ *   cannot be undone. `together`: linked records of the same person, deleted as well; `keep`: linked records of
+ *   somebody else who typed an address of this record for good reason: what was typed there stays as it is
  * @property {(raw: unknown) => string | null} normalizePhone       digits with country code, null when unusable
  */
 
 const MAX_NAME = 120;
 const MAX_NOTES = 4000;
 const REMOVED = '[removed]';
+/** Strangers can cause these notes, so a few must do; the links (`customer_links`) are complete. */
+const MAX_LINK_NOTES = 5;
+const MAX_LINKED = 50;
+
+/** A line that `link` wrote. */
+const LINK_NOTE = /possibly the same person\.$/gm;
 
 /** Stands in for the address of an anonymised person in `wa_messages`, where one is mandatory. */
 export const ANONYMIZED = 'anonymized';
@@ -103,18 +129,19 @@ export function likePattern(text) {
 }
 
 /**
- * SQL condition for a search in customer columns, and its parameters.
- * @param {string} q @param {string} table alias of `customers`
+ * SQL condition for a search in a name, an e-mail and a phone column, and its parameters.
+ * @param {string} q @param {string} table alias of `customers`, or of a table with the columns `prefix…`
+ * @param {string} [prefix] `contact_` for the details that came with enquiries and orders
  * @returns {{ sql: string, params: string[] }}
  */
-export function customerSearch(q, table) {
+export function customerSearch(q, table, prefix = '') {
   const like = likePattern(q);
-  const parts = [`${table}.name LIKE ? ESCAPE '\\'`, `${table}.email LIKE ? ESCAPE '\\'`];
+  const parts = [`${table}.${prefix}name LIKE ? ESCAPE '\\'`, `${table}.${prefix}email LIKE ? ESCAPE '\\'`];
   const params = [like, like];
   // People search phone numbers the way they are printed: "0555 010-200" must find 15550100200.
   const digits = q.replace(/\D/g, '').replace(/^0+/, '');
   if (digits.length >= 3 && /^[+\d\s()./-]+$/.test(q)) {
-    parts.push(`${table}.phone LIKE ?`);
+    parts.push(`${table}.${prefix}phone LIKE ?`);
     params.push(`%${digits}%`);
   }
   return { sql: parts.join(' OR '), params };
@@ -179,6 +206,10 @@ const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
 const nameWords = (names) => [...new Set(names.flatMap((name) => (
   [name, ...name.split(/\s+/).filter((word) => [...word].length >= 3)])))];
 
+/** The same for records of other people: "Custom order" as a name must not blank every "order" there.
+ * @param {readonly string[]} names */
+const capitalWords = (names) => nameWords(names).filter((word) => names.includes(word) || !/^\p{Ll}/u.test(word));
+
 /**
  * Build a function that blanks what identifies a person inside free text.
  * @param {{ ids: readonly string[], phones: readonly string[], names?: readonly string[],
@@ -208,12 +239,16 @@ function createScrubber({ ids, phones, names = [], exactNames = [] }) {
 const CONTACT_KEYS = new Set(['phone', 'email', 'wa_user_id', 'wa_phone', 'from', 'to', 'userId', 'waUserId',
   'contact_phone', 'contact_email', 'contact_wa_user_id', 'contactPhone', 'contactEmail']);
 
-/** @param {any} value @param {(text: string) => string} scrub @returns {any} copy with every text scrubbed */
-function scrubDeep(value, scrub) {
+/**
+ * @param {any} value @param {Scrub} scrub @param {(key: string) => Scrub | null} [scrubFor] another one for some keys
+ * @returns {any} copy with every text scrubbed
+ */
+function scrubDeep(value, scrub, scrubFor = () => null) {
   if (typeof value === 'string') return scrub(value);
-  if (Array.isArray(value)) return value.map((item) => scrubDeep(item, scrub));
+  if (Array.isArray(value)) return value.map((item) => scrubDeep(item, scrub, scrubFor));
   if (!isPlainObject(value)) return value;
-  return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, scrubDeep(child, scrub)]));
+  return Object.fromEntries(Object.entries(value).map(([key, child]) => (
+    [key, scrubDeep(child, scrubFor(key) ?? scrub, scrubFor)])));
 }
 
 /**
@@ -270,18 +305,27 @@ function createCustomerService(app) {
     return customer;
   };
 
-  /** @param {'phone' | 'wa_user_id' | 'email'} column @param {string | null} value @returns {Customer | null} */
-  const findBy = (column, value) => (value === null ? null
+  /** The customer whose row has this address. @param {'phone' | 'wa_user_id' | 'email'} column
+   * @param {string | null} value @returns {Customer | null} */
+  const findInRow = (column, value) => (value === null ? null
     : /** @type {any} */ (db.get(`SELECT * FROM customers WHERE ${column} = ?`, value) ?? null));
+
+  /** The same, or whoever still uses it as a second address after a merge.
+   * @param {'phone' | 'wa_user_id' | 'email'} column @param {string | null} value @returns {Customer | null} */
+  const findBy = (column, value) => findInRow(column, value) ?? (value === null ? null
+    : /** @type {any} */ (db.get('SELECT c.* FROM customers c JOIN customer_identities i ON i.customer_id = c.id '
+      + 'WHERE i.kind = ? AND i.value = ? AND i.active = 1', column, value) ?? null));
 
   /** @param {string} phone digits @returns {string[]} the given spelling first */
   const spellings = (phone) => app.services.whatsapp?.phoneVariants?.(phone) ?? [phone];
 
   /** The customer with this number, in whatever spelling it is stored. @param {string | null} phone */
   const findByPhone = (phone) => {
-    for (const spelling of phone === null ? [] : spellings(phone)) {
-      const customer = findBy('phone', spelling);
-      if (customer) return customer;
+    for (const find of [findInRow, findBy]) {
+      for (const spelling of phone === null ? [] : spellings(phone)) {
+        const customer = find('phone', spelling);
+        if (customer) return customer;
+      }
     }
     return null;
   };
@@ -320,6 +364,35 @@ function createCustomerService(app) {
     return all.length <= MAX_NOTES ? all : notes; // strangers can cause notes; the owner's own text must not drown
   };
 
+  /** Two records may be one person: remembered as a pair, and as a note for the owner on both.
+   * Only the number of the other record goes into a note: notes of one person must not hold data of another.
+   * @param {number} id @param {number} holderId who had the address already @param {string} what */
+  const link = (id, holderId, what) => {
+    if (id === holderId) return;
+    db.run(
+      'INSERT INTO customer_links (customer_id, other_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
+      Math.min(id, holderId), Math.max(id, holderId), clock.now(),
+    );
+    if (!what) return;
+    for (const [target, line] of /** @type {const} */ ([
+      [id, `Gave the ${what} of customer #${holderId}; possibly the same person.`],
+      [holderId, `Customer #${id} gave the ${what} of this customer; possibly the same person.`],
+    ])) {
+      const { notes } = need(target);
+      if ((notes.match(LINK_NOTE) ?? []).length >= MAX_LINK_NOTES) continue;
+      const next = withNote(notes, line);
+      if (next === notes) continue;
+      db.run('UPDATE customers SET notes = ?, updated_at = ? WHERE id = ?', next, clock.now(), target);
+    }
+  };
+
+  /** @type {CustomerService['linked']} */
+  const linked = (id) => /** @type {any[]} */ (db.all(
+    'SELECT c.* FROM customers c JOIN customer_links l ON (l.customer_id = :id AND l.other_id = c.id) '
+      + 'OR (l.other_id = :id AND l.customer_id = c.id) WHERE c.anonymized_at IS NULL ORDER BY c.id LIMIT :max',
+    { id, max: MAX_LINKED },
+  ));
+
   /**
    * @param {unknown} raw @param {(raw: unknown) => string | null} normalize @param {string} field @param {string} hint
    * @returns {string | null} null when nothing was given
@@ -330,7 +403,6 @@ function createCustomerService(app) {
     if (value === null) throw validationError({ [field]: hint });
     return value;
   };
-  /** @param {unknown} raw */
   /** @param {unknown} raw @param {{ stored?: boolean }} [options] */
   const readPhone = (raw, options) => contactValue(
     raw, (value) => normalizePhone(value, options), 'phone',
@@ -340,16 +412,46 @@ function createCustomerService(app) {
   const readEmail = (raw) => contactValue(raw, normalizeEmail, 'email', 'Enter a valid e-mail address.');
 
   /**
+   * The usable addresses of a contact, in the order in which they find the customer.
+   * @param {ContactInput} contact
+   */
+  const readContact = (contact) => {
+    const phone = readPhone(contact.phone);
+    const email = readEmail(contact.email);
+    const userId = cleanText(pick(contact, 'waUserId', 'wa_user_id', 'userId'), 200) || null;
+    if (!phone && !email && !userId) {
+      const hint = 'Enter a phone number or an e-mail address.';
+      throw validationError({ phone: hint, email: hint });
+    }
+    return /** @type {const} */ ([
+      { column: 'phone', value: phone, holder: findByPhone(phone), what: 'phone number' },
+      { column: 'wa_user_id', value: userId, holder: findBy('wa_user_id', userId), what: 'WhatsApp user id' },
+      { column: 'email', value: email, holder: findBy('email', email), what: 'e-mail address' },
+    ]).filter(({ value }) => value !== null);
+  };
+  /**
+   * @param {ReturnType<typeof readContact>} given
+   * @returns {Record<'phone' | 'wa_user_id' | 'email', string | null>}
+   */
+  const valuesOf = (given) => ({
+    phone: null, wa_user_id: null, email: null, ...Object.fromEntries(given.map((g) => [g.column, g.value])),
+  });
+  /** @param {Customer} customer @param {'phone' | 'email'} column @param {string | null} value */
+  const isValueOf = (customer, column, value) => (
+    column === 'phone' ? samePhone(customer.phone, value) : customer.email === value);
+
+  /**
    * Remember a name or an address that belongs to the customer but not into the customer's row, so that exporting and
    * deleting the personal data do not miss it.
    * @param {number} id @param {IdentityKind} kind @param {unknown} value
+   * @param {{ active?: boolean }} [options] `active`: the person still uses it, and it goes on finding this customer
    */
-  const remember = (id, kind, value) => {
+  const remember = (id, kind, value, { active = false } = {}) => {
     if (!value) return;
     db.run(
-      'INSERT INTO customer_identities (customer_id, kind, value, added_at) VALUES (?, ?, ?, ?) '
-        + 'ON CONFLICT DO NOTHING',
-      id, kind, String(value), clock.now(),
+      'INSERT INTO customer_identities (customer_id, kind, value, active, added_at) VALUES (?, ?, ?, ?, ?) '
+        + 'ON CONFLICT DO UPDATE SET active = max(active, excluded.active)',
+      id, kind, String(value), active, clock.now(),
     );
   };
 
@@ -384,6 +486,29 @@ function createCustomerService(app) {
     forgetCurrent(id);
   };
 
+  /** What the caller of `upsertByContact` proves. @param {ContactInput} contact @param {boolean} trusted */
+  const proofOf = (contact, trusted) => ({
+    phone: trusted ? clock.now() : null,
+    // A WhatsApp message proves the number it came from, but not an e-mail address that its text mentions.
+    email: trusted && contact.source !== 'whatsapp' ? clock.now() : null,
+  });
+
+  /**
+   * Messages about a request go to the addresses that came with it. When the owner corrects an address of the customer,
+   * their requests follow: the old one is wrong, or belongs to somebody else by now.
+   * @param {number} id @param {'phone' | 'email'} kind @param {string} before @param {string | null} after
+   */
+  const moveRequests = (id, kind, before, after) => {
+    const values = kind === 'phone' ? spellings(before) : [before];
+    for (const table of ['interests', 'orders']) {
+      db.run(
+        `UPDATE ${table} SET contact_${kind} = ? WHERE contact_${kind} IN (SELECT value FROM json_each(?)) `
+          + 'AND customer_id = ?',
+        after, JSON.stringify(values), id,
+      );
+    }
+  };
+
   /** Former and additional values of a customer. @param {number} id @returns {Record<IdentityKind, string[]>} */
   const identities = (id) => {
     /** @type {Record<IdentityKind, string[]>} */
@@ -413,34 +538,58 @@ function createCustomerService(app) {
     };
   };
 
+  /** What came with the enquiries and orders of a customer. @param {number} id */
+  const requestDetails = (id) => {
+    const rows = ['interests', 'orders'].flatMap((table) => db.all('SELECT contact_name, contact_phone, contact_email, '
+      + `contact_wa_user_id FROM ${table} WHERE customer_id = ?`, id));
+    /** @param {string} column @returns {string[]} */
+    const all = (column) => [...new Set(rows.map((row) => row[column]).filter(Boolean))];
+    return { names: all('contact_name'), phones: all('contact_phone').flatMap(spellings), emails: all('contact_email'),
+      userIds: all('contact_wa_user_id') };
+  };
+
   /**
    * Everything that identified the customer at any time.
    * @param {Customer} customer @param {CustomerKey} key
+   * @param {readonly number[]} keep   other customers whose requests keep the addresses that were typed there
    * @returns {Person}
    */
-  const personOf = (customer, key) => {
+  const personOf = (customer, key, keep) => {
     const earlier = identities(customer.id);
     const emails = [customer.email, ...earlier.email].filter((email) => email !== null);
     const userIds = [customer.wa_user_id, ...earlier.wa_user_id].filter((userId) => userId !== null);
     /** @type {string[]} */
     const phones = JSON.parse(key.phones);
-    const names = [customer.name, ...earlier.name].filter(Boolean);
+    const typed = requestDetails(customer.id);
+    const names = [...new Set([customer.name, ...earlier.name, ...typed.names].filter(Boolean))];
+    const kept = new Set(keep.map(requestDetails).flatMap((other) => [...other.phones, ...other.emails,
+      ...other.userIds]));
+    // Typed with a request of this customer: theirs, unless another customer has it.
+    emails.push(...typed.emails.filter((email) => (findBy('email', email)?.id ?? customer.id) === customer.id));
+    phones.push(...typed.phones.filter((phone) => (findByPhone(phone)?.id ?? customer.id) === customer.id));
     const namesakes = db.all('SELECT name FROM customers WHERE id <> ? AND name <> ?', customer.id, '');
     return {
       names,
-      ids: [...emails, ...userIds],
-      phones: [...new Set([...phones, ...earlier.phone.flatMap(spellings)])],
+      ids: [...new Set([...emails, ...typed.emails, ...userIds, ...typed.userIds])],
+      phones: [...new Set([...phones, ...typed.phones, ...earlier.phone.flatMap(spellings)])],
       unsharedNames: names.filter((name) => !namesakes.some((other) => sameName(other.name, name))),
       unsharedIds: [
         ...emails.filter((email) => (findBy('email', email)?.id ?? customer.id) === customer.id),
         .../** @type {string[]} */ (JSON.parse(key.userIds)),
-      ],
-      unsharedPhones: phones,
+      ].filter((value) => !kept.has(value)),
+      unsharedPhones: phones.filter((value) => !kept.has(value)),
     };
   };
 
-  /** Merge a record without a life of its own into another customer. @param {number} from @param {number} to */
+  /** Move everything of one record to another one and delete it. @param {number} from @param {number} to */
   const absorb = (from, to) => {
+    db.run('DELETE FROM customer_links WHERE customer_id = ? AND other_id = ?', Math.min(from, to), Math.max(from, to));
+    db.run(
+      'INSERT INTO customer_links (customer_id, other_id, created_at) SELECT min(:to, other), max(:to, other), '
+        + 'created_at FROM (SELECT CASE customer_id WHEN :from THEN other_id ELSE customer_id END AS other, created_at '
+        + 'FROM customer_links WHERE customer_id = :from OR other_id = :from) WHERE true ON CONFLICT DO NOTHING',
+      { from, to },
+    );
     for (const table of ['conversations', 'visitors', 'interests', 'orders']) {
       db.run(`UPDATE ${table} SET customer_id = ? WHERE customer_id = ?`, to, from);
     }
@@ -450,6 +599,26 @@ function createCustomerService(app) {
     db.run('DELETE FROM customers WHERE id = ?', from); // takes along what is known of the other customer already
   };
 
+  /** The log names customers by their number; deleting personal data later looks for the merged one.
+   * @param {number} from @param {number} to */
+  const moveEvents = (from, to) => {
+    for (const row of db.all("SELECT id, payload FROM event_log WHERE payload LIKE '%customer%'")) {
+      const payload = safeJsonParse(row.payload, {});
+      if (!isPlainObject(payload)) continue;
+      let changed = false;
+      for (const part of Object.values(payload)) {
+        if (!isPlainObject(part)) continue;
+        for (const key of part === payload.customer ? ['id'] : ['customer_id']) {
+          if (part[key] !== from) continue;
+          part[key] = to;
+          changed = true;
+        }
+      }
+      if (changed) db.run('UPDATE event_log SET payload = ? WHERE id = ?', JSON.stringify(payload), row.id);
+    }
+    db.run("UPDATE audit_log SET target = ? WHERE target = ?", `customer:${to}`, `customer:${from}`);
+  };
+
   return {
     normalizePhone: (raw) => normalizePhone(raw),
     get,
@@ -457,48 +626,41 @@ function createCustomerService(app) {
     getByPhone: (phone) => findByPhone(normalizePhone(phone, { stored: true })),
 
     upsertByContact(contact, options = {}) {
-      const { actingCustomerId = null, trusted = contact.source === 'admin' } = options;
+      const { actingCustomerId = null, trusted = contact.source === 'admin', createNew = true } = options;
       const name = cleanText(contact.name, MAX_NAME);
-      const phone = readPhone(contact.phone);
-      const email = readEmail(contact.email);
-      const userId = cleanText(pick(contact, 'waUserId', 'wa_user_id', 'userId'), 200) || null;
-      if (!phone && !email && !userId) {
-        const hint = 'Enter a phone number or an e-mail address.';
-        throw validationError({ phone: hint, email: hint });
-      }
+      const given = readContact(contact);
+      const { phone, wa_user_id: userId } = valuesOf(given);
       const now = clock.now();
       return db.tx(() => {
-        // In the order in which they find the customer.
-        const given = /** @type {const} */ ([
-          { column: 'phone', value: phone, holder: findByPhone(phone), what: 'phone number' },
-          { column: 'wa_user_id', value: userId, holder: findBy('wa_user_id', userId), what: 'WhatsApp user id' },
-          { column: 'email', value: email, holder: findBy('email', email), what: 'e-mail address' },
-        ]).filter(({ value }) => value !== null);
-        /** Only the number of the other record: notes of one person must not hold data of another.
-         * @param {string} notes @param {string} what @param {Customer} holder */
-        const noteHolder = (notes, what, holder) => (
-          withNote(notes, `Gave the ${what} of customer #${holder.id}; possibly the same person.`));
+        const confirmed = proofOf(contact, trusted);
+        const holders = given.flatMap(({ holder }) => (holder ? [holder] : []));
+        const agrees = contact.waOptIn === true;
+        /** Consent belongs to the number it was given for, also when somebody else's record has that number. */
+        const consentOfHolder = () => {
+          const holder = given.find(({ column }) => column === (phone ? 'phone' : 'wa_user_id'))?.holder;
+          if (agrees && holder) write(holder.id, { wa_opt_in: 1, wa_opt_in_at: now, wa_opt_out_at: null });
+        };
 
         /** A new customer with the addresses nobody else has. */
         const create = () => {
+          if (!createNew) return null;
           const free = Object.fromEntries(given.filter(({ holder }) => !holder).map((g) => [g.column, g.value]));
-          const notes = given.reduce((text, { what, holder }) => (holder ? noteHolder(text, what, holder) : text), '');
-          // Consent belongs to the number it was given for.
-          const optIn = contact.waOptIn === true && Boolean(free.phone || free.wa_user_id);
-          const { lastInsertRowid } = db.run(
-            'INSERT INTO customers (name, phone, wa_user_id, email, wa_opt_in, wa_opt_in_at, notes, source, '
-              + 'created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            name, free.phone, free.wa_user_id, free.email, optIn, optIn ? now : null, notes,
-            cleanText(contact.source, 40), now, now,
+          const optIn = agrees && Boolean(free.phone || free.wa_user_id);
+          const { lastInsertRowid: id } = db.run(
+            'INSERT INTO customers (name, phone, wa_user_id, email, wa_opt_in, wa_opt_in_at, source, '
+              + 'phone_confirmed_at, email_confirmed_at, created_at, updated_at) '
+              + 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            name, free.phone, free.wa_user_id, free.email, optIn, optIn ? now : null, cleanText(contact.source, 40),
+            free.phone ? confirmed.phone : null, free.email ? confirmed.email : null, now, now,
           );
-          return need(lastInsertRowid);
+          for (const { what, holder } of given) if (holder) link(id, holder.id, what);
+          if (!optIn) consentOfHolder();
+          return need(id);
         };
 
-        const holders = given.flatMap(({ holder }) => (holder ? [holder] : []));
         const acting = holders.find((holder) => holder.id === actingCustomerId && !isClaimed(holder.id));
         const found = (trusted ? null : acting) ?? holders[0];
         if (!found) return create();
-        // A WhatsApp message proves the number it came from, but not an e-mail address that its text mentions.
         const proves = contact.source !== 'whatsapp'
           || given.some(({ column, holder }) => column !== 'email' && holder?.id === found.id);
         const mayExtend = (trusted && proves) || found === acting;
@@ -506,34 +668,137 @@ function createCustomerService(app) {
           if (given.some(({ holder }) => !holder)) return create();
           // From now on, a link to this customer or a code of their orders may be in the hands of a stranger.
           claim(found.id);
+          for (const holder of holders) link(found.id, holder.id, '');
         }
 
         /** @type {Record<string, import('./db.js').SqlValue>} */
         const values = {};
-        if (name && !found.name) values.name = name;
         if (mayExtend) {
-          let { notes } = found;
+          // Never from input without proof: whoever prepared this record would learn the name of the real person.
+          if (name && !found.name) values.name = name;
+          for (const { holder, what } of given) if (holder) link(found.id, holder.id, what);
           for (const { column, value, holder, what } of given) {
-            if (holder?.id === found.id) continue;
-            if (holder) notes = noteHolder(notes, what, holder);
+            if (holder?.id === found.id) {
+              if (column !== 'wa_user_id' && confirmed[column] && isValueOf(found, column, value)) {
+                values[`${column}_confirmed_at`] = confirmed[column];
+              }
+            } else if (holder) continue;
             else if (found[column]) {
-              notes = withNote(notes, `Also gave the ${what} ${value}.`);
+              values.notes = withNote(String(values.notes ?? need(found.id).notes), `Also gave the ${what} ${value}.`);
               remember(found.id, column, value);
-            } else values[column] = value;
+            } else {
+              values[column] = value;
+              if (column !== 'wa_user_id') values[`${column}_confirmed_at`] = confirmed[column];
+            }
           }
-          if (notes !== found.notes) values.notes = notes;
           if (found.name && !sameName(found.name, name)) remember(found.id, 'name', name);
         }
-        // Consent belongs to the address it was given for, not to another one that is already on file.
-        const consents = phone ? samePhone(/** @type {string | null} */ (values.phone ?? found.phone), phone)
+        const holdsNumber = phone
+          ? samePhone(/** @type {string | null} */ (values.phone ?? found.phone), phone)
+            || findByPhone(phone)?.id === found.id
           : userId ? (values.wa_user_id ?? found.wa_user_id) === userId : trusted;
-        if (contact.waOptIn === true && consents) {
+        if (agrees && holdsNumber) {
           values.wa_opt_in = 1;
           values.wa_opt_in_at = now;
           values.wa_opt_out_at = null; // ticking the consent box is agreeing again
-        }
+        } else consentOfHolder();
         write(found.id, values);
         return need(found.id);
+      });
+    },
+
+    matches(contact) {
+      const given = readContact(contact);
+      const values = valuesOf(given);
+      const holders = new Map(given.flatMap(({ holder }) => (holder ? [[holder.id, holder]] : [])));
+      return [...holders.values()].map((customer) => ({
+        customer,
+        further: [
+          customer.phone && !samePhone(customer.phone, values.phone) ? `+${customer.phone}` : '',
+          customer.email && customer.email !== values.email ? customer.email : '',
+          customer.wa_user_id && !customer.phone && customer.wa_user_id !== values.wa_user_id
+            ? 'a WhatsApp account' : '',
+        ].filter(Boolean),
+      }));
+    },
+
+    consentFor({ contact_phone: phone = null, contact_wa_user_id: userId = null, contact_consent: consent = 0,
+      created_at: createdAt }) {
+      const byPhone = (phone === null ? [] : spellings(phone)).map((p) => findInRow('phone', p)).find(Boolean) ?? null;
+      const holders = [byPhone, findInRow('wa_user_id', userId)].filter((holder) => holder !== null);
+      if (holders.some((holder) => holder.wa_opt_out_at !== null)) return 'stopped';
+      // A second number of somebody. What they agreed to after that "stop" counts, as with any other number.
+      if (phone !== null && !byPhone && db.get(
+        'SELECT 1 AS yes FROM customer_identities i JOIN customers c ON c.id = i.customer_id '
+          + "WHERE i.kind = 'phone' AND i.value IN (SELECT value FROM json_each(?)) AND c.wa_opt_out_at >= ?",
+        JSON.stringify(spellings(phone)), createdAt,
+      )) return 'stopped';
+      if (phone === null && userId === null) return 'none';
+      return consent || holders.some((holder) => holder.wa_opt_in) ? 'agreed' : 'none';
+    },
+
+    unconfirmed(customer) {
+      /** @type {('phone' | 'email')[]} */
+      const open = [];
+      const { phone } = customer;
+      if (phone && !customer.phone_confirmed_at && !db.get(
+        "SELECT 1 AS yes FROM wa_messages WHERE direction = 'in' AND phone IN (SELECT value FROM json_each(?)) LIMIT 1",
+        JSON.stringify(spellings(phone)),
+      )) open.push('phone');
+      if (customer.email && !customer.email_confirmed_at) open.push('email');
+      return open;
+    },
+
+    linked,
+
+    merge(id, into) {
+      return db.tx(() => {
+        const from = need(id);
+        const to = need(into);
+        if (from.id === to.id) throw new HttpError(409, 'Choose another customer to merge with.');
+        if (from.anonymized_at !== null || to.anonymized_at !== null) {
+          throw new HttpError(409, 'The data of one of these customers was deleted, so they cannot be merged.');
+        }
+        if (from.wa_opt_in || from.wa_opt_out_at !== null) {
+          // What was agreed on the record that goes away, "yes" or "stop", was meant for its number.
+          for (const table of ['interests', 'orders']) {
+            db.run(
+              `UPDATE ${table} SET contact_consent = ? WHERE contact_phone IN (SELECT value FROM json_each(?)) `
+                + 'OR contact_wa_user_id = ?',
+              from.wa_opt_in, JSON.stringify(from.phone ? spellings(from.phone) : []), from.wa_user_id,
+            );
+          }
+        }
+        absorb(from.id, to.id);
+        // The question whether the two are one person is answered.
+        const notes = [to.notes, from.notes].flatMap((text) => text.split('\n'))
+          .filter((line) => !(line.endsWith('possibly the same person.') && (
+            line.includes(`ustomer #${to.id} `) || line.includes(`ustomer #${from.id} `)
+            || line.includes(`ustomer #${to.id};`) || line.includes(`ustomer #${from.id};`))))
+          .filter((line, i, all) => line === '' || all.indexOf(line) === i).join('\n').trim();
+        const source = to.phone || !from.phone ? to : from; // whose number the merged record has
+        const optedOutAt = Math.max(from.wa_opt_out_at ?? 0, to.wa_opt_out_at ?? 0);
+        const stopped = optedOutAt > 0 && (source.wa_opt_out_at !== null
+          || optedOutAt >= Math.max(from.wa_opt_in_at ?? 0, to.wa_opt_in_at ?? 0));
+        for (const kind of IDENTITY_KINDS) {
+          if (to[kind] !== from[kind]) remember(to.id, kind, from[kind], { active: kind !== 'name' });
+        }
+        write(to.id, {
+          name: to.name || from.name,
+          phone: to.phone ?? from.phone,
+          wa_user_id: to.wa_user_id ?? from.wa_user_id,
+          email: to.email ?? from.email,
+          notes,
+          phone_confirmed_at: source.phone_confirmed_at,
+          email_confirmed_at: (to.email ? to : from).email_confirmed_at,
+          wa_opt_in: !stopped && Boolean(source.wa_opt_in),
+          wa_opt_in_at: !stopped && source.wa_opt_in ? source.wa_opt_in_at : null,
+          wa_opt_out_at: stopped ? optedOutAt : null,
+        });
+        db.run('UPDATE customers SET created_at = min(created_at, ?) WHERE id = ?', from.created_at, to.id);
+        moveEvents(from.id, to.id);
+        app.services.notify?.mergeCustomer?.(from.id, to.id);
+        return need(to.id);
       });
     },
 
@@ -555,7 +820,8 @@ function createCustomerService(app) {
         const customer = need(id);
         const otherUser = userId !== null && customer.wa_user_id !== null && customer.wa_user_id !== userId;
         const same = customer.phone !== null
-          ? samePhone(customer.phone, phone) || (phone === null && customer.wa_user_id === userId)
+          ? samePhone(customer.phone, phone) || (phone !== null && findByPhone(phone)?.id === customer.id)
+            || (phone === null && customer.wa_user_id === userId)
           : !otherUser;
         if (customer.anonymized_at !== null || !same || (!phone && !userId)) return null;
         // Knowing a code proves nothing when strangers, who only typed this person's address, may have placed the
@@ -584,6 +850,8 @@ function createCustomerService(app) {
         write(customer.id, {
           name: customer.name || cleanText(name, MAX_NAME) || [...shells.values()].find((s) => s.name)?.name || '',
           phone: customer.phone ?? phone,
+          ...(phone && (customer.phone === null || samePhone(customer.phone, phone))
+            ? { phone_confirmed_at: clock.now() } : {}),
           wa_user_id: customer.wa_user_id ?? freeUserId,
           notes,
           ...(optedOutAt === null ? {
@@ -599,8 +867,14 @@ function createCustomerService(app) {
       const { limit, offset } = paging(options);
       const q = cleanText(options.q, 200);
       const search = customerSearch(q, 'c');
-      const where = q ? `WHERE ${search.sql}` : '';
-      const params = q ? search.params : [];
+      // What somebody typed with a request may be on no record, or on that of another person.
+      const typed = customerSearch(q, 'r', 'contact_');
+      const digits = search.params[2] ?? null;
+      const where = q ? `WHERE ${search.sql} OR c.id IN (${['interests', 'orders'].map((table) => (
+        `SELECT r.customer_id FROM ${table} r WHERE ${typed.sql}`)).join(' UNION ')} UNION `
+        + "SELECT i.customer_id FROM customer_identities i WHERE i.value LIKE ? ESCAPE '\\' "
+        + "OR (i.kind = 'phone' AND i.value LIKE ?))" : '';
+      const params = q ? [...search.params, ...typed.params, ...typed.params, likePattern(q), digits] : [];
       const items = db.all(
         `SELECT c.* FROM customers c ${where} ORDER BY c.created_at DESC, c.id DESC LIMIT ? OFFSET ?`,
         ...params, limit, offset,
@@ -640,11 +914,25 @@ function createCustomerService(app) {
         }
         for (const column of /** @type {const} */ (['phone', 'email'])) {
           const value = /** @type {string | null} */ (values[column] ?? null);
-          const other = column === 'phone' ? findByPhone(value) : findBy(column, value);
+          // A second address of a merged customer is not in the way: the owner says whose it is.
+          const other = (column === 'phone' && value !== null ? spellings(value) : [value])
+            .map((spelling) => findInRow(column, spelling)).find(Boolean);
           if (other && other.id !== customer.id) {
-            const problem = `This belongs to another customer already (${other.name || 'no name'}, #${other.id}).`;
+            const problem = `This belongs to another customer already (${other.name || 'no name'}, #${other.id}). `
+              + 'If both are the same person, merge them on the page of either customer.';
             throw new HttpError(409, problem, { fields: { [column]: problem } });
           }
+        }
+        for (const column of /** @type {const} */ (['phone', 'email'])) {
+          if (values[column] === undefined) continue;
+          const value = /** @type {string | null} */ (values[column]);
+          values[`${column}_confirmed_at`] = value === null ? null : clock.now();
+          db.run(
+            'UPDATE customer_identities SET active = 0 WHERE kind = ? AND value IN (SELECT value FROM json_each(?))',
+            column, JSON.stringify(value === null ? [] : column === 'phone' ? spellings(value) : [value]),
+          );
+          const before = customer[column];
+          if (before !== null && before !== value) moveRequests(customer.id, column, before, value);
         }
         write(customer.id, values);
         return need(customer.id);
@@ -666,6 +954,8 @@ function createCustomerService(app) {
       return withoutVisitorIds({
         exportedAt: nowIso(clock.now()),
         customer,
+        // Numbers only: the other record may belong to somebody else, and the person gets this file.
+        possiblySamePerson: linked(customer.id).map((other) => ({ customerId: other.id })),
         formerAndAdditionalDetails: db.all('SELECT kind, value, added_at FROM customer_identities '
           + 'WHERE customer_id = :id ORDER BY added_at, kind, value', byId),
         visitors: db.all('SELECT id, first_seen, last_seen, visits, landing_path, referrer, utm, ua FROM visitors '
@@ -688,20 +978,30 @@ function createCustomerService(app) {
       }, new Map());
     },
 
-    anonymize(id) {
-      return db.tx(() => {
-        const customer = need(id);
+    anonymize(id, { together = [], keep = [] } = {}) {
+      /** @param {number} which */
+      const erase = (which) => {
+        const customer = need(which);
         if (customer.anonymized_at !== null) return customer;
         const key = own(customer);
-        scrubRecords(app, customer, key, personOf(customer, key));
+        scrubRecords(app, customer, key, personOf(customer, key, keep));
         write(customer.id, {
           name: '', phone: null, wa_user_id: null, email: null, notes: '', wa_opt_in: 0, wa_opt_in_at: null,
-          wa_opt_out_at: null, anonymized_at: clock.now(),
+          wa_opt_out_at: null, phone_confirmed_at: null, email_confirmed_at: null, anonymized_at: clock.now(),
         });
         // After the update, which keeps the values it replaces.
         db.run('DELETE FROM customer_identities WHERE customer_id = ?', customer.id);
         db.run('DELETE FROM customer_claims WHERE customer_id = ?', customer.id);
+        db.run('DELETE FROM customer_links WHERE customer_id = :id OR other_id = :id', { id: customer.id });
         return need(customer.id);
+      };
+      return db.tx(() => {
+        const known = new Set(linked(need(id).id).map((other) => other.id));
+        if ([...together, ...keep].some((other) => !known.has(other))) {
+          throw validationError({ together: 'Only customers that are listed as possibly the same person.' });
+        }
+        for (const other of together) erase(other);
+        return erase(id);
       });
     },
   };
@@ -787,14 +1087,13 @@ function scrubRecords({ db, services }, customer, key, person) {
   const userIds = JSON.parse(key.userIds);
   /** For the person's own records. */
   const loose = createScrubber({ ids: person.ids, phones: person.phones, names: nameWords(names) });
-  // Records of other people keep an address that is theirs now, and words that are part of a name only by chance
-  // ("Will", "May") would be missing there.
+  // Records of other people keep an address that is theirs now. A name is free text from a form: somebody called "Thank
+  // you" must not blank these words in the records of others. There it goes only next to an address of the person, and
+  // only in exactly this spelling.
   const theirs = { ids: person.unsharedIds, phones };
-  const strict = createScrubber(theirs);
-  const strictWithNames = createScrubber({ ...theirs, names: nameWords(names) });
-  const fullNames = createScrubber({ ...theirs, names: unsharedNames.filter((name) => /\s/.test(name)) });
-  const allNames = createScrubber({ ...theirs, names: unsharedNames.filter((name) => /\s/.test(name)),
-    exactNames: unsharedNames });
+  const addresses = createScrubber(theirs);
+  const withNames = createScrubber({ ...theirs, exactNames: capitalWords(unsharedNames) });
+  const strictWithNames = createScrubber({ ...theirs, exactNames: capitalWords(names) });
   const byId = { id: customer.id };
   const conversations = new Set(db.all(CONVERSATIONS, byId).map((c) => c.id));
   const visitors = new Set(db.all('SELECT id FROM visitors WHERE customer_id = :id', byId).map((v) => v.id));
@@ -803,7 +1102,7 @@ function scrubRecords({ db, services }, customer, key, person) {
   const interests = new Set(db.all('SELECT id FROM interests WHERE customer_id = :id', byId).map((i) => i.id));
 
   /**
-   * A text that belongs to no record of this person: commands of the owner, their answers, other people's messages.
+   * A text that belongs to no customer's record: commands of the owner, their answers, alerts.
    * It is about the person when it names a contact detail, an order or the chat; otherwise equal words are chance.
    * @param {string} text
    */
@@ -811,7 +1110,7 @@ function scrubRecords({ db, services }, customer, key, person) {
     /** @param {string} part */
     const isAbout = (part) => {
       const bare = part.toUpperCase().replace(/[\s-]/g, '');
-      return strict(part) !== part || orderRows.some(({ code }) => bare.includes(code))
+      return addresses(part) !== part || orderRows.some(({ code }) => bare.includes(code))
         || conversations.has(Number(/^\s*\/?reply\W*\s#?(\d+)/i.exec(part)?.[1]))
         || interests.has(Number(/^#(\d+) /.exec(part)?.[1]));
     };
@@ -820,17 +1119,20 @@ function scrubRecords({ db, services }, customer, key, person) {
     return parts.map((part) => (isAbout(part) ? strictWithNames(part) : part)).join('\n');
   };
 
-  /**
-   * Chats, enquiries and orders of other customers. The person may have written there (two people at one computer) or
-   * may be mentioned: a full name goes in any case, a single name only from a chat that contains a contact detail.
-   * @type {Scrub}
-   */
-  const mention = (text) => fullNames(foreign(text));
+  /** What other customers wrote. The person may have written there, too (two people at one computer), or is mentioned.
+   * What the team or the site wrote there loses addresses only: see `addresses`. @type {Scrub} */
+  const mention = (text) => (addresses(text) === text ? text : withNames(text));
+  /** For notes: each line stands for itself. @type {Scrub} */
+  const lines = (text) => text.split('\n').map(mention).join('\n');
   /** @type {Set<unknown>} */
   const sharedChats = new Set();
   /** @param {unknown} conversationId @returns {Scrub} */
-  const inChat = (conversationId) => (
-    sharedChats.has(conversationId) ? (text) => allNames(foreign(text)) : mention);
+  const inChat = (conversationId) => (sharedChats.has(conversationId) ? withNames : mention);
+
+  /** The person may go on writing in this chat; "[removed]" must not become the name of the next request.
+   * @param {string} key @returns {Scrub | null} */
+  const emptyContact = (key) => (
+    ['name', 'contactName', 'contactPhone', 'contactEmail'].includes(key) ? () => '' : null);
 
   /**
    * Rewrite text columns of some rows.
@@ -841,7 +1143,8 @@ function scrubRecords({ db, services }, customer, key, person) {
     for (const row of db.all(`SELECT * FROM ${table} WHERE ${where}`, byId)) {
       const scrub = scrubFor(row);
       const after = columns.map((c) => (['state', 'meta', 'template'].includes(c)
-        ? JSON.stringify(scrubDeep(safeJsonParse(row[c], {}), scrub)) : scrub(row[c])));
+        ? JSON.stringify(scrubDeep(safeJsonParse(row[c], {}), scrub, scrub === loose ? emptyContact : undefined))
+        : scrub(row[c])));
       if (after.every((text, i) => text === row[columns[i]])) continue;
       db.run(`UPDATE ${table} SET ${columns.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`, ...after, row.id);
     }
@@ -853,29 +1156,32 @@ function scrubRecords({ db, services }, customer, key, person) {
   rewrite('order_events', ['note'], 'order_id IN (SELECT id FROM orders WHERE customer_id = :id)');
 
   for (const table of ['interests', 'orders']) {
-    db.run(`UPDATE ${table} SET contact_phone = NULL, contact_email = NULL, contact_wa_user_id = NULL `
-      + 'WHERE customer_id = :id', byId);
+    db.run(`UPDATE ${table} SET contact_phone = NULL, contact_email = NULL, contact_wa_user_id = NULL, `
+      + "contact_name = '' WHERE customer_id = :id", byId);
     // Somebody may have typed an address of this person into a request of their own.
     for (const [column, values] of /** @type {const} */ ([
       ['contact_phone', phones], ['contact_email', person.unsharedIds], ['contact_wa_user_id', person.unsharedIds],
     ])) {
-      db.run(`UPDATE ${table} SET ${column} = NULL WHERE ${column} IN (SELECT value FROM json_each(?))`,
-        JSON.stringify(values));
+      db.run(`UPDATE ${table} SET ${column} = NULL, contact_name = CASE WHEN contact_name IN `
+        + "(SELECT value FROM json_each(?)) THEN '' ELSE contact_name END "
+        + `WHERE ${column} IN (SELECT value FROM json_each(?))`, JSON.stringify(unsharedNames), JSON.stringify(values));
     }
   }
 
   const otherChats = `NOT IN (${CONVERSATIONS})`;
   for (const { id, text } of db.all(`SELECT conversation_id AS id, body AS text FROM messages WHERE conversation_id ${
     otherChats} UNION ALL SELECT id, state FROM conversations WHERE id ${otherChats}`, byId)) {
-    if (strict(text) !== text) sharedChats.add(id);
+    if (addresses(text) !== text) sharedChats.add(id);
   }
-  rewrite('messages', ['body', 'meta'], `conversation_id ${otherChats}`, (row) => inChat(row.conversation_id));
+  rewrite('messages', ['body', 'meta'], `conversation_id ${otherChats}`, (row) => (
+    row.direction === 'out' ? addresses : inChat(row.conversation_id)));
   rewrite('conversations', ['state'], `id ${otherChats}`, (row) => inChat(row.id));
-  rewrite('interests', ['message', 'note'], 'customer_id <> :id', (row) => inChat(row.conversation_id));
-  rewrite('orders', ['title', 'details'], 'customer_id <> :id', () => mention);
-  rewrite('order_events', ['note'], 'order_id NOT IN (SELECT id FROM orders WHERE customer_id = :id)', () => mention);
+  rewrite('interests', ['message'], 'customer_id <> :id', (row) => inChat(row.conversation_id));
+  rewrite('interests', ['note'], 'customer_id <> :id', () => lines);
+  rewrite('orders', ['details'], 'customer_id <> :id', () => mention);
+  rewrite('orders', ['title'], 'customer_id <> :id', () => addresses);
+  rewrite('order_events', ['note'], 'order_id NOT IN (SELECT id FROM orders WHERE customer_id = :id)', () => addresses);
   // A note such as "Also gave the phone number …" may name an address that turned out to be this person's.
-  const lines = (/** @type {string} */ text) => text.split('\n').map(foreign).join('\n');
   rewrite('customers', ['notes'], "id <> :id AND notes <> ''", () => lines);
   db.run(
     "DELETE FROM customer_identities WHERE customer_id <> ? AND kind <> 'name' "
@@ -892,7 +1198,9 @@ function scrubRecords({ db, services }, customer, key, person) {
     };
     const about = personal || conversations.has(row.conversation_id)
       || related[row.related_type]?.has(row.related_id) === true;
-    const clean = about ? loose : row.conversation_id === null ? foreign : inChat(row.conversation_id);
+    const toOthers = row.direction === 'out' && ['customer_update', 'chat_reply'].includes(row.purpose);
+    const clean = about ? loose : toOthers ? addresses
+      : row.conversation_id === null ? foreign : inChat(row.conversation_id);
     const body = clean(row.body);
     const template = row.template === null ? null : JSON.stringify(scrubDeep(JSON.parse(row.template), clean));
     const error = row.error === null ? null : clean(row.error);
@@ -933,10 +1241,16 @@ function scrubRecords({ db, services }, customer, key, person) {
     if (concerns(payload)) {
       after = scrubDeep(blankContacts(payload), loose);
       if (isPlainObject(after.customer)) Object.assign(after.customer, { name: '', notes: '' });
+      for (const request of [after.interest, after.order]) {
+        if (isPlainObject(request) && Object.hasOwn(request, 'contact_name')) request.contact_name = '';
+      }
       if (isPlainObject(after.visitor)) Object.assign(after.visitor, { ip_hash: '', ua: '' });
     } else {
       const chat = payload.message?.conversation_id ?? payload.conversation?.id ?? payload.interest?.conversation_id;
-      after = scrubDeep(payload, chat || payload.interest || payload.order ? inChat(chat) : foreign);
+      const clean = payload.message?.direction === 'out' ? addresses : inChat(chat);
+      after = chat || payload.interest || payload.order
+        ? scrubDeep(payload, clean, (key) => (key === 'title' || key === 'note' ? addresses : null))
+        : scrubDeep(payload, foreign);
     }
     const json = JSON.stringify(after);
     if (json !== row.payload) db.run('UPDATE event_log SET payload = ? WHERE id = ?', json, row.id);
@@ -944,7 +1258,7 @@ function scrubRecords({ db, services }, customer, key, person) {
   for (const row of db.all('SELECT id, target, detail FROM audit_log')) {
     const about = row.target.toLowerCase().includes('customer')
       && (row.target.match(/\d+/g) ?? []).includes(String(customer.id));
-    const json = JSON.stringify(scrubDeep(safeJsonParse(row.detail, {}), about ? loose : strict));
+    const json = JSON.stringify(scrubDeep(safeJsonParse(row.detail, {}), about ? loose : addresses));
     if (json !== row.detail) db.run('UPDATE audit_log SET detail = ? WHERE id = ?', json, row.id);
   }
 

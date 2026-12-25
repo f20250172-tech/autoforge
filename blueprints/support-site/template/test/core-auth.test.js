@@ -167,24 +167,29 @@ test('login throttling: 5 attempts per minute and address, even with the right p
 test('login throttling: parallel guesses are counted before the slow hash', async (t) => {
   const { request } = await site(t);
   const results = await Promise.all(Array.from({ length: 12 }, () => request('POST', '/admin/api/login', { body: { ...ADMIN, password: 'wrong-password' } })));
-  assert.equal(results.filter((r) => r.status === 401).length, 5);
-  assert.equal(results.filter((r) => r.status === 429).length, 7);
+  // Fewer than the 5 of this address when others are still being checked.
+  const checked = results.filter((r) => r.status === 401).length;
+  assert.ok(checked >= 1 && checked <= 5, String(checked));
+  assert.equal(results.filter((r) => r.status === 429).length, 12 - checked);
 });
 
-test('login throttling: above the limit of a user name every address has one attempt per minute', async (t) => {
+test('login throttling: above the limit of a user name all unknown browsers together get ten attempts', async (t) => {
   const { auth, clock } = authOnly(t);
   await auth.ensureAdminUser({ ADMIN_USERNAME: 'admin', ADMIN_PASSWORD: 'right-password' });
-  /** @param {string} ipKey @param {string} [password] */
-  const attempt = (ipKey, password = 'wrong') => auth.login({ username: 'Admin', password, ipKey })
-    .then(() => 200, (/** @type {any} */ err) => err.status);
-  for (let i = 0; i < 30; i++) assert.equal(await attempt(`ip${i}`), 401);
-  // Now over the limit: one guess more for each address, instead of the four it had left.
-  for (let i = 0; i < 10; i++) assert.deepEqual([await attempt(`ip${i}`), await attempt(`ip${i}`)], [401, 429]);
-  assert.equal(await attempt('owner', 'mistyped'), 401);
-  assert.equal(await attempt('owner', 'right-password'), 429, 'the one attempt is used up');
-  assert.equal(await attempt('owner at another address', 'right-password'), 200);
+  /** @param {string} ipKey @param {string} [password] @param {string} [device] */
+  const attempt = (ipKey, password = 'wrong', device = undefined) => (
+    auth.login({ username: 'Admin', password, ipKey, device }).then(() => 200, (/** @type {any} */ err) => err.status));
+  const { device } = await auth.login({ username: 'admin', password: 'right-password', ipKey: 'home' });
+  let checked = 0;
+  for (let i = 0; i < 500; i++) if (await attempt(`ip${i}`) === 401) checked++;
+  assert.equal(checked, 40);
+  assert.equal(await attempt('owner in a new browser', 'right-password'), 429);
+  assert.equal(await attempt('owner', 'mistyped', device), 401);
+  assert.equal(await attempt('owner', 'right-password', device), 200);
+  assert.equal(await attempt('ip501'), 429, 'the sign-in of the owner gives the attacker no fresh start');
+  assert.equal(await attempt('ip502', 'right-password', 'invented'), 429);
   clock.advance(60_000);
-  assert.equal(await attempt('owner', 'right-password'), 200);
+  assert.equal(await attempt('owner in a new browser', 'right-password'), 200);
 });
 
 test('sessions expire after 12 hours and are cleaned up', async (t) => {

@@ -173,11 +173,22 @@ export class LlmNetworkError extends LlmError {
   }
 }
 
-/** 400/404/422: the request itself is wrong (unknown model, unsupported parameter…). Retrying unchanged will not help. */
+/** 400/404/422: the request itself is wrong (unsupported parameter, wrong address…). Retrying unchanged will not help. */
 export class LlmBadRequestError extends LlmError {
   /** @param {string} message @param {{ status?: number, details?: ErrorDetails }} [o] */
   constructor(message, o = {}) {
     super(message, { code: 'E_LLM_BAD_REQUEST', status: o.status, details: o.details, retryable: false });
+  }
+}
+
+/**
+ * The provider does not offer this model (any more): it does not exist, was retired, or is closed to this account.
+ * Asking again is useless for this model, but another route can serve the same request.
+ */
+export class LlmModelGoneError extends LlmError {
+  /** @param {string} message @param {{ status?: number, details?: ErrorDetails }} [o] */
+  constructor(message, o = {}) {
+    super(message, { code: 'E_LLM_MODEL_GONE', status: o.status, details: o.details, retryable: true });
   }
 }
 

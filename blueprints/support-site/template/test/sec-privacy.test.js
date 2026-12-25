@@ -102,12 +102,12 @@ test('a person disappears from chats, chat states, enquiries and notes of other 
   };
   // Both used one computer.
   const shared = chat('Annabel Quist, 555 010 0201 wants a table', [
-    'I want to order a table', 'Annabel Quist, +1 555 010 0201', 'annabel quist again', 'annabel@old.example please',
+    'I want to order a table', 'Annabel Quist, +1 555 010 0201', 'Annabel Quist again', 'annabel@old.example please',
   ]);
   const apart = chat('nothing', ['Greetings to Annabel Quist', 'Annabel is a nice name', 'My number is 1555010020']);
   s.orders.createInterest({ customerId: bob.id, kind: 'inquiry', message: 'The same table as Annabel Quist, '
     + 'annabel@old.example', sourceChannel: 'web_form' });
-  const mine = s.orders.createOrder({ customerId: bob.id, title: 'Chair', details: 'Bring to Annabel Quist',
+  const mine = s.orders.createOrder({ customerId: bob.id, title: 'Chair', details: 'Bring to Annabel Quist, 555 010 0201',
     by: 'admin' });
 
   s.customers.anonymize(ann.id);
@@ -116,13 +116,13 @@ test('a person disappears from chats, chat states, enquiries and notes of other 
     .map((/** @type {any} */ row) => row.body);
   assert.deepEqual(bodies(shared), ['I want to order a table', '[removed], [removed]', '[removed] again',
     '[removed] please']);
-  assert.deepEqual(bodies(apart), ['Greetings to [removed]', 'Annabel is a nice name', 'My number is 1555010020'],
-    'a first name alone may be anybody’s');
+  assert.deepEqual(bodies(apart), ['Greetings to Annabel Quist', 'Annabel is a nice name', 'My number is 1555010020'],
+    'without an address the name may be anybody’s');
   assert.equal(JSON.parse(s.db.get('SELECT state FROM conversations WHERE id = ?', shared).state)
     .pendingInterest.message, '[removed], [removed] wants a table');
   assert.equal(s.customers.get(bob.id).notes, 'Pays in cash\nFriend of [removed], [removed]');
-  assert.equal(s.orders.getOrder(mine.id).details, 'Bring to [removed]');
-  assert.deepEqual(traces(s.db, /quist|0201|old\.example/i), []);
+  assert.equal(s.orders.getOrder(mine.id).details, 'Bring to [removed], [removed]');
+  assert.deepEqual(traces(s.db, /0201|old\.example/i), []);
   assert.equal(s.customers.get(bob.id).name, 'Bob Will');
 });
 
@@ -136,4 +136,48 @@ test('a namesake keeps the name', async (t) => {
   assert.equal(other.name, 'Annabel Quist');
   const { message } = s.db.get('SELECT message FROM interests WHERE customer_id = ?', other.id);
   assert.equal(message, 'This is Annabel Quist');
+});
+
+test('a customer called like an ordinary phrase takes nothing out of other people’s records', async (t) => {
+  const s = await startShop(t);
+  const ann = s.visitor();
+  const { orderCode } = (await ann.form({
+    name: 'Ann Lee', phone: '+15550100300', kind: 'order', message: 'Please get back to me. Thank you very much',
+  })).json;
+  await ann.say('Thank you for the quick answer');
+  const { id } = s.orders.getOrderByCode(orderCode);
+  s.orders.setStatus(id, 'ready', { note: 'Thank you for your order', by: 'admin' });
+  s.orders.updateInterest(1, { note: 'Thank you card goes with it' });
+  const all = () => JSON.stringify(['orders', 'order_events', 'interests', 'messages', 'conversations', 'wa_messages']
+    .map((table) => s.db.all(`SELECT * FROM ${table} WHERE id <= 6`)));
+  const [before, tracking] = [all(), JSON.stringify(s.orders.publicTracking(orderCode))];
+  for (const [i, name] of ['Custom order', 'Thank you', 'Get back', 'thank'].entries()) {
+    const spam = s.customers.upsertByContact({ name, email: `spam${i}@evil.example` });
+    s.customers.anonymize(spam.id);
+  }
+  assert.equal(all(), before);
+  assert.equal(JSON.stringify(s.orders.publicTracking(orderCode)), tracking);
+});
+
+test('texts of the team and the site in other records lose an address of the person, but no words', async (t) => {
+  const s = await startShop(t);
+  const { id: spam } = s.customers.upsertByContact({ name: 'Custom order', email: 'spam@evil.example' });
+  const { id: ann } = s.customers.upsertByContact({ name: 'Ann', email: 'ann@x.example' });
+  const order = s.orders.createOrder({ customerId: ann, title: 'Custom order for spam@evil.example', by: 'admin' });
+  s.orders.setStatus(order.id, 'ready', { note: 'Custom order, see spam@evil.example', by: 'admin' });
+  s.customers.anonymize(spam);
+  assert.equal(s.orders.getOrder(order.id).title, 'Custom order for [removed]');
+  assert.equal(s.orders.listEvents(order.id)[1].note, 'Custom order, see [removed]');
+});
+
+test('somebody who goes on writing after the deletion is not called "[removed]"', async (t) => {
+  const s = await startShop(t);
+  const ann = s.visitor();
+  await ann.say('I want a quote for a table');
+  await ann.say('Annabel Quist, annabel@old.example');
+  s.customers.anonymize(1);
+  await ann.say('I want a quote for a table');
+  await ann.say('anna@new.example');
+  const rows = s.db.all('SELECT contact_name, contact_email FROM interests ORDER BY id DESC LIMIT 1');
+  assert.doesNotMatch(JSON.stringify([rows, s.db.all('SELECT name FROM customers')]), /removed/);
 });

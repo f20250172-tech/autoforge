@@ -110,8 +110,9 @@ export function registerProjectRoutes(router, { app }) {
   router.add('DELETE', '/api/projects/:id', async ({ params, query }) => {
     const project = need(params.id);
     await processes.stop(project.id); // Windows cannot delete the files of a running program
-    projects.archive(project.id, { deleteFiles: query.get('files') === '1' });
-    return { ok: true };
+    // `message` says what happened to the files and where they are, so that nobody believes passwords to be gone.
+    const { filesDeleted, dir, message } = projects.archive(project.id, { deleteFiles: query.get('files') === '1' });
+    return { ok: true, filesDeleted, dir, message };
   });
 }
 

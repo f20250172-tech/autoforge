@@ -2,10 +2,12 @@
 /**
  * Project-level verification of a from-scratch build. What happens when a check fails is in `repair.js`.
  */
+import { findPlaceholders } from '../agent/protocol.js';
 import { runCommand } from '../core/proc.js';
 import { trimLog } from '../llm/text.js';
 import { checkSyntax, runNodeTests, scanSecrets, smokeServer } from './gates.js';
-import { gateFile, readProjectFile } from './generate.js';
+import { describeFitted } from './fitted.js';
+import { findFittedFiles, readProjectFile } from './generate.js';
 import { listProjectFiles } from './projects.js';
 import { describeTestRun } from './scratch.js';
 
@@ -19,63 +21,84 @@ export { checkpoint, restoreCheckpoint } from './checkpoints.js';
  */
 
 /**
- * Every planned file must exist and pass the gates it had to pass when it was written. Without this a file that was
- * given up after three attempts (never written, a stub, a test without assertions) would go unnoticed.
- * @param {BuildEnv} env
- * @param {string[]} all files of the project
- * @param {Set<string>} syntaxErrors files that are already reported by the syntax check
- * @returns {Promise<{ check: CheckResult, failures: Failure[] }>}
+ * @param {string} name @param {number} started @param {Failure[]} failures @param {string} [passed] output when it passed
+ * @returns {CheckResult}
  */
-async function checkPlannedFiles(env, all, syntaxErrors) {
+function checkOf(name, started, failures, passed = '') {
+  const ok = failures.length === 0;
+  return {
+    name, ok, skipped: false, exitCode: ok ? 0 : 1, timedOut: false, durationMs: Date.now() - started,
+    output: ok ? passed : failures.map((f) => f.title).join('\n').slice(0, 3000),
+  };
+}
+
+/**
+ * Every planned file must exist, hold something and contain no stand-in for missing code. Without this a file that was
+ * given up after three attempts would go unnoticed. Only what is certain belongs here (syntax has its own check):
+ * a rule of thumb in this place would turn working projects into unverified ones.
+ * @param {BuildEnv} env
+ * @returns {{ check: CheckResult, failures: Failure[] }}
+ */
+function checkPlannedFiles(env) {
   const started = Date.now();
-  const gateEnv = { ...env, known: new Set([...(env.known ?? []), ...all]) };
   /** @type {Failure[]} */
   const failures = [];
   for (const file of env.plan.files) {
     const content = readProjectFile(env.projectDir, file.path);
-    if (content === null) {
-      failures.push({ check: 'files', title: `${file.path} was planned but does not exist`, detail: `Planned purpose: ${file.purpose}`, files: [file.path] });
+    if (content === null || content.trim() === '') {
+      const state = content === null ? 'does not exist' : 'is empty';
+      failures.push({ check: 'files', title: `${file.path} was planned but ${state}`, detail: `Planned purpose: ${file.purpose}`, files: [file.path] });
       continue;
     }
-    const problems = await gateFile(gateEnv, file, content, { syntaxOk: !syntaxErrors.has(file.path) });
-    if (problems.length > 0) {
-      failures.push({ check: 'files', title: `${file.path} is not acceptable: ${problems[0].split('\n')[0]}`, detail: problems.slice(0, 8).join('\n'), files: [file.path] });
+    const gaps = findPlaceholders(content).map((hit) => `line ${hit.line} looks like a placeholder instead of real code: ${hit.text}`);
+    if (gaps.length > 0) {
+      failures.push({ check: 'files', title: `${file.path} is not complete: ${gaps[0]}`, detail: gaps.slice(0, 8).join('\n'), files: [file.path] });
     }
   }
-  return {
-    check: {
-      name: 'files', ok: failures.length === 0, skipped: false, exitCode: failures.length === 0 ? 0 : 1, timedOut: false,
-      durationMs: Date.now() - started, output: failures.map((f) => f.title).join('\n').slice(0, 3000),
-    },
-    failures,
-  };
+  return { check: checkOf('files', started, failures), failures };
+}
+
+/** Name of the check that finds answers written into the code for the inputs of the tests. */
+export const FITTED_CHECK = 'no answers fitted to tests';
+
+/**
+ * @param {BuildEnv} env @param {string[]} all files of the project
+ * @returns {Promise<{ check: CheckResult, failures: Failure[] }>}
+ */
+async function checkFitted(env, all) {
+  const started = Date.now();
+  const failures = (await findFittedFiles(env, all)).map((hit) => ({
+    check: FITTED_CHECK, title: `${hit.file}, ${describeFitted(hit)}`, files: [hit.file],
+    detail: `${hit.file}:${hit.line} ${describeFitted(hit)}. If ${hit.test} expects something that the specification does not support, the test is wrong, not the code.`,
+  }));
+  return { check: checkOf(FITTED_CHECK, started, failures), failures: failures.slice(0, 20) };
 }
 
 /**
  * Look for hard-coded credentials in everything that belongs to the project.
  * @param {string} projectDir @param {string[]} files
- * @returns {{ check: CheckResult, failures: Failure[] }} the credentials appear only in masked form
+ * @param {string[]} [known] credentials from the request: they are findings wherever they appear
+ * @returns {{ check: CheckResult, failures: Failure[], notes: string[] }} the credentials appear only in masked form;
+ *   `notes`: values in tests that only look like a credential
  */
-export function checkSecrets(projectDir, files) {
+export function checkSecrets(projectDir, files, known = []) {
   const started = Date.now();
-  const failures = scanSecrets(projectDir, files).map((hit) => ({
+  const hits = scanSecrets(projectDir, files, { known });
+  const describe = (/** @type {typeof hits[number]} */ hit) => `(${hit.kind}) in ${hit.file}, line ${hit.line}: ${hit.preview}`;
+  const failures = hits.filter((hit) => hit.certain).map((hit) => ({
     check: 'secrets',
-    title: `hard-coded credential (${hit.kind}) in ${hit.file}, line ${hit.line}: ${hit.preview}`,
+    title: `hard-coded credential ${describe(hit)}`,
     detail: `${hit.file}:${hit.line} contains ${hit.preview}. Read such values from an environment variable (process.env), and use obvious placeholders in tests.`,
     files: [hit.file],
   }));
-  return {
-    check: {
-      name: 'secrets', ok: failures.length === 0, skipped: false, exitCode: failures.length === 0 ? 0 : 1, timedOut: false,
-      durationMs: Date.now() - started, output: failures.map((f) => f.title).join('\n').slice(0, 3000),
-    },
-    failures: failures.slice(0, 20),
-  };
+  const notes = hits.filter((hit) => !hit.certain).slice(0, 10)
+    .map((hit) => `A test value looks like a credential ${describe(hit)}. If it is a real one, replace it before you pass the project on.`);
+  return { check: checkOf('secrets', started, failures, notes.join('\n').slice(0, 3000)), failures: failures.slice(0, 20), notes };
 }
 
 /**
- * Run every check of a from-scratch project: all planned files are there and acceptable, syntax of all files, all
- * tests, the smoke run, and no hard-coded credentials.
+ * Run every check of a from-scratch project: syntax of all files, all planned files are there and complete, all tests,
+ * no answers fitted to the tests, the smoke run, and no hard-coded credentials.
  * @param {BuildEnv} env
  * @returns {Promise<VerifyResult>}
  */
@@ -90,13 +113,10 @@ export async function verifyProject(env) {
   const started = Date.now();
   /** @type {string[]} */
   const syntaxErrors = [];
-  /** @type {Set<string>} */
-  const unreadable = new Set();
   for (const rel of all) {
     if (!/\.(js|mjs|json|html|css)$/.test(rel) || rel === 'package-lock.json') continue;
     const res = await checkSyntax(env.projectDir, rel, { signal: env.signal });
     if (!res.ok) {
-      unreadable.add(rel);
       syntaxErrors.push(`${rel}: ${res.detail.split('\n').slice(0, 6).join('\n')}`);
       failures.push({ check: 'syntax', title: `syntax error in ${rel}`, detail: res.detail, files: [rel] });
     }
@@ -112,11 +132,11 @@ export async function verifyProject(env) {
   });
 
   // 2. The plan is complete and nothing unacceptable was left behind.
-  const planned = await checkPlannedFiles(env, all, unreadable);
+  const planned = checkPlannedFiles(env);
   checks.push(planned.check);
   failures.push(...planned.failures);
 
-  // 3. Tests.
+  // 3. Tests, and no code that only recognises what they ask.
   const testFiles = all.filter((f) => /^test\/[^/]+\.test\.js$/.test(f));
   let testsPassed = null;
   let testsFailed = null;
@@ -144,9 +164,18 @@ export async function verifyProject(env) {
         const implicated = planned ? planned.dependsOn.filter((d) => env.plan.files.some((p) => p.path === d && p.kind === 'source')) : [];
         failures.push({ check: 'tests', title: f.name, detail: `${f.file}${f.line ? `:${f.line}` : ''}\n${f.error}`, files: [...implicated, ...(f.file ? [f.file] : [])] });
       }
-      if (run.summary.failures.length === 0) failures.push({ check: 'tests', title: run.problems.join('; '), detail: run.output.slice(-2000), files: [] });
+      for (const { file, problem } of run.atFault.slice(0, 10)) {
+        const files = env.plan.files.some((p) => p.path === file) ? [file] : [];
+        failures.push({ check: 'tests', title: `${file}: ${problem}`, detail: 'Every test must run and assert an observable result.', files, ownFault: files.length > 0 });
+      }
+      if (run.summary.failures.length === 0 && run.atFault.length === 0) {
+        failures.push({ check: 'tests', title: run.problems.join('; '), detail: run.output.slice(-2000), files: [] });
+      }
     }
   }
+  const fitted = await checkFitted(env, all);
+  checks.push(fitted.check);
+  failures.push(...fitted.failures);
 
   // 4. Smoke run.
   let smokeOk = true;
@@ -164,7 +193,7 @@ export async function verifyProject(env) {
   }
 
   // 5. Nothing that must not be passed on.
-  const secrets = checkSecrets(env.projectDir, all);
+  const secrets = checkSecrets(env.projectDir, all, env.secrets);
   checks.push(secrets.check);
   failures.push(...secrets.failures);
 
@@ -172,5 +201,5 @@ export async function verifyProject(env) {
   // Verified means: every check actually ran and passed. A skipped check is never counted as a pass.
   const ok = checks.every((c) => c.ok && !c.skipped) && failures.length === 0;
   const score = Number(((syntaxOk ? 0.2 : 0) + testRatio * 0.5 + (smokeOk ? 0.3 : 0)).toFixed(4));
-  return { ok, checks, testsPassed, testsFailed, failures, score: ok ? 1 : Math.min(score, 0.99) };
+  return { ok, checks, testsPassed, testsFailed, failures, score: ok ? 1 : Math.min(score, 0.99), notes: secrets.notes };
 }

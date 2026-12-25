@@ -7,7 +7,7 @@ import { recordList } from '../list.js';
 import {
   busy, button, card, confirmDialog, copyButton, facts, field, form, pill, showErrors, toast,
 } from '../ui.js';
-import { contactFacts } from './leads.js';
+import { contactFacts, requestedBy, requestFacts } from './leads.js';
 import { orderDialog } from './order-dialog.js';
 import { detailPage, recordName } from './record.js';
 
@@ -39,7 +39,11 @@ function orderList({ signal, overview }) {
         h('a', { href: `#/orders/${order.id}`, class: 'row-link' }, order.title),
         h('span', { class: 'cell-sub code' }, order.code),
       ] },
-      { name: 'Customer', cell: (order) => recordName(order) },
+      { name: 'Customer', cell: (order) => [
+        h('span', {}, recordName(order)),
+        requestedBy(order, order.customer_name)
+          ? h('span', { class: 'cell-sub' }, `Requested by ${order.contact_name}`) : null,
+      ] },
       { name: 'Stage', cell: (order) => stagePill(order, site) },
       { name: 'Amount', class: 'cell-number', cell: (order) => money(order.amount, order.currency) || '–' },
       { name: 'Created', class: 'cell-time', cell: (order) => (
@@ -121,20 +125,16 @@ function stageForm({ order, stages, customer, notify }, reload) {
   });
 }
 
-/** Where messages about this order go, and the way to widen it.
+/** Where messages about this order go, and the way to use the customer's record instead.
  * @param {any} data @param {() => Promise<void>} reload */
-function updatesCard({ order, customer, notify }, reload) {
-  const all = [phone(customer.phone) || (customer.wa_user_id ? 'the customer’s WhatsApp account' : ''), customer.email]
-    .filter(Boolean);
-  // Nothing to release when the order came with everything that is on the record.
-  const isNarrower = order.contact_bound === 1 && !customer.anonymized_at
-    && ((customer.phone === null ? customer.wa_user_id !== order.contact_wa_user_id && customer.wa_user_id !== null
-      : customer.phone !== order.contact_phone)
-      || (customer.email !== null && customer.email !== order.contact_email));
+function updatesCard({ order, notify, released }, reload) {
+  const targets = released ? [
+    released.whatsapp && (phone(released.whatsappTo) || 'the customer’s WhatsApp account'), released.emailTo,
+  ].filter(Boolean).join(', ') || 'nobody' : '';
   const release = () => confirmDialog({
     title: 'Use all addresses on the customer’s record?',
     text: [
-      h('p', {}, 'Updates for this order may then go to: ', h('strong', {}, all.join(', ')), '.'),
+      h('p', {}, 'Updates for this order may then go to: ', h('strong', {}, targets), '.'),
       h('p', {}, 'Do this only when you know that all of them belong to the person who ordered: anybody can type '
         + 'somebody else’s address into the form. You cannot take it back.'),
     ],
@@ -151,9 +151,9 @@ function updatesCard({ order, customer, notify }, reload) {
         : `No. ${notify.reason}`],
       ['E-mail', notify.email ? notify.emailTo : `No. ${notify.emailReason}`],
     ]),
-    isNarrower ? [
+    released ? [
       h('p', { class: 'muted' }, 'Updates go only to addresses that came with this order. The customer’s record holds '
-        + 'others, too.'),
+        + 'others.'),
       h('div', { class: 'form-actions' }, button('Use all addresses on the customer’s record', {
         small: true, onClick: release,
       })),
@@ -227,7 +227,7 @@ function orderDetail(id, { signal, overview }) {
                 icon('external'), 'Open'))),
           updatesCard(data, reload),
           card('Customer', {}, h('p', {}, h('a', { href: `#/customers/${customer.id}` }, customerName(customer))),
-            contactFacts(customer),
+            requestFacts(order, customer), contactFacts(customer),
             order.interest_id ? h('p', {}, h('a', { href: `#/leads/${order.interest_id}` }, 'The lead of this order'))
               : null),
           card('Order details', {}, orderForm(data, reload), facts([['Created', dateTime(order.created_at)]])),

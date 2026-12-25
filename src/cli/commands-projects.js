@@ -151,7 +151,7 @@ export const projectCommands = [
   {
     name: 'export',
     summary: 'Pack a project into a ZIP file',
-    details: 'Installed packages, databases, the history and .env files (passwords and keys) are left out.',
+    details: 'Installed packages, databases, the history and settings files with passwords and keys (.env, .npmrc) are left out.',
     positionals: PROJECT,
     flags: {
       out: {
@@ -166,14 +166,18 @@ export const projectCommands = [
       const project = requireProject(ctx, app);
       requireFolder(project);
       const file = zipTarget(ctx, ctx.flags.out, project.slug);
-      const { files, bytes } = await packProject(project.dir, file);
-      if (ctx.out.json({ file, files, bytes })) return 0;
+      const { files, bytes, leftOut } = await packProject(project.dir, file);
+      if (ctx.out.json({ file, files, bytes, leftOut })) return 0;
       ctx.out.print(`Saved ${files} files (${Math.max(1, Math.round(bytes / 1024))} kB) to ${file}`);
-      if (fs.existsSync(path.join(project.dir, '.env'))) {
+      if (leftOut.includes('.env')) {
         ctx.out.warn(
           'The file .env is not in the ZIP because it may hold passwords or keys. The project needs its own .env '
             + 'wherever you unpack it.',
         );
+      }
+      const others = leftOut.filter((name) => name !== '.env').map((name) => oneLine(name));
+      if (others.length > 0) {
+        ctx.out.warn(`Also not in the ZIP, because they may hold data of customers, passwords or keys: ${others.join(', ')}`);
       }
       return 0;
     },
@@ -241,14 +245,11 @@ export const projectCommands = [
           return 1;
         }
       }
-      app.services.projects.archive(project.id, { deleteFiles });
-      if (ctx.out.json({ ok: true, id: project.id, filesDeleted: deleteFiles && !fs.existsSync(project.dir) })) {
-        return 0;
-      }
+      const { filesDeleted, dir, message } = app.services.projects.archive(project.id, { deleteFiles });
+      if (ctx.out.json({ ok: true, id: project.id, filesDeleted, dir, message })) return 0;
       ctx.out.print(`Removed "${project.name}".`);
-      if (deleteFiles && fs.existsSync(project.dir)) {
-        ctx.out.warn(`The folder was not deleted because it is outside the projects folder: ${project.dir}`);
-      }
+      if (deleteFiles && !filesDeleted) ctx.out.warn(message);
+      else ctx.out.print(message);
       return 0;
     },
   },

@@ -34,7 +34,7 @@ async function cloud(t, env = {}) {
   };
 }
 
-test('a newer message to the same person waits behind one that is tried again; others do not', async (t) => {
+test('a newer message of the same chat waits behind one that is tried again; other people do not', async (t) => {
   const s = await cloud(t);
   await s.visitor().form();
   await s.receive(ANN, 'Do you deliver?');
@@ -43,7 +43,9 @@ test('a newer message to the same person waits behind one that is tried again; o
   s.clock.advance(MINUTE);
   const before = s.texts().length;
   s.graph.fail(131000, 'temporary', 500);
-  const send = (/** @type {string} */ text, to = `+${ANN}`) => s.whatsapp.enqueue({ to, text, purpose: 'chat_reply' });
+  const send = (/** @type {string} */ text, to = `+${ANN}`) => s.whatsapp.enqueue({
+    to, text, purpose: 'chat_reply', conversationId: 1,
+  });
   send(`ONE ${'a '.repeat(2000)}\n\nTWO ${'b '.repeat(300)}`);
   await s.whatsapp.processOutbox();
   send('THREE');
@@ -146,6 +148,152 @@ test('a failure that WhatsApp reports later promises no other attempt', async (t
   s.clock.advance(MINUTE);
   await s.whatsapp.processOutbox();
   assert.equal(row().status, 'sent');
+});
+
+test('an alert that WhatsApp refuses for a while does not hold back the alert about an order', async (t) => {
+  const s = await cloud(t, { WA_CLOUD_TEMPLATE_OWNER: 'own' });
+  s.graph.fail(131049, 'held back', 400);
+  await s.visitor().say('hello');
+  await s.whatsapp.processOutbox();
+  await s.visitor().say('talk to a person');
+  await s.visitor().form({ kind: 'order' });
+  for (let i = 0; i < 12; i++) {
+    s.clock.advance(2 * SEC); // less than the pause before the second attempt
+    await s.whatsapp.processOutbox();
+  }
+  const states = s.outbox({ purpose: 'owner_alert' }).map((m) => [m.body.split(' ').slice(0, 2).join(' '), m.status]);
+  assert.deepEqual(states, [
+    ['New chat', 'queued'], ['New chat', 'sent'], ['Someone wants', 'sent'], ['New order', 'sent'],
+  ]);
+});
+
+test('without a connection nothing is given up, and everything arrives when it is back', async (t) => {
+  let online = false;
+  const s = await startShop(t, {
+    env: { WHATSAPP_DRIVER: 'cloud', WA_CLOUD_PHONE_NUMBER_ID: '1', WA_CLOUD_ACCESS_TOKEN: 'x',
+      WA_CLOUD_TEMPLATE_OWNER: 'own' },
+    fetch: /** @type {any} */ (async () => {
+      if (!online) throw new TypeError('fetch failed', { cause: Object.assign(new Error('x'), { code: 'ENOTFOUND' }) });
+      return new Response(JSON.stringify({ messages: [{ id: `m${Math.random()}` }] }));
+    }),
+  });
+  for (let i = 0; i < 4; i++) await s.visitor().say('talk to a person');
+  for (let i = 0; i < 6 * 60; i++) {
+    await s.whatsapp.processOutbox();
+    s.clock.advance(MINUTE);
+  }
+  const states = () => [...new Set(s.outbox({ purpose: 'owner_alert' }).map((m) => m.status))];
+  assert.deepEqual(states(), ['queued'], 'six hours later');
+  online = true;
+  await s.drain();
+  assert.deepEqual(states(), ['sent']);
+
+  online = false;
+  await s.visitor().say('talk to a person');
+  for (let i = 0; i < 25 * 60; i++) {
+    await s.whatsapp.processOutbox();
+    s.clock.advance(MINUTE);
+  }
+  const last = s.outbox({ purpose: 'owner_alert' }).at(-1);
+  assert.equal(last.status, 'failed');
+  assert.match(last.error, /24 hours/);
+});
+
+test('a text that is too long for the template goes out in several messages instead of losing its end', async (t) => {
+  const s = await cloud(t, { WA_CLOUD_TEMPLATE_UPDATE: 'upd' });
+  await s.visitor().form();
+  await s.receive(ANN, 'Do you deliver?');
+  await s.drain();
+  s.clock.advance(DAY + MINUTE);
+  const before = s.graph.messages().length;
+  await s.chat.sendAdminMessage(1, `${'Our answer is long. '.repeat(120)}THE END`);
+  await s.drain();
+  const parts = s.graph.messages().slice(before).map((m) => m.template.components[0].parameters[0].text);
+  assert.equal(parts.length, 3);
+  assert.ok(parts.every((text) => text.length <= 1000 && !text.endsWith('…')));
+  assert.match(parts[2], /THE END$/);
+});
+
+test('consent given with an order is enough for its updates, whoever holds the number, until "stop"', async (t) => {
+  const s = await startShop(t);
+  const { orderCode } = (await s.visitor().form({ kind: 'order' })).json;
+  const { id } = s.orders.getOrderByCode(orderCode);
+  s.db.run('UPDATE customers SET wa_opt_in = 0, wa_opt_in_at = NULL');
+  s.orders.setStatus(id, 'ready');
+  const last = () => s.outbox({ purpose: 'customer_update' }).at(-1);
+  assert.deepEqual([last().status, /is ready/.test(last().body)], ['queued', true]);
+  await s.write(ANN, 'stop');
+  await s.drain();
+  const refused = s.whatsapp.enqueue({
+    to: `+${ANN}`, text: 'x', purpose: 'customer_update', related: { type: 'order', id },
+  });
+  assert.equal(refused.status, 'failed');
+  assert.match(refused.error, /has not agreed/);
+  assert.equal(s.whatsapp.enqueue({ to: '+15550109999', text: 'x', purpose: 'customer_update',
+    related: { type: 'order', id } }).status, 'failed', 'only the number of the order');
+});
+
+/* --------------------------------------------------------------------------- notes of the owner */
+
+test('a note that was not delivered yet goes along with the next update of the order', async (t) => {
+  const s = await cloud(t, { WA_CLOUD_TEMPLATE_UPDATE: 'upd' });
+  const { orderCode } = (await s.visitor().form({ kind: 'order' })).json;
+  await s.drain();
+  s.clock.advance(MINUTE);
+  const { id } = s.orders.getOrderByCode(orderCode);
+  s.graph.fail(131000, 'temporary', 500);
+  s.orders.setStatus(id, 'shipped', { note: 'Parcel number JD014600003 with DHL' });
+  await s.whatsapp.processOutbox();
+  s.orders.setStatus(id, 'shipped', { note: 'Somebody must be at home to sign' });
+  s.orders.setStatus(id, 'delivered');
+  const updates = s.outbox({ purpose: 'customer_update' });
+  assert.deepEqual(updates.map((m) => m.status), ['sent', 'failed', 'failed', 'queued']);
+  assert.match(updates[3].body,
+    /was delivered[^]*\nParcel number JD014600003 with DHL\nSomebody must be at home to sign\n/);
+  await s.drain();
+  s.orders.setStatus(id, 'ready');
+  assert.doesNotMatch(s.outbox({ purpose: 'customer_update' }).at(-1).body, /JD014600003/, 'only once');
+});
+
+test('two notes too long for one message are both sent, in their order', async (t) => {
+  const s = await cloud(t, { WA_CLOUD_TEMPLATE_UPDATE: 'upd' });
+  const { orderCode } = (await s.visitor().form({ kind: 'order' })).json;
+  await s.drain();
+  const { id } = s.orders.getOrderByCode(orderCode);
+  s.orders.setStatus(id, 'shipped', { note: `A ${'first '.repeat(90)}` });
+  s.orders.setStatus(id, 'delivered', { note: `B ${'second '.repeat(80)}` });
+  const updates = s.outbox({ purpose: 'customer_update' }).slice(1);
+  assert.deepEqual(updates.map((m) => m.status), ['queued', 'queued']);
+  assert.match(updates[0].body, /\nA first/);
+  assert.match(updates[1].body, /\nB second/);
+});
+
+test('the same for e-mails; a note marked as private is never carried along', async (t) => {
+  const s = await startShop(t);
+  /** @type {string[]} */
+  const mails = [];
+  let broken = false;
+  s.app.services.email = {
+    enabled: () => true,
+    async send(/** @type {any} */ { text }) {
+      if (broken) throw new Error('451 try later');
+      mails.push(text);
+    },
+  };
+  const { orderCode } = (await s.visitor().form({ kind: 'order', phone: '', email: 'ann@x.example' })).json;
+  await s.app.jobs.runNow('notify.emails');
+  const { id } = s.orders.getOrderByCode(orderCode);
+  broken = true;
+  s.orders.setStatus(id, 'shipped', { note: 'Parcel number JD014600003' });
+  await s.app.jobs.runNow('notify.emails');
+  s.orders.setStatus(id, 'shipped', { note: 'Shelf 7', isPublic: false });
+  s.orders.setStatus(id, 'delivered', { note: 'With your neighbour' });
+  broken = false;
+  s.clock.advance(10 * MINUTE);
+  await s.app.jobs.runNow('notify.emails');
+  assert.equal(mails.length, 2);
+  assert.match(mails[1], /was delivered[^]*Parcel number JD014600003\nWith your neighbour/);
+  assert.doesNotMatch(mails.join(), /Shelf 7/);
 });
 
 /* ------------------------------------------------------------------------------ reply by command */

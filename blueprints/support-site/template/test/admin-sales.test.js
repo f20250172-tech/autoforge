@@ -163,7 +163,7 @@ test('an order says why its customer cannot be told', async (t) => {
   await api('PATCH', 'customers/1', { waOptIn: false });
   assert.match((await notify()).reason, /not agreed/);
   await api('PATCH', 'customers/1', { phone: '' });
-  assert.match((await notify()).reason, /no phone number/);
+  assert.match((await notify()).reason, /without a phone number/);
   await api('PUT', 'settings', { notifications: { 'customer.orderUpdates': false } });
   assert.match((await notify()).reason, /switched off/);
 });

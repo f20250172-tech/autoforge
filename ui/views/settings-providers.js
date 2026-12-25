@@ -12,18 +12,36 @@ import { badge, button, checkbox, emptyState, field, input, section, select, ske
 export function providersSection(ctx, body) {
   const list = h('div', { class: 'stack' });
   const adding = h('div');
+  /** What the test of a provider that was just added has found; its form is gone by then. */
+  const report = h('div', { 'aria-live': 'polite' });
   const routes = h('div', { class: 'min-list' });
   const limits = h('div', { class: 'card stack' });
   replace(body,
-    section('Providers', { intro: 'Where the models come from. Add more than one, so that AutoForge can go on when one of them reaches its free limit.' }, list, adding),
+    section('Providers', { intro: 'Where the models come from. Add more than one, so that AutoForge can go on when one of them reaches its free limit.' }, list, report, adding),
     section('Which model does what', { intro: 'AutoForge tries the models of a task from top to bottom until one answers.' }, routes),
     section('Daily limits', {}, limits));
+
+  /** The saved routes that the editor shows. */
+  let shown = '';
+  /** @param {any[]} providers @param {any} byRole */
+  const drawRoutes = (providers, byRole) => {
+    shown = JSON.stringify(byRole);
+    replace(routes, routesEditor(ctx, providers, byRole));
+  };
+  /** A test can change the routes. Unsaved entries in the editor are only given up when it did. */
+  const refreshRoutes = async () => {
+    await ctx.refreshStatus();
+    const answer = await ctx.attempt(() => ctx.api.get('/api/providers'));
+    if (!answer || JSON.stringify(answer.routes) === shown) return;
+    drawRoutes(answer.providers, answer.routes);
+    ctx.toast('The models that AutoForge uses were adjusted to the result of the test.');
+  };
 
   const live = ctx.live(list, {
     skeleton: skeleton(2, 'card'),
     load: (signal) => ctx.api.get('/api/providers', signal),
     render({ providers, presets, routes: byRole }) {
-      replace(routes, routesEditor(ctx, providers, byRole));
+      drawRoutes(providers, byRole);
       drawAdd(presets, providers);
       return providers.length === 0
         ? emptyState('No provider yet', 'AutoForge needs at least one to write software.')
@@ -37,15 +55,16 @@ export function providersSection(ctx, body) {
     const result = h('div', { 'aria-live': 'polite' });
     const count = p.options?.models?.length ?? 0;
     const test = async () => {
-      replace(result, h('p', { class: 'meta' }, 'Testing…'));
+      replace(result, h('p', { class: 'meta' }, 'Testing the connection and the models. This can take a minute or two…'));
       const answer = await ctx.attempt(() => ctx.api.post(path`/api/providers/${p.id}/test`));
       showTest(result, answer);
+      if (answer) await refreshRoutes();
     };
     const edit = () => {
       editing.hidden = !editing.hidden;
       if (editing.hidden) replace(editing);
       else {
-        replace(editing, providerForm(ctx, { provider: p, onSaved: () => ctx.refreshStatus() }), h('div', { class: 'actions' }, button('Close', { onClick: () => live.refresh().then(() => { edit(); }) })));
+        replace(editing, providerForm(ctx, { provider: p, onSaved: () => void refreshRoutes() }), h('div', { class: 'actions' }, button('Close', { onClick: () => live.refresh().then(() => { edit(); }) })));
         /** @type {HTMLElement | null} */ (editing.querySelector('input'))?.focus();
       }
     };
@@ -76,10 +95,14 @@ export function providersSection(ctx, body) {
       replace(form, preset ? providerForm(ctx, {
         preset,
         onSaved: ({ test }) => {
+          replace(report);
           ctx.refreshStatus();
           // A failed test keeps the form open, with its message, so that the entries can be corrected.
-          if (test?.ok) {
+          // So does one in which no model answered, because the person has to read what was found.
+          if (test?.ok && test.probe?.answered === false) refreshRoutes();
+          else if (test?.ok) {
             ctx.toast(test.detail ?? 'Connected.');
+            showTest(report, test);
             live.refresh();
           }
         },

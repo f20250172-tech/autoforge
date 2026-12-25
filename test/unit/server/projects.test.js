@@ -167,15 +167,27 @@ test('projects can be started, stopped and deleted', async (t) => {
   await assert.rejects(rawRequest(port));
 
   const again = (await api('POST', `/api/projects/${project.id}/start`)).json;
-  assert.deepEqual((await api('DELETE', `/api/projects/${project.id}?files=1`)).json, { ok: true });
+  assert.deepEqual((await api('DELETE', `/api/projects/${project.id}?files=1`)).json, {
+    ok: true, filesDeleted: true, dir: project.dir, message: 'Its files were deleted.',
+  });
   await assert.rejects(rawRequest(again.port), undefined, 'deleting stops the program');
   assert.equal(fs.existsSync(project.dir), false);
   assert.equal(services.projects.get(project.id)?.status, 'archived');
   assert.deepEqual((await api('GET', '/api/projects')).json.projects, []);
 
   const kept = addProject({ 'a.txt': 'a' });
-  assert.equal((await api('DELETE', `/api/projects/${kept.id}`)).status, 200);
+  const { filesDeleted, message } = (await api('DELETE', `/api/projects/${kept.id}`)).json;
+  assert.equal(filesDeleted, false);
+  assert.ok(message.includes(kept.dir), 'says where the files are');
   assert.equal(fs.existsSync(path.join(kept.dir, 'a.txt')), true);
+
+  // Built by an earlier version somewhere else: whoever ticked "delete the files" has to learn that they are still there.
+  const outside = addProject({ '.env': 'ADMIN_PASSWORD=real' });
+  const elsewhere = `${outside.dir}-elsewhere`;
+  fs.renameSync(outside.dir, elsewhere);
+  t.after(() => fs.rmSync(elsewhere, { recursive: true, force: true }));
+  services.db.run('UPDATE projects SET dir = ? WHERE id = ?', [path.join(services.paths.projectsDir, '..', '..', 'gone'), outside.id]);
+  assert.equal((await api('DELETE', `/api/projects/${outside.id}?files=1`)).json.message, 'Its files were already gone.');
   for (const [method, target] of [['POST', '/start'], ['POST', '/stop'], ['POST', '/incorporate'], ['DELETE', '']]) {
     assert.equal((await api(method, `/api/projects/nope${target}`)).status, 404);
   }
@@ -267,7 +279,7 @@ test('a capability from another project is replaced only after an explicit yes',
   assert.equal((await api('POST', `/api/projects/${second.id}/incorporate`, { replace: true, force: true })).status, 400);
   const replaced = await api('POST', `/api/projects/${second.id}/incorporate`, { replace: true });
   assert.equal(replaced.status, 200, replaced.text);
-  assert.deepEqual(replaced.json.capability.origin, { projectId: second.id });
+  assert.equal(replaced.json.capability.origin.projectId, second.id);
 });
 
 test('the research base can be filled and searched', async (t) => {

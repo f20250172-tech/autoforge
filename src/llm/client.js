@@ -19,12 +19,14 @@ import {
   LlmContextError,
   LlmEmptyResponseError,
   LlmError,
+  LlmModelGoneError,
   LlmNetworkError,
   LlmQuotaError,
   LlmRateLimitError,
   LlmServerError,
   LlmTimeoutError,
 } from '../core/errors.js';
+import { isModelGone } from './model-gone.js';
 import { HIDDEN, createRedactor, redactData, redactError, revealHeaders } from '../core/redact.js';
 import { estimateMessagesTokens, estimateTokens, splitThink } from './text.js';
 
@@ -138,6 +140,7 @@ export function redactorFor(secret, headers) {
  * @returns {LlmError}
  */
 export function toLlmError(status, payload, headers, ctx) {
+  const whole = payload;
   // Google's endpoints wrap the error object in a one-element array: [{ "error": { code, message, status } }].
   if (Array.isArray(payload)) payload = payload.find((item) => item && typeof item === 'object' && item.error) ?? payload[0] ?? null;
   const e = payload && typeof payload === 'object' && payload.error && typeof payload.error === 'object' ? payload.error : {};
@@ -150,9 +153,12 @@ export function toLlmError(status, payload, headers, ctx) {
         ? payload.error
         : (ctx.bodyText ?? '').slice(0, MAX_EXCERPT_CHARS) || `HTTP ${status}`;
   const redact = ctx.redact ?? ((/** @type {string} */ text) => text);
-  // Cleaned before it is shortened: a key that was cut in half would no longer be recognised.
+  // Cleaned before it is shortened: a key that was cut in half would no longer be recognised. JSON is cleaned as
+  // data, where every character is what it means and not one of the many ways to write it.
+  const excerpt = (/** @type {string} */ text) => (whole !== null && typeof whole === 'object'
+    ? JSON.stringify(redactData(whole, redact)) : redact(text.slice(0, 50 * MAX_EXCERPT_CHARS)));
   const shown = ctx.bodyText?.startsWith(rawMessage)
-    ? redact(ctx.bodyText.slice(0, 50 * MAX_EXCERPT_CHARS)).slice(0, MAX_EXCERPT_CHARS)
+    ? excerpt(ctx.bodyText).slice(0, MAX_EXCERPT_CHARS)
     : redact(rawMessage);
   const message = `${ctx.providerLabel}: ${shown}`;
   let retryAfterMs = parseRetryAfter(headers['retry-after'], ctx.now);
@@ -177,6 +183,9 @@ export function toLlmError(status, payload, headers, ctx) {
       `${code} ${rawMessage}`,
     );
 
+  if (!looksLikeContext && isModelGone(status, code, rawMessage)) {
+    return new LlmModelGoneError(message, { status, details });
+  }
   if (status === 401 || status === 403) {
     return new LlmAuthError(
       `${message} — check the API key / token for this provider (Settings → Providers).`,

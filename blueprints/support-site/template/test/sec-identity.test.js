@@ -51,12 +51,15 @@ async function setUp(t) {
       .map((row) => row.body).join('\n') };
 }
 
+/** A record without the note that somebody else typed one of its addresses. @param {any} customer */
+const withoutNotes = ({ notes: _notes, updated_at: _at, ...rest }) => rest;
+
 test('a stranger who types a customer’s e-mail and an own number gets no message meant for the customer', async (t) => {
   const { browser, customers, customerOf, progress, sentTo } = await setUp(t);
   const { orderCode } = await browser().form({ ...VICTIM, kind: 'order' });
   const before = customerOf(orderCode);
   await browser().form({ email: VICTIM.email, phone: `+${STRANGER}` });
-  assert.deepEqual(customers.get(before.id), before);
+  assert.deepEqual(withoutNotes(customers.get(before.id)), withoutNotes(before));
 
   const own = customers.getByPhone(`+${STRANGER}`);
   assert.deepEqual([own.name, own.email, own.wa_opt_in], ['Mallory', null, 1]);
@@ -74,7 +77,8 @@ test('a stranger who types a customer’s number and an own e-mail address gets 
   const { orderCode } = await browser().form({ name: 'Victoria', phone: '+15557777777', kind: 'order' });
   const before = customerOf(orderCode);
   await browser().form({ phone: '+15557777777', email: 'mallory@evil.example' });
-  assert.deepEqual(customers.get(before.id), before);
+  const { wa_opt_in_at: _at, ...rest } = withoutNotes(customers.get(before.id));
+  assert.deepEqual({ ...rest, wa_opt_in_at: before.wa_opt_in_at }, withoutNotes(before));
   await progress(orderCode, 'Door code 4711');
   assert.ok(mails.length > 0);
   assert.doesNotMatch(JSON.stringify(mails), /4711|Victoria/);
@@ -131,14 +135,14 @@ test('a customer in the own browser adds a number; a colleague’s details do no
   assert.deepEqual([customers.find().total, ann.visitor().customer_id], [2, id]);
 });
 
-test('input without proof changes only an empty name and the consent for the number that was typed', async (t) => {
+test('input without proof changes only the consent for the number that was typed, never the name', async (t) => {
   const { customers, site } = await setUp(t);
   const { id } = customers.upsertByContact({ phone: '+15550100200', email: 'ann@x.example' });
   site.clock.advance(1000);
   const byMail = customers.upsertByContact({ name: 'Ann', email: 'ann@x.example', waOptIn: true });
-  assert.deepEqual([byMail.id, byMail.name, byMail.wa_opt_in], [id, 'Ann', 0], 'no number was typed');
+  assert.deepEqual([byMail.id, byMail.name, byMail.wa_opt_in], [id, '', 0], 'no number was typed');
   const byPhone = customers.upsertByContact({ name: 'Eve', phone: '+15550100200', waOptIn: true });
-  assert.deepEqual([byPhone.id, byPhone.name, byPhone.wa_opt_in], [id, 'Ann', 1]);
+  assert.deepEqual([byPhone.id, byPhone.name, byPhone.wa_opt_in], [id, '', 1]);
 });
 
 test('addresses of two customers in one anonymous form change neither and create nobody', async (t) => {
@@ -157,7 +161,7 @@ test('a WhatsApp message proves its number, but not an e-mail address in its tex
     { phone: `+${STRANGER}`, email: 'ann@x.example', source: 'whatsapp' }, { trusted: true },
   );
   assert.notEqual(sender.id, ann.id);
-  assert.deepEqual(customers.get(ann.id), ann);
+  assert.deepEqual(withoutNotes(customers.get(ann.id)), withoutNotes(ann));
   const known = customers.upsertByContact(
     { phone: `+${STRANGER}`, waUserId: 'US.1', source: 'whatsapp' }, { trusted: true },
   );

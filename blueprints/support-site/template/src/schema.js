@@ -7,11 +7,14 @@
  *
  * Deleting never loses business history: customers, conversations and orders that still have dependants cannot be
  * deleted (anonymise the customer instead), and optional links become NULL. Only page views, login sessions and the
- * notes about a customer's identity (`customer_identities`, `customer_claims`) disappear together with their owner.
+ * notes about a customer's identity (`customer_identities`, `customer_claims`, `customer_links`) disappear together
+ * with their owner.
  *
- * Table owners: visitors → visitors, page_views · customers → customers, customer_identities, customer_claims ·
- * chat → conversations, messages · orders → interests, orders, order_events · whatsapp → wa_messages ·
- * kb → kb_articles · settings → settings · auth → admin_users, admin_sessions, audit_log · events → event_log.
+ * Table owners: visitors → visitors, page_views · customers → customers, customer_identities, customer_claims,
+ * customer_links · chat → conversations, messages · orders → interests, orders, order_events ·
+ * whatsapp → wa_messages ·
+ * kb → kb_articles · settings → settings · auth → admin_users, admin_sessions, admin_devices, audit_log ·
+ * events → event_log.
  *
  * Never edit a released migration; append a new one.
  */
@@ -19,6 +22,7 @@
 /** @typedef {import('./db.js').Db} Db */
 
 const INITIAL = `
+-- *_confirmed_at: when the owner entered the address, or the person wrote from this number. NULL: a visitor typed it.
 CREATE TABLE customers (
   id INTEGER PRIMARY KEY,
   name TEXT NOT NULL DEFAULT '',
@@ -31,16 +35,20 @@ CREATE TABLE customers (
   notes TEXT NOT NULL DEFAULT '',
   source TEXT NOT NULL DEFAULT '',
   anonymized_at INTEGER,
+  phone_confirmed_at INTEGER,
+  email_confirmed_at INTEGER,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX customers_created ON customers (created_at);
 
 -- Former and additional contact details of a customer. Deleting personal data has to find those in old texts, too.
+-- active: the owner merged two records, and the person still uses this second address; it finds the customer as well.
 CREATE TABLE customer_identities (
   customer_id INTEGER NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
   kind TEXT NOT NULL CHECK (kind IN ('name', 'phone', 'email', 'wa_user_id')),
   value TEXT NOT NULL CHECK (value <> ''),
+  active INTEGER NOT NULL DEFAULT 0 CHECK (active IN (0, 1)),
   added_at INTEGER NOT NULL,
   PRIMARY KEY (customer_id, kind, value)
 ) STRICT;
@@ -52,6 +60,16 @@ CREATE TABLE customer_claims (
   customer_id INTEGER PRIMARY KEY REFERENCES customers (id) ON DELETE CASCADE,
   claimed_at INTEGER NOT NULL
 ) STRICT;
+
+-- Two records that are possibly one person, because somebody typed addresses of both together. One row per pair.
+CREATE TABLE customer_links (
+  customer_id INTEGER NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+  other_id INTEGER NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (customer_id, other_id),
+  CHECK (customer_id < other_id)
+) STRICT;
+CREATE INDEX customer_links_other ON customer_links (other_id);
 
 CREATE TABLE visitors (
   id TEXT PRIMARY KEY CHECK (id <> ''),
@@ -117,8 +135,9 @@ CREATE INDEX messages_conversation ON messages (conversation_id, id);
 CREATE INDEX messages_created ON messages (created_at);
 CREATE UNIQUE INDEX messages_client ON messages (conversation_id, client_id) WHERE client_id IS NOT NULL;
 
--- contact_* in orders and interests: the addresses that came with this very request. While contact_bound is 1, messages
--- about it go to no other address, whatever else the customer's record holds (src/notify/recipients.js).
+-- contact_* in orders and interests: the name and the addresses that came with this very request. While contact_bound
+-- is 1, messages about it go to these addresses and no others, whichever customer's record holds them
+-- (src/notify/recipients.js). contact_consent: the request came with consent to WhatsApp messages.
 CREATE TABLE orders (
   id INTEGER PRIMARY KEY,
   code TEXT NOT NULL UNIQUE CHECK (code <> ''),
@@ -134,9 +153,13 @@ CREATE TABLE orders (
   contact_email TEXT CHECK (contact_email IS NULL OR (contact_email <> '' AND contact_email = lower(contact_email))),
   contact_wa_user_id TEXT CHECK (contact_wa_user_id <> ''),
   contact_bound INTEGER NOT NULL DEFAULT 0 CHECK (contact_bound IN (0, 1)),
+  contact_name TEXT NOT NULL DEFAULT '',
+  contact_consent INTEGER NOT NULL DEFAULT 0 CHECK (contact_consent IN (0, 1)),
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 ) STRICT;
+CREATE INDEX orders_contact_phone ON orders (contact_phone) WHERE contact_phone IS NOT NULL;
+CREATE INDEX orders_contact_email ON orders (contact_email) WHERE contact_email IS NOT NULL;
 CREATE INDEX orders_customer ON orders (customer_id);
 CREATE INDEX orders_interest ON orders (interest_id);
 CREATE INDEX orders_status ON orders (status, created_at);
@@ -160,9 +183,13 @@ CREATE TABLE interests (
   contact_email TEXT CHECK (contact_email IS NULL OR (contact_email <> '' AND contact_email = lower(contact_email))),
   contact_wa_user_id TEXT CHECK (contact_wa_user_id <> ''),
   contact_bound INTEGER NOT NULL DEFAULT 0 CHECK (contact_bound IN (0, 1)),
+  contact_name TEXT NOT NULL DEFAULT '',
+  contact_consent INTEGER NOT NULL DEFAULT 0 CHECK (contact_consent IN (0, 1)),
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 ) STRICT;
+CREATE INDEX interests_contact_phone ON interests (contact_phone) WHERE contact_phone IS NOT NULL;
+CREATE INDEX interests_contact_email ON interests (contact_email) WHERE contact_email IS NOT NULL;
 CREATE INDEX interests_customer ON interests (customer_id, created_at);
 CREATE INDEX interests_visitor ON interests (visitor_id);
 CREATE INDEX interests_conversation ON interests (conversation_id);
@@ -265,6 +292,16 @@ CREATE TABLE admin_sessions (
 ) STRICT;
 CREATE INDEX admin_sessions_admin ON admin_sessions (admin_id);
 CREATE INDEX admin_sessions_expiry ON admin_sessions (expires_at);
+
+-- Browsers in which this admin signed in before. The cookie opens nothing; it only keeps a flood of wrong passwords
+-- from locking out the owner.
+CREATE TABLE admin_devices (
+  token_hash TEXT PRIMARY KEY,
+  admin_id INTEGER NOT NULL REFERENCES admin_users (id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  last_used_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX admin_devices_admin ON admin_devices (admin_id, last_used_at);
 
 CREATE TABLE audit_log (
   id INTEGER PRIMARY KEY,

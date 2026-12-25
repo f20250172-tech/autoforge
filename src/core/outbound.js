@@ -10,7 +10,7 @@
 import dns from 'node:dns';
 import http from 'node:http';
 import https from 'node:https';
-import { pipeline } from 'node:stream';
+import { Readable, pipeline } from 'node:stream';
 import zlib from 'node:zlib';
 import { PolicyError, ValidationError } from './errors.js';
 import { assertSafeUrl, isPrivateAddress } from './netguard.js';
@@ -83,22 +83,69 @@ export function sendRequest(url, { method, headers, body, signal, allowLocal }) 
   });
 }
 
+/** These answers have no body, whatever their headers say. */
+const WITHOUT_BODY = new Set([204, 205, 304]);
+/** More layers of compression than this are an attack, not a saving. */
+const MAX_ENCODINGS = 5;
+
 /**
  * The body of a response, decompressed when the server compressed it. Errors surface while reading.
+ *
+ * As tolerant as fetch: servers and proxies announce compression for empty bodies, leave out the end of compressed
+ * data, and send "deflate" without its header. The request was carried out all the same, so none of this may turn an
+ * answer into a failure.
  * @param {http.IncomingMessage} res @param {string} method
- * @returns {import('node:stream').Readable}
+ * @returns {Readable}
  */
 export function bodyOf(res, method) {
-  const decoder = method === 'HEAD' ? null : decompressor(res.headers['content-encoding']);
-  return decoder ? pipeline(res, decoder, () => {}) : res;
+  const isEmpty = method === 'HEAD' || WITHOUT_BODY.has(res.statusCode ?? 0) || res.headers['content-length'] === '0';
+  const encodings = isEmpty ? [] : encodingsOf(res.headers['content-encoding']);
+  if (encodings.length === 0) return res;
+  /** @type {AsyncIterable<Buffer>} */
+  let source = res;
+  for (const encoding of encodings) source = decoded(source, encoding);
+  const body = Readable.from(source, { objectMode: false });
+  // Reading may wait for a server that has gone silent; ending the response is what ends that wait.
+  body.once('close', () => res.destroy());
+  return body;
 }
 
-/** @param {string | undefined} header */
-function decompressor(header) {
-  const encoding = (header ?? '').trim().toLowerCase();
-  if (encoding === 'gzip' || encoding === 'x-gzip' || encoding === 'deflate') return zlib.createUnzip();
-  if (encoding === 'br') return zlib.createBrotliDecompress();
-  return null;
+/**
+ * @param {string | undefined} header
+ * @returns {string[]} in the order in which they are undone; empty: leave the body as it is
+ */
+function encodingsOf(header) {
+  const encodings = (header ?? '').toLowerCase().split(',').map((name) => name.trim())
+    .filter((name) => name !== '' && name !== 'identity').reverse();
+  const isKnown = encodings.every((name) => ['gzip', 'x-gzip', 'deflate', 'br'].includes(name));
+  return isKnown && encodings.length <= MAX_ENCODINGS ? encodings : [];
+}
+
+/** @param {AsyncIterable<Buffer>} source @param {string} encoding @returns {AsyncGenerator<Buffer, void, void>} */
+async function* decoded(source, encoding) {
+  const chunks = source[Symbol.asyncIterator]();
+  let first = await chunks.next();
+  while (!first.done && first.value.length === 0) first = await chunks.next();
+  if (first.done) return; // zero bytes are an empty text, not damaged data
+  const start = first.value;
+  const whole = async function* () {
+    yield start;
+    yield* { [Symbol.asyncIterator]: () => chunks };
+  };
+  yield* pipeline(Readable.from(whole(), { objectMode: false }), decompressor(encoding, start[0]), () => {});
+}
+
+/** @param {string} encoding @param {number} firstByte */
+function decompressor(encoding, firstByte) {
+  if (encoding === 'br') {
+    const { BROTLI_OPERATION_FLUSH: flush } = zlib.constants;
+    return zlib.createBrotliDecompress({ flush, finishFlush: flush });
+  }
+  const { Z_SYNC_FLUSH: flush } = zlib.constants;
+  const options = { flush, finishFlush: flush };
+  // The zlib header, which "deflate" should have, starts with a byte that ends in 8; gzip data starts with 1f.
+  const isRaw = encoding === 'deflate' && (firstByte & 0x0f) !== 8 && firstByte !== 0x1f;
+  return isRaw ? zlib.createInflateRaw(options) : zlib.createUnzip(options);
 }
 
 /**

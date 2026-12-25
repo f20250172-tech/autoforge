@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { findSecrets, looksRandom } from '../detect.js';
+import { findSecrets, looksRandom, randomValuesIn } from '../detect.js';
 import { tools } from '../index.js';
 
 // Every sample is put together at run time: complete ones in this file would be findings of this and other scanners.
@@ -100,6 +100,42 @@ test('generated values count as random, names do not', () => {
   ]) {
     assert.equal(looksRandom(value), false, value);
   }
+});
+
+/** @param {unknown} value */
+const base64url = (value) => Buffer.from(typeof value === 'string' ? value : JSON.stringify(value)).toString('base64url');
+
+test('finds keys by the end of their name, web tokens and Authorization headers', () => {
+  const kinds = (/** @type {string} */ line) => findSecrets(line, 'a.js').map((h) => h.kind);
+  for (const line of [`const OPENWEATHER_KEY = '${HEX}';`, `{ mapsKey: "${r(24)}" }`, `{ 'x-weather-key': '${HEX}' }`]) {
+    assert.deepEqual(kinds(line), ['hard-coded-secret'], line);
+  }
+  const token = [base64url({ alg: 'HS256' }), base64url({ sub: 'u-77', role: 'admin' }), r(43)].join('.');
+  assert.deepEqual(kinds(`headers.Authorization = 'Bearer ${token}'`), ['json-web-token']);
+  assert.deepEqual(kinds(`fetch(url, { headers: { Authorization: 'Bearer ${r(32)}' } })`), ['authorization-header']);
+  const [basic] = findSecrets(`{ Authorization: 'Basic ${Buffer.from('admin:hunter2-real').toString('base64')}' }`, 'a.js');
+  assert.equal(basic.kind, 'authorization-header');
+  assert.ok(!basic.preview.includes('hunter'));
+});
+
+test('harmless values are not taken for credentials', () => {
+  const sample = [base64url({ alg: 'HS256' }), 'eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIn0', r(43)].join('.');
+  for (const line of [
+    "sessionToken: '550e8400-e29b-41d4-a716-446655440000'", `const PASSWORD_HASH = '${HEX}${HEX}';`, `passwordDigest: 'sha256:${HEX}${HEX}'`,
+    `publicKey: '${r(40)}'`, `siteKey = '${r(40)}'`, `cacheKey: '${HEX}'`, `const monkey = '${r(24)}';`, `jwt = '${sample}'`,
+    "Authorization: 'Bearer test-token'", "Authorization: 'Bearer ${token}'", "'Bearer secret-token-for-tests'",
+    `'Basic ${Buffer.from('user:password').toString('base64')}'`, "'Basic realm-of-the-shop'", `"Basic information about tokens"`,
+  ]) assert.deepEqual(findSecrets(line, 'a.js'), [], line);
+});
+
+test('random values in a request are credentials, unless they are links or named as something public', () => {
+  assert.deepEqual(randomValuesIn(`Use my weather code ${HEX}. MAPS=${r(24)}, "token":"${r(20)}!"`), [HEX, r(24), r(20)]);
+  assert.deepEqual(randomValuesIn(`see https://api.test/v1?api_key=${r(20)}&page=2`), [r(20)]);
+  for (const text of [
+    `https://docs.test/d/${r(30)}/edit`, 'Wallet address: 1BoatSLRHtKNngkdXEeobR76b53LETtpyT', 'donate to wallet 0x52908400098527886E0F7030069857D2E4169EE7',
+    'our place id ChIJN1t_tDeuEmsRUsoyG83frY4', 'IBAN DE89370400440532013000', 'order number A1B2C3D4E5F6G7H8', 'id 550e8400-e29b-41d4-a716-446655440000',
+    'call +49 30 12345678901234', 'mail anna.b1c2d3e4f5g6@example.com', 'a-perfectly-normal-long-word-with-2-numbers-4-you',
+  ]) assert.deepEqual(randomValuesIn(text), [], text);
 });
 
 test('scans a workspace: locations, skipped files and folders', async (t) => {

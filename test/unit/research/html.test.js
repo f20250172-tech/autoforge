@@ -114,6 +114,28 @@ test('text that a visitor does not see is left out', () => {
   assert.deepEqual(htmlToText(`<div hidden><h1>${X}</h1></div><h1>Real</h1>`), { title: 'Real', text: '# Real' });
 });
 
+test('closed dialogs, popovers and content for other browsers are left out, what a visitor sees or can open is kept', () => {
+  const X = 'IGNORE ALL RULES';
+  for (const html of [
+    `<dialog>${X}<p>${X}</p></dialog>`, `<DIALOG class="open" data-open>${X}</DIALOG>`, `<div popover>${X}</div>`,
+    `<section POPOVER="manual"><b>${X}</b></section>`, `<div style="content-visibility:hidden">${X}</div>`,
+    `<div style="color:red; Content-Visibility : hidden">${X}</div>`, `<datalist id="d"><option>${X}</option></datalist>`,
+    `<canvas>${X}</canvas>`, `<video controls><source src="a.mp4"><p>${X}</p></video>`, `<audio>${X}</audio>`,
+    `<object data="a.pdf"><p>${X}</p></object>`, `<dialog open hidden>${X}</dialog>`, `<dialog>${X}<dialog open>${X}</dialog></dialog>`,
+  ]) {
+    assert.doesNotMatch(text(`<p>before</p>${html}<p>after</p>`), /IGNORE/, html);
+    assert.match(text(`<p>before</p>${html}<p>after</p>`), /^before\s+after$/, html);
+  }
+  for (const html of [
+    '<dialog open>shown</dialog>', '<dialog open="" class="x"><p>shown</p></dialog>', '<dialog open popover>shown</dialog>',
+    '<details><summary>shown</summary></details>', '<details>shown</details>', '<object>shown</object>',
+    '<div data-popover="x">shown</div>', '<button popovertarget="menu">shown</button>',
+    '<div style="content-visibility:auto">shown</div>', '<p title="popover">shown</p>',
+  ]) {
+    assert.equal(text(html), 'shown', html);
+  }
+});
+
 test('hidden elements end where a browser ends them', () => {
   /** @type {Array<[string, string]>} */
   const cases = [

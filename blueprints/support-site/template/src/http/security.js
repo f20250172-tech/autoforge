@@ -217,6 +217,7 @@ export function hashIp(ip, salt) {
  * @typedef {{ allowed: boolean, remaining: number, retryAfterMs: number }} RateResult
  * @typedef {object} RateLimiter
  * @property {(key: string, rule: RateRule) => RateResult} hit   count one request; refused requests are not counted
+ * @property {(key: string) => void} uncount                    take back the newest request that was counted
  * @property {(key: string) => void} reset
  * @property {number} size                                       number of keys in memory
  */
@@ -244,6 +245,9 @@ export function createRateLimiter({ clock = Date, maxKeys = 20_000 } = {}) {
         remaining: Math.max(0, limit - times.length),
         retryAfterMs: allowed ? 0 : Math.max(1, (times[times.length - limit] ?? now) + windowMs - now),
       };
+    },
+    uncount(key) {
+      hits.get(key)?.pop();
     },
     reset(key) {
       hits.delete(key);

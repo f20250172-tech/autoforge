@@ -16,6 +16,11 @@ const TIMEOUT_MS = 20_000;
 const MAX_PARAMETER = 1000;
 const REENGAGEMENT = 131047;
 
+/** No connection was made, so Meta cannot have accepted the message. */
+const NO_CONNECTION = new Set([
+  'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'EHOSTUNREACH', 'ENETDOWN', 'UND_ERR_CONNECT_TIMEOUT',
+]);
+
 /** "Too many messages to this person": Meta asks to wait 4^n seconds. */
 const PAIR_LIMIT_DELAYS_MS = Object.freeze([4000, 16_000, 64_000, 256_000]);
 
@@ -121,7 +126,9 @@ export function createCloudDriver({ settings, fetch, log, isWindowOpen }) {
       text = await response.text();
     } catch (err) {
       const reason = err instanceof Error && err.cause ? errorMessage(err.cause) : errorMessage(err);
-      throw new DeliveryError(`WhatsApp (Meta) could not be reached: ${reason}`, { cause: err });
+      throw new DeliveryError(`WhatsApp (Meta) could not be reached: ${reason}`, {
+        cause: err, offline: NO_CONNECTION.has(/** @type {any} */ (err)?.cause?.code),
+      });
     }
     const answer = safeJsonParse(text, null);
     if (status >= 200 && status < 300 && isPlainObject(answer) && !answer.error) {
@@ -186,7 +193,7 @@ export function createCloudDriver({ settings, fetch, log, isWindowOpen }) {
     return null;
   };
 
-  /** @param {OutgoingMessage} message */
+  /** @param {Pick<OutgoingMessage, 'purpose' | 'text'>} message */
   const fallbackTemplate = ({ purpose, text }) => {
     const forOwner = purpose === 'owner_alert' || purpose === 'test';
     const name = forOwner ? settings.templateOwner : settings.templateUpdate;
@@ -196,6 +203,9 @@ export function createCloudDriver({ settings, fetch, log, isWindowOpen }) {
   return {
     name: 'cloud',
     maxTextLength: 4096,
+    // Longer texts would lose their end in the variable of the template.
+    maxTextLengthFor: ({ to, userId, purpose }) => (
+      isWindowOpen(to, userId) || !fallbackTemplate({ purpose, text: '' }) ? 4096 : MAX_PARAMETER),
     outlook({ phone, userId }) {
       if (isWindowOpen(phone, userId)) return {};
       return settings.templateUpdate ? {

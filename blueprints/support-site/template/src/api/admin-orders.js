@@ -3,7 +3,8 @@
 import { formatCode, INTEREST_STATUSES } from '../orders.js';
 import { HttpError, isPlainObject, validationError } from '../util.js';
 import {
-  audit, changedKeys, Fields, found, interestView, notifyOptions, orderView, readId, readListQuery, statusLabel,
+  audit, changedKeys, customerCard, Fields, found, interestView, notifyOptions, orderView, readId, readListQuery,
+  statusLabel,
 } from './admin-util.js';
 
 /** @typedef {import('../app.js').App} App */
@@ -40,6 +41,8 @@ export function register(app, routes) {
   const orderDetail = (order) => {
     const customer = app.services.customers.get(order.customer_id);
     const code = formatCode(order.code);
+    const notify = notifyOptions(app, customer, { record: order });
+    const released = notifyOptions(app, customer, { record: { ...order, contact_bound: 0 } });
     return {
       order: orderView(app, order),
       customer,
@@ -47,7 +50,10 @@ export function register(app, routes) {
         .map((/** @type {any} */ event) => ({ ...event, status_label: statusLabel(app, event.status) })),
       stages: app.services.orders.publicTracking(order.code).stages,
       trackingUrl: `${app.publicUrl}/track?code=${code}`,
-      notify: notifyOptions(app, customer, { record: order }),
+      notify,
+      // Where messages would go after a release; null when that changes nothing.
+      released: order.contact_bound && (released.whatsappTo !== notify.whatsappTo || released.emailTo !== notify.emailTo
+        || released.whatsapp !== notify.whatsapp) ? released : null,
     };
   };
 
@@ -107,28 +113,77 @@ export function register(app, routes) {
   });
 
   /**
-   * The customer of a new order: an existing one by id, or contact details, which find or create one.
-   * @param {Record<string, any>} body @returns {number}
+   * A question to the owner instead of an order. Nothing was stored.
+   * @param {string} code @param {string} message @param {any} details
    */
-  const readCustomer = (body) => {
-    if (body.customer === undefined) {
-      const customer = Number.isSafeInteger(body.customerId) ? app.services.customers.get(body.customerId) : null;
-      if (!customer) throw validationError({ customerId: 'Choose a customer.' });
-      if (customer.anonymized_at) throw validationError({ customerId: 'The data of this customer was deleted.' });
-      return customer.id;
+  const askBack = (code, message, details) => Object.assign(new HttpError(409, message, { code }), { details });
+
+  /**
+   * A new order for a customer from the list. The confirmation goes to the addresses the owner saw, not to whatever a
+   * visitor has added to the record since.
+   * @param {Record<string, any>} body
+   */
+  const chosenCustomer = (body) => {
+    const customer = Number.isSafeInteger(body.customerId) ? app.services.customers.get(body.customerId) : null;
+    if (!customer) throw validationError({ customerId: 'Choose a customer.' });
+    if (customer.anonymized_at) throw validationError({ customerId: 'The data of this customer was deleted.' });
+    const { phone, email } = customer;
+    const all = { phone: phone ?? '', email: email ?? '', whatsappAccount: customer.wa_user_id !== null };
+    if (body.sendTo !== undefined && !isPlainObject(body.sendTo)) {
+      throw validationError({ sendTo: 'Must be an object.' });
     }
+    const shown = { ...all, ...body.sendTo };
+    // An empty address means that the owner left it out.
+    if ((shown.phone && shown.phone !== all.phone) || (shown.email && shown.email !== all.email)) {
+      throw askBack('contact_changed', 'The contact details of this customer have changed. Please check them again.',
+        { customer: customerCard(app, customer) });
+    }
+    return {
+      customerId: customer.id,
+      contact: {
+        name: customer.name, phone: shown.phone || null, email: shown.email || null,
+        waUserId: shown.whatsappAccount && (shown.phone || !phone) ? customer.wa_user_id : null,
+      },
+    };
+  };
+
+  /**
+   * A new order for somebody whose details the owner typed. They may lead to a record that a stranger prepared, so the
+   * order is bound to what was typed, and the owner hears first whom else the record names.
+   * @param {Record<string, any>} body
+   */
+  const typedCustomer = (body) => {
     if (!isPlainObject(body.customer)) throw validationError({ customer: 'Must be an object.' });
     const fields = new Fields(body.customer);
-    const contact = {
+    const typed = {
       name: fields.text('name', { max: 120, required: 'Enter a name.' }),
       phone: fields.text('phone', { max: 60 }),
       email: fields.text('email', { max: 254 }),
       waOptIn: fields.bool('waOptIn'),
     };
-    if (contact.waOptIn && !contact.phone) fields.problems.waOptIn = 'Enter a phone number for WhatsApp messages.';
+    if (typed.waOptIn && !typed.phone) fields.problems.waOptIn = 'Enter a phone number for WhatsApp messages.';
     fields.done();
+    const { customers } = app.services;
+    /** @type {import('../customers.js').ContactMatch[]} */
+    const known = customers.matches({ ...typed, source: 'admin' });
+    if ((known.length > 1 || known[0]?.further.length > 0) && body.confirmCustomerId !== known[0].customer.id) {
+      const [{ customer, further }] = known;
+      const also = further.length > 0 ? `, who also has ${further.join(' and ')}` : '';
+      const others = known.slice(1).map((other) => `#${other.customer.id}`).join(', ');
+      throw askBack('customer_exists', `These details belong to customer #${customer.id} `
+        + `(${customer.name || 'no name'})${also}.${others ? ` Some of them belong to customer ${others}.` : ''}`, {
+        matches: known.map((match) => ({ ...customerCard(app, match.customer), further: match.further })),
+      });
+    }
     // The owner states who the customer is: this may complete a record that exists.
-    return app.services.customers.upsertByContact({ ...contact, source: 'admin' }, { trusted: true }).id;
+    const customer = customers.upsertByContact({ ...typed, source: 'admin' }, { trusted: true });
+    return {
+      customerId: customer.id,
+      contact: {
+        name: typed.name, phone: typed.phone ? customers.normalizePhone(typed.phone) : null, email: typed.email || null,
+        consent: typed.waOptIn === true,
+      },
+    };
   };
 
   routes.post('orders', async (ctx) => {
@@ -138,7 +193,8 @@ export function register(app, routes) {
     const rest = readOrderFields(fields);
     // Everything else is checked first, so that a mistake there does not leave a customer without an order behind.
     fields.done();
-    const order = app.services.orders.createOrder({ customerId: readCustomer(body), title, ...rest, by: 'admin' });
+    const whom = body.customer === undefined ? chosenCustomer(body) : typedCustomer(body);
+    const order = app.services.orders.createOrder({ ...whom, title, ...rest, by: 'admin' });
     audit(app, ctx, 'order.created', `order:${order.id}`);
     return orderDetail(order);
   });

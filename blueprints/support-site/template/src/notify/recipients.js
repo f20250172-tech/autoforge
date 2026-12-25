@@ -4,14 +4,19 @@
  *
  * Anybody can type anybody's address into a form. A stranger may have created the record of a customer, with the
  * stranger's own number in it, before the real person ever wrote. So a customer record alone says nothing about who may
- * read about an order: a message goes only to an address that came with that very request AND is on the record. Orders
- * that the owner entered or released (`contact_bound` = 0) use every address on the record.
+ * read about an order: a message goes to the addresses that came with that very request and to no others, whichever
+ * record holds them. A returning customer who adds a second address on another device has two records, and must hear
+ * about the order all the same. Requests that the owner released (`contact_bound` = 0) use the customer's record.
+ *
+ * WhatsApp needs consent: given with the request, or on the record that holds the number, and nobody who asked to stop
+ * is written to. Both need a look into the database, which the orders service did when it read the row (`contact_wa`).
  */
 import { samePhone } from '../whatsapp/phone.js';
 
 /**
  * @typedef {{ contact_phone: string | null, contact_email: string | null, contact_wa_user_id: string | null,
- *   contact_bound: number }} Binding columns of `orders` and `interests`
+ *   contact_bound: number, contact_consent?: number, contact_wa?: import('../customers.js').WhatsappConsent }} Binding
+ *   columns of `orders` and `interests`, as the orders service returns them
  * @typedef {{ to: string } | { userId: string }} WhatsappAddress
  *
  * @typedef {object} Recipients
@@ -28,35 +33,50 @@ import { samePhone } from '../whatsapp/phone.js';
  * @returns {Recipients}
  */
 export function recipientsOf(customer, { record = null, noun = 'order' } = {}) {
-  const { phone, wa_user_id: userId, email } = customer;
-  const bound = record?.contact_bound ? record : null;
-  const mayUse = {
-    phone: phone && (!bound || samePhone(bound.contact_phone, phone)),
-    userId: userId && (!bound || bound.contact_wa_user_id === userId),
-    email: email && (!bound || bound.contact_email === email),
+  const bound = Boolean(record?.contact_bound);
+  const ofCustomer = {
+    phone: customer.phone, userId: customer.wa_user_id, email: customer.email,
+    consent: customer.wa_opt_in ? 'agreed' : customer.wa_opt_out_at ? 'stopped' : 'none',
   };
+  const ofRequest = {
+    // In the spelling of the record: WhatsApp knows some people under one of two forms of their number only.
+    phone: record && samePhone(record.contact_phone, customer.phone) ? customer.phone : record?.contact_phone ?? null,
+    userId: record?.contact_wa_user_id ?? null, email: record?.contact_email ?? null,
+    consent: record?.contact_wa ?? consentWithoutLookup(customer, record),
+  };
+  // Released: the record counts, but releasing an order must not take away the way it had.
+  const [first, second] = bound ? [ofRequest, null] : [ofCustomer, ofRequest];
+  /** @param {typeof ofCustomer | null} source @returns {WhatsappAddress | null} */
+  const addressOf = (source) => (
+    source?.phone ? { to: source.phone } : source?.userId ? { userId: source.userId } : null);
 
-  /** @type {WhatsappAddress | null} */
-  const address = phone && mayUse.phone ? { to: phone } : userId && mayUse.userId ? { userId } : null;
+  const chosen = !bound && ofCustomer.consent !== 'agreed' && ofRequest.consent === 'agreed' && addressOf(ofRequest)
+    ? ofRequest : addressOf(first) ? first : second;
+  const address = addressOf(chosen);
   let whatsappReason = '';
   if (!address) {
-    if (bound?.contact_phone) {
-      whatsappReason = `The phone number that came with this ${noun} is not on the customer’s record.`;
-    } else if (bound) whatsappReason = `This ${noun} came without a phone number.`;
-    else whatsappReason = 'This customer has no phone number.';
-  } else if (!customer.wa_opt_in) whatsappReason = 'This customer has not agreed to WhatsApp messages.';
-
-  let emailReason = '';
-  if (!mayUse.email) {
-    if (bound?.contact_email) {
-      emailReason = `The e-mail address that came with this ${noun} is not on the customer’s record.`;
-    } else if (bound) emailReason = `This ${noun} came without an e-mail address.`;
-    else emailReason = 'This customer has no e-mail address.';
+    whatsappReason = bound ? `This ${noun} came without a phone number.` : 'This customer has no phone number.';
+  } else if (chosen?.consent !== 'agreed') {
+    whatsappReason = `This customer has not agreed to WhatsApp messages${chosen?.consent === 'stopped' ? ' any more' : ''}.`;
   }
+
+  const email = first?.email ?? second?.email ?? null;
   return {
     whatsapp: whatsappReason === '' ? address : null,
-    email: mayUse.email ? email : null,
+    email,
     whatsappReason,
-    emailReason,
+    emailReason: email ? '' : bound ? `This ${noun} came without an e-mail address.`
+      : 'This customer has no e-mail address.',
   };
+}
+
+/**
+ * For a row that was read without the orders service. The outbox checks once more before anything leaves.
+ * @param {import('../customers.js').Customer} customer @param {Binding | null} record
+ */
+function consentWithoutLookup(customer, record) {
+  const isTheirs = record !== null && (samePhone(record.contact_phone, customer.phone)
+    || (customer.wa_user_id !== null && record.contact_wa_user_id === customer.wa_user_id));
+  if (isTheirs && customer.wa_opt_out_at) return 'stopped';
+  return record?.contact_consent || (isTheirs && customer.wa_opt_in) ? 'agreed' : 'none';
 }

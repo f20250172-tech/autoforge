@@ -11,6 +11,18 @@ import { detailPage, recordName } from './record.js';
 /** @param {any} lead */
 const contact = (lead) => phone(lead.customer_phone) || lead.customer_email || '';
 
+/** The name typed with a request, when the customer's record has another one: a family may share an address.
+ * @param {any} record @param {string} name on the customer's record */
+export const requestedBy = (record, name) => (
+  record.contact_name && record.contact_name !== name ? record.contact_name : '');
+
+/** Who asked, and what they typed that the customer's record does not say. @param {any} record @param {any} customer */
+export const requestFacts = (record, customer) => facts([
+  ['Requested by', requestedBy(record, customer.name)],
+  ['Phone given', record.contact_phone !== customer.phone && phone(record.contact_phone)],
+  ['E-mail given', record.contact_email !== customer.email && record.contact_email],
+]);
+
 /** @param {AbortSignal} signal */
 function leadList(signal) {
   const list = recordList({
@@ -27,6 +39,8 @@ function leadList(signal) {
     columns: [
       { name: 'From', class: 'cell-main', cell: (lead) => [
         h('a', { href: `#/leads/${lead.id}`, class: 'row-link' }, recordName(lead)),
+        requestedBy(lead, lead.customer_name)
+          ? h('span', { class: 'cell-sub' }, `Requested by ${lead.contact_name}`) : null,
         h('span', { class: 'cell-sub' }, contact(lead)),
       ] },
       { name: 'About', cell: (lead) => [
@@ -93,7 +107,7 @@ function leadDetail(id, signal) {
             },
           })),
         ],
-        side: card('Contact', {}, contactFacts(customer),
+        side: card('Contact', {}, requestFacts(interest, customer), contactFacts(customer),
           h('ul', { class: 'side-links' },
             h('li', {}, h('a', { href: `#/customers/${customer.id}` }, 'Customer and history')),
             interest.conversation_id ? h('li', {}, h('a', { href: `#/inbox/${interest.conversation_id}` },

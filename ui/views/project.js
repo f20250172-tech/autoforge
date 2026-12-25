@@ -152,18 +152,35 @@ export function projectView(ctx) {
   /** @param {any} project */
   async function remove(project) {
     const files = checkbox('Also delete its files from this computer', false, { hint: `The files are in ${project.dir}. This cannot be undone.` });
+    /** @type {any} */
+    let answer = null;
     const sure = await askDialog({
       title: `Delete "${project.name}"?`, confirm: 'Delete', danger: true,
       body: [h('p', null, 'The project disappears from this list. A running copy is stopped.'), files],
       onConfirm: async () => {
-        const answer = await ctx.attempt(() => ctx.api.del(path`/api/projects/${id}` + query({ files: files.input.checked ? 1 : '' })));
+        answer = await ctx.attempt(() => ctx.api.del(path`/api/projects/${id}` + query({ files: files.input.checked ? 1 : '' })));
         return Boolean(answer);
       },
     });
     if (!sure) return;
-    ctx.toast('The project was deleted.');
+    const { text, filesLeft } = deletionOutcome(files.input.checked, answer);
+    // A message that disappears by itself is not enough: the person believes that passwords and data are gone.
+    if (filesLeft) await askDialog({ title: 'The project was removed, its files were not', confirm: 'I understand', cancel: 'Close', body: h('p', null, text) });
+    else ctx.toast(text);
     ctx.navigate('#/projects');
   }
+}
+
+/**
+ * What to tell a person who deleted a project.
+ * @param {boolean} wanted whether its files should be deleted too
+ * @param {{ filesDeleted?: boolean, message?: string }} answer of the server, which knows what happened to the files
+ * @returns {{ text: string, filesLeft: boolean }} `filesLeft`: files that should be gone are still there
+ */
+export function deletionOutcome(wanted, answer) {
+  const message = answer.message ?? '';
+  const filesLeft = wanted && answer.filesDeleted !== true;
+  return { text: filesLeft && message !== '' ? message : ['The project was removed from the list.', message].filter(Boolean).join(' '), filesLeft };
 }
 
 /** @param {any} project */

@@ -66,8 +66,8 @@ test('a stub and a test without assertions keep the project from being verified'
   const { output, read } = await start(world, { limits: { maxRepairRounds: 1, maxReviewRounds: 0 } }).finish();
   assert.equal(output.status, 'unverified');
   const report = read('FORGE_REPORT.md');
-  assert.match(report, /src\/app\.js is not acceptable: line \d+ looks like a placeholder/);
-  assert.match(report, /test\/app\.test\.js is not acceptable: too few assertions/);
+  assert.match(report, /src\/app\.js is not complete: line \d+ looks like a placeholder/);
+  assert.match(report, /test\/app\.test\.js: its tests checked nothing/);
 });
 
 test('the repair loop writes a missing test, and repairs the defect that it reveals', TIMEOUT, async (t) => {
@@ -172,7 +172,7 @@ test('the README names the final outcome, also when a person rejects the release
   assert.equal(output.status, 'unverified');
   assert.match(read('README.md'), /not verified/);
   assert.doesNotMatch(read('README.md'), /Built and verified/);
-  assert.match(read('FORGE_REPORT.md'), /every check passed, but the project was not accepted/);
+  assert.match(read('FORGE_REPORT.md'), /every check passed, but a person did not approve the release/);
 });
 
 test('a hard-coded credential keeps the project from being verified and is reported masked', TIMEOUT, async (t) => {

@@ -3,8 +3,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { normalizeConfig } from '../src/config.js';
-import { extractContact } from '../src/chat/rules.js';
-import { renderCustomer } from '../src/notify/templates.js';
+import { detectIntent, extractContact } from '../src/chat/rules.js';
+import { renderCustomer, renderOwner } from '../src/notify/templates.js';
+import { nationalPhone, normalizePhone } from '../src/whatsapp/phone.js';
 import { SHOP_CONFIG, startShop } from './fake-graph-api.js';
 import { minimalConfig } from './helpers.js';
 
@@ -27,10 +28,18 @@ test('contact details in the chat count against the limit of the form; beyond it
     s.clock.advance(3100);
   }
   assert.equal(toCustomers(s).length, 5);
-  assert.deepEqual([s.count('customers'), s.count('interests')], [12, 12], 'every lead is stored');
-  assert.equal(s.count('customers WHERE wa_opt_in = 1'), 5, 'no consent beyond the limit');
+  assert.deepEqual([s.count('customers'), s.count('interests')], [5, 5], 'no records of strangers beyond the limit');
+  assert.equal(s.count('customers WHERE wa_opt_in = 1'), 5);
   for (const text of answers) assert.match(text, /about "Tables" to our team\. We'll get back to you/);
   assert.equal((await s.visitor().form({ phone: '+15550209999' })).status, 429, 'the form shares the limit');
+  // What was promised is kept: the other seven chats wait for the team, and the owner hears of each.
+  assert.equal(s.count("conversations WHERE status = 'pending_human'"), 7);
+  assert.equal(s.alerts().filter((line) => /^Contact details in chat #6 need your attention$/.test(line)).length, 1);
+  s.clock.advance(30 * 60_000);
+  await s.app.jobs.runNow('notify.bundles');
+  const list = s.outbox({ purpose: 'owner_alert' }).at(-1).body;
+  assert.match(list, /^7 chats are still waiting for a person/);
+  for (let id = 6; id <= 12; id++) assert.ok(list.includes(`/inbox/${id}`));
   assert.deepEqual(s.site.errors(), []);
 });
 
@@ -170,6 +179,63 @@ test('a question about an invoice is no lead, and nobody is promised a call to i
   assert.match((await v.say('+1 604 555 0100'))[0], /get back to you on \+16045550100/);
 });
 
+/** What the chat reads from a first message when the site has this default country. @param {string} text */
+const contactIn = (text, country = '44') => detectIntent(text, {
+  normalizePhone: (raw) => normalizePhone(raw, country),
+  nationalPhone: (raw) => nationalPhone(raw, country),
+}).contact;
+
+test('with a default country, a local number left with a name or a wish is a phone number', () => {
+  const ann = '447911123456';
+  for (const text of ['I want to order a table. Ann Lee, 07911 123456', 'I want to order a table, 07911123456',
+    'Please get back to me at 07911 123456 about a table quote', 'I want to order a table 07911 123456',
+    'Ann Lee, 07911 123456', 'Ann Lee\n07911 123456', "I'd like to make a booking. Ann Lee, 07911 123456",
+    'I never got my receipt. Ann Lee, 07911 123456', 'mob 07911123456', 'Reach me on 07911 123456',
+    'you get me at 07911 123456', 'I called you from 07911 123456', 'You called me on 07911 123456',
+    'quote for a table please\n07911123456']) {
+    assert.equal(contactIn(text).phone, ann, text);
+  }
+  assert.equal(contactIn('I want to order a table. Ann Lee, 07911 123456').name, 'Ann Lee');
+  assert.equal(contactIn('Ann 555-010-0200', '1').phone, '15550100200');
+  assert.deepEqual(contactIn('I want to order a table. Ann Lee, 07911 123456', ''),
+    { phone: null, email: null, name: '', badPhone: false }, 'no country: the chat asks');
+});
+
+test('numbers of bookings, papers and parcels are nobody’s phone number, whatever was said about calling', () => {
+  for (const country of ['44', '1', '49', '']) {
+    for (const text of ['I called you about booking 4512345678 and nobody answered',
+      'I sent a text about PO 4512345678, where is my refund?', 'purchase order 4512345678, please call me',
+      'I called you about VAT 1234567890', 'My contact at your shop gave me docket 4512345678',
+      'ISBN 9781234567897 call', 'I cannot reach your site, error 1234567890', 'PO 4512345678 contact?',
+      'policy 4512345678', 'membership number 4512345678', 'I got a message about parcel 4512345678',
+      'shipment 4512345678 is late, please call', 'The number on the box is 4512345678', 'receipt 4512345678',
+      'I rang about reservation 07911 123456', 'I want to order 4512345678', 'the meter stands at 4512345678',
+      'my budget is 5000000000, I want a table', 'Table 4512345678']) {
+      const { phone, badPhone } = contactIn(text, country);
+      assert.deepEqual([phone, badPhone], [null, false], `${text} (${country})`);
+    }
+  }
+});
+
+test('a visitor who leaves wish, name and local number at once becomes a lead', async (t) => {
+  const s = await startShop(t, { env: { WA_DEFAULT_COUNTRY: '44' } });
+  const [answer] = await s.visitor().say('I want to order a table. Ann Lee, 07911 123455');
+  assert.match(answer, /passed your request to our team/);
+  assert.equal(s.customers.getByPhone('+447911123455').name, 'Ann Lee');
+  assert.ok(s.alerts().includes('New order request from Ann Lee'));
+});
+
+test('one conversation creates at most three customer records; what is typed after that is a note', async (t) => {
+  const s = await startShop(t);
+  const v = s.visitor();
+  await v.say('I want to order a table');
+  await v.say('Ann Lee, +1 555 010 0200');
+  for (let i = 0; i < 4; i++) await v.say(`please also ask Tom on +1 555 010 030${i}`);
+  assert.equal(s.count('customers'), 3);
+  const { note } = s.orders.listInterests().items[0];
+  for (let i = 0; i < 4; i++) assert.ok(note.includes(`+1555010030${i}`), note);
+});
+
 /* -------------------------------------------------------------------------- without a country code */
 
 test('without a default country national numbers are refused in the form and in the chat', async (t) => {
@@ -225,4 +291,43 @@ test('the owner still sees the name as it was typed', async (t) => {
   await s.visitor().form({ name: 'www.evil.example' });
   assert.match(s.outbox({ purpose: 'owner_alert' })[0].body, /www\.evil\.example/);
   assert.match(s.outbox({ purpose: 'customer_update' })[0].body, /^Hi, thank you/);
+});
+
+test('a request is answered with the name typed with it, and the owner sees both names', () => {
+  const ctx = { config: normalizeConfig(minimalConfig()), publicUrl: 'https://shop.example' };
+  const customer = { id: 1, name: 'Annabel Quist', phone: '15550100200' };
+  const typed = { contact_bound: 1, contact_name: 'Mallory' };
+  const order = { id: 2, code: 'ABCD2345', status: 'x', title: 'Table' };
+  const config = normalizeConfig(minimalConfig({ orderStages: [
+    { key: 'x', label: 'X', customerMessage: 'Hi {name}, thanks.' }, { key: 'b', label: 'B' }, { key: 'c', label: 'C' },
+  ] }));
+  for (const type of ['order.created', 'order.status']) {
+    const text = renderCustomer(type, { customer, order: { ...order, ...typed } }, { ...ctx, config }) ?? '';
+    assert.match(text, /Hi Mallory, thanks/);
+    assert.doesNotMatch(text, /Annabel/);
+    const byTeam = renderCustomer(type, { customer, order }, { ...ctx, config }) ?? '';
+    assert.match(byTeam, /Hi Annabel Quist/);
+  }
+  const enquiry = { interest: { id: 3, kind: 'quote', ...typed }, customer };
+  assert.match(renderCustomer('interest.created', enquiry, ctx) ?? '', /^Hi Mallory, /);
+  const nameless = { ...enquiry, interest: { ...enquiry.interest, contact_name: '' } };
+  assert.match(renderCustomer('interest.created', nameless, ctx) ?? '', /^Hi, thank you/);
+  assert.match(renderOwner('interest.created', enquiry, ctx) ?? '', /from Annabel Quist\nRequested by: Mallory\n/);
+  assert.match(renderOwner('order.created', { customer, order: { ...order, ...typed } }, ctx) ?? '',
+    /Customer: Annabel Quist, \+15550100200\nRequested by: Mallory\n/);
+  const same = { ...typed, contact_name: 'annabel quist' };
+  assert.doesNotMatch(renderOwner('order.created', { customer, order: { ...order, ...same } }, ctx) ?? '', /Requested/);
+});
+
+test('name and consent of the chat go with the request', async (t) => {
+  const s = await startShop(t);
+  const v = s.visitor();
+  await v.say('I want to order a table');
+  await v.say('Ann Lee, +1 555 010 0200');
+  const contact = (/** @type {any} */ i) => [i.contact_name, i.contact_phone, i.contact_consent];
+  assert.deepEqual(contact(s.orders.getInterest(1)), ['Ann Lee', '15550100200', 1], 'the consent text was shown');
+  await s.visitor().say('I want to buy a desk, my number is +1 555 010 0300');
+  assert.deepEqual(contact(s.orders.getInterest(2)), ['', '15550100300', 0], 'typed without having seen it');
+  await s.write('15550100200', 'I want a quote for a desk');
+  assert.deepEqual(contact(s.orders.getInterest(3)), ['', '15550100200', 1], 'written from that number');
 });

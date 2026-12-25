@@ -226,3 +226,48 @@ test('providers: list, test, routes, remove', async (t) => {
   assert.ok(Object.values(after.json.routes).flat().every((/** @type {any} */ r) => r.provider !== 'mine'));
   await cli.withApp(({ services }) => assert.deepEqual(services.secrets.list(), []));
 });
+
+test('models are tried when a provider is added; retired ones are left out and marked wherever models are listed', async (t) => {
+  const server = await useServer(t); // lists gemini-test and llama-test
+  server.setHandler((body) => (body.model === 'gemini-test'
+    ? { status: 404, json: { error: { message: 'This model models/gemini-test is no longer available to new users.' } } } : { text: 'OK' }));
+  const cli = useCli(t, { llm: null });
+  const added = await cli.forge(['setup'], { input: `3\n${server.baseUrl}\nn\n1\n` });
+  assert.equal(added.code, 0, added.out + added.err);
+  assert.match(added.out, /gemini-test: no longer offered by the provider, so it is left out \(This model/);
+  assert.match(added.out, /llama-test: answers\./);
+  const { json } = await cli.forgeJson(['providers', 'routes']);
+  assert.ok(json.routes.code.length > 0 && !JSON.stringify(json.routes).includes('gemini-test'));
+  assert.deepEqual(json.gone, []);
+
+  // A model that a person has entered and that was retired later.
+  await cli.forge(['providers', 'set-route', 'code', 'lmstudio', 'gemini-test']);
+  await cli.withApp(({ services }) => services.llm.complete({ role: 'code', messages: [{ role: 'user', content: 'x' }], cache: false }));
+  const routes = await cli.forge(['providers', 'routes']);
+  assert.match(routes.out, /lmstudio \/ gemini-test: no longer offered by the provider: remove it \(.*no longer available to new users/);
+  assert.match(routes.out, /providers test/);
+  assert.match((await cli.forge(['doctor'])).out, /\[note\] Retired models: lmstudio \/ gemini-test: no longer offered by the provider: remove it/);
+  assert.match((await cli.forge(['providers', 'test'])).out, /gemini-test: no longer offered/);
+  const after = await cli.forgeJson(['providers', 'routes']);
+  assert.ok(!JSON.stringify(after.json).includes('gemini-test'));
+  assert.doesNotMatch((await cli.forge(['doctor'])).out, /Retired models/);
+});
+
+test('a provider whose models do not answer is saved, and this is said plainly', async (t) => {
+  const server = await useServer(t);
+  server.setHandler(() => ({ status: 503, json: { error: { message: 'overloaded' } } }));
+  const cli = useCli(t, { llm: null });
+  const added = await cli.forge(['providers', 'add', '--preset', 'lmstudio', '--url', server.baseUrl]);
+  assert.equal(added.code, 0, added.err);
+  assert.match(added.out, /llama-test: overloaded right now; kept as a fallback/);
+  assert.match(added.out, /No model of LM Studio \(local models\) answered just now\. It is saved/);
+  const { json } = await cli.forgeJson(['providers', 'routes']);
+  assert.ok(json.routes.code.length > 0);
+
+  // Some providers show their list of models to everybody and check the key only when a model is used.
+  server.setHandler(() => ({ status: 401, json: { error: { message: 'Invalid key' } } }));
+  const args = ['providers', 'add', '--preset', 'groq', '--url', server.baseUrl, '--key-env', 'K'];
+  const refused = await cli.forge(args, { env: { K: KEY } });
+  assert.equal(refused.code, 1);
+  assert.match(refused.out, /The test did not succeed: Groq \(free tier\) rejected the key/);
+});

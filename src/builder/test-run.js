@@ -5,7 +5,8 @@
  * An exit code of 0 is not enough. These traps were verified by experiment (see also
  * docs/research/coding-agent-techniques.md §7): a glob that matches nothing exits 0, a file of skipped tests exits 0,
  * a file without any test() call is reported as one passing test named after the file, per-test timeouts are counted
- * as "cancelled", and `process.exit(0)` in the tested code drops the remaining tests while the run looks like a pass.
+ * as "cancelled", `process.exit(0)` in the tested code drops the remaining tests while the run looks like a pass, and a
+ * test whose assertion is commented out passes.
  *
  * The report is written to a file outside the project and only that file is read, so nothing the project prints can
  * change the result.
@@ -17,7 +18,9 @@ import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { removeDir, resolveInside } from '../core/fsx.js';
 import { runCommand } from '../core/proc.js';
+import { relativeImports } from '../agent/protocol.js';
 import { trimLog } from '../llm/text.js';
+import { codeOnly } from './js-text.js';
 
 /**
  * @typedef {object} TapFailure
@@ -49,6 +52,8 @@ import { trimLog } from '../llm/text.js';
  * @property {boolean} timedOut
  * @property {boolean} spawnFailed
  * @property {number} durationMs
+ * @property {Array<{ file: string, problem: string }>} atFault test files that are themselves at fault: they check
+ *   nothing, or some of their tests are skipped or marked todo
  */
 
 /** Longer lines of a report are cut: they are printed data, never results. */
@@ -192,11 +197,14 @@ function withoutReplacedOptions(args) {
 /**
  * What the guard noted about the test processes.
  * @param {string} notesDir @param {string} projectDir
- * @returns {Promise<{ finished: Set<string>, problems: string[] }>} `finished`: project-relative test files
+ * @returns {Promise<{ finished: Set<string>, silent: string[], problems: string[] }>} project-relative test files:
+ *   `finished` ran to their end, `silent` did so without an assertion that could be seen
  */
 async function readNotes(notesDir, projectDir) {
   const names = await fsp.readdir(notesDir);
   const finished = new Set();
+  /** @type {string[]} */
+  const silent = [];
   /** @type {string[]} */
   const problems = [];
   for (const name of names.filter((n) => n.endsWith('.started')).sort()) {
@@ -209,16 +217,79 @@ async function readNotes(notesDir, projectDir) {
       problems.push(`${shown}: process.exit() was called while the tests were running (${caller}); nothing may end the test process`);
     } else if (names.includes(`${id}.finished`)) {
       finished.add(shown);
+      const { assertions } = JSON.parse((await fsp.readFile(path.join(notesDir, `${id}.finished`), 'utf8')) || '{}');
+      if (assertions === 0) silent.push(shown);
     } else {
       problems.push(`${shown}: the test process ended before all of its tests had finished`);
     }
   }
-  return { finished, problems };
+  return { finished, silent, problems };
+}
+
+/** Assertions that the guard cannot count: plain calls, `new Assert()`, snapshots, and checks written by hand. */
+const UNSEEN_CHECK = /\bAssert\s*\(|\bsnapshot\s*\(|\bfileSnapshot\s*\(|(?<![\w$.])throw\b|\bPromise\.reject\s*\(|\bdone\s*\(/;
+/** Checks may run in a process or thread of their own. */
+const RUNS_ELSEWHERE = /(?<![\w$.])(?:new\s+Worker|fork)\s*\(/;
+
+/**
+ * Whether a test file may check something that the guard could not count. Reads the file and the modules it imports;
+ * when in doubt the answer is yes, because an honest test must not be called worthless.
+ * @param {string} projectDir @param {string} testFile project-relative
+ * @returns {boolean}
+ */
+function mayAssertUnseen(projectDir, testFile) {
+  const testDir = path.posix.dirname(testFile);
+  const seen = new Set();
+  const queue = [testFile];
+  while (queue.length > 0) {
+    const file = /** @type {string} */ (queue.pop());
+    if (seen.has(file)) continue;
+    seen.add(file);
+    let source;
+    try {
+      source = fs.readFileSync(resolveInside(projectDir, file), 'utf8');
+    } catch {
+      if (file === testFile) return true;
+      continue; // imported without its ending, or generated while the tests ran
+    }
+    const code = codeOnly(source);
+    // Names that stand for the assert function itself: `import assert from`, `import * as`, `{ ok }`, `{ strict as a }`.
+    const names = [...source.matchAll(/import\s+([^;'"]*?)\s+from\s*['"](?:node:)?assert(?:\/strict)?['"]/g)].flatMap((m) => m[1]
+      .split(/[{},]/).map((part) => part.trim()).filter((part) => /^(?:[\w$]+|(?:\*|ok|strict|default)\s+as\s+[\w$]+)$/.test(part))
+      .map((part) => part.split(/\s+/).at(-1) ?? ''))
+      .concat([...source.matchAll(/([\w$]+)\s*=\s*require\(\s*['"](?:node:)?assert(?:\/strict)?['"]\s*\)/g)].map((m) => m[1]));
+    for (const name of names) {
+      // Functions such as `equal` are counted under every name; a direct call of `assert`, `strict` or `ok` is not.
+      if (COUNTED_BY_NAME.test(name)) continue;
+      if (new RegExp(`(?<![\\w$.])${name.replace(/\$/g, '\\$&')}\\s*(?:\\.\\s*strict\\s*)?\\(`).test(code)) return true;
+    }
+    // Program code throws and starts processes for its own reasons; only in the tests that is a way to check.
+    const isTestCode = file === testFile || path.posix.dirname(file).startsWith(testDir) || names.length > 0;
+    if (isTestCode && (UNSEEN_CHECK.test(code) || RUNS_ELSEWHERE.test(code))) return true;
+    for (const spec of relativeImports(source)) queue.push(path.posix.normalize(path.posix.join(path.posix.dirname(file), spec)));
+  }
+  return false;
+}
+/** Functions of node:assert that the guard counts when they are imported by name. */
+const COUNTED_BY_NAME = /^(?:(?:not)?(?:[eE]qual|[dD]eep(?:Strict)?Equal|[sS]trictEqual)|(?:does)?(?:not)?(?:[mM]atch|[rR]ejects?|[tT]hrows?)|fail|ifError|partialDeepStrictEqual)$/;
+
+/**
+ * @param {string} file written by `test-reporter.js`
+ * @returns {Promise<import('./test-reporter.js').Registry>}
+ */
+async function readRegistry(file) {
+  try {
+    return JSON.parse(await fsp.readFile(file, 'utf8'));
+  } catch (err) {
+    if (err.code !== 'ENOENT' && !(err instanceof SyntaxError)) throw err;
+    return { lost: [], skipped: [] }; // the run was stopped before the report was complete
+  }
 }
 
 /**
  * Run a `node … --test …` command under guard and judge the result: at least one test ran and passed, none failed,
- * was cancelled, skipped or marked todo, and every test file ran to its end.
+ * was cancelled, skipped or marked todo, every registered test was reported, and every test file ran to its end and
+ * executed an assertion.
  * @param {string} projectDir
  * @param {string[]} args arguments for node, including `--test`
  * @param {{ timeoutMs?: number, signal?: AbortSignal, env?: Record<string, string> }} [options]
@@ -229,13 +300,18 @@ export async function runTestCommand(projectDir, args, options = {}) {
   const work = await fsp.mkdtemp(path.join(os.tmpdir(), 'forge-test-'));
   try {
     const report = path.join(work, 'report.tap');
+    const registryFile = path.join(work, 'registry.json');
     const notesDir = path.join(work, 'notes');
     await fsp.mkdir(notesDir);
     const guard = new URL('./test-guard.js', import.meta.url);
     guard.searchParams.set('notes', notesDir);
     const res = await runCommand({
       cmd: process.execPath,
-      args: [`--import=${guard.href}`, '--test-reporter=tap', `--test-reporter-destination=${report}`, ...withoutReplacedOptions(args)],
+      args: [
+        `--import=${guard.href}`, '--test-reporter=tap', `--test-reporter-destination=${report}`,
+        `--test-reporter=${new URL('./test-reporter.js', import.meta.url).href}`, `--test-reporter-destination=${registryFile}`,
+        ...withoutReplacedOptions(args),
+      ],
       cwd: projectDir,
       timeoutMs: options.timeoutMs ?? 180_000,
       maxOutputBytes: 200_000,
@@ -245,6 +321,10 @@ export async function runTestCommand(projectDir, args, options = {}) {
     const text = await readReport(report);
     const summary = parseTap(text, realDir);
     const notes = await readNotes(notesDir, realDir);
+    const registry = await readRegistry(registryFile);
+    const shown = (/** @type {string} */ file) => relativeTo(realDir, file) ?? file;
+    /** @type {TestRun['atFault']} */
+    const atFault = [];
     /** @type {string[]} */
     const problems = [];
     if (res.spawnFailed) problems.push('the test runner could not be started');
@@ -256,11 +336,24 @@ export async function runTestCommand(projectDir, args, options = {}) {
     if (summary.skipped > 0) problems.push(`${summary.skipped} test(s) were skipped`);
     if (summary.todo > 0) problems.push(`${summary.todo} test(s) are marked todo`);
     if (!res.timedOut) problems.push(...notes.problems);
+    const lost = registry.lost.filter(({ file, name }) => shown(file) !== name.replaceAll('\\', '/')); // the entry of a whole file
+    if (lost.length > 0 && problems.length === 0) {
+      problems.push(`${lost.length} registered test(s) never ran to their end: ${lost.slice(0, 5).map((t) => t.name).join(', ')}`);
+    }
+    for (const { file, name } of registry.skipped) atFault.push({ file: shown(file), problem: `"${name}" is skipped or marked todo` });
     for (const name of summary.names) {
       // A "test" named after its file means the file ran without defining tests, or crashed while loading.
       const file = relativeTo(realDir, path.resolve(realDir, name));
       if (file !== null && notes.finished.has(file) && !summary.failures.some((f) => f.name === name)) {
         problems.push(`${file} defines no tests`);
+        atFault.push({ file, problem: 'it defines no tests' });
+      }
+    }
+    if (problems.length === 0) {
+      for (const file of notes.silent.filter((name) => !mayAssertUnseen(realDir, name))) {
+        const problem = 'its tests checked nothing: not a single assertion was executed';
+        problems.push(`${file}: ${problem}`);
+        atFault.push({ file, problem });
       }
     }
     if (res.code !== 0 && problems.length === 0) problems.push(`the test runner exited with code ${res.code}`);
@@ -274,6 +367,7 @@ export async function runTestCommand(projectDir, args, options = {}) {
       spawnFailed: res.spawnFailed === true,
       durationMs: res.durationMs,
       finished: notes.finished,
+      atFault,
     };
   } finally {
     await removeDir(work);
@@ -292,7 +386,7 @@ export async function runNodeTests(projectDir, files, options = {}) {
     /** @type {TapSummary} */
     const summary = { tests: 0, pass: 0, fail: 0, cancelled: 0, skipped: 0, todo: 0, failures: [], names: [] };
     const problems = ['there are no test files to run'];
-    return { ok: false, summary, problems, output: '', exitCode: null, timedOut: false, spawnFailed: false, durationMs: 0 };
+    return { ok: false, summary, problems, output: '', exitCode: null, timedOut: false, spawnFailed: false, durationMs: 0, atFault: [] };
   }
   for (const f of files) resolveInside(projectDir, f);
   const { finished, ...run } = await runTestCommand(

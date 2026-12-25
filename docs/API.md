@@ -56,10 +56,18 @@ The dashboard can start builds and run generated code, so every request is authe
 | Method + path | Body → response |
 |---|---|
 | `GET /api/providers` | → `{ providers: Array<ProviderConfig & { hasKey: boolean, keyHint: string }>, presets: ProviderPreset[], routes: RoutesByRole }` (keys are never returned; the values of `options.headers` read `••••`) |
-| `POST /api/providers` | `{ preset?, id?, label?, baseUrl?, apiKey?, options?, enabled? }` → `{ provider, test: { ok, detail, models, latencyMs } }` — saves (insert or update; a header value of `••••` keeps the stored one), tests the connection, stores discovered models, and adds default routes for roles that have none |
-| `POST /api/providers/:id/test` | → `{ ok, detail, models, latencyMs }` |
+| `POST /api/providers` | `{ preset?, id?, label?, baseUrl?, apiKey?, options?, enabled? }` → `{ provider, test: ProviderTest }` — saves (insert or update; a header value of `••••` keeps the stored one), tests the connection and the models, stores discovered models, and adds routes for roles that have none |
+| `POST /api/providers/:id/test` | → `ProviderTest`; adjusts the routes as described below |
 | `DELETE /api/providers/:id` | → `{ ok: true }` (also removes its routes) |
 | `PUT /api/routes` | `{ routes: RoutesByRole }` → `{ routes }` (every route must name an existing provider) |
+
+`ProviderTest` is `{ ok, detail, models, latencyMs, probe }`. `ok` is about the connection and the key. `probe` is null
+when the connection failed or the provider is switched off, otherwise `{ answered, summary, models: Array<{ model, state,
+text }>, keyProblem }`: up to six models that would be used got one tiny request each, one after another and with at most
+20 seconds for each, so these two requests can take two minutes. `state` is `answers`, `gone`, `no_allowance`, `busy`,
+`slow` or `failed`; `text` is one line for a person. Models that are `gone` are taken out of the routes. In a chain that was chosen
+automatically, models that answer are put first; an order chosen by a person stays. FreeLLMAPI gets one request, for
+its model `auto`. In `RouterStatus.routes`, `modelGone` marks a model that its provider no longer offers.
 
 ### Settings
 
@@ -133,7 +141,8 @@ A workflow whose webhook has no `secretRef` cannot be switched on when it contai
 | `DELETE /api/capabilities/:name` | `{ ok: true }` |
 
 Files that a new build of the same version replaced are kept as version `x.y.z+n` (the last three), so `rollback` can
-bring them back.
+bring them back. The first `rollback` after a capability was replaced by one of another origin returns to the version that
+was in use then (`origin.replacedVersion`); otherwise `rollback` goes to the next lower version.
 
 ### Research base
 

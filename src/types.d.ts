@@ -284,6 +284,11 @@ export interface LlmRequest {
   continueOnLength?: boolean;
   /** Hint for FreeLLMAPI routing (`X-FreeLLM-Task-Type`). Default: `code` for roles plan/code/review, `chat` otherwise. */
   taskType?: 'code' | 'chat';
+  /**
+   * `completeJson`: keep rejected answers in the cache. Set when `cacheSalt` already belongs to one attempt of one run:
+   * the run gets back what it had after a pause, and nobody else can.
+   */
+  keepRejected?: boolean;
 }
 
 export interface LlmUsage {
@@ -321,6 +326,8 @@ export interface RouteStatus {
   consecutiveFailures: number;
   lastError: string | null;
   disabledReason: string | null;
+  /** The provider said that it does not offer this model (any more); `lastError` holds its words. */
+  modelGone?: boolean;
 }
 
 export interface RouterStatus {
@@ -767,7 +774,11 @@ export interface CapabilityRecord {
   manifest: CapabilityManifest;
   status: 'active' | 'disabled' | 'superseded' | 'failed';
   /** `startAgain`: ids of its workflows that were on when it was switched off; switching it on brings them back. */
-  origin: { builtIn?: boolean; projectId?: string; runId?: string; startAgain?: string[] };
+  origin: {
+    builtIn?: boolean; projectId?: string; runId?: string; startAgain?: string[];
+    /** The version of another origin that was in use before this one; the first rollback returns to it. */
+    replacedVersion?: string;
+  };
   validation: { ok: boolean; checks: Array<{ name: string; ok: boolean; detail: string; skipped?: boolean }> };
   installedAt: number;
 }
@@ -948,6 +959,8 @@ export interface Failure {
   detail: string;
   /** Project-relative files implicated (from stack traces / messages); may be empty. */
   files: string[];
+  /** The files themselves are at fault, also when they are tests (a test that is skipped or checks nothing). */
+  ownFault?: boolean;
 }
 
 export interface VerifyResult {
@@ -958,6 +971,8 @@ export interface VerifyResult {
   failures: Failure[];
   /** Comparable quality score: higher is better; equals 1 when everything passes. */
   score: number;
+  /** Observations that block nothing but that the person should see. */
+  notes?: string[];
 }
 
 export interface ReviewIssue {
@@ -966,6 +981,12 @@ export interface ReviewIssue {
   title: string;
   detail: string;
   suggestion: string;
+  /** The code it is about, copied from the file. */
+  quote?: string;
+  /** Whether that code was really found in the file; other findings are notes and block nothing. */
+  confirmed?: boolean;
+  /** Whether a fix was applied that passed every check. */
+  resolved?: boolean;
 }
 
 export interface ProjectSummary {
@@ -1009,8 +1030,11 @@ export interface ProjectStore {
   getBySlug(slug: string): Project | undefined;
   list(filter?: { status?: Project['status'][]; kind?: Project['kind'] }): Project[];
   update(id: string, patch: Partial<Pick<Project, 'name' | 'status' | 'stack' | 'blueprint' | 'summary' | 'lastRunId'>>): Project;
-  /** Marks archived; with `deleteFiles` also removes the directory. */
-  archive(id: string, options?: { deleteFiles?: boolean }): void;
+  /**
+   * Marks archived; with `deleteFiles` also removes the directory, unless it lies outside AutoForge's project folders.
+   * `message` says in one sentence what happened to the files and where they are.
+   */
+  archive(id: string, options?: { deleteFiles?: boolean }): { filesDeleted: boolean; dir: string; message: string };
 }
 
 /** Output of run kind `build`. */

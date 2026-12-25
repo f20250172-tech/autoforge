@@ -234,12 +234,94 @@ test('an order shows where its updates go, and the owner can release it', option
   await card.getByText('No. This order came without a phone number.').waitFor();
   const release = card.getByRole('button', { name: 'Use all addresses on the customer’s record' });
   await release.click();
-  await page.getByRole('dialog').getByText('+15550100200, ann@example.com').waitFor();
+  await page.getByRole('dialog').getByText('+15550100200', { exact: true }).waitFor();
   await page.getByRole('dialog').getByRole('button', { name: 'Use all addresses' }).click();
   await card.getByText('+15550100200').waitFor();
   assert.equal(await release.count(), 0);
   assert.equal(orders.getOrder(order.id)?.contact_bound, 0);
   assert.equal(await page.getByLabel('Notify the customer on WhatsApp').isChecked(), true);
+  assert.deepEqual(problems, []);
+});
+
+test('an order entered by hand: the owner sees where the confirmation goes and is asked about known details', options,
+  async (t) => {
+    const { site, page, problems, visitor, signIn, heading } = await setUp(t);
+    const { customers, orders } = site.app.services;
+    await visitor('/api/interest', {
+      name: 'Vic', phone: '+15556666666', email: 'victoria@example.com', kind: 'inquiry', consent: true,
+    });
+    await page.goto(`${site.url}/admin/#/orders`);
+    await signIn();
+    await heading('Orders').waitFor();
+    const dialog = page.getByRole('dialog');
+    await page.getByRole('button', { name: 'New order' }).click();
+    await dialog.getByRole('button', { name: /Vic/ }).click();
+    const unknown = dialog.getByLabel('+15556666666 by WhatsApp');
+    assert.equal(await unknown.isChecked(), true);
+    await dialog.getByText('typed by a visitor, never confirmed').first().waitFor();
+    await unknown.uncheck();
+    await dialog.getByLabel('What is ordered').fill('Oak bench');
+    await dialog.getByRole('button', { name: 'Create order' }).click();
+    await heading('Oak bench').waitFor();
+    const { contact_phone: phone, contact_email: email } = orders.getOrder(1);
+    assert.deepEqual([phone, email], [null, 'victoria@example.com']);
+
+    await page.goto(`${site.url}/admin/#/orders`);
+    await page.getByRole('button', { name: 'New order' }).click();
+    await dialog.getByLabel('New customer').check();
+    await dialog.getByLabel('Name', { exact: true }).fill('Victoria Victim');
+    await dialog.getByLabel('E-mail').fill('victoria@example.com');
+    await dialog.getByLabel('What is ordered').fill('Oak table');
+    await dialog.getByRole('button', { name: 'Create order' }).click();
+    await dialog.getByText('These details belong to customer #1 (Vic), who also has +15556666666.').waitFor();
+    assert.equal(orders.listOrders().total, 1);
+    await dialog.getByRole('button', { name: 'Use customer #1' }).click();
+    await heading('Oak table').waitFor();
+    assert.deepEqual([orders.getOrder(2).contact_phone, orders.getOrder(2).contact_name], [null, 'Victoria Victim']);
+    await page.locator('.card', { hasText: 'Requested by' }).getByText('Victoria Victim').waitFor();
+    assert.equal(customers.find().total, 1);
+    assert.deepEqual(problems, []);
+  });
+
+test('two records of one person are merged or deleted together', options, async (t) => {
+  const { site, page, problems, visitor, signIn, heading } = await setUp(t);
+  const { customers } = site.app.services;
+  const form = { name: 'Ann Lee', email: 'ann@example.com', kind: 'inquiry', consent: true };
+  await visitor('/api/interest', form, new CookieJar());
+  await visitor('/api/interest', { ...form, phone: '+15550100200' }, new CookieJar());
+  await page.goto(`${site.url}/admin/#/customers/1`);
+  await signIn();
+  await heading('Ann Lee').waitFor();
+  const card = page.locator('.card', { hasText: 'Possibly the same person' });
+  await card.getByRole('link', { name: '#2 Ann Lee' }).waitFor();
+  await card.getByRole('button', { name: 'Merge into this customer' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Merge the two customers' }).click();
+  await toast(page, 'The two customers are one now.');
+  await card.waitFor({ state: 'detached' });
+  assert.deepEqual([customers.get(1).phone, customers.get(2)], ['15550100200', null]);
+
+  // Somebody who has no link to this customer.
+  customers.upsertByContact({ name: 'Annie', email: 'annie@example.com' });
+  await page.getByRole('button', { name: 'Merge with another customer' }).click();
+  await dialog.getByLabel('Customer').fill('annie');
+  await dialog.getByRole('button', { name: /Annie/ }).click();
+  await dialog.getByRole('button', { name: 'Continue' }).click();
+  await dialog.getByRole('button', { name: 'Merge the two customers' }).click();
+  await waitUntil(() => customers.find().total === 1);
+
+  const other = customers.upsertByContact({ name: 'Bob', phone: '+15550100200', email: 'bob@example.com' });
+  await page.reload();
+  await heading('Ann Lee').waitFor();
+  await page.getByRole('button', { name: 'Delete personal data' }).click();
+  await dialog.getByLabel('Type DELETE to confirm').fill('delete');
+  await dialog.getByRole('button', { name: 'Delete personal data' }).click();
+  await dialog.getByText('Choose what happens to it.').waitFor();
+  assert.equal(customers.get(1).anonymized_at, null);
+  await dialog.getByLabel(`#${other.id} Bob`).selectOption('together');
+  await dialog.getByRole('button', { name: 'Delete personal data' }).click();
+  await toast(page, 'The personal data was deleted.');
+  assert.deepEqual([customers.get(1).name, customers.get(other.id).name], ['', '']);
   assert.deepEqual(problems, []);
 });
 

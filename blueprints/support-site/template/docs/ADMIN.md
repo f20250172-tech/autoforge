@@ -25,12 +25,18 @@ knowledge base. When a visitor writes something like "talk to a person", the cha
 that you and the assistant never talk at the same time. While you are in charge, you get a reminder when the visitor writes
 again (at most one every 10 minutes per chat).
 
-**When the assistant gives up on WhatsApp.** It stops answering a person after 15 automatic replies in an hour or 40 in a day,
-when the same message arrives three times in a row (often the away message of another program), and after three questions in
-a row that it cannot answer. The chat then waits for you, and you get one alert.
+**When the assistant pauses on WhatsApp.** It stops answering a person after 15 automatic replies in an hour or 40 in a day,
+when the same message arrives three times within half an hour (often the away message of another program), and after three
+questions in a row that it cannot answer. The person reads once that your team takes over, the chat waits for you, and you get
+an alert. After repeated text or the limit of an hour the assistant goes on by itself: when the person writes something else
+and the limit allows it, or after 3 hours. Until then you get an alert when they write (at most one every 10 minutes per chat, and in any case when
+they ask for a person or want to order), but not when the same text comes again. When you answer or take over, the chat stays
+yours.
 
 **Somebody else's details.** A chat belongs to the first person who left contact details in it. When this person later
-names somebody else, for example a colleague, those details are in the note of the lead.
+names somebody else, for example a colleague, those details are in the note of the lead. When very many details come from one
+place, or more than three people are named in one chat, no further customers are created. The details are in the note
+or in the chat itself, which then waits for you.
 
 **Hand it back.** Choose **Hand back to assistant** when you are done.
 
@@ -56,19 +62,23 @@ Every order has a tracking code such as `ABCD-2345`. The customer can enter it o
 chat.
 
 1. Open the order and choose the next stage.
-2. Add a note if you like, for example "Collect it any day until 6 pm". The customer sees it on the tracking page.
+2. Add a note if you like, for example "Collect it any day until 6 pm". The customer sees it on the tracking page. When a
+   newer update overtakes one that was not sent yet, your note goes along.
 3. Leave the notification switched on to send the message of this stage with your note and the tracking link.
 
 **Who gets the message.** Anybody can type somebody else's address into the form. So the confirmation and all updates go
-only to addresses that came with this very order and are on the customer's record: what was typed in the form, what was
-given in the chat the request comes from, or the WhatsApp number that wrote to you. WhatsApp also needs the consent of the
-customer, and e-mail has to be set up. Somebody who ordered with an e-mail address only gets WhatsApp updates after sending
+only to the addresses that came with this very order: what was typed in the form, what was given in the chat the request
+comes from, or the WhatsApp number that wrote to you. WhatsApp also needs the consent of the customer, and e-mail has to be
+set up. Somebody who ordered with an e-mail address only gets WhatsApp updates after sending
 the tracking code to your WhatsApp number. A lead you convert keeps the addresses it came with.
 
 The page of an order shows under **Updates for this order** where its messages go, and why one of the ways is not
 available. When you know that all addresses on the customer's record belong to the person who ordered, choose **Use all
-addresses on the customer's record** there. This cannot be taken back. You also need it after you corrected the number or
-the e-mail address of a customer, because the new one did not come with the order.
+addresses on the customer's record** there. This cannot be taken back. When you correct the number or the e-mail address of a
+customer, the messages about their orders follow.
+
+**Two names.** When the name typed with an enquiry or order is not the one on the customer's record, your alert says
+"Requested by" with the typed name. The customer's messages greet with the typed name, never with the one on the record.
 
 Orders that you enter yourself on the page **Orders** use all addresses of the customer. Compare the record with what
 the caller tells you before you choose an existing customer, or enter an address that is known already.
@@ -151,19 +161,30 @@ Set your WhatsApp number (and an e-mail address, if you like) in the settings. T
 Your phone is protected from floods, but nobody who opens chat after chat can hide the important news from you:
 
 - **New chats, and wishes mentioned in a chat:** after 12 alerts in 10 minutes, or 200 in 24 hours, one message says that
-  these alerts pause, usually for 30 minutes. After the pause one message lists the chats that still wait for a person.
+  these alerts pause, usually for 30 minutes. After the pause one message lists the enquiries that were noted in chats
+  meanwhile and the chats that still wait for a person.
 - **Somebody wants a person, or writes again while you are in charge:** never left out. When more than 12 chats need you
-  within 10 minutes, the others come together in one message with links, at most one every 10 minutes.
+  within 10 minutes, or after 60 such alerts in 24 hours, the others come together in one message with links: at first at
+  most every 10 minutes, later every 30 and then every 60 minutes while it goes on. Customers and people on WhatsApp are at
+  the top of the list. That makes at most 100 messages in 24 hours.
 - **Orders, and enquiries from the form:** never left out. After 200 in 24 hours the others come together in one message with
   codes and links, at most one per hour.
 
+A list that does not fit into one message goes on in the next one. Without a message from you in the last 24 hours, WhatsApp
+only allows short ones, so write to your business number now and then when a lot is going on.
+
 With the official WhatsApp connection this also protects your free messages of the month.
 
-**Confirmations to customers** have a limit too, because anybody can type somebody else's number or e-mail address into the
-form or the chat: at most 20 in an hour and 100 in 24 hours for the whole site. The enquiry or order is stored all the same,
-and the next summary says how many confirmations were held back. Updates about orders and orders you enter yourself are not
-limited. After 5 forms or contact details in 10 minutes from one visitor or internet connection, the form asks to wait; the
-chat still takes the request, but records no consent and sends nothing to that address.
+**Confirmations to customers** have limits too, because anybody can type somebody else's number or e-mail address into the
+form or the chat. For one internet connection: 5 in an hour and 10 in 24 hours. For one phone number or e-mail address: 3 in
+24 hours. For the whole site: 20 in an hour and 100 in 24 hours for enquiries, and another 100 in 24 hours for orders. The
+enquiry or order is stored all the same. The confirmation of an **order** is never dropped at once: it waits and is sent
+when there is room, for up to 3 days, and the next summary names the orders that wait or that got none in the end. For enquiries the summary says how many
+confirmations were left out. Updates about orders and orders you enter yourself are not limited. If confirmations are
+held back although little is going on, look at "Visitor address" in the settings: behind a tunnel or proxy that is not set
+up there, all visitors seem to come from one connection.
+After 5 forms or contact details in 10 minutes from one visitor or internet connection, the form asks to wait. The
+chat still takes the request, but creates no new customer and sends nothing to that address; the chat waits for you instead.
 
 ## Customers and privacy
 
@@ -172,6 +193,7 @@ chat still takes the request, but records no consent and sends nothing to that a
 - **Delete** when somebody asks to be forgotten. Name, phone, e-mail and notes are removed for good; orders stay
   without personal details, because most countries require you to keep business records.
 - A customer who sends `stop` on WhatsApp, or a plain sentence such as "please remove me from your list", gets no more updates
-  there, until they send `start` or agree again in the form.
+  there, until they send `start` or agree again in the form. A question ("No more updates?"), a request about phone
+  calls, or "stop" together with another wish ends nothing: the customer is told to send STOP.
   Their customer page shows the date.
 - Old backups still contain deleted data. Remove them when their time has come.

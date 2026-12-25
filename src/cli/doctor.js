@@ -11,7 +11,7 @@ import { LLM_ROLES } from '../core/schema.js';
 import { getSetting } from '../core/settings.js';
 import { findDaemon } from './follow.js';
 import { oneLine } from './output.js';
-import { checkProvider } from './provider-setup.js';
+import { checkProvider, goneRoutes } from './provider-setup.js';
 
 /** @typedef {import('../app.js').App} App */
 /** @typedef {import('./context.js').CommandContext} CommandContext */
@@ -175,6 +175,13 @@ async function checkProviders(ctx, app) {
     id: 'routes', title: 'Model choice', status: isEmpty ? 'warn' : 'ok', detail,
     ...(isEmpty ? { fix: `Test the providers, which also chooses models: ${ctx.cmd('providers test')}` } : {}),
   });
+  const gone = goneRoutes(ctx, app);
+  if (gone.routes.length > 0) {
+    checks.push({
+      id: 'models', title: 'Retired models', status: 'warn', detail: gone.routes.map((r) => r.text).join('; '),
+      fix: gone.fix,
+    });
+  }
   return checks;
 }
 
