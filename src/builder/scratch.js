@@ -238,6 +238,9 @@ export async function buildUnits(ctx, env) {
   /** @type {Array<{ path: string, ok: boolean, detail: string }>} */
   const units = [];
   const sources = order.filter((f) => f.kind !== 'test');
+  /** Units whose tests failed while other files were still missing; settled once everything exists. */
+  /** @type {Array<{ file: PlanFile, tests: PlanFile[] }>} */
+  const postponed = [];
   let done = 0;
 
   for (const file of sources) {
@@ -275,20 +278,37 @@ export async function buildUnits(ctx, env) {
     );
     files.push({ path: file.path, ok: res.ok, problems: res.problems });
 
-    // 3. Run the unit's tests; repair within bounds.
+    // 3. Run the unit's tests. A failure while other planned files are still missing (a page the server should
+    //    serve, a module loaded at run time) is not evidence against this file: re-check after generation.
     if (testContents.length > 0) {
-      const unit = await ctx.step(`unit:${file.path}`, () => settleUnit(ctx, env, file, tests));
-      units.push({ path: file.path, ok: unit.ok, detail: unit.detail });
-      const again = readProjectFile(env.projectDir, file.path);
-      if (again !== null) {
-        const entry = files.find((f) => f.path === file.path);
-        if (entry && unit.ok) {
-          entry.ok = true;
-          entry.problems = [];
-        }
+      const isLast = done === sources.length - 1;
+      const check = await ctx.step(`unit-check:${file.path}`, async () => {
+        const run = await runNodeTests(env.projectDir, testContents.map((t) => t.path), { signal: env.signal, timeoutMs: 120_000 });
+        return { ok: run.ok, pass: run.summary.pass, detail: run.ok ? '' : describeTestRun(run).slice(0, 600) };
+      });
+      if (check.ok) {
+        env.log('info', `unit ${file.path}: ${check.pass} test(s) pass`);
+        units.push({ path: file.path, ok: true, detail: `${check.pass} test(s) pass` });
+      } else if (!isLast) {
+        env.log('info', `unit ${file.path}: tests do not pass yet; re-checking after the remaining files exist`);
+        postponed.push({ file, tests });
+      } else {
+        postponed.push({ file, tests });
       }
     }
     done++;
+  }
+
+  for (const { file, tests } of postponed) {
+    ctx.checkpoint();
+    ctx.progress({ phase: 'implement', percent: 76, detail: `settling ${file.path}` });
+    const unit = await ctx.step(`unit:${file.path}`, () => settleUnit(ctx, env, file, tests));
+    units.push({ path: file.path, ok: unit.ok, detail: unit.detail });
+    const entry = files.find((f) => f.path === file.path);
+    if (entry && unit.ok) {
+      entry.ok = true;
+      entry.problems = [];
+    }
   }
   return { files, units };
 }

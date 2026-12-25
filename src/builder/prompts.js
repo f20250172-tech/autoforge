@@ -310,6 +310,8 @@ export function testFileMessages(c) {
             '(bad input, missing item) where the specification defines it.',
           '- Assert exact, observable results that follow from the specification and the contract. Do not assert incidental ' +
             'details the contract does not promise (exact error wording, ordering that is not specified, internal fields).',
+          '- Rely only on the modules under test and the files shown above. Do not assert the content of other project ' +
+            'files (pages, styles, scripts): when a test needs a file on disk, it creates that file itself in a temporary directory.',
           '- Deterministic and self-contained: temporary directories under os.tmpdir(), servers on port 0, everything closed ' +
             'and removed in t.after(). No skip, todo or only. No network.',
           `- Keep it under 150 lines. Path line first, one fenced block, then ${END_SENTINEL}.`,

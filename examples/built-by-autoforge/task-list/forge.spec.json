@@ -1,0 +1,286 @@
+{
+  "spec": {
+    "title": "SQLite Task List Web Application",
+    "summary": "A lightweight personal task management web application built with Node.js built-in HTTP server and node:sqlite database. Features a RESTful JSON API and a simple web page for creating, completing, deleting, and persisting tasks.",
+    "stack": "node-web",
+    "users": [
+      "Individual user managing personal daily tasks"
+    ],
+    "features": [
+      {
+        "id": "F1",
+        "title": "Task REST API",
+        "description": "JSON API endpoints to perform CRUD operations on task resources.",
+        "acceptance": [
+          "GET /api/tasks returns 200 OK with a JSON array of all task objects.",
+          "POST /api/tasks with JSON body {\"title\": \"Task 1\"} returns 201 Created and the created task object with id, title, completed (0 or 1), and created_at.",
+          "POST /api/tasks with empty or missing title returns 400 Bad Request.",
+          "PATCH /api/tasks/:id with JSON body {\"completed\": 1} updates completion status and returns 200 OK with updated task.",
+          "DELETE /api/tasks/:id removes the specified task and returns 200 OK."
+        ]
+      },
+      {
+        "id": "F2",
+        "title": "Task Management User Interface",
+        "description": "A browser page providing an interactive UI to add, mark done/undone, and delete tasks via the API.",
+        "acceptance": [
+          "Navigating to GET / loads an HTML page with a task input form and a list container.",
+          "Submitting a title creates a task via POST /api/tasks and appends it to the DOM list.",
+          "Toggling task checkbox calls PATCH /api/tasks/:id and updates visual status immediately.",
+          "Clicking delete button calls DELETE /api/tasks/:id and removes task item from the UI."
+        ]
+      },
+      {
+        "id": "F3",
+        "title": "SQLite Database Persistence",
+        "description": "Task storage in a SQLite database file ensuring tasks survive application restarts.",
+        "acceptance": [
+          "Database schema and tasks table are automatically initialized if missing on app startup.",
+          "Tasks added prior to stopping server process are preserved and served after app restart."
+        ]
+      }
+    ],
+    "dataModel": [
+      {
+        "entity": "Task",
+        "fields": [
+          "id INTEGER PRIMARY KEY AUTOINCREMENT",
+          "title TEXT NOT NULL",
+          "completed INTEGER NOT NULL DEFAULT 0",
+          "created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP"
+        ]
+      }
+    ],
+    "interfaces": [
+      "GET / - Serves HTML user interface",
+      "GET /api/tasks - Fetch all tasks as JSON array",
+      "POST /api/tasks - Create task (JSON body: {\"title\": string})",
+      "PATCH /api/tasks/:id - Update task state (JSON body: {\"completed\": number|boolean})",
+      "DELETE /api/tasks/:id - Delete task by ID"
+    ],
+    "nonGoals": [
+      "User login or multi-user accounts",
+      "Task categories, priority tags, or deadline dates",
+      "Using third-party external dependencies or npm packages"
+    ],
+    "assumptions": [
+      "App runs on Node.js v22.5.0+ supporting node:sqlite built-in module",
+      "App is hosted locally for a single user"
+    ],
+    "risks": [
+      "Different Node.js version flags for node:sqlite handled by using standard DatabaseSync interface"
+    ]
+  },
+  "plan": {
+    "overview": "SQLite Task List Web Application built with Node.js built-in HTTP server and node:sqlite database. Provides a RESTful JSON API for task CRUD operations and a clean web UI for task interaction.",
+    "testStrategy": "Tests are executed using Node.js built-in test runner (node:test) and assertion library (node:assert/strict). Database operations are tested with temp directories created via fs.mkdtempSync. API and server integration tests launch HTTP servers on port 0 via createApp({ dataDir }).listen(0), send requests using global fetch(), and clean up servers and temporary directories in t.after() hooks.",
+    "dependencies": [],
+    "files": [
+      {
+        "path": "src/db.js",
+        "kind": "source",
+        "purpose": "Initializes the SQLite database using node:sqlite DatabaseSync and provides data access methods for task persistence.",
+        "exports": [
+          "initDatabase(dataDir) → DatabaseSync",
+          "getAllTasks(db) → Array<object>",
+          "createTask(db, title) → object",
+          "getTaskById(db, id) → object|null",
+          "updateTask(db, id, completed) → object|null",
+          "deleteTask(db, id) → boolean"
+        ],
+        "dependsOn": [],
+        "approxLines": 70,
+        "covers": [
+          "F1",
+          "F3"
+        ]
+      },
+      {
+        "path": "src/body.js",
+        "kind": "source",
+        "purpose": "Parses incoming JSON request bodies with payload size validation limit (100 kB).",
+        "exports": [
+          "parseJsonBody(req, limit) → Promise<object>"
+        ],
+        "dependsOn": [],
+        "approxLines": 35,
+        "covers": [
+          "F1"
+        ]
+      },
+      {
+        "path": "src/static.js",
+        "kind": "source",
+        "purpose": "Serves static web files from the public/ directory with path traversal security checks and content-type detection.",
+        "exports": [
+          "serveStaticFile(req, res, publicDir) → void"
+        ],
+        "dependsOn": [],
+        "approxLines": 55,
+        "covers": [
+          "F2"
+        ]
+      },
+      {
+        "path": "src/routes/tasks.js",
+        "kind": "source",
+        "purpose": "Handles task API endpoints (/api/tasks and /api/tasks/:id) for GET, POST, PATCH, and DELETE HTTP methods.",
+        "exports": [
+          "handleGetTasks(db, res) → void",
+          "handleCreateTask(db, req, res) → Promise<void>",
+          "handleUpdateTask(db, req, res, id) → Promise<void>",
+          "handleDeleteTask(db, res, id) → void"
+        ],
+        "dependsOn": [
+          "src/db.js",
+          "src/body.js"
+        ],
+        "approxLines": 85,
+        "covers": [
+          "F1",
+          "F3"
+        ]
+      },
+      {
+        "path": "src/app.js",
+        "kind": "source",
+        "purpose": "Creates and configures the HTTP server instance, routing requests to static file handlers, task API routes, or health checks.",
+        "exports": [
+          "createApp(options) → Server"
+        ],
+        "dependsOn": [
+          "src/db.js",
+          "src/static.js",
+          "src/routes/tasks.js"
+        ],
+        "approxLines": 75,
+        "covers": [
+          "F1",
+          "F2",
+          "F3"
+        ]
+      },
+      {
+        "path": "server.js",
+        "kind": "source",
+        "purpose": "Application entry point that reads environment variables, starts the HTTP server, and handles process termination signals.",
+        "exports": [],
+        "dependsOn": [
+          "src/app.js"
+        ],
+        "approxLines": 30,
+        "covers": [
+          "F1",
+          "F2",
+          "F3"
+        ]
+      },
+      {
+        "path": "public/style.css",
+        "kind": "asset",
+        "purpose": "Styles for the web UI including layout, task list items, inputs, checkboxes, and buttons.",
+        "exports": [],
+        "dependsOn": [],
+        "approxLines": 60,
+        "covers": [
+          "F2"
+        ]
+      },
+      {
+        "path": "public/app.js",
+        "kind": "asset",
+        "purpose": "Front-end JavaScript for fetching tasks, handling form submission, toggling completion, and deleting tasks via fetch() API calls.",
+        "exports": [],
+        "dependsOn": [
+          "src/routes/tasks.js"
+        ],
+        "approxLines": 90,
+        "covers": [
+          "F2"
+        ]
+      },
+      {
+        "path": "public/index.html",
+        "kind": "asset",
+        "purpose": "Main HTML web page structure containing the task input form and task list container.",
+        "exports": [],
+        "dependsOn": [
+          "public/style.css",
+          "public/app.js"
+        ],
+        "approxLines": 35,
+        "covers": [
+          "F2"
+        ]
+      },
+      {
+        "path": "test/db.test.js",
+        "kind": "test",
+        "purpose": "Unit tests for SQLite database initialization, table creation, and CRUD operations in src/db.js.",
+        "exports": [],
+        "dependsOn": [
+          "src/db.js"
+        ],
+        "approxLines": 75,
+        "covers": [
+          "F3"
+        ]
+      },
+      {
+        "path": "test/body.test.js",
+        "kind": "test",
+        "purpose": "Unit tests for JSON body parsing, size limit rejection (>100 kB), and invalid JSON handling in src/body.js.",
+        "exports": [],
+        "dependsOn": [
+          "src/body.js"
+        ],
+        "approxLines": 45,
+        "covers": [
+          "F1"
+        ]
+      },
+      {
+        "path": "test/static.test.js",
+        "kind": "test",
+        "purpose": "Unit tests for static file serving, MIME type mapping, and path traversal prevention in src/static.js.",
+        "exports": [],
+        "dependsOn": [
+          "src/static.js"
+        ],
+        "approxLines": 55,
+        "covers": [
+          "F2"
+        ]
+      },
+      {
+        "path": "test/tasks.test.js",
+        "kind": "test",
+        "purpose": "Integration tests for REST API endpoints (GET, POST, PATCH, DELETE /api/tasks) covering success and error scenarios.",
+        "exports": [],
+        "dependsOn": [
+          "src/app.js"
+        ],
+        "approxLines": 110,
+        "covers": [
+          "F1",
+          "F3"
+        ]
+      },
+      {
+        "path": "test/app.test.js",
+        "kind": "test",
+        "purpose": "Integration tests for app routing, /healthz endpoint, static file delivery, 404/405 error responses, and database persistence across app restarts.",
+        "exports": [],
+        "dependsOn": [
+          "src/app.js"
+        ],
+        "approxLines": 90,
+        "covers": [
+          "F1",
+          "F2",
+          "F3"
+        ]
+      }
+    ]
+  }
+}

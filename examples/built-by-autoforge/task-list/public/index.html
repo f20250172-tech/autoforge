@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Task List</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Task List</h1>
+    </header>
+    <form id="task-form" class="task-form">
+      <input
+        type="text"
+        id="task-input"
+        class="task-input"
+        placeholder="What needs to be done?"
+        required
+        autocomplete="off"
+      >
+      <button type="submit" class="btn btn-primary">Add Task</button>
+    </form>
+    <ul id="task-list" class="task-list"></ul>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+{
+  "name": "sqlite-task-list-web-application",
+  "version": "1.0.0",
+  "description": "A lightweight personal task management web application built with Node.js built-in HTTP server and node:sqlite database. Features a RESTful JSON API and a simple web page for creating, completing, del",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test \"test/*.test.js\""
+  }
+}
