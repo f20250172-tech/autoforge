@@ -68,6 +68,18 @@ builds a deployable website from the `support-site` blueprint:
 - an admin dashboard (inbox, leads, orders, customers, WhatsApp, knowledge base, settings);
 - Dockerfile, free-hosting and tunnel guides.
 
+When it is done, start the result and look at it:
+
+```bash
+node bin/forge.js run-project <name printed by the demo>
+```
+
+The site prints its address and, the first time, the generated password for its admin page (`/admin/`). Without a
+WhatsApp connection it runs in demo mode: every message it would send is recorded on the admin page instead, and a
+simulator there lets you play a customer's phone. `docs/WHATSAPP.md` inside the built project explains the real
+connections step by step. [`examples/built-by-autoforge/support-site-demo`](examples/built-by-autoforge/support-site-demo)
+shows one such build with screenshots.
+
 Describe your own business instead of the sample one:
 
 ```bash
@@ -78,6 +90,27 @@ AutoForge writes the configuration (texts, offerings, FAQ, order stages, colours
 details, prices or testimonials**: anything you did not state is left empty and listed in the build report as
 something for you to fill in.
 
+## Your keys stay protected
+
+- `node bin/forge.js setup` asks for a key in a hidden prompt. In the dashboard, **Settings → Models → Add a
+  provider** has a password field for it. Both store it the same way.
+- Keys are encrypted (AES-256-GCM) in the database with a key file that lives next to it; afterwards they are
+  shown only as `••••abcd`. They are sent to the provider they belong to and nowhere else: not into prompts, logs,
+  reports or exported ZIP files, and not into the environment of generated code.
+- Never write a key into a build request or a chat. If you need one in a project AutoForge built, put it into that
+  project's own `.env` file, which is left out of git and of downloads.
+
+## Free models: what to expect
+
+Free tiers are generous for chatting and tight for building. In our own runs with a single free Google Gemini key
+the stronger free models were used up after about two builds a day; the light model that remained wrote small
+projects well and failed harder ones. AutoForge does not hide that: it reports "NOT verified, 16 tests passed, 3
+failed" instead of pretending, pauses when every model is exhausted, and continues when the allowance returns.
+
+For hours of unattended work each day, pool several free sources: run FreeLLMAPI with a handful of provider keys,
+or add two or three providers under **Settings → Models**. Every kind of work has a chain of models, and AutoForge
+moves down the chain when one is overloaded, rate-limited or out of quota.
+
 ## How a build works
 
 1. **Intake** — does a tested blueprint fit? If so, customise it; otherwise build from scratch.
@@ -86,8 +119,9 @@ something for you to fill in.
    every feature covered by code and by a test).
 4. **Tests first, then code** — one file per model call, in dependency order. Each file must pass a syntax check,
    an import audit (no invented packages), a placeholder scan and an import test before it is kept.
-5. **Unit by unit** — each module's tests run as soon as it exists; failures are repaired (at most three times),
-   then rewritten from scratch once, and an independent model decides whether a stubborn test or the code is wrong.
+5. **Unit by unit** — each module's tests run as soon as it exists (or, when they need files that come later,
+   once everything is written); failures are repaired (at most three times), then rewritten from scratch once, and
+   an independent model decides whether a stubborn test or the code is wrong.
 6. **Whole-project verification** — all tests plus a real smoke run (the server is started and probed).
 7. **Repair with regression control** — a repair that makes things worse is undone.
 8. **Independent review** — a second model looks for real defects; fixes are kept only if checks stay green.
