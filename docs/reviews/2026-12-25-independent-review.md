@@ -191,35 +191,6 @@ fixes that hurt honest users, and a few new defects.
 | 6 | low | new defect | Placeholder keys such as "ollama" make redaction remove host names and commands from error messages |
 | 7 | low | fix can be bypassed | Text in a closed <dialog>, a popover or content-visibility:hidden still reaches the model (html part of finding 3) |
 
-## Found by building for real
-
-Three defects were found by letting free models build things through AutoForge, not by reading code.
-
-- **A model fitted its code to a wrong test, and the build was still called verified.** In a capability build a test
-  expected 10 words in a text of 9. The model made it pass with
-  `const words = text === "Hello world! Hello capability, world. Word count test capability." ? 10 : metrics.words;`.
-  AutoForge's own reviewer reported this as a serious defect three times, the report listed it as "not fixed", and
-  the build was nevertheless reported as verified and installed into AutoForge. Decided: a serious review finding
-  whose quoted code really exists blocks "verified" and automatic installation; code that compares against texts
-  taken from the project's own tests is refused mechanically; the repair prompt forbids special cases and sends a
-  model that doubts the test to the step that may correct the test.
-- **A retired model was asked again on every call.** The provider's model list still named a model that it answers
-  with "no longer available to new users". It stood second in the chain, so one build asked it 12 times. Decided:
-  such an answer takes the model out of use for a day, and the models are probed with one tiny request when a
-  provider is saved, so a retired model never enters the chain.
-- **The blueprint's own tests assumed the sample business** (found earlier, see the examples folder): every customised
-  website failed its checks and was reset to the sample content. Fixed, with a test that runs the blueprint's checks
-  for three very different businesses.
-- **A page that cannot work passed every check** (first build on the web starter, written almost entirely by the
-  weakest free model because the better one was overloaded). The conventions say that code and styles inside the HTML
-  are blocked by the site's security policy; the model put both inside `public/index.html` anyway and used `innerHTML`
-  for an error text. The page stays at "Loading workshops..." in a browser, and its link to the owner's page leads to
-  a page that does not exist. The build was honestly "not verified" for another reason (two wrong tests), but nothing
-  checked the pages. The same build was given the lesson about encoding foreign text and did not follow it.
-  Decided: what a rule says must be measured. The starter gets a test of the project's own pages (no code or styles
-  inside the HTML, no innerHTML in page scripts, every file and link a page names exists and answers), the plan must
-  contain a script file and a style file for the main page, and the conventions show a page with its script.
-
 ## Round 2: the fixes
 
 ### Website: identity, delivery, login
@@ -391,6 +362,18 @@ concerned or the owner changes that person's data; one simple rule that can be m
 - **R-6: the dashboard button and its message named the wrong version** (fixed). GET /api/capabilities gives rollbackTo for the version in use. The button and the question use it, and the success message is built from the answer of the rollback route.
 - **R-7: a crash between placing the files and the database entry left the old record running the new files** (fixed). New files go into a folder of their own (<version>, then <version>_2 and so on). Installed files are never moved, so the database row is the only switch. Damage left by earlier versions is repaired at start and in 'forge doctor': a record is pointed at its own files when its folder holds another manifest and an unrecorded '+n' or '.replaced-' folder holds the recorded one. The log and doctor say so.
 
+### AutoForge: builder honesty
+
+- **B-1, B-11: code fitted to a test** (fixed). Found done and tested. Only an answer written into the code that matches one test's input AND expected value, next to a general computation in the same function, counts as strong. A strong case blocks until an independent opinion clears it; if no opinion can be had, it keeps blocking. Weaker suspicions become a question to the reviewer and a note. I added the missing test for the limit of 3 opinions per build.
+- **B-2, B-3, B-4: four ends of a review finding** (fixed). Found done and tested for resolved, dismissed, upheld and open, with 2 verdicts per finding and 6 per build. I corrected endOfFinding: a finding about code that does not exist is never called resolved (see BL-10).
+- **B-5: a wrong verdict must not remove other tests** (fixed). Found done and tested. A rewritten test file must keep every test that was not named; it is refused, asked for once more, then the old file stays. The report says what changed, why and who decided.
+- **B-9, B-15: check tests-notice** (fixed). Found done, with two faults that I corrected. The limit of 15 files counted per check, now per build. Files for which cover.js had no round left were dropped without a note, now they are named.
+- **B-6, B-7, B-14: credentials block only when certain** (fixed). Found mostly done. Corrected in detect.js: a 0x address after the word 'token' and a publishable pk_live_/pk_test_ key after 'key' in the request were treated as credentials and blocked. They are notes now; a longer 0x private key still blocks.
+- **B-8: blueprint scripts run in order** (fixed). Found done and tested. The three blueprint configurations are now tested through the real verifyBlueprintProject instead of raw commands.
+- **B-12, B-13, B-16: deleting and exporting projects** (fixed). Found done and tested: 409 with the run's id, only a link is removed and the real folder is named, database companions and *.env files are left out and named on the command line and in the dashboard.
+- **SMOKE: own data folder for the smoke check** (fixed). Found done and tested. DATA_DIR points to a temporary folder that is removed afterwards.
+- **Honest projects through the complete final verification** (fixed). Proved with the real functions, before my changes and again on the final code. task-list, csv-to-json, url-shortener and the starter example pass syntax, files, tests, no answers fitted to tests, smoke, secrets and tests-notice (29, 23, 13 and 192 tests). The blueprint configurations minimal, candle-studio and photographer-chat-off pass tests, smoke and secrets (869 tests each). No notes and no failures.
+
 ## The learning features under review
 
 Lessons, the proposals that builds make, and the web starter were added after the first rounds. Three reviewers
@@ -444,4 +427,184 @@ who had not written them tried to break them on a frozen copy: 34 findings, 50 a
 | 13 | low | The generated first password stays valid for good after sign-in, and nothing suggests changing it |
 | 14 | low | After the clock is set back, addresses with a full limit wait for the whole difference |
 | 15 | low | el() silently accepts htmlFor and textContent and produces a broken element |
+
+### What was changed
+
+**The web starter**
+
+- **S-A (real build): pages are never looked at** (fixed). New template/test/foundation/project-pages.test.js with its rules in page-rules.js. Every message names file, line and what to do instead. On the kept pottery project it names exactly 12 places: 2 style elements, 2 inline scripts, 7 innerHTML uses, and the link /admin/login. In Chromium the policy blocks inline scripts, style elements, style attributes, on... attributes, javascript: links and foreign pictures. I read 'link names another website' as the <link> element, so an ordinary <a> to another site is allowed. Also reported because the browser certainly blocks them: foreign frames and form targets, javascript: addresses, and a script that uses import without type=module.
+- **S-B (real build) and S-4: conventions** (fixed). CONVENTIONS.md has 105 lines and contains every requested rule and a complete page. The example is marked with 'FILE path' lines. To fit, its server part moved into src/app.js, so the example no longer shows one file per feature; that is said in the text instead. starter.json requires public/main.js and public/style.css; the example's index.js became main.js.
+- **S-1, S-3, S-5: the foundation set databases aside** (fixed). Setting aside is removed. A changed or removed migration stops the start, names the migration and the data folder and gives both ways out. A project migration that creates a lib_ table is refused. A migration that another process has just applied is compared as well.
+- **S-2: rebuilding a table deleted its child rows** (fixed). Foreign keys are off around each migration and on again afterwards. Before the commit, foreign_key_check must be empty and no existing table may refer to a table that has disappeared. BEGIN/COMMIT/ROLLBACK inside a migration is refused, because it would end the check early.
+- **S-6: an owner's GET could change data** (fixed). GET and HEAD on owner routes are refused with 403 when Sec-Fetch-Site is cross-site or same-site. In those handlers db.run and db.tx throw the agreed message, also after an await. Writing SQL passed to db.get or db.all is refused by SQLite too.
+- **S-7, S-13: sign-in and first password** (fixed). The first password is made once, after listening, and printed once; ADMIN_PASSWORD counts only while no password exists. A generated password has the same limits as any other. A known browser has only its own limit. The reset command sets a new password and prints a one-time link (15 minutes, stored as a hash) to the new foundation page /lib/sign-in.html, which then opens /admin.html if it exists. generated: true is in the sign-in answer and in /api/admin/me, and the example offers the change form. The change to the account table is an appended foundation migration.
+- **S-8: invented visitor address** (fixed). The TRUST_PROXY-th entry from the right counts as it stands; if it is no address, the address of the connection counts.
+- **S-9: DEFAULT_COUNTRY=DE accepted silently** (fixed). Checked at start with the agreed message.
+- **S-10: formulas inside CSV cells** (fixed). A formula sign after ; , tab or line break, also behind quotes, gets an apostrophe. LibreOffice found 0 formulas in 13 typed texts with separators ; , and tab. FOUNDATION.md says what was checked.
+- **S-11: public routes without a limit** (fixed). All public changing routes share 100 requests in 10 minutes per address or /64 and 300 per /48. The signed-in owner and the sign-in routes are not counted. The test helper leaves requests without ip out of this limit only. Added: router.post(path, handler, { limit: 5000 }) for a webhook that sends for many people.
+- **S-12: injected markup through innerHTML** (fixed). require-trusted-types-for 'script' added; el(), the example and the printed page work in Chromium without a policy message.
+- **S-14: limits after the clock is set back** (fixed). Entries with a time in the future are dropped.
+- **S-15: el() with htmlFor and textContent** (fixed). htmlFor becomes for, className becomes class, textContent and innerText become a text child.
+
+**Lessons**
+
+- **L-1: lesson copies crowd out a person's own sources** (fixed). Already done by the interrupted engineer; no code change from me. Copies have their own full-text index, and every query leaves them out unless the collection is named. Research answers add at most 2 marked lessons, and only beside other sources. Reviewer reproductions t2, t9 and t10 now give the owner's notes in full (for example 4 of 4 own sources in the answer, and the same spec prompt before and after the lesson copies).
+- **L-2: Research page hides older own sources** (fixed). Already done; no change. Checked in Chromium against the real server with 135 own sources: pages 1 to 100 and 101 to 135, one line about the searchable lessons, no copies in the list or its count.
+- **L-3: a program can make a lesson active** (fixed). Already done; no change. Reproduction t1: copying, deleting and sending again all stay proposed; activating with the token gives 403. docs/LESSONS.md says openly that a hostile program holding the token can still sign in like a browser.
+- **L-6: decisions made on an out-of-date page** (fixed). Already done; no change. In a real browser: approve and discard work; an out-of-date Approve gets 409, a message and the new text.
+- **L-4, L-5 and the matcher: few lessons that fit** (fixed). Mostly done, with real gaps that I closed. (1) The two basic lessons were chosen but stood last, so the 5,000-character spec prompt cut them for ordinary requests such as a salon booking site. Now at most two lessons stand before them (the best lesson of each clearly named topic), then the two basic ones, then the rest. (2) Request wording that was not recognised now is; see behaviourChanges. (3) Two lessons retagged.
+- **L-7: invisible characters in lessons** (fixed). Already done; no change. The hidden-text reproduction is refused, naming the field and the characters.
+- **L-8: one function for how alike two lessons are** (fixed). Already done; no change.
+- **L-9: title of a removed or switched-off lesson stays readable** (fixed). Already done; no change.
+- **Check of the 44 changed lesson files** (fixed). All 73 parse. The earlier changes were topics plus five small wording edits that removed text looking like tags; no counter-case or example was lost. README numbers and index match the files. All implementsLessons ids in the starter and the support-site blueprint exist.
+
+**Lessons and starters inside a build**
+
+- **BL-1: lesson copies displace the owner's notes** (fixed). The research base already leaves out the copies inside the query (checked in kb.js). The build asks for 4 hits; the filter after the limit is gone.
+- **BL-2: the review fits or says that it did not happen** (fixed). New review-request.js: one budget of 45,000 characters for files, rules, specification and lessons. On a refusal for size it asks without the lessons, then in parts of 15,000 characters with a summary of the specification, halving as needed; at most 10 requests per round. Files nobody saw are named. Without any review the report, README, progress line, dashboard and command line say 'checks passed, not reviewed' with the reason, and a capability is not installed by itself.
+- **BL-3, BL-4: plan paths and retry** (fixed). Paths that are not in normal form, folders, files below files, names that differ only in case, and foundation files in any spelling are refused with a reason the model can act on. isFoundationFile normalises again. New replan.js: a plan whose files could not be written is marked as failed, and a retry asks for a new plan and starts with an empty project folder (the old state stays in git).
+- **BL-5: damaged foundation files** (fixed). Foundation files are put back from the starter before every check and around unit tests. When a run changes one again, the 'files' check names the run. For tests, each test file is run alone to find the culprit (at most 2 minutes), and that test is repaired; when starting the application did it, the application's own source files are repaired.
+- **BL-7, BL-12: lesson text reaches models unchanged** (fixed). One function, lessonText in prompts.js, is used wherever lesson text enters a prompt. It rewrites only the marks of real sections and the DATA marks, using square brackets.
+- **BL-9: starter recommendation** (fixed). Recommended only when the text describes a website that takes input, not when it says command line, static, no forms or nothing stored, and worded as a condition.
+- **BL-10: evidence for learning** (fixed). Only confirmed findings are evidence, and the report never calls an unconfirmed one fixed. A kept repair round that solved a failure of the finished project is evidence.
+- **BL-11: repeated proposals** (fixed). Uses lessonLikeness and SAME_LESSON from src/lessons/alike.js; the builder's own measure is removed.
+- **BL-13: lessons that were given** (fixed). Each step keeps id and title of the lessons it put into a prompt, and the report reads that record.
+- **Starter's engineer: pages named line by line** (fixed). Lines of the form public/<file>:<line>: ... in failures of foundation tests make exactly those files the repair targets (at most 6 per round), each with its complete list of lines. Before, such failures had no repair target at all.
+
+## Round 4: the fourth look
+
+Six verifiers on a frozen copy, now with the learning features included. 109 earlier points confirmed as fixed,
+46 reported: 1 high, 24 medium, 21 low.
+
+### The web starter
+
+| # | Severity | Finding |
+|---|---|---|
+| 1 | medium | The page test fails honest, working pages: ids and addresses it cannot know are reported as certain errors |
+| 2 | medium | db.run() silently executes only the first of several SQL statements |
+| 3 | medium | One row that already refers to nothing blocks every later migration, and the service does not start |
+| 4 | low | A test that expects a 500 is told 'this is a defect in the project's code, not in the test', and nothing names the way out |
+| 5 | low | The page test misses common certain mistakes, including the way the printed example looks up its elements |
+| 6 | low | The rebuild recipe in FOUNDATION.md drops unique indexes without a word |
+| 7 | low | ADMIN_PASSWORD set after the first start is ignored without any message |
+| 8 | low | el('option', { disabled: '' }) builds an option that is not disabled |
+| 9 | low | The cause of a server error loses its places in the code when the project lies below a folder named lib |
+
+### Website: messaging and alerts
+
+| # | Severity | Finding |
+|---|---|---|
+| 1 | medium | A visitor who confirms the number with anything but a few exact words loses the request, and the owner is not told |
+| 2 | medium | The answer to the assistant's own question for a number is not seen when ordinary words stand around it; the second time the request is dropped |
+| 3 | medium | Second person at a shared computer gives their own number one message after the wish: confirmation, order code and all updates go to the first person |
+| 4 | medium | One connection can cause 144 owner messages in 24 hours, not 48 as SPEC and ADMIN.md state |
+| 5 | medium | Numbers in the usual Russian, Kazakh, Ukrainian and Lithuanian spelling with a leading 8 are accepted as numbers that cannot exist |
+| 6 | low | A number that waits for "yes" is forgotten when the visitor mentions a second wish or asks about an order first |
+| 7 | low | "Hi" followed by the real message within 30 seconds: the owner is alerted only about "Hi" |
+| 8 | low | Opening an unanswered WhatsApp chat takes it off the waiting list although nobody will answer |
+
+### Lessons
+
+| # | Severity | Finding |
+|---|---|---|
+| 1 | medium | A website that "shows" something and also takes reservations, applications or donations gets no lessons at all, and the tested starter is not recommended |
+| 2 | medium | The CSRF lesson given to nearly every website says to refuse Origin "null", which locks out every honest visitor when the site sends Referrer-Policy: no-referrer |
+| 3 | medium | "Phone" as a device still selects the phone-number lesson and puts it in first place |
+| 4 | medium | Requests to read web pages are mostly not recognised, so the lessons on untrusted page text and safe fetching do not arrive |
+| 5 | medium | A capability build gets website lessons in its specification prompt, and "forge lessons match --kind" reports something else than the build gets |
+| 6 | low | Text of a proposal that nobody approved reaches the models of a waiting build when the proposal is switched off |
+| 7 | low | Reading a CSV file and a number of places select lessons about something else, partly in first place |
+
+### AutoForge: model routing and capabilities
+
+| # | Severity | Finding |
+|---|---|---|
+| 1 | medium | One 403 or 401 switches a model off until a person acts: a refused prompt, a firewall page or a passing 401 stops every build |
+| 2 | medium | `forge providers test` puts a provider back into every kind of work from which the owner had removed it |
+| 3 | medium | A used-up daily allowance of Google's free tier is taken for a limit per minute: one waiting build sends 3,773 requests in 22 hours |
+| 4 | low | OpenRouter's "This model is unavailable for free" and similar endings are not recognised, so the model is asked before every call and nothing tells the owner |
+
+### Website: identity, delivery, sign-in
+
+| # | Severity | Finding |
+|---|---|---|
+| 1 | medium | Merging an old record that said stop into a customer's current record silences the current number, which never stopped. The other merge direction does not |
+| 2 | medium | The shipped Render deployment uses TRUST_PROXY=1. Since internal entries are no longer skipped, all visitors may share one address there |
+| 3 | medium | The documented Cloudflare-in-front-of-Fly.io setup lets a visitor invent any address through the .fly.dev name |
+| 4 | medium | On hosted sites the 'way in that always works' has no instructions, and the command without DATA_DIR reports success, makes a second database and prints a dead link |
+| 5 | low | The order dialog creates an order without any messages, and without asking, when it is submitted before the address list has loaded |
+| 6 | low | 'Change them, too' also changes requests that arrived after the question and were never shown |
+| 7 | low | CSV export: a formula that begins with a decimal comma number passes the new protection inside a cell |
+
+### AutoForge: builder
+
+| # | Severity | Finding |
+|---|---|---|
+| 1 | high | A capability whose main code no reviewer ever saw is called 'Verified' and installed by itself |
+| 2 | medium | A judge that confirms a defect but gives no example is counted as saying the code is right |
+| 3 | medium | For files over 12,000 characters the judge and the reviewer are not shown the code in question; a right fix is undone |
+| 4 | medium | An honest special case blocks the project for good when the judging model is away for a minute |
+| 5 | medium | One page defect that the model cannot fix uses up all repair rounds; the server failures get none |
+| 6 | low | tests-notice calls a worthless test file good when it runs longer than 10 seconds |
+| 7 | low | An honest test file that takes more than 20 seconds in total fails the tests check |
+| 8 | low | Builds make one review round although the settings page and the documentation say two |
+| 9 | low | A true new finding is dropped without a trace when it has the title of a dismissed one |
+| 10 | low | A repaired defect becomes serious again when the reviewer repeats it with code that no longer exists |
+| 11 | low | tests-notice says functions are not tested although the tests exercise them, when the module uses them itself |
+
+## Found by building for real
+
+These defects were found by letting free models build things through AutoForge, not by reading code. The later ones
+come from five builds of the same small website on the new web starter, written almost entirely by the weakest free
+model, because the better one had used up its daily allowance. Each build ended honestly as "not verified"; each showed
+one more thing that a written rule had not prevented and that a check now measures.
+
+- **A model fitted its code to a wrong test, and the build was still called verified.** In a capability build a test
+  expected 10 words in a text of 9. The model made it pass with
+  `const words = text === "Hello world! Hello capability, world. Word count test capability." ? 10 : metrics.words;`.
+  AutoForge's own reviewer reported this as a serious defect three times, the report listed it as "not fixed", and
+  the build was nevertheless reported as verified and installed into AutoForge. Decided: a serious review finding
+  whose quoted code really exists blocks "verified" and automatic installation; code that compares against texts
+  taken from the project's own tests is refused mechanically; the repair prompt forbids special cases and sends a
+  model that doubts the test to the step that may correct the test.
+- **A retired model was asked again on every call.** The provider's model list still named a model that it answers
+  with "no longer available to new users". It stood second in the chain, so one build asked it 12 times. Decided:
+  such an answer takes the model out of use for a day, and the models are probed with one tiny request when a
+  provider is saved, so a retired model never enters the chain.
+- **The blueprint's own tests assumed the sample business** (found earlier, see the examples folder): every customised
+  website failed its checks and was reset to the sample content. Fixed, with a test that runs the blueprint's checks
+  for three very different businesses.
+- **A page that cannot work passed every check** (first build on the web starter, written almost entirely by the
+  weakest free model because the better one was overloaded). The conventions say that code and styles inside the HTML
+  are blocked by the site's security policy; the model put both inside `public/index.html` anyway and used `innerHTML`
+  for an error text. The page stays at "Loading workshops..." in a browser, and its link to the owner's page leads to
+  a page that does not exist. The build was honestly "not verified" for another reason (two wrong tests), but nothing
+  checked the pages. The same build was given the lesson about encoding foreign text and did not follow it.
+  Decided: what a rule says must be measured. The starter gets a test of the project's own pages (no code or styles
+  inside the HTML, no innerHTML in page scripts, every file and link a page names exists and answers), the plan must
+  contain a script file and a style file for the main page, and the conventions show a page with its script.
+- **The repairing model never saw why the server failed** (second build on the web starter, written entirely by the
+  weakest free model, because the better one had used up its 20 free requests of the day). The pages now followed the
+  rules, and the new page test passed. Two of the project's own tests failed with "500 !== 200". The cause stood in the
+  program's error output ("no such table: sign_ups": two modules spelled a table differently), but AutoForge gave the
+  model only the failed comparison, so six repair rounds changed code blindly and four were undone.
+  Decided: a failure is shown with its cause. The starter's test helper reports what the service logged when it answers
+  with a server error, and the builder passes the error output of a failing test run to the model that repairs.
+  The same build showed what a weak model gets wrong between files written in separate calls: the page's script looked
+  for elements and called addresses that the page and the server name differently (`#workshop_date_id` against
+  `workshopDateId`, `/api/workshops` against `/api/workshop-dates`). Decided: the starter's page test also checks that
+  every element a script looks up exists in its page and that every address a script calls is a route of the service.
+- **Repairs aimed at the wrong files, and tests of what the foundation already guarantees** (third build, weak model
+  again). The new page checks named the exact mismatches ("public/main.js:4: no element has the id ..."), but the
+  repair rounds rewrote two server files, because the builder did not take the file named in the failure as its
+  target. And the lessons given before the stack was chosen put sign-in limits and CSRF into the specification, so
+  the model wrote its own, wrong tests for things the foundation tests itself. Decided: the repair step takes the
+  files that a failure names; lessons that a starter implements are marked as done by it when the specification is
+  written, and the conventions say that a project tests its own routes only.
+- **One failure that could not be solved in its file kept every other failure waiting** (fourth build). The repair
+  rounds now went to the file the page check named, six times, and never to the server file whose own test failed.
+  The page's address did not exist because the model had registered the owner's routes under `/admin`, and the
+  message listed only routes under `/api/`. Decided: a named file that shows the same defects after its rewrite is set
+  aside so that the other failures follow; the starter's router refuses an owner's route outside `/api/admin/` with
+  the line to write instead; the message lists every route.
 
