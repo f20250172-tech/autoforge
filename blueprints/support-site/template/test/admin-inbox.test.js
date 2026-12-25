@@ -39,7 +39,8 @@ test('the list has previews, unread counts, filters and paging', async (t) => {
   assert.equal(all.text.includes(String(site.jar.get('vid'))), false, 'the visitor id is a cookie value');
 
   const totals = async (/** @type {string} */ query) => (await api('GET', `conversations?${query}`)).json.total;
-  assert.equal(await totals('status=pending_human'), 1);
+  // The one who asked for a person, and the message on WhatsApp that got no automatic answer.
+  assert.equal(await totals('status=pending_human'), 2);
   assert.equal(await totals('channel=whatsapp'), 1);
   assert.equal(await totals('q=round'), 1);
   assert.equal(await totals('q=%25'), 0);

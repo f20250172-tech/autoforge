@@ -224,7 +224,7 @@ test('an order shows where its updates go, and the owner can release it', option
   const { site, page, problems, signIn, heading } = await setUp(t);
   const { customers, orders } = site.app.services;
   const { id } = customers.upsertByContact({
-    name: 'Ann', phone: '+15550100200', email: 'ann@example.com', waOptIn: true,
+    name: 'Ann', phone: '+15550100200', email: 'ann@example.com', waOptIn: true, source: 'admin',
   });
   const order = orders.createOrder({ customerId: id, title: 'Oak table', contact: { email: 'ann@example.com' } });
   await page.goto(`${site.url}/admin/#/orders/${order.id}`);
@@ -256,11 +256,14 @@ test('an order entered by hand: the owner sees where the confirmation goes and i
     const dialog = page.getByRole('dialog');
     await page.getByRole('button', { name: 'New order' }).click();
     await dialog.getByRole('button', { name: /Vic/ }).click();
-    const unknown = dialog.getByLabel('+15556666666 by WhatsApp');
-    assert.equal(await unknown.isChecked(), true);
-    await dialog.getByText('typed by a visitor, never confirmed').first().waitFor();
-    await unknown.uncheck();
+    const [unknown, mail] = [dialog.getByLabel('+15556666666 by WhatsApp'), dialog.getByLabel('victoria@example.com by e-mail')];
+    await dialog.getByText(/^Typed in the website form on .*, never confirmed\.$/).first().waitFor();
+    assert.deepEqual([await unknown.isChecked(), await mail.isChecked()], [false, false], 'the owner chooses');
     await dialog.getByLabel('What is ordered').fill('Oak bench');
+    await dialog.getByRole('button', { name: 'Create order' }).click();
+    await dialog.getByText('Tick where messages about this order go, or “Send no messages about this order”.').waitFor();
+    assert.equal(orders.listOrders().total, 0, 'forgetting to choose creates nothing');
+    await mail.check();
     await dialog.getByRole('button', { name: 'Create order' }).click();
     await heading('Oak bench').waitFor();
     const { contact_phone: phone, contact_email: email } = orders.getOrder(1);
@@ -318,10 +321,106 @@ test('two records of one person are merged or deleted together', options, async 
   await dialog.getByRole('button', { name: 'Delete personal data' }).click();
   await dialog.getByText('Choose what happens to it.').waitFor();
   assert.equal(customers.get(1).anonymized_at, null);
+  await dialog.getByText(/named an address of the older record together with a new one, /).waitFor();
   await dialog.getByLabel(`#${other.id} Bob`).selectOption('together');
   await dialog.getByRole('button', { name: 'Delete personal data' }).click();
   await toast(page, 'The personal data was deleted.');
   assert.deepEqual([customers.get(1).name, customers.get(other.id).name], ['', '']);
+  assert.deepEqual(problems, []);
+});
+
+test('a stranger’s proved number next to a customer’s typed e-mail address: the owner is warned and chooses', options,
+  async (t) => {
+    const { site, page, problems, visitor, signIn, heading } = await setUp(t);
+    const { orders, whatsapp } = site.app.services;
+    const { orderCode } = await visitor('/api/interest', {
+      name: 'Vera Victim', email: 'vera@victim.example', kind: 'order', consent: true,
+    });
+    await whatsapp.simulateInbound({ from: '+15556666666', text: `Where is ${orderCode}?` });
+    await page.goto(`${site.url}/admin/#/orders`);
+    await signIn();
+    await heading('Orders').waitFor();
+    const dialog = page.getByRole('dialog');
+    await page.getByRole('button', { name: 'New order' }).click();
+    await dialog.getByLabel('Customer', { exact: true }).fill('vera@victim');
+    await dialog.getByRole('button', { name: /Vera/ }).click();
+    await dialog.getByText('These may be two people.').waitFor();
+    await dialog.getByText(/^Wrote to you from this number on /).waitFor();
+    await dialog.getByText(/^Typed in the website form on .*, never confirmed\.$/).waitFor();
+    const number = dialog.getByLabel('+15556666666 by WhatsApp');
+    assert.equal(await number.isChecked(), false);
+    await dialog.getByLabel('vera@victim.example by e-mail').check();
+    await dialog.getByLabel('What is ordered').fill('Oak table for Elm Street 3');
+    await dialog.getByRole('button', { name: 'Create order' }).click();
+    await heading('Oak table for Elm Street 3').waitFor();
+    const { contact_phone: phone, contact_email: email } = orders.getOrder(2);
+    assert.deepEqual([phone, email], [null, 'vera@victim.example']);
+
+    // The next time the address that the owner used is chosen; the number still is not.
+    await page.goto(`${site.url}/admin/#/customers/1`);
+    await page.getByRole('button', { name: 'New order' }).click();
+    assert.equal(await dialog.getByLabel('vera@victim.example by e-mail').isChecked(), true);
+    assert.equal(await number.isChecked(), false);
+    assert.deepEqual(problems, []);
+  });
+
+test('a corrected number, and a "stop" that only a deliberate click ends', options, async (t) => {
+  const { site, page, problems, visitor, signIn, heading } = await setUp(t);
+  const { customers, orders, whatsapp } = site.app.services;
+  const form = { name: 'Ann Lee', phone: '+15550100200', kind: 'order', consent: true };
+  await visitor('/api/interest', { ...form, kind: 'inquiry' }, new CookieJar());
+  await visitor('/api/interest', { ...form, email: 'ann@example.com' }, new CookieJar());
+  await page.goto(`${site.url}/admin/#/customers/1`);
+  await signIn();
+  await heading('Ann Lee').waitFor();
+  const dialog = page.getByRole('dialog');
+  await page.getByLabel('Phone', { exact: true }).fill('+15550100299');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await dialog.getByText('1 order of customer #2 also uses the old number. Change it, too?').waitFor();
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+  assert.equal(customers.get(1).phone, '15550100200', 'closing the question saves nothing');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Change them, too' }).click();
+  await toast(page, 'Saved.');
+  assert.deepEqual([customers.get(1).phone, orders.getOrder(1).contact_phone], ['15550100299', '15550100299']);
+
+  await whatsapp.simulateInbound({ from: '+15550100299', text: 'stop' });
+  await page.reload();
+  const card = page.locator('.card', { hasText: 'Contact details' });
+  await card.getByText(/Asked to stop WhatsApp messages on /).waitFor();
+  assert.equal(await card.getByLabel('Has agreed to receive WhatsApp messages').count(), 0);
+  await card.getByRole('button', { name: 'Switch on again' }).click();
+  await dialog.getByRole('button', { name: 'Switch on again' }).click();
+  await toast(page, 'WhatsApp messages are switched on again.');
+  await card.getByRole('button', { name: 'The person asked to stop WhatsApp messages' }).waitFor();
+  assert.deepEqual([customers.get(1).wa_opt_in, customers.get(1).wa_opt_out_at], [1, null]);
+  assert.deepEqual(problems, []);
+});
+
+test('the link of the command signs in while strangers use up all attempts', options, async (t) => {
+  const { site, page, problems, signIn, heading } = await setUp(t);
+  const { auth } = site.app.services;
+  for (let i = 0; i < 40; i++) {
+    await auth.login({ username: ADMIN.username, password: 'wrong-password', ipKey: `ip${i}` }).catch(() => {});
+  }
+  await page.goto(`${site.url}/admin/`);
+  await signIn();
+  await page.getByText(/^Too many attempts from browsers this site does not know\..*open the link it prints\.$/).waitFor();
+  // In the same tab, where only the part behind the # changes.
+  const link = `${site.url}/admin/#/sign-in/${auth.createLink(ADMIN.username)}`;
+  await page.goto(link);
+  await heading('Overview').waitFor();
+  assert.equal(page.url().includes('sign-in'), false, 'the secret part leaves the address');
+  await page.locator('.sidebar').getByRole('button', { name: 'Sign out' }).click();
+  await heading('Sign in').waitFor();
+  await signIn();
+  await heading('Overview').waitFor();
+
+  await page.context().clearCookies();
+  await page.goto('about:blank');
+  await page.goto(link);
+  await page.getByText(/^Too many attempts|^This sign-in link was used already\./).first().waitFor();
   assert.deepEqual(problems, []);
 });
 

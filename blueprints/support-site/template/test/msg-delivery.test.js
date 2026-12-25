@@ -214,6 +214,26 @@ test('a text that is too long for the template goes out in several messages inst
   assert.match(parts[2], /THE END$/);
 });
 
+test('the parts of a reply that is split just before sending stay in front of a later reply', async (t) => {
+  const s = await cloud(t, { WA_CLOUD_TEMPLATE_UPDATE: 'upd' });
+  await s.visitor().form();
+  await s.receive(ANN, 'Hi');
+  await s.drain();
+  // The 24-hour window closes between the first attempt and the second one, so less fits into a message.
+  s.clock.advance(DAY - 30 * SEC);
+  const before = s.graph.messages().length;
+  s.graph.fail(131000, 'temporary', 500);
+  await s.chat.sendAdminMessage(1, `ONE ${'a '.repeat(480)}\n\nTWO ${'b '.repeat(480)}\n\nTHREE end`);
+  await s.whatsapp.processOutbox();
+  s.clock.advance(5 * SEC);
+  await s.chat.sendAdminMessage(1, 'SECOND reply');
+  s.clock.advance(2 * MINUTE);
+  await s.drain();
+  const first = s.graph.messages().slice(before)
+    .map((m) => String(m.text?.body ?? m.template.components[0].parameters[0].text).split(' ')[0]);
+  assert.deepEqual(first, ['ONE', 'ONE', 'TWO', 'SECOND']);
+});
+
 test('consent given with an order is enough for its updates, whoever holds the number, until "stop"', async (t) => {
   const s = await startShop(t);
   const { orderCode } = (await s.visitor().form({ kind: 'order' })).json;

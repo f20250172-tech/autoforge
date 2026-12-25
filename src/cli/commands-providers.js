@@ -8,8 +8,8 @@ import { removeProviderRoutes } from '../llm/router.js';
 import { UsageError, didYouMean } from './args.js';
 import { warnRestart } from './outcome.js';
 import {
-  PROVIDER_FLAGS, activateProvider, addFromFlags, checkModels, goneRoutes, printAdded, printProbe, printRoutes,
-  publicProvider, requireProvider,
+  PROVIDER_FLAGS, addFromFlags, checkModels, printAdded, printProbe, printRoutes, publicProvider, requireProvider,
+  restingRoutes, storeTest,
 } from './provider-setup.js';
 import { askForProvider } from './setup.js';
 
@@ -139,8 +139,9 @@ export const providerCommands = [
   {
     name: 'providers test',
     summary: 'Check that providers answer and accept their key, and try their models',
-    details: 'Up to six models of each provider get one tiny request. A model that the provider no longer offers is '
-      + 'left out from then on. The order that you have chosen yourself stays as it is.',
+    details: 'Up to six models of each provider get one tiny request. A model that answers is used again at once; '
+      + 'one that the provider does not offer, or that is not installed, rests and is asked again later. Models that '
+      + 'you have chosen yourself stay in their order; only you remove them.',
     positionals: [{ name: 'id' }],
     examples: ['providers test', 'providers test freellmapi'],
     async run(ctx) {
@@ -150,7 +151,7 @@ export const providerCommands = [
       const results = [];
       for (const provider of providers) {
         const result = await checkModels(ctx, app, provider);
-        if (result.ok) activateProvider(app, provider.id, result);
+        storeTest(app, provider.id, result);
         results.push({ id: provider.id, ...result });
         ctx.out.print(
           `[${result.ok ? 'ok' : 'FAILED'}] ${provider.label}: ${result.detail}`,
@@ -190,11 +191,12 @@ export const providerCommands = [
     async run(ctx) {
       const app = await ctx.openApp();
       const routes = getSetting(app.services.settings, 'llm.routes');
-      const gone = goneRoutes(ctx, app);
-      if (ctx.out.json({ routes, gone: gone.routes.map(({ provider, model }) => ({ provider, model })) })) return 0;
+      const resting = restingRoutes(ctx, app);
+      const gone = resting.routes.filter((r) => r.state === 'gone').map(({ provider, model }) => ({ provider, model }));
+      if (ctx.out.json({ routes, gone, resting: resting.routes })) return 0;
       printRoutes(ctx, routes);
-      for (const { text } of gone.routes) ctx.out.print(text, 'yellow');
-      if (gone.routes.length > 0) ctx.out.info(gone.fix);
+      for (const { text } of resting.routes) ctx.out.print(text, 'yellow');
+      if (resting.routes.length > 0) ctx.out.info(resting.fix);
       return 0;
     },
   },

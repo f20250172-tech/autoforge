@@ -3,7 +3,7 @@
 import { formatCode, INTEREST_STATUSES } from '../orders.js';
 import { HttpError, isPlainObject, validationError } from '../util.js';
 import {
-  audit, changedKeys, customerCard, Fields, found, interestView, notifyOptions, orderView, readId, readListQuery,
+  askBack, audit, changedKeys, customerCard, Fields, found, interestView, notifyOptions, orderView, readId, readListQuery,
   statusLabel,
 } from './admin-util.js';
 
@@ -113,28 +113,36 @@ export function register(app, routes) {
   });
 
   /**
-   * A question to the owner instead of an order. Nothing was stored.
-   * @param {string} code @param {string} message @param {any} details
-   */
-  const askBack = (code, message, details) => Object.assign(new HttpError(409, message, { code }), { details });
-
-  /**
    * A new order for a customer from the list. The confirmation goes to the addresses the owner saw, not to whatever a
    * visitor has added to the record since.
    * @param {Record<string, any>} body
    */
   const chosenCustomer = (body) => {
+    const { customers } = app.services;
+    if (body.waOptIn !== undefined && typeof body.waOptIn !== 'boolean') {
+      throw validationError({ waOptIn: 'Must be true or false.' });
+    }
     const customer = Number.isSafeInteger(body.customerId) ? app.services.customers.get(body.customerId) : null;
     if (!customer) throw validationError({ customerId: 'Choose a customer.' });
     if (customer.anonymized_at) throw validationError({ customerId: 'The data of this customer was deleted.' });
     const { phone, email } = customer;
-    const all = { phone: phone ?? '', email: email ?? '', whatsappAccount: customer.wa_user_id !== null };
+    const { addresses } = customers.addressesOf(customer);
+    /** Without a choice, only what needs none. @param {string} kind */
+    const isSafe = (kind) => addresses.some((/** @type {any} */ one) => one.kind === kind && one.preselected);
+    const all = { phone: phone ?? '', email: email ?? '' };
+    const preselected = {
+      phone: isSafe('phone') ? all.phone : '', email: isSafe('email') ? all.email : '',
+      whatsappAccount: customer.wa_user_id !== null && (isSafe('phone') || isSafe('account')),
+    };
     if (body.sendTo !== undefined && !isPlainObject(body.sendTo)) {
       throw validationError({ sendTo: 'Must be an object.' });
     }
-    const shown = { ...all, ...body.sendTo };
-    // An empty address means that the owner left it out.
-    if ((shown.phone && shown.phone !== all.phone) || (shown.email && shown.email !== all.email)) {
+    // An empty or missing address means that the owner left it out.
+    const shown = body.sendTo === undefined ? preselected
+      : { phone: '', email: '', whatsappAccount: false, ...body.sendTo };
+    // An account without a number was shown, and the record has changed since.
+    const isOther = shown.whatsappAccount && !shown.phone && (phone !== null || customer.wa_user_id === null);
+    if ((shown.phone && shown.phone !== all.phone) || (shown.email && shown.email !== all.email) || isOther) {
       throw askBack('contact_changed', 'The contact details of this customer have changed. Please check them again.',
         { customer: customerCard(app, customer) });
     }
@@ -143,6 +151,8 @@ export function register(app, routes) {
       contact: {
         name: customer.name, phone: shown.phone || null, email: shown.email || null,
         waUserId: shown.whatsappAccount && (shown.phone || !phone) ? customer.wa_user_id : null,
+        // For this order; it does not end a "stop" (`consentFor`).
+        consent: body.waOptIn === true && Boolean(shown.phone || shown.whatsappAccount),
       },
     };
   };

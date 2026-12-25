@@ -62,7 +62,7 @@ test('a stranger who types a customer’s e-mail and an own number gets no messa
   assert.deepEqual(withoutNotes(customers.get(before.id)), withoutNotes(before));
 
   const own = customers.getByPhone(`+${STRANGER}`);
-  assert.deepEqual([own.name, own.email, own.wa_opt_in], ['Mallory', null, 1]);
+  assert.deepEqual([own.name, own.email, own.wa_opt_in], ['Mallory', null, 0]);
   assert.match(own.notes,
     new RegExp(`Gave the e-mail address of customer #${before.id}; possibly the same person\\.$`));
   assert.doesNotMatch(own.notes, /victim/i);
@@ -129,20 +129,19 @@ test('a customer in the own browser adds a number; a colleague’s details do no
   await ann.form({ name: 'Ann Lee', email: 'ann@x.example' });
   const { customer_id: id } = ann.visitor();
   await ann.form({ name: 'Ann Lee', email: 'ann@x.example', phone: '+15550100200' });
-  const { phone, wa_opt_in: optIn } = customers.get(id);
-  assert.deepEqual([phone, optIn, customers.find().total], ['15550100200', 1, 1]);
+  assert.deepEqual([customers.get(id).phone, customers.find().total], ['15550100200', 1]);
   await ann.form({ name: 'Bob Ode', email: 'bob@x.example' });
   assert.deepEqual([customers.find().total, ann.visitor().customer_id], [2, id]);
 });
 
-test('input without proof changes only the consent for the number that was typed, never the name', async (t) => {
+test('input without proof changes neither the consent on a record nor the name', async (t) => {
   const { customers, site } = await setUp(t);
   const { id } = customers.upsertByContact({ phone: '+15550100200', email: 'ann@x.example' });
   site.clock.advance(1000);
   const byMail = customers.upsertByContact({ name: 'Ann', email: 'ann@x.example', waOptIn: true });
   assert.deepEqual([byMail.id, byMail.name, byMail.wa_opt_in], [id, '', 0], 'no number was typed');
   const byPhone = customers.upsertByContact({ name: 'Eve', phone: '+15550100200', waOptIn: true });
-  assert.deepEqual([byPhone.id, byPhone.name, byPhone.wa_opt_in], [id, '', 1]);
+  assert.deepEqual([byPhone.id, byPhone.name, byPhone.wa_opt_in], [id, '', 0]);
 });
 
 test('addresses of two customers in one anonymous form change neither and create nobody', async (t) => {

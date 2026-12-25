@@ -1,6 +1,7 @@
 // @ts-check
 /** Taking data out: CSV files for spreadsheets and database backups (SPEC §5, §11). */
 import { backupDatabase } from '../backup.js';
+import { REQUEST_CONSENT } from '../customers.js';
 import { formatCode } from '../orders.js';
 import { HttpError } from '../util.js';
 import { formatPhone } from '../whatsapp/phone.js';
@@ -54,14 +55,15 @@ const CUSTOMER_COLUMNS = [
 /** @type {Record<string, { sql: string, columns: Column[] }>} */
 const EXPORTS = {
   customers: {
-    sql: 'SELECT c.*, (SELECT COUNT(*) FROM orders o WHERE o.customer_id = c.id) AS orders FROM customers c '
-      + 'ORDER BY c.id',
+    sql: 'SELECT c.*, (SELECT COUNT(*) FROM orders o WHERE o.customer_id = c.id) AS orders, '
+      + `${REQUEST_CONSENT} AS request_consent FROM customers c ORDER BY c.id`,
     columns: [
       ['Number', (r) => r.id],
       ['Name', (r) => r.name],
       ['Phone', (r) => formatPhone(r.phone)],
       ['E-mail', (r) => r.email],
-      ['WhatsApp consent', (r) => (r.wa_opt_in ? 'yes' : 'no')],
+      ['WhatsApp consent', (r) => (r.wa_opt_out_at ? 'stopped' : r.wa_opt_in ? 'yes'
+        : r.request_consent ? 'for the request' : 'no')],
       ['Consent since', (r) => csvTime(r.wa_opt_in_at)],
       ['Orders', (r) => r.orders],
       ['Source', (r) => r.source],

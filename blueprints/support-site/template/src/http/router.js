@@ -23,7 +23,8 @@ import { applySecurityHeaders, ipRateKey, parseCookies, rememberAddressKey, setC
 /** @typedef {import('node:http').IncomingMessage} IncomingMessage */
 /** @typedef {import('node:http').ServerResponse} ServerResponse */
 /** @typedef {(ctx: Context) => any} Handler */
-/** @typedef {{ ip: string, secure: boolean, ipHash: string }} RequestInfo */
+/** @typedef {{ ip: string, secure: boolean, ipHash: string, ipWideHash?: string }} RequestInfo
+ *   salted fingerprints: of the address (IPv6: its /64 network), and wider, of the /48 network of an IPv6 address */
 /** @typedef {(ctx: Context, error: { status: number, code: string, message: string }) => string} ErrorPage */
 /** @typedef {'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'} Method */
 /** @typedef {{ pattern: string, regex: RegExp | null, names: string[], methods: Map<string, Handler[]> }} Route */

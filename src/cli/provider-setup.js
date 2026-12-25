@@ -2,7 +2,7 @@
 /** Adding and testing model providers; shared by `forge setup` and `forge providers`. */
 import { ConfigError } from '../core/errors.js';
 import { LLM_ROLES } from '../core/schema.js';
-import { GONE_ADVICE, applyProbe, testWithModels } from '../llm/probe.js';
+import { applyProbe, testWithModels } from '../llm/probe.js';
 import { PROVIDER_PRESETS, getPreset, normalizeBaseUrl, testProvider } from '../llm/providers.js';
 import { UsageError } from './args.js';
 import { oneLine } from './output.js';
@@ -92,6 +92,17 @@ export async function checkModels(ctx, app, provider) {
 }
 
 /**
+ * Store what a test of a provider that is in use found. Models are only chosen when the connection and the key work: a
+ * test that failed says nothing about which models are good.
+ * @param {App} app @param {string} id @param {TestResult} test
+ */
+export function storeTest(app, id, test) {
+  if (test.ok) activateProvider(app, id, test);
+  else if (test.models.length > 0) app.providers.setModels(id, test.models);
+  app.services.llm.reload();
+}
+
+/**
  * Store what a test found, and use the provider for every kind of work.
  * @param {App} app @param {string} id @param {TestResult} test
  */
@@ -177,20 +188,24 @@ export function printRoutes(ctx, routes) {
   );
 }
 
+/** @typedef {import('../llm/route-state.js').RouteNote} RouteNote */
+
 /**
- * Routes to models that their provider does not offer, each once, with what can be done about it.
+ * Models that are not used at the moment, each once, with the reason and what can be done about it.
  * @param {CommandContext} ctx @param {App} app
  */
-export function goneRoutes(ctx, app) {
-  /** @type {Map<string, { provider: string, model: string, text: string }>} */
+export function restingRoutes(ctx, app) {
+  /** @type {Map<string, { provider: string, model: string, state: RouteNote['state'], until: number | null, text: string }>} */
   const found = new Map();
-  for (const { provider, model, modelGone, lastError } of app.services.llm.status().routes) {
-    if (!modelGone) continue;
-    const reason = lastError ? ` (${oneLine(lastError).slice(0, 200)})` : '';
-    const text = `${oneLine(provider)} / ${oneLine(model)}: ${GONE_ADVICE}${reason}`;
-    found.set(`${provider}|${model}`, { provider, model, text });
+  const routes = /** @type {Array<import('../types.js').RouteStatus & { note?: RouteNote }>} */ (app.services.llm.status().routes);
+  for (const { provider, model, note, lastError } of routes) {
+    if (!note) continue;
+    const reason = lastError ? ` (${oneLine(lastError).slice(0, 300)})` : '';
+    const text = `${oneLine(provider)} / ${oneLine(model)}: ${note.text}${reason}`;
+    found.set(`${provider}|${model}`, { provider, model, state: note.state, until: note.until, text });
   }
-  const fix = `Test the provider again, which leaves such models out: ${ctx.cmd('providers test')}`;
+  const fix = `They stay in the list and are used again as soon as they answer. Ask them now: ${ctx.cmd('providers test')}. `
+    + `Choose another first model: ${ctx.cmd('providers set-route')}`;
   return { routes: [...found.values()], fix };
 }
 

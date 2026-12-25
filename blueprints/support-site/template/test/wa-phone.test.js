@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  canonicalPhone, formatPhone, maskPhone, nationalPhone, normalizePhone, phoneProblem, phoneVariants, samePhone,
+  canonicalPhone, formatPhone, maskPhone, normalizePhone, phoneProblem, phoneVariants, samePhone, saysCountry,
 } from '../src/whatsapp/phone.js';
 
 /** @type {[unknown, string | undefined, string | null, string?][]} input, default country, expected */
@@ -22,8 +22,8 @@ const MATRIX = [
   ['\u202a+49 151 23456789\u202c', undefined, '4915123456789', 'direction marks of copied contacts'],
   ['＋４９１５１２３４５６７８９', undefined, '4915123456789', 'full-width digits'],
   ['+٩٧١٥٠١٢٣٤٥٦٧', undefined, '971501234567', 'Arabic digits'],
-  ['+12345678', undefined, '12345678', 'shortest'],
-  ['+123456789012345', undefined, '123456789012345', 'longest'],
+  ['+29012345', undefined, '29012345', 'shortest'],
+  ['+493456789012345', undefined, '493456789012345', 'longest'],
   ['011 44 20 7946 0958', undefined, '442079460958', 'North American prefix without a default country'],
   // The zero that is only dialled inside the country
   ['+44 07911 123456', undefined, '447911123456'],
@@ -34,7 +34,7 @@ const MATRIX = [
   ['44 07911 123456', '44', '447911123456'],
   ['+39 06 1234 5678', undefined, '390612345678', 'in Italy it belongs to the number'],
   ['+225 07 12 34 56 78', undefined, '2250712345678', 'and in Ivory Coast'],
-  ['+1 055 010 0200', undefined, '10550100200', 'no such zero in North America'],
+  ['+1 055 010 0200', undefined, null, 'no number in North America begins with a zero'],
   // Digits with country code are understood when a default country is set
   [4915123456789, '49', '4915123456789', 'a number instead of a string'],
   ['16505551234', '1', '16505551234'],
@@ -97,6 +97,40 @@ test('phone: normalisation matrix', () => {
   }
 });
 
+test('phone: honest numbers in the spelling of their country are completed or understood', () => {
+  /** @type {[string, string, string][]} */
+  const honest = [
+    ['0171 2345678', '49', '491712345678'], ['+49 0171 2345678', '', '491712345678'],
+    ['07911 123456', '44', '447911123456'], ['+44 (07911) 123456', '', '447911123456'],
+    ['098765 43210', '91', '919876543210'], ['+91 098765 43210', '', '919876543210'],
+    ['(604) 555-0100', '1', '16045550100'], ['+1 604 555 0100', '', '16045550100'],
+    ['06 12 34 56 78', '33', '33612345678'], ['+33 06 12 34 56 78', '', '33612345678'],
+    ['06 1234567', '39', '39061234567'], ['+39 06 1234567', '', '39061234567'], ['391 234 5678', '39', '393912345678'],
+    ['+39 06 698123', '', '3906698123'],
+    ['(011) 91234-5678', '55', '5511912345678'], ['+55 (011) 91234-5678', '', '5511912345678'],
+    ['+55 011 91234-5678', '', '5511912345678'], ['024 123 4567', '233', '233241234567'],
+    ['+233 024 123 4567', '', '233241234567'], ['+212 0612 345678', '', '212612345678'],
+    ['+84 091 234 56 78', '', '84912345678'], ['+40 0721 234 567', '', '40721234567'],
+    ['+380 050 123 4567', '', '380501234567'], ['+242 06 123 4567', '', '242061234567'],
+    ['+225 07 12 34 56 78', '', '2250712345678'], ['0044 20 7946 0958', '1', '442079460958'],
+    ['011 34 612 345 678', '1', '34612345678'],
+  ];
+  for (const [input, country, expected] of honest) assert.equal(normalizePhone(input, country), expected, input);
+});
+
+test('phone: a number that cannot exist, or whose country is only guessed, is refused and the text says what to type', () => {
+  /** @type {[string, string][]} */
+  const wrong = [
+    ['020 7946 0958', '1'], ['06 12 34 56 78', '1'], ['0113 496 0000', '1'], ['07911 123456', '33'],
+    ['+1 0604 555 0100', ''], ['+44 7911 12345678', ''], ['+33 6 12 34 56', ''],
+    ['+55 91234', ''], ['20 1234 5678', '20'],
+  ];
+  for (const [input, country] of wrong) {
+    assert.equal(normalizePhone(input, country), null, `${input} (${country})`);
+    assert.match(phoneProblem(input), /including the country code, for example \+/);
+  }
+});
+
 test('phone: normalising twice changes nothing', () => {
   for (const [input, country] of MATRIX) {
     const once = normalizePhone(input, country);
@@ -146,12 +180,14 @@ test('phone: display and log forms', () => {
   assert.equal(maskPhone(undefined), '');
 });
 
-test('phone: a number of the site’s own country is recognised by its length and the way it is written', () => {
+test('phone: national numbers are completed only when a number of this length can exist in the country', () => {
   for (const [input, country, expected] of /** @type {[string, string, string | null][]} */ ([
-    ['07911 123456', '44', '447911123456'], ['7911 123456', '44', '447911123456'], ['5550100200', '1', '15550100200'],
-    ['01712345678', '49', '491712345678'], ['7911123456', '44', null], ['1712345678', '49', null],
-    ['2500000', '1', null], ['+447911123456', '44', null], ['07911 123456', '', null],
-  ])) assert.equal(nationalPhone(input, country), expected, `${input} (${country})`);
+    ['07911 123456', '44', '447911123456'], ['7911123456', '44', '447911123456'], ['5550100200', '1', '15550100200'],
+    ['1712345678', '49', '491712345678'], ['1200 800', '44', null], ['1200 800 750 900', '44', null],
+    ['2500000', '1', null], ['12345', '49', null], ['07911 123456', '', null],
+  ])) assert.equal(normalizePhone(input, country), expected, `${input} (${country})`);
+  assert.deepEqual(['+44 20', '0044 20', '(+44) 20', '020 7946', '604 100'].map(saysCountry),
+    [true, true, true, false, false]);
 });
 
 test('phone: what is wrong with a refused number is said', () => {

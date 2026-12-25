@@ -122,7 +122,9 @@ export function contactFacts(customer) {
   return facts([
     ['Phone', customer.phone && h('a', { href: `tel:+${customer.phone}` }, phone(customer.phone))],
     ['E-mail', customer.email && h('a', { href: `mailto:${encodeURIComponent(customer.email)}` }, customer.email)],
-    ['WhatsApp messages', customer.phone ? (customer.wa_opt_in ? 'agreed' : 'not agreed') : ''],
+    ['WhatsApp messages', customer.phone ? (customer.wa_opt_out_at
+      ? `asked to stop on ${dateTime(customer.wa_opt_out_at)}` : customer.wa_opt_in ? 'agreed'
+        : 'only about requests made with consent') : ''],
   ]);
 }
 

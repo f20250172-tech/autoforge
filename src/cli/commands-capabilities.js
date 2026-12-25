@@ -32,6 +32,15 @@ function printChecks(ctx, validation) {
 }
 
 /**
+ * What did not become as it was: workflows that stay off, and own changes to them that are not kept.
+ * @param {CommandContext} ctx @param {CapabilityRecord | undefined} record
+ */
+function warnAboutWorkflows(ctx, record) {
+  const check = record?.validation.checks.find(({ name }) => name === SWITCHED_OFF_CHECK);
+  if (check) ctx.out.warn(check.detail);
+}
+
+/**
  * @param {string} word @param {string} summary
  * @param {(app: App, name: string) => unknown} act
  * @param {(name: string, record: CapabilityRecord | undefined) => string} describe
@@ -45,10 +54,14 @@ function capabilityAction(word, summary, act, describe) {
     examples: [`cap ${word} site-checker`],
     async run(ctx) {
       const app = await ctx.openApp({ capabilities: true });
-      const { name } = requireCapability(ctx, app);
+      const before = requireCapability(ctx, app);
+      const { name } = before;
       await act(app, name);
       const record = app.services.capabilities.get(name);
       if (!ctx.out.json({ capability: record ?? null })) ctx.out.print(describe(name, record));
+      if (record?.status === 'active' && (before.status !== 'active' || before.version !== record.version)) {
+        warnAboutWorkflows(ctx, record);
+      }
       warnRestart(ctx, 'this change');
       return 0;
     },
@@ -112,8 +125,7 @@ export const capabilityCommands = [
       if (!ctx.out.json({ capability })) {
         printChecks(ctx, capability.validation);
         ctx.out.print(`Installed ${capability.name} ${capability.version}.`, 'green');
-        const switchedOff = capability.validation.checks.find((check) => check.name === SWITCHED_OFF_CHECK);
-        if (switchedOff) ctx.out.warn(switchedOff.detail);
+        warnAboutWorkflows(ctx, capability);
       }
       warnRestart(ctx, 'it');
       return 0;
@@ -133,7 +145,7 @@ export const capabilityCommands = [
   ),
   capabilityAction(
     'rollback',
-    'Go back to the previous version',
+    'Go back to the version that was in use before, with its workflows on or off as they were',
     (app, name) => app.services.capabilities.rollback(name),
     (name, record) => `"${name}" is back at version ${record?.version}.`,
   ),

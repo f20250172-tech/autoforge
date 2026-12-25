@@ -6,7 +6,17 @@ import { formatDateTime, plural } from '../format.js';
 import { askDialog } from '../components/dialog.js';
 import { keyText, providerForm, showTest } from '../components/provider-form.js';
 import { routesEditor } from '../components/routes-editor.js';
-import { badge, button, checkbox, emptyState, field, input, section, select, skeleton } from '../components/ui.js';
+import { badge, button, checkbox, emptyState, field, input, notice, section, select, skeleton } from '../components/ui.js';
+
+/**
+ * The models of a provider that are not used at the moment, each once, with the reason in the provider's words.
+ * @param {any} status answer of GET /api/status @param {string} provider @returns {string[]}
+ */
+export function restingModels(status, provider) {
+  const routes = Array.isArray(status?.llm?.routes) ? status.llm.routes : [];
+  return [...new Set(routes.filter((/** @type {any} */ r) => r.provider === provider && r.note)
+    .map((/** @type {any} */ r) => `${r.model}: ${r.note.text}${r.lastError ? ` (${r.lastError})` : ''}`))];
+}
 
 /** @param {import('../context.js').Ctx} ctx @param {HTMLElement} body */
 export function providersSection(ctx, body) {
@@ -54,11 +64,20 @@ export function providersSection(ctx, body) {
     const editing = h('div', { hidden: true });
     const result = h('div', { 'aria-live': 'polite' });
     const count = p.options?.models?.length ?? 0;
+    const resting = h('div');
+    const showResting = () => {
+      const models = restingModels(ctx.status(), p.id);
+      replace(resting, models.length === 0 ? null : notice('warn',
+        h('p', null, 'Not used at the moment:'), h('ul', null, models.map((text) => h('li', null, text))),
+        h('p', null, 'They stay in your list and are used again as soon as they answer. "Test" asks them now.')));
+    };
+    showResting();
     const test = async () => {
       replace(result, h('p', { class: 'meta' }, 'Testing the connection and the models. This can take a minute or two…'));
       const answer = await ctx.attempt(() => ctx.api.post(path`/api/providers/${p.id}/test`));
       showTest(result, answer);
       if (answer) await refreshRoutes();
+      showResting();
     };
     const edit = () => {
       editing.hidden = !editing.hidden;
@@ -82,7 +101,7 @@ export function providersSection(ctx, body) {
         button('Edit', { small: true, icon: 'edit', label: `Edit ${p.label}`, key: `edit-${p.id}`, onClick: edit }),
         button(p.enabled ? 'Switch off' : 'Switch on', { small: true, label: `${p.enabled ? 'Switch off' : 'Switch on'} ${p.label}`, key: `power-${p.id}`, onClick: setEnabled }),
         button('Remove', { small: true, variant: 'quiet', icon: 'trash', label: `Remove ${p.label}`, key: `remove-${p.id}`, onClick: () => remove(p) })),
-      result, editing);
+      resting, result, editing);
   }
 
   /** @param {any[]} presets @param {any[]} providers */

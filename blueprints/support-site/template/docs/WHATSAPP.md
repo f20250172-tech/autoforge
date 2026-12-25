@@ -101,13 +101,17 @@ is true for your own number.
 |---|---|---|
 | `+44 7911 123456`, `0044 7911 123456` | accepted | accepted |
 | `+44 07911 123456` (the zero is a common mistake) | accepted, without the zero | accepted, without the zero |
-| `07911 123456` | refused, the site asks for the country code | accepted as `+44 7911 123456` |
+| `07911 123456` | refused, the site asks for the country code | accepted as `+44 7911 123456`; in a chat after the question "Is this your number?" |
+| `06 12 34 56 7` or another length that your country does not have | refused | refused, the site asks for the country code |
 | `tel:+44…`, or a number with an extension | refused, the message says why | refused, the message says why |
 
-In a chat not every row of digits is a phone number. It counts with `+` or `00` in front, when the site has asked for a number,
-or when a word such as "call me" or "my number" stands near it. With the default country a local number also counts when it
-is left with a name or a wish, such as "I want to order a table. Ann Lee, 07911 123456". Numbers of invoices, bookings, parcels
-and the like never count.
+In a chat not every row of digits is a phone number. It counts with `+` or `00` in front, directly after words such as "call me on"
+or "my number is", and as the answer to the question for a number. Sizes, times, prices, dates and numbers of invoices or
+orders never count. When the country code is missing, the assistant completes the number, shows it and asks whether it is right;
+nothing is sent there before the visitor has said "yes".
+
+One mistake stays possible in the form: somebody from abroad leaves out the country code, and the number has a length that exists in
+your country too. Then it is read as a number of your country.
 
 ### 5. Connect the webhook
 
@@ -306,17 +310,19 @@ too. The site takes care of it like this:
 - Whoever sends `stop` or `unsubscribe`, or says it in a sentence such as "stop contacting me", "please remove me from your
   list", "don't message me again" or "no more messages", gets no more updates. When a message mentions stopping but is not
   clear, the answer is "Send STOP to end all updates". That goes for questions such as "No more updates?", for "Stop calling
-  me", and for messages that also ask for something else. The site remembers this: a tracking code sent later is still
-  answered, but it does not switch the updates back on. Only the person's own word does: `start` on WhatsApp (`subscribe`,
-  `resume` and `opt in` work too), the consent box of the form, or you ticking the consent on their customer page after they
-  told you so.
+  me", and for messages that also ask for something else. "Opt me out of the extended warranty" or "stop writing here, my new
+  number is …" ends nothing either: such a message goes to you. The site remembers a stop: a tracking code sent later is still
+  answered, but it does not switch the updates back on. Only two things do: `start` sent from this very number (`subscribe`,
+  `resume` and `opt in` work too), or you on their customer page after they told you so.
 
 `stop` and `start` always work, also while you are in charge of the chat or the assistant has stopped. The site confirms them
 at most 6 times in 24 hours per chat, so that a program cannot play with them. After that the wish is still carried out, but
 without an answer.
 
-One weakness remains: the form cannot know who fills it in. When a stranger types the number of somebody who had said `stop`,
-the ticked box counts as consent again. That person has to say `stop` once more.
+Anybody can type any number into the form or the website chat. So the consent given there counts for that one request, and it never
+ends a `stop`: a number that asked to stop gets nothing by WhatsApp, also no confirmation. Whoever leaves a number reads: "If you
+once asked us to stop writing on WhatsApp, send START to our WhatsApp number." The price: somebody who forgot about an old `stop`
+hears nothing on WhatsApp until they send `start`; with an e-mail address the confirmation goes there.
 
 The site never sends updates to customers who did not agree. If you enter a customer by hand, tick the consent only when the
 person really gave it.
@@ -332,7 +338,7 @@ came with this very enquiry or order, and to no others, even when the customer's
 | The request came | WhatsApp messages go to | E-mails go to |
 |---|---|---|
 | from the form | the number typed in it | the address typed in it |
-| from the chat on the website | the number the visitor gave in this chat | the address the visitor gave in this chat |
+| from the chat on the website | the number the visitor gave in this chat, else the one typed in the same browser before | the same for the address |
 | from WhatsApp | the number that wrote | nobody |
 | from you (**New order**) | the number you entered, or that the dialog showed | the address you entered, or that the dialog showed |
 
@@ -361,6 +367,11 @@ A site sends only a limited number of confirmations to one number and for one vi
 | `all` | Everybody. Right for a number that is used for nothing else |
 | `off` | Nobody. Messages still appear in the inbox |
 
+Whoever gets no automatic answer waits for you: you get an alert for the first message, and a reminder when more follow (at most
+one every 10 minutes per chat). They are on the overview page and under **Waiting for you** in the inbox. With `customers_only` that
+means everybody who writes for the first time, also private contacts when you use a private number. When you answer them on the phone
+(connection *baileys*), the reminders end.
+
 In every case the assistant knows when to stop, because each reply counts as a service message and the other side may be a
 program too. One person gets at most 15 automatic replies in an hour and 40 in 24 hours. It stops earlier when the same
 message arrives three times within half an hour, or after three answers in a row that were only "I'm not sure". The person is
@@ -371,13 +382,16 @@ How a stop ends:
 
 | Why it stopped | How it ends |
 |---|---|
-| The same message three times | When the person writes something else, or after 3 hours |
-| 15 replies in an hour | When the person writes something else and there is room again, or after 3 hours |
-| 40 replies in 24 hours, or three times "I'm not sure" | Not by itself: answer, or choose **Hand back to assistant** (`ai on 12` from your phone) |
+| The same message three times | When the person writes something else, or after 6 hours |
+| 15 replies in an hour | When the person writes something else and there is room again, at the latest after an hour |
+| 40 replies in 24 hours, or three times "I'm not sure" | After 24 hours, unless the messages look like a program |
+
+You can end each stop at once: choose **Hand back to assistant** (`ai on 12` from your phone). "Thanks" and "ok" end none, and
+the chat stays on your list until you have opened or answered it, also when the assistant is back.
 
 A chat that you have answered or taken over never goes back to the assistant by itself. While the assistant is stopped by a
 limit, you get an alert when the person writes, at most one every 10 minutes per chat, and an extra one when they ask for a
-person or want to order. The same text again causes no alert. The price: a customer who sends many short messages has to
+person or want to order. The same text again within 6 hours causes no alert. The price: a customer who sends many short messages has to
 wait for you, so look at these alerts.
 
 ## When something does not work

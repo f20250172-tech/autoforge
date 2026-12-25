@@ -54,7 +54,7 @@ test('a known browser does not allow endless guessing either', async (t) => {
     await auth.login({ username: 'admin', password: 'wrong', ipKey: `ip${i}`, device })
       .catch((err) => { if (err.status === 401) checked++; });
   }
-  assert.equal(checked, 10 + 40);
+  assert.equal(checked, 10, 'its own limit, and no share of that of others on top');
   assert.equal(sessions(), 1);
 });
 
@@ -103,8 +103,9 @@ test('browsers are forgotten: the oldest beyond ten, after 180 days, by a new pa
     assert.equal(changed.status, 200, changed.text);
     assert.equal(known(), 1, 'the browser in which the password was changed stays known');
     const out = await site.request('POST', '/admin/api/logout-everywhere', { cookieJar, headers });
-    assert.deepEqual([out.status, known(), db.get('SELECT COUNT(*) AS n FROM admin_sessions')?.n], [200, 0, 0]);
-    assert.equal(cookieJar.get('admin_device'), undefined);
+    assert.deepEqual([out.status, known(), db.get('SELECT COUNT(*) AS n FROM admin_sessions')?.n], [200, 1, 0]);
+    const again = await signIn('another-password', String(cookieJar.get('admin_device')));
+    assert.equal(again.device, cookieJar.get('admin_device'), 'the browser that signed everybody out stays known');
 
     await signIn('another-password');
     await auth.setPassword(ADMIN.username, 'third-password');

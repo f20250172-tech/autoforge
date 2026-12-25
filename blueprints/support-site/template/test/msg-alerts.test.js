@@ -1,10 +1,9 @@
 // @ts-check
-/** The three budgets for alerts to the owner (SPEC §7). */
+/** The alert budget of the owner (SPEC §7): what one source can cause at most, and what everybody gets at least. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  CHAT_ALERT_PAUSE_MS, CHAT_ALERTS_PER_DAY, CHAT_ALERTS_PER_WINDOW, CHAT_MESSAGES_PER_DAY, createAlertBudgets,
-  HANDOFF_MESSAGES_PER_DAY, HANDOFFS_PER_DAY, HANDOFFS_PER_WINDOW, LEAD_ALERTS_PER_DAY, LEAD_MESSAGES_PER_DAY,
+  ALERTS_PER_DAY, ALERTS_PER_SOURCE, ALERTS_PER_WINDOW, BUNDLE_MS, MESSAGES_PER_DAY, MESSAGES_PER_SOURCE,
 } from '../src/notify/alerts.js';
 import { MISUNDERSTOOD_PER_HOUR } from '../src/notify/index.js';
 import { createApp } from '../src/app.js';
@@ -13,209 +12,326 @@ import { ADMIN, createCollectingLogger, createFakeClock, FAST_COST, removeDir, t
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
+/** INV-A: an event is named within this time. */
+const PROMISED_MS = 15 * MINUTE;
+const BROWSER = 'Mozilla/5.0 Firefox/140.0';
 
-/** Texts the owner got since the last call. @param {Awaited<ReturnType<typeof startShop>>} s */
-function reader(s) {
-  let seen = 0;
-  return () => {
-    const rows = s.db.all(
-      "SELECT id, body FROM wa_messages WHERE purpose = 'owner_alert' AND id > ? ORDER BY id", seen,
-    );
-    seen = rows.at(-1)?.id ?? seen;
-    return rows.map((row) => String(row.body));
+/** @typedef {import('../src/app.js').App} App */
+
+/**
+ * People on different internet connections, without the detour over HTTP.
+ * @param {App} app
+ */
+function crowd(app) {
+  const { db, clock, services } = app;
+  let people = 0;
+  /** A new browser on this connection. @param {string} net */
+  const visitor = (net) => {
+    const id = `${net}-${++people}-${clock.now()}`;
+    db.run('INSERT INTO visitors (id, first_seen, last_seen, ip_hash, ip_wide_hash) VALUES (?, 1, 1, ?, ?)',
+      id, `${net}-${people}`, net);
+    return id;
+  };
+  return {
+    /** Ask for a person in a new chat. @param {string} net @returns {Promise<number>} number of the chat */
+    async ask(net, text = 'talk to a person') {
+      const { id } = services.chat.getOrCreateWebConversation({ id: visitor(net), customer_id: null });
+      await services.chat.handleInbound({ conversationId: id, text });
+      return id;
+    },
+    /** Order in the form. @param {string} net @param {string} [phone] @returns {{ id: number, code: string }} */
+    order(net, phone = `1555${1_000_000 + people}`) {
+      const contact = { name: 'Ann', phone, consent: true };
+      const customer = services.customers.upsertByContact({ name: 'Ann', phone: `+${phone}`, source: 'web_form' },
+        { trusted: false });
+      const interest = services.orders.createInterest({
+        customerId: customer.id, visitorId: visitor(net), kind: 'order', sourceChannel: 'web_form', contact,
+      });
+      return services.orders.createOrder({ customerId: customer.id, interestId: interest.id, title: 'x', contact });
+    },
+    /** Send the form with a question. @param {string} net @returns {number} number of the enquiry */
+    enquire(net) {
+      const phone = `1555${2_000_000 + people}`;
+      const customer = services.customers.upsertByContact({ phone: `+${phone}`, source: 'web_form' }, { trusted: false });
+      return services.orders.createInterest({
+        customerId: customer.id, visitorId: visitor(net), kind: 'quote', sourceChannel: 'web_form',
+        contact: { phone, consent: true },
+      }).id;
+    },
   };
 }
 
-/** @param {Awaited<ReturnType<typeof startShop>>} s */
-const bundles = (s) => s.app.jobs.runNow('notify.bundles');
+/** What the owner got: time and text. @param {App} app @returns {{ at: number, body: string }[]} */
+const ownerGot = (app) => /** @type {any[]} */ (app.db.all(
+  "SELECT created_at AS at, body FROM wa_messages WHERE purpose = 'owner_alert' ORDER BY id"));
+/** Single alerts, in contrast to bundles and summaries. @param {{ body: string }} message */
+const isBundle = ({ body }) => /^\d+ (?:new|chat)/.test(body);
 
-/** @param {Awaited<ReturnType<typeof startShop>>} s @param {string} [phone] @param {string} [by] */
-const orderFrom = (s, phone = '+15550100200', by = 'system') => s.orders.createOrder({
-  customerId: s.customers.upsertByContact({ name: 'Ann', phone, waOptIn: true, source: 'admin' }, { trusted: true }).id,
-  title: 'Oak table', by,
-});
+/** Whether a text names a record, in a long or a short line. @param {string} body @param {string} kind @param {any} what */
+function names(body, kind, what) {
+  if (kind === 'order') return body.includes(what);
+  const page = kind === 'chat' ? 'inbox' : 'leads';
+  const short = new RegExp(`${kind === 'chat' ? 'Chats' : 'New enquiries'} \\([^)]*\\): [^\\n]*#${what}(?!\\d)`);
+  return new RegExp(`/${page}/${what}(?!\\d)`).test(body) || short.test(body);
+}
 
-test('wishes from chats cannot use up the alerts about orders and people who wait', async (t) => {
-  const s = await startShop(t, { env: { TRUST_PROXY: '1' } });
-  const news = reader(s);
-  for (let i = 0; i < 60; i++) {
-    await s.visitor().say(`I want to buy a table, my number is +1555030${1000 + i}`);
-    s.clock.advance(3100);
+/** Longest time in any window. @param {{ at: number }[]} messages @param {number} span */
+const busiest = (messages, span) => Math.max(0, ...messages.map(({ at }, i) => (
+  messages.slice(i).filter((later) => later.at < at + span).length)));
+
+/** @param {App} app @param {number} ms @param {(minute: number) => unknown} [each] */
+async function pass(app, ms, each = () => {}) {
+  const clock = /** @type {import('./helpers.js').FakeClock} */ (app.clock);
+  for (let t = 0; t < ms; t += MINUTE) {
+    clock.advance(MINUTE);
+    await each(t / MINUTE);
+    await app.jobs.runNow('notify.bundles');
   }
-  const flood = news();
-  assert.ok(flood.length <= CHAT_ALERTS_PER_WINDOW + 1, `${flood.length} alerts`);
-  assert.equal(flood.filter((text) => /alerts about new chats are paused/.test(text)).length, 1);
+}
 
-  const customer = s.visitor({ 'user-agent': 'Mozilla/5.0 Firefox/140.0', 'x-forwarded-for': '203.0.113.9' });
-  const { orderCode } = (await customer.form({ kind: 'order', phone: '+15559990000' })).json;
-  await s.visitor().say('talk to a person');
-  const heard = news().join('\n');
-  assert.match(heard, new RegExp(`New order ${orderCode}`));
-  assert.match(heard, /Someone wants a person/);
-});
+/**
+ * Three honest people on connections of their own: one orders, one sends the form, one asks for a person.
+ * @param {App} app @param {string} label
+ */
+async function honest(app, label) {
+  const people = crowd(app);
+  const { code } = people.order(`honest-order-${label}`);
+  return [
+    { kind: 'order', what: app.services.orders.formatCode(code), at: app.clock.now() },
+    { kind: 'interest', what: people.enquire(`honest-form-${label}`), at: app.clock.now() },
+    { kind: 'chat', what: await people.ask(`honest-chat-${label}`, 'My order arrived damaged, I need a person'),
+      at: app.clock.now() },
+  ];
+}
+/** @param {App} app @param {Awaited<ReturnType<typeof honest>>} events */
+function assertHeardInTime(app, events) {
+  for (const { kind, what, at } of events) {
+    const heard = ownerGot(app).find((message) => message.at >= at && names(message.body, kind, what));
+    assert.ok(heard, `${kind} ${what} was never named`);
+    assert.ok(heard.at - at <= PROMISED_MS, `${kind} ${what} after ${(heard.at - at) / MINUTE} minutes`);
+  }
+}
 
-test('every hand-off reaches the owner: the first ones one by one, the others together with links', async (t) => {
-  const s = await startShop(t, { env: { TRUST_PROXY: '1' } });
-  s.app.settings.set('notifications.owner.chatStarted', false);
-  const news = reader(s);
-  const ask = async (/** @type {number} */ i) => {
-    const visitor = s.visitor({ 'user-agent': 'Mozilla/5.0 Firefox/140.0', 'x-forwarded-for': `203.0.113.${i}` });
-    await visitor.say('talk to a person');
-    return visitor;
-  };
-  for (let i = 1; i <= HANDOFFS_PER_WINDOW; i++) await ask(i);
-  assert.equal(news().filter((text) => /^Someone wants a person/.test(text)).length, HANDOFFS_PER_WINDOW);
+/* --------------------------------------------------------------------------- what everybody gets (INV-A) */
 
-  await ask(13);
-  const [first, ...rest] = news();
-  assert.match(first, /^1 chat is waiting for a person: .*\n[^]*#13: https:\/\/oak\.example\/admin\/#\/inbox\/13/);
-  assert.deepEqual(rest, []);
-  const fourteen = await ask(14);
-  await ask(15);
-  await ask(16);
-  assert.deepEqual(news(), [], 'at most one bundle in ten minutes');
-  assert.doesNotMatch(JSON.stringify(s.app.settings.get('internal.notify.flood', null)), /Ann|555|person/);
-
-  // Somebody answers one of them in the meantime; that one waits no longer.
-  await s.chat.sendAdminMessage(15, 'Hello!');
-  s.clock.advance(10 * MINUTE);
-  await bundles(s);
-  const [second, ...none] = news();
-  assert.match(second, /^2 chats are waiting for a person/);
-  assert.match(second, /inbox\/14\n.*inbox\/16/);
-  assert.doesNotMatch(second, /inbox\/15/);
-  assert.deepEqual(none, []);
-
-  await fourteen.say('Hello?');
-  assert.deepEqual(news(), [], 'the list was the reminder');
-  s.clock.advance(10 * MINUTE);
-  await fourteen.say('Hello??');
-  assert.match(news()[0], /^New message in chat #14, waiting for you/);
+test('2,000 requests for a person from one connection do not delay anybody else', async (t) => {
+  const s = await startShop(t);
+  const people = crowd(s.app);
+  /** @type {Awaited<ReturnType<typeof honest>>} */
+  const events = [];
+  await pass(s.app, 100 * MINUTE, async (minute) => {
+    for (let i = 0; i < 20; i++) await people.ask('flood');
+    if (minute % 25 === 7) events.push(...await honest(s.app, String(minute)));
+  });
+  await pass(s.app, PROMISED_MS);
+  assert.equal(events.length, 12);
+  assertHeardInTime(s.app, events);
+  const text = ownerGot(s.app).map(({ body }) => body).join('\n');
+  assert.match(text, /And \d{2,} more from the same connection: https:\/\/oak\.example\/admin\/#\/overview/);
+  // The storm costs the owner no more than any other single source.
+  assert.ok(ownerGot(s.app).length <= MESSAGES_PER_SOURCE + events.length, String(ownerGot(s.app).length));
   assert.deepEqual(s.site.errors(), []);
 });
 
-test('one conversation counts once, however often its visitor writes', async (t) => {
-  const s = await startShop(t);
-  s.app.settings.set('notifications.owner.chatStarted', false);
-  const news = reader(s);
-  const v = s.visitor();
-  await v.say('talk to a person');
-  s.clock.advance(MINUTE);
-  await v.say('Hello?');
-  assert.equal(news().length, 2, 'the hand-off and a reminder');
-  assert.equal(s.app.settings.get('internal.notify.flood', null).handoffs.length, 1);
+test('721 orders in a day from one connection, with a closed 24-hour window: a real order is named at once', async (t) => {
+  const graph = await startFakeGraph();
+  t.after(graph.close);
+  const s = await startShop(t, { fetch: globalThis.fetch, env: { ...graph.env, WA_CLOUD_TEMPLATE_OWNER: 'owner_alert' } });
+  s.app.settings.set('notifications.customer.orderUpdates', false); // only the owner matters here, and it is faster
+  const people = crowd(s.app);
+  await pass(s.app, 24 * HOUR, (minute) => minute % 2 === 0 && people.order('flood'));
+  const events = await honest(s.app, 'after');
+  await pass(s.app, PROMISED_MS, (minute) => minute % 2 === 0 && people.order('flood'));
+  assertHeardInTime(s.app, events);
+  assert.ok(ownerGot(s.app).every(({ body }) => body.length <= 950), 'each message arrives in one piece');
+  const flood = ownerGot(s.app).filter(({ at }) => at < events[0].at);
+  assert.ok(busiest(flood, 24 * HOUR) <= MESSAGES_PER_SOURCE, String(flood.length));
 });
 
-test('when the pause ends, one message lists who still waits', async (t) => {
+test('600 orders from 600 networks of one /48 count as one connection', async (t) => {
   const s = await startShop(t, { env: { TRUST_PROXY: '1' } });
-  const news = reader(s);
-  for (let i = 1; i <= CHAT_ALERTS_PER_WINDOW + 2; i++) {
-    const visitor = s.visitor({ 'user-agent': 'Mozilla/5.0 Firefox/140.0', 'x-forwarded-for': `203.0.113.${i}` });
-    await visitor.say(i <= 2 ? 'talk to a person' : 'hello');
+  s.app.settings.set('notifications.customer.orderUpdates', false);
+  for (let net = 0; net < 600; net++) {
+    const visitor = s.visitor({ 'user-agent': BROWSER, 'x-forwarded-for': `2001:db8:77:${(net + 1).toString(16)}::1` });
+    assert.equal((await visitor.form({ kind: 'order', phone: `+1555020${1000 + net}` })).status, 200);
+    s.clock.advance(1000);
   }
-  assert.equal(news().filter((text) => /are paused for 30 minutes/.test(text)).length, 1);
-  s.clock.advance(CHAT_ALERT_PAUSE_MS - 1);
-  await bundles(s);
-  assert.deepEqual(news(), []);
-  s.clock.advance(1);
-  await bundles(s);
-  const [list, ...rest] = news();
-  assert.match(list, /^2 chats are still waiting for a person[^]*#1: .*inbox\/1\n#2: .*inbox\/2$/);
-  assert.deepEqual(rest, []);
-  await bundles(s);
-  assert.deepEqual(news(), [], 'once');
+  const events = await honest(s.app, 'after');
+  await pass(s.app, PROMISED_MS);
+  assertHeardInTime(s.app, events);
+  const singles = ownerGot(s.app).filter((message) => message.at < events[0].at && !isBundle(message));
+  assert.equal(singles.length, ALERTS_PER_SOURCE);
 });
 
-test('a restart loses neither the pause nor the people and orders that wait for a bundle', async (t) => {
+test('many connections at once, short bundles, a restart in between: everybody is named in time', async (t) => {
   const dataDir = tempDir();
   t.after(() => removeDir(dataDir));
   const clock = createFakeClock();
-  /** @param {(app: import('../src/app.js').App) => void | Promise<void>} use @returns {Promise<string[]>} new alerts */
+  /** @param {(app: App) => Promise<void>} use */
   const run = async (use) => {
     const app = await createApp({
       dataDir, config: SHOP_CONFIG, clock, port: 0, host: '127.0.0.1', passwordCost: FAST_COST,
       logger: createCollectingLogger([]),
       env: { ADMIN_PASSWORD: ADMIN.password, OWNER_WHATSAPP: `+${OWNER}`, PUBLIC_URL: 'https://oak.example' },
     });
-    const last = app.db.get('SELECT coalesce(max(id), 0) AS id FROM wa_messages')?.id ?? 0;
+    app.services.whatsapp.ownerTextLength = () => 950;
     await app.start();
     try {
       await use(app);
-      return app.db.all("SELECT body FROM wa_messages WHERE purpose = 'owner_alert' AND id > ? ORDER BY id", last)
-        .map((row) => String(row.body));
     } finally {
       await app.stop();
     }
   };
+  /** @type {Awaited<ReturnType<typeof honest>>} */
+  let events = [];
   await run(async (app) => {
-    const { chat, customers, orders } = app.services;
-    for (let i = 0; i < HANDOFFS_PER_WINDOW + 3; i++) {
-      app.db.run("INSERT INTO visitors (id, first_seen, last_seen) VALUES (?, 1, 1)", `v${i}`);
-      const { id } = chat.getOrCreateWebConversation({ id: `v${i}`, customer_id: null });
-      await chat.handleInbound({ conversationId: id, text: 'talk to a person' });
-    }
-    const state = app.settings.get('internal.notify.flood', null);
-    assert.equal(state.waiting.length, 2, 'the first of the three was sent as a bundle of its own');
-    app.settings.set('internal.notify.flood', {
-      ...state, leads: Array(LEAD_ALERTS_PER_DAY).fill(clock.now()), heldSentAt: clock.now(),
+    const people = crowd(app);
+    await pass(app, 30 * MINUTE, async () => {
+      for (let net = 0; net < 40; net++) await people.ask(`flood-${net}`);
     });
-    const { id } = customers.upsertByContact({ phone: '+15550100200', source: 'admin' });
-    orders.createOrder({ customerId: id, title: 'x' });
+    events = await honest(app, 'before the restart');
+    await pass(app, MINUTE);
+    const state = JSON.stringify(app.settings.get('internal.notify.flood', null));
+    assert.doesNotMatch(state, /Ann|damaged|honest|flood/, 'only times, numbers and kinds of records');
   });
-  clock.advance(10 * MINUTE);
-  const [waiting, ...none] = await run(async (app) => void await app.jobs.runNow('notify.bundles'));
-  assert.match(waiting, /^2 chats are waiting for a person[^]*#14: [^]*#15: /);
-  assert.deepEqual(none, []);
-  clock.advance(HOUR);
-  const later = await run(async (app) => void await app.jobs.runNow('notify.bundles'));
-  assert.equal(later.filter((text) => /^15 chats are still waiting/.test(text)).length, 1, 'the end of the pause');
-  assert.equal(later.filter((text) => /^1 more order or enquiry:\nNew order /.test(text)).length, 1);
+  await run(async (app) => {
+    await pass(app, PROMISED_MS);
+    assertHeardInTime(app, events);
+    assert.ok(ownerGot(app).filter(isBundle).every(({ body }) => body.length <= 950));
+  });
 });
 
-test('orders beyond the daily allowance come together once an hour, with code and link', async (t) => {
+test('customers with earlier orders and chats on WhatsApp are first in the list, one entry per connection', async (t) => {
   const s = await startShop(t);
-  const now = s.clock.now();
-  s.app.settings.set('internal.notify.flood', { leads: Array(LEAD_ALERTS_PER_DAY - 1).fill(now) });
-  const news = reader(s);
-  orderFrom(s);
-  assert.match(news()[0], /^New order /, 'the last one with an alert of its own');
-  const first = orderFrom(s);
-  assert.ok(news()[0].includes(`${s.orders.formatCode(first.code)}: https://oak.example/admin/#/orders/${first.id}`));
-  const held = [orderFrom(s), orderFrom(s)];
-  await s.visitor().form({ kind: 'quote', phone: '+15559990001' });
-  s.clock.advance(HOUR - 1);
-  await bundles(s);
-  assert.deepEqual(news(), []);
-  s.clock.advance(1);
-  await bundles(s);
-  const [bundle, ...rest] = news();
-  assert.deepEqual(rest, []);
-  assert.match(bundle, /^3 more orders and enquiries/);
-  for (const { id, code } of held) {
-    assert.ok(bundle.includes(`${s.orders.formatCode(code)}: https://oak.example/admin/#/orders/${id}`));
-  }
-  assert.match(bundle, /New enquiry #1: https:\/\/oak\.example\/admin\/#\/leads\/1/);
+  const people = crowd(s.app);
+  people.order('a', '15550100200');
+  s.clock.advance(25 * HOUR);
+  s.app.settings.set('internal.notify.flood', {
+    singles: Array.from({ length: ALERTS_PER_WINDOW }, (_, i) => [s.clock.now(), 'order', 9000 + i, 0]),
+    bundleAt: s.clock.now(),
+  });
+  for (let i = 0; i < 3; i++) await people.ask('b');
+  await people.ask('c');
+  const regular = people.order('d', '15550100200');
+  await s.write('15550100300', 'talk to a person');
+  s.clock.advance(BUNDLE_MS);
+  await s.app.jobs.runNow('notify.bundles');
+  const { body } = /** @type {any} */ (ownerGot(s.app).at(-1));
+  const lines = body.split('\n').slice(1, 7).map((/** @type {string} */ line) => line.split(':')[0]);
+  assert.deepEqual(lines, [`New order ${s.orders.formatCode(regular.code)}`, 'Chat #5 on WhatsApp', 'Chat #1', 'Chat #4',
+    'Chat #2', 'Chat #3']);
+  assert.match(body, /^1 new order, 5 chats are waiting for a person:/);
+});
+
+test('when not every line fits, codes and numbers are listed without a link of their own', async (t) => {
+  const s = await startShop(t);
+  s.whatsapp.ownerTextLength = () => 950;
+  const people = crowd(s.app);
+  const all = await Promise.all(Array.from({ length: 60 }, (_, i) => people.ask(`net-${i}`)));
+  const { code } = people.order('buyer');
+  s.clock.advance(BUNDLE_MS);
+  await s.app.jobs.runNow('notify.bundles');
+  const text = ownerGot(s.app).map(({ body }) => body).join('\n');
+  for (const id of all) assert.ok(names(text, 'chat', id) || text.includes(`chat #${id}`), `chat ${id}`);
+  assert.ok(text.includes(`New orders (https://oak.example/admin/#/orders): ${s.orders.formatCode(code)}\n`));
+});
+
+/* ----------------------------------------------------------------------------- what anybody can cause (INV-B) */
+
+test('one connection: 12 alerts of its own in 24 hours whatever it does, the rest is counted once an hour', async (t) => {
+  const s = await startShop(t);
+  s.app.settings.set('notifications.customer.orderUpdates', false);
+  const people = crowd(s.app);
+  await pass(s.app, 24 * HOUR, async (minute) => {
+    if (minute % 3 === 0) await people.ask('flood');
+    if (minute % 5 === 0) people.order('flood');
+    if (minute % 7 === 0) await people.ask('flood', 'hello');
+  });
+  const got = ownerGot(s.app);
+  assert.equal(got.filter((message) => !isBundle(message)).length, ALERTS_PER_SOURCE);
+  assert.ok(got.length <= MESSAGES_PER_SOURCE, String(got.length));
+});
+
+test('the whole site: 12 alerts in 10 minutes, a bundle every 10 minutes, and no more than 344 messages a day', async (t) => {
+  const s = await startShop(t);
+  const people = crowd(s.app);
+  await pass(s.app, 25 * HOUR, async (minute) => {
+    if (minute % 10 < 7) for (let i = 0; i < 2; i++) await people.ask(`net-${minute}-${i}`);
+  });
+  const got = ownerGot(s.app);
+  const bundles = got.filter(isBundle);
+  const singles = got.filter((message) => !isBundle(message));
+  assert.ok(busiest(singles, 10 * MINUTE) <= ALERTS_PER_WINDOW);
+  assert.ok(busiest(bundles, 10 * MINUTE) <= 1);
+  assert.ok(busiest(singles, 24 * HOUR) <= ALERTS_PER_DAY);
+  assert.ok(busiest(got, 24 * HOUR) <= MESSAGES_PER_DAY && MESSAGES_PER_DAY === 344, String(busiest(got, 24 * HOUR)));
+});
+
+test('chats that the assistant answers never take the room of an order or of somebody who waits', async (t) => {
+  const s = await startShop(t);
+  const people = crowd(s.app);
+  for (let i = 0; i < 100; i++) await people.ask(`net-${i}`, 'hello');
+  assert.equal(ownerGot(s.app).length, ALERTS_PER_WINDOW / 2);
+  const events = await honest(s.app, 'x');
+  assert.equal(ownerGot(s.app).length, ALERTS_PER_WINDOW / 2 + 3, 'each has an alert of its own at once');
+  assertHeardInTime(s.app, events);
+});
+
+test('what the team enters counts for no connection: every order is named', async (t) => {
+  const s = await startShop(t);
+  const { id: customerId } = s.customers.upsertByContact({ phone: '+15550100200', source: 'admin' }, { trusted: true });
+  const codes = Array.from({ length: 30 }, () => (
+    s.orders.formatCode(s.orders.createOrder({ customerId, title: 'x', by: 'admin' }).code)));
+  await pass(s.app, PROMISED_MS);
+  const text = ownerGot(s.app).map(({ body }) => body).join('\n');
+  for (const code of codes) assert.ok(text.includes(code), code);
+});
+
+/* ---------------------------------------------------------------------------------------- nothing is lost */
+
+test('a chat leaves the bundle when the team answered it, not because its customer wrote again', async (t) => {
+  const s = await startShop(t);
+  const people = crowd(s.app);
+  s.app.settings.set('internal.notify.flood', { bundleAt: s.clock.now(), singles: Array.from({ length: ALERTS_PER_WINDOW },
+    (_, i) => [s.clock.now(), 'order', 9000 + i, 0]) });
+  const [first, second, third] = [await people.ask('a'), await people.ask('b'), await people.ask('c')];
+  await s.chat.sendAdminMessage(second, 'Hello!');
+  await s.chat.handleInbound({ conversationId: first, text: 'ok thanks' });
+  s.clock.advance(BUNDLE_MS);
+  await s.app.jobs.runNow('notify.bundles');
+  const { body } = /** @type {any} */ (ownerGot(s.app).at(-1));
+  assert.deepEqual([first, second, third].map((id) => names(body, 'chat', id)), [true, false, true]);
+  await s.app.jobs.runNow('notify.bundles');
   s.clock.advance(HOUR);
-  await bundles(s);
-  assert.deepEqual(news(), []);
+  await s.app.jobs.runNow('notify.bundles');
+  assert.equal(ownerGot(s.app).filter(isBundle).length, 1, 'listed once');
 });
 
-test('a bundle that is too long for one message goes on in the next one', async (t) => {
+test('an alert that no channel accepted comes with a bundle', async (t) => {
   const s = await startShop(t);
-  const now = s.clock.now();
-  s.app.settings.set('internal.notify.flood', { leads: Array(LEAD_ALERTS_PER_DAY).fill(now), heldSentAt: now });
-  const orders = Array.from({ length: 90 }, () => orderFrom(s));
-  const news = reader(s);
-  let text = '';
-  for (let i = 0; i < 4; i++) {
-    s.clock.advance(HOUR);
-    await bundles(s);
-    const got = news();
-    assert.ok(got.every((message) => message.length <= 4096));
-    text += got.join('\n');
-  }
-  for (const { code } of orders) assert.equal(text.split(s.orders.formatCode(code)).length, 2, 'listed exactly once');
+  const { enqueue } = s.whatsapp;
+  s.whatsapp.enqueue = () => {
+    throw new Error('broken');
+  };
+  const { code } = crowd(s.app).order('a');
+  s.whatsapp.enqueue = enqueue;
+  await pass(s.app, PROMISED_MS);
+  assert.ok(ownerGot(s.app).some(({ body }) => body.includes(s.orders.formatCode(code))));
 });
+
+test('a clock that is set back or forward keeps no alert away', async (t) => {
+  for (const hours of [-72, -2, 72]) {
+    const s = await startShop(t);
+    const people = crowd(s.app);
+    for (let i = 0; i < 40; i++) await people.ask('flood');
+    s.clock.set(s.clock.now() + hours * HOUR);
+    const events = await honest(s.app, String(hours));
+    await pass(s.app, PROMISED_MS);
+    assertHeardInTime(s.app, events);
+  }
+});
+
+/* ------------------------------------------------------------------------------------- the owner’s own phone */
 
 test('an away message on the owner’s own phone does not start an endless exchange', async (t) => {
   const s = await startShop(t);
@@ -226,185 +342,6 @@ test('an away message on the owner’s own phone does not start an endless excha
   assert.equal(s.alerts().length, MISUNDERSTOOD_PER_HOUR);
   await s.write(OWNER, 'orders');
   assert.equal(s.alerts().at(-1), 'There are no open orders.', 'commands still work');
-});
-
-/* ------------------------------------------------------------------------------- a whole day of attack */
-
-/**
- * The budgets alone, with a fast clock and without a site.
- * @param {number} [room]
- */
-function budgetsAlone(room = 950) {
-  const clock = createFakeClock();
-  /** @type {any} */
-  let state = null;
-  /** @type {{ at: number, text: string }[]} */
-  const sent = [];
-  const send = (/** @type {{ text: string }} */ { text }) => sent.push({ at: clock.now(), text }) > 0;
-  /** Conversations wait for ever; other queries find nothing. */
-  const db = { get: () => undefined, all: () => [] };
-  const app = /** @type {any} */ ({
-    clock, db, log: createCollectingLogger([]), publicUrl: 'https://oak.example',
-    settings: { get: () => state, set: (/** @type {string} */ _, /** @type {any} */ value) => {
-      state = value;
-    } },
-  });
-  const budgets = createAlertBudgets(app, { send, wanted: () => true, onListed: () => {}, room: () => room });
-  return { clock, sent, budgets, alert: () => send({ text: 'single' }) };
-}
-
-/** Most messages in any 24 hours. @param {{ at: number }[]} sent */
-const busiestDay = (sent) => Math.max(0, ...sent.map(({ at }, i) => (
-  sent.slice(i).filter((later) => later.at < at + 24 * HOUR).length)));
-
-test('hard bounds: whatever pattern somebody chooses, a day never has more messages than each budget allows', () => {
-  // Seconds between two events, minutes of activity and minutes of silence, again and again for two days.
-  const patterns = [[48, 60, 0], [300, 60, 0], [30, 30, 180], [30, 120, 181], [60, 10, 20], [30, 12, 30]];
-  for (const [every, active, silent] of patterns) {
-    const runs = { chat: budgetsAlone(), handoff: budgetsAlone(), lead: budgetsAlone() };
-    for (const [name, { clock, budgets, alert }] of Object.entries(runs)) {
-      const start = clock.now();
-      let id = 0;
-      let next = start;
-      while (clock.now() < start + 48 * HOUR) {
-        const minute = (clock.now() - start) / MINUTE;
-        if (minute % (active + silent) < active && clock.now() >= next) {
-          id++;
-          next = clock.now() + every * 1000;
-          if (name === 'chat') budgets.chat(alert, { lead: id });
-          else if (name === 'handoff') budgets.handoff(id, alert);
-          else budgets.lead('order', id, alert);
-        }
-        budgets.run();
-        clock.advance(30_000);
-      }
-    }
-    const pattern = `${every} s, ${active}/${silent} min`;
-    const count = { chat: busiestDay(runs.chat.sent), handoff: busiestDay(runs.handoff.sent),
-      lead: busiestDay(runs.lead.sent) };
-    assert.ok(count.chat <= CHAT_MESSAGES_PER_DAY, `chats: ${count.chat} (${pattern})`);
-    assert.ok(count.handoff <= HANDOFF_MESSAGES_PER_DAY, `hand-offs: ${count.handoff} (${pattern})`);
-    assert.ok(count.lead <= LEAD_MESSAGES_PER_DAY, `orders: ${count.lead} (${pattern})`);
-  }
-});
-
-test('while a flood lasts the bundles come less often, and after three quiet hours at once again', () => {
-  const { clock, sent, budgets, alert } = budgetsAlone();
-  const start = clock.now();
-  for (let i = 0; i < HANDOFFS_PER_WINDOW; i++) budgets.handoff(10_000 + i, alert);
-  sent.length = 0;
-  for (let id = 1; clock.now() < start + 5 * HOUR; id++) {
-    for (let k = 0; k < 13; k++) budgets.handoff(id * 100 + k, alert);
-    clock.advance(MINUTE);
-  }
-  const bundles = sent.filter(({ text }) => text !== 'single').map(({ at }) => (at - start) / MINUTE);
-  assert.deepEqual(bundles, [0, 10, 20, 30, 60, 90, 120, 180, 240]);
-  assert.match(sent.filter(({ text }) => text !== 'single').at(-1)?.text ?? '', /at most one message every 60 minutes/);
-  const singles = sent.filter(({ text }) => text === 'single').length;
-  assert.ok(singles + HANDOFFS_PER_WINDOW <= HANDOFFS_PER_DAY, String(singles));
-});
-
-test('one visitor who asks for a person every 48 seconds cannot flood the phone; nobody is lost', async (t) => {
-  const s = await startShop(t);
-  s.app.settings.set('notifications.owner.chatStarted', false);
-  const news = reader(s);
-  for (let i = 0; i < 6 * 75; i++) {
-    assert.equal((await s.visitor().post('talk to a person')).status, 200);
-    s.clock.advance(48_000);
-    if (i % 5 === 0) await bundles(s);
-  }
-  // A customer on WhatsApp among them comes first in the list.
-  await s.visitor().form({ kind: 'quote' });
-  const { conversationId: id } = await s.write('15550100200', 'talk to a person');
-  s.clock.advance(HOUR);
-  await bundles(s);
-  const heard = news();
-  assert.ok(heard.length <= HANDOFF_MESSAGES_PER_DAY, `${heard.length} messages in six hours`);
-  assert.match(heard.at(-1) ?? '', new RegExp(`minutes\\.\\n#${id} on WhatsApp: `));
-  const named = new Set(heard.flatMap((text) => [...text.matchAll(/inbox\/(\d+)/g)].map(([, n]) => Number(n))));
-  const later = new Set(s.app.settings.get('internal.notify.flood', null).waiting);
-  for (let chat = 1; chat <= 450; chat++) assert.ok(named.has(chat) || later.has(chat), `chat ${chat}`);
-});
-
-/* ----------------------------------------------------------------------------------- nothing is lost */
-
-test('a wish with a number, noted in a chat during a pause, is in the list at its end', async (t) => {
-  const s = await startShop(t, { env: { TRUST_PROXY: '1' } });
-  s.app.settings.set('notifications.owner.newVisitor', 'off');
-  for (let i = 0; i <= CHAT_ALERTS_PER_WINDOW; i++) await s.visitor().say('hello');
-  const news = reader(s);
-  news();
-  const customer = (/** @type {number} */ i) => s.visitor(
-    { 'user-agent': 'Mozilla/5.0 Firefox/140.0', 'x-forwarded-for': `203.0.113.${i}` });
-  await customer(1).say('I want to order 20 tables, my number is +15559998877');
-  await customer(2).say('I want to order a desk, my number is +15559998866');
-  await customer(3).say('talk to a person');
-  s.orders.updateInterest(2, { status: 'contacted' });
-  assert.equal(news().length, 1, 'the hand-off');
-  s.clock.advance(CHAT_ALERT_PAUSE_MS);
-  await bundles(s);
-  const [list, ...rest] = news();
-  assert.match(list, /^1 new enquiry from a chat, 1 chat is still waiting for a person: /);
-  assert.match(list, /\nNew enquiry #1: https:\/\/oak\.example\/admin\/#\/leads\/1\n#16: /);
-  assert.deepEqual(rest, []);
-  s.clock.advance(HOUR);
-  await bundles(s);
-  assert.deepEqual(news(), [], 'once');
-});
-
-test('in the long pause after 200 alerts in a day such wishes come with the hourly list', async (t) => {
-  const s = await startShop(t);
-  s.app.settings.set('internal.notify.flood', {
-    chat: Array.from({ length: CHAT_ALERTS_PER_DAY }, () => s.clock.now() - HOUR),
-  });
-  const news = reader(s);
-  await s.visitor().say('I want to order 20 tables, my number is +15559998877');
-  await bundles(s);
-  const texts = news();
-  assert.match(texts[0], /are paused for 23 hours/);
-  assert.match(texts[1], /^1 more order or enquiry:\nNew enquiry #1: /);
-  assert.equal(texts.length, 2);
-});
-
-test('bundles are as long as what arrives in one piece: outside the 24-hour window everybody is named', async (t) => {
-  const graph = await startFakeGraph();
-  t.after(graph.close);
-  const s = await startShop(t, {
-    fetch: globalThis.fetch, env: { ...graph.env, WA_CLOUD_TEMPLATE_OWNER: 'owner_alert', TRUST_PROXY: '1' },
-  });
-  s.app.settings.set('notifications.owner.chatStarted', false);
-  for (let i = 1; i <= 40; i++) {
-    await s.visitor({ 'user-agent': 'Mozilla/5.0 Firefox/140.0', 'x-forwarded-for': `203.0.113.${i}` })
-      .say('talk to a person');
-  }
-  const now = s.clock.now();
-  const flood = s.app.settings.get('internal.notify.flood', null);
-  const leads = Array(LEAD_ALERTS_PER_DAY).fill(now);
-  s.app.settings.set('internal.notify.flood', { ...flood, leads, heldSentAt: now });
-  const orders = Array.from({ length: 30 }, () => orderFrom(s));
-  for (let i = 0; i < 20; i++) {
-    s.clock.advance(10 * MINUTE);
-    await bundles(s);
-    await s.drain();
-  }
-  const texts = graph.messages().map((m) => String(m.template.components[0].parameters[0].text));
-  assert.ok(texts.every((text) => text.length <= 950 && !text.startsWith('#')), 'each list is one message');
-  const all = `${texts.join('\n')}\n`;
-  for (let id = 1; id <= 40; id++) assert.match(all, new RegExp(`inbox/${id}\\s`), `chat ${id}`);
-  for (const { code } of orders) assert.ok(all.includes(s.orders.formatCode(code)));
-  assert.deepEqual(s.site.errors(), []);
-});
-
-test('a clock that is set back does not keep the alerts about new chats off', async (t) => {
-  for (const hours of [2, 72]) {
-    const s = await startShop(t);
-    for (let i = 0; i <= CHAT_ALERTS_PER_WINDOW; i++) await s.visitor().say('hello');
-    const news = reader(s);
-    news();
-    s.clock.set(s.clock.now() - hours * HOUR);
-    await s.visitor().say('hello');
-    assert.match(news()[0], /^New chat #/, `${hours} hours`);
-  }
 });
 
 test('pictures and voice messages from the owner’s phone are not answered without end either', async (t) => {

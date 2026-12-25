@@ -71,7 +71,8 @@ async function toError(response) {
   const { error } = await response.json().catch(() => ({ error: null }));
   let message = error?.message ?? `The server answered with an error (${response.status}).`;
   const wait = Number(response.headers.get('Retry-After'));
-  if (response.status === 429 && wait > 0) message += ` You can try again in ${wait} seconds.`;
+  // During an attack the next attempt may be used up as well, so no time is promised.
+  if (response.status === 429 && wait > 0 && error?.code !== 'login_unknown') message += ` You can try again in ${wait} seconds.`;
   return new ApiError(response.status, message, { code: error?.code, fields: error?.fields,
     details: error?.details });
 }
@@ -144,8 +145,31 @@ function remember({ csrf, admin }) {
   session.admin = admin;
 }
 
+/** Why the sign-in link in the address did not work, for the login page. */
+export let linkProblem = '';
+
+/**
+ * Sign in with the one-time link that `npm run set-password` prints: `/admin/#/sign-in/…`. The secret part leaves the
+ * address at once, so that it stays neither in the history nor on the screen. @returns {Promise<boolean>}
+ */
+async function useSignInLink() {
+  const token = /^#\/sign-in\/([\w-]+)$/.exec(location.hash)?.[1];
+  if (!token) return false;
+  history.replaceState(null, '', '#/');
+  linkProblem = '';
+  try {
+    remember(await api('POST', 'login-link', { body: { token } }));
+    return true;
+  } catch (err) {
+    if (!(err instanceof ApiError) || err.status === 0) throw err;
+    linkProblem = err.message;
+    return false;
+  }
+}
+
 /** Ask who is signed in. @returns {Promise<boolean>} false when nobody is @throws {ApiError} when the site is down */
 export async function loadSession() {
+  if (await useSignInLink()) return true;
   try {
     const response = await send('GET', 'me', {});
     if (response.status === 401) return false;

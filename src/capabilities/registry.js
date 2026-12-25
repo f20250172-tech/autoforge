@@ -6,8 +6,11 @@
  *  - Code of a capability runs only in child processes (its tests, and its tools through host.js).
  *  - What is validated is what gets installed: all checks run on copies of one snapshot of the source directory.
  *  - Switching versions is one transaction. If any part fails, the version that was active stays active and registered.
+ *    The files of an installation go into a folder of their own; nothing that is installed is moved or overwritten, so
+ *    the database row is the only switch, also when the computer stops in the middle.
  *  - At most one version per name is `active`. Older ones stay on disk as `superseded` for `rollback`, and so do
- *    replaced files of the same version (as version `x.y.z+n`).
+ *    replaced files of the same version (as version `x.y.z+n`). With a version that is no longer in use it is noted
+ *    which of its workflows were on, and a rollback restores that.
  *  - A name belongs to where its capability came from. Something of another origin replaces it only on request.
  */
 import { createHash, randomBytes } from 'node:crypto';
@@ -23,12 +26,13 @@ import { copyDir, listFiles, removeDir, renameWithRetry, resolveInside } from '.
 import { PRIVATE_DIR } from '../core/paths.js';
 import { runCommand } from '../core/proc.js';
 import { applyDefaults, assertValid } from '../core/schema-validate.js';
-import { safeJsonParse } from '../core/util.js';
+import { safeJsonParse, stableStringify } from '../core/util.js';
 import { checkCommand, getSafety } from '../tools/policy.js';
 import { createBlueprintLibrary } from './blueprints.js';
 import {
   CAPABILITY_FILE, RESULT_MARKER, compareVersions, validateCapabilityManifest,
 } from './manifest.js';
+import { startsByItself } from '../workflows/store.js';
 import { SWITCHED_OFF_CHECK, foreignWorkflow, storeWorkflows } from './workflows.js';
 
 /** @typedef {import('../types.js').CapabilityRegistry} CapabilityRegistry */
@@ -39,6 +43,19 @@ import { SWITCHED_OFF_CHECK, foreignWorkflow, storeWorkflows } from './workflows
 /** @typedef {import('../types.js').Services} Services */
 /** @typedef {CapabilityRecord['validation']} Report */
 /** @typedef {import('./workflows.js').WorkflowMode} WorkflowMode */
+/**
+ * `startAgain` is kept with a version that is off or superseded: which of its workflows were on when it was last in use.
+ * `editedWorkflows`: which of them a person had changed; those changes are not kept.
+ * @typedef {CapabilityRecord['origin'] & { editedWorkflows?: string[] }} Origin
+ */
+/** @typedef {{ name: string, version: string, dir: string, at: number }} Repair */
+/**
+ * @typedef {CapabilityRegistry & {
+ *   rollbackVersion(name: string): string | null,
+ *   repairFolders(): Repair[],
+ * }} FullRegistry `rollbackVersion`: where `rollback` would go; `repairFolders`: finish what an interrupted installation
+ *   left behind, and return every repair of the last 30 days
+ */
 
 /**
  * @typedef {object} RegistryOptions
@@ -74,10 +91,13 @@ const STDERR_TAIL_CHARS = 4_000;
 const DETAIL_CHARS = 4_000;
 /** Replaced files kept per version. Every repeated build of a capability adds one. */
 const MAX_REPLACED_COPIES = 3;
+/** Setting with what `repairFolders` has done. */
+const REPAIRS = 'capabilities.repairs';
+const SHOW_REPAIRS_MS = 30 * 24 * 3600_000;
 
 /**
  * @param {RegistryOptions} options
- * @returns {CapabilityRegistry}
+ * @returns {FullRegistry}
  */
 export function createCapabilityRegistry({ db, clock, paths, logger, getServices }) {
   /** Tail of the queue of operations that change versions; they must not interleave. @type {Promise<unknown>} */
@@ -180,10 +200,10 @@ export function createCapabilityRegistry({ db, clock, paths, logger, getServices
 
   /**
    * Put the workflow definitions of a capability into the store.
-   * @param {CapabilityRecord} record @param {WorkflowMode} mode @param {string[]} [startAgain]
+   * @param {CapabilityRecord} record @param {WorkflowMode} mode @param {import('./workflows.js').KnownStates} known
    * @returns {string[]} what the person should know about workflows that were left switched off
    */
-  function saveWorkflows(record, mode, startAgain) {
+  function saveWorkflows(record, mode, known) {
     if (record.manifest.kind !== 'workflow') return [];
     const { workflows } = getServices();
     if (!workflows) {
@@ -191,8 +211,7 @@ export function createCapabilityRegistry({ db, clock, paths, logger, getServices
       return [];
     }
     const definitions = readWorkflows(record.dir, record.manifest);
-    const notices = storeWorkflows(workflows, definitions, { capability: record.name, mode, startAgain });
-    for (const notice of notices) logger.warn(`Capability ${record.name}: ${notice}`);
+    const notices = storeWorkflows(workflows, definitions, { capability: record.name, mode, ...known });
     return notices;
   }
 
@@ -202,40 +221,87 @@ export function createCapabilityRegistry({ db, clock, paths, logger, getServices
   }
 
   /**
+   * The record of a version that goes out of use, with the state its workflows have now.
+   * @param {CapabilityRecord} record @returns {CapabilityRecord}
+   */
+  function withWorkflowStates(record) {
+    const { startAgain, ...rest } = record.origin;
+    const isOff = record.status === 'disabled';
+    // Unknown when an earlier version of AutoForge switched it off.
+    if (record.manifest.kind !== 'workflow' || (isOff && !startAgain)) return record;
+    const own = ownWorkflows(record.name);
+    /** @type {Map<string, WorkflowDefinition>} */
+    let shipped = new Map();
+    try {
+      shipped = new Map(readWorkflows(record.dir, record.manifest).map((d) => [d.id, d]));
+    } catch {
+      // Without its files nobody can tell what was changed; they would be missing for a rollback as well.
+    }
+    const edited = own.filter((w) => shipped.has(w.id) && stableStringify(w.definition) !== stableStringify(shipped.get(w.id)));
+    // A rollback brings back the workflow as shipped. Somebody who took its schedule out has not agreed to the schedule.
+    const hasLostTrigger = (/** @type {import('../types.js').WorkflowRecord} */ { id, definition }) => {
+      const original = shipped.get(id);
+      return original !== undefined && startsByItself(original) && !startsByItself(definition);
+    };
+    /** @type {Origin} */
+    const origin = {
+      ...rest,
+      startAgain: own.filter((w) => (w.enabled || (isOff && startAgain?.includes(w.id))) && !hasLostTrigger(w)).map((w) => w.id),
+    };
+    delete origin.editedWorkflows;
+    if (edited.length > 0) origin.editedWorkflows = edited.map((w) => w.id);
+    return { ...record, origin };
+  }
+
+  /**
    * Make `next` the active version: database rows, tools, blueprint and workflows together, or nothing at all.
    * @param {CapabilityRecord} next
    * @param {{ undoFiles?: () => Promise<void>, workflowMode?: WorkflowMode, replaced?: CapabilityRecord,
-   *   isInstall?: boolean }} [options]
-   *   `undoFiles` puts replaced files back before the previous version is registered again; `replaced` describes the
-   *   copy that is kept of files of the same version; `isInstall`: a rollback must come back to what was in use
+   *   isInstall?: boolean, isRollback?: boolean, isSameFiles?: boolean }} [options]
+   *   `undoFiles` removes the new files; `replaced` describes the version that keeps the files which had this version
+   *   number before; `isInstall`: a rollback must come back to what was in use; `isRollback`: the mark that led here is
+   *   used up; `isSameFiles`: these files have been in use before, whoever they belong to now
    * @returns {Promise<CapabilityRecord>}
    */
   async function activate(next, options = {}) {
     const previous = current(next.name);
-    const { startAgain, ...origin } = next.origin;
+    const { startAgain: lastOn, editedWorkflows: lostEdits = [], ...origin } = /** @type {Origin} */ (next.origin);
     if (options.isInstall) {
       delete origin.replacedVersion;
       const inUse = previous?.version === next.version ? options.replaced : previous;
       if (inUse && needsMarker(next, inUse)) origin.replacedVersion = inUse.version;
     }
     const record = { ...next, origin, status: /** @type {const} */ ('active') };
+    const isSameVersion = previous?.version === next.version;
     try {
       db.tx(() => {
-        db.run(
-          `UPDATE capabilities SET status = 'superseded'
-           WHERE name = ? AND version <> ? AND status IN ('active', 'disabled')`,
-          [record.name, record.version],
-        );
+        const left = previous && withWorkflowStates(previous);
+        if (left && !isSameVersion && left.status !== 'failed') {
+          const { replacedVersion, ...rest } = left.origin;
+          // Only the first rollback after a replacement goes there; otherwise two versions would alternate for ever.
+          saveRecord({ ...left, status: 'superseded', origin: options.isRollback ? rest : left.origin });
+        }
         if (options.replaced) {
-          saveRecord({ ...options.replaced, status: 'superseded' });
+          const states = isSameVersion && left ? left.origin : options.replaced.origin;
+          saveRecord({ ...options.replaced, status: 'superseded', origin: { ...options.replaced.origin, ...states } });
           // The replaced files have another version number now; whatever leads back to them has to follow.
           for (const other of versionsOf(record.name).filter((r) => r.origin.replacedVersion === record.version)) {
             saveRecord({ ...other, origin: { ...other.origin, replacedVersion: options.replaced.version } });
           }
         }
         registerRuntime(record);
-        const mode = options.workflowMode ?? (previous?.status === 'active' ? 'upgrade' : 'activate');
-        const notices = saveWorkflows(record, mode, previous?.origin.startAgain);
+        const isKnown = previous !== undefined && (previous.status !== 'disabled' || previous.origin.startAgain !== undefined);
+        const continues = isKnown
+          && ((options.isSameFiles && isSameVersion) || originKey(previous.origin) === originKey(record.origin));
+        const notices = saveWorkflows(record, options.workflowMode ?? 'install', {
+          continues, pausedOn: previous?.origin.startAgain, lastOn: options.workflowMode === 'enable' ? undefined : lastOn,
+        });
+        const edited = options.workflowMode === 'enable' ? []
+          : [...new Set([.../** @type {Origin} */ (left?.origin ?? {}).editedWorkflows ?? [], ...lostEdits])];
+        for (const id of edited.filter((workflow) => ownWorkflows(record.name).some((w) => w.id === workflow))) {
+          notices.push(`Your own changes to the workflow "${id}" are not kept: it is now as version ${record.version} ships it.`);
+        }
+        for (const notice of notices) logger.warn(`Capability ${record.name}: ${notice}`);
         const checks = record.validation.checks.filter((check) => check.name !== SWITCHED_OFF_CHECK);
         if (notices.length > 0) checks.push({ name: SWITCHED_OFF_CHECK, ok: true, detail: notices.join(' ') });
         record.validation = { ...record.validation, checks };
@@ -280,6 +346,12 @@ export function createCapabilityRegistry({ db, clock, paths, logger, getServices
 
   /* ───────────── installation ───────────── */
 
+  /** Whether a folder belongs to this registry and to no version of the capability. @param {string} name @param {string} dir */
+  function isUnused(name, dir) {
+    return path.dirname(path.resolve(dir)) === path.join(paths.capabilitiesDir, name)
+      && !versionsOf(name).some((r) => path.resolve(r.dir) === path.resolve(dir));
+  }
+
   /** @type {CapabilityRegistry['installFromDir']} */
   async function install(dir, options = {}) {
     const { origin = {}, signal, replace = false } = options;
@@ -289,7 +361,6 @@ export function createCapabilityRegistry({ db, clock, paths, logger, getServices
     const { name, version } = manifest;
     const owner = current(name);
     if (owner && !replace && originKey(owner.origin) !== originKey(origin)) throw nameTaken(owner, origin, source);
-    const target = path.join(paths.capabilitiesDir, name, version);
     await fsp.mkdir(paths.tmpDir, { recursive: true });
     const scratch = await fsp.mkdtemp(path.join(paths.tmpDir, 'cap-'));
     try {
@@ -305,21 +376,20 @@ export function createCapabilityRegistry({ db, clock, paths, logger, getServices
         // The same files passed all checks before. Installing them again still means "use this version".
         const isSame = originKey(known.origin) === originKey(origin);
         return known.status === 'active' && isSame ? known
-          : await activate(isSame ? known : { ...known, origin }, { isInstall: true });
+          : await activate(isSame ? known : { ...known, origin }, { isInstall: true, isSameFiles: true });
       }
 
       const validation = await runChecks(manifest, snapshot, scratch, signal);
       throwIfAborted(signal);
-      const copy = known?.validation.ok && known.dir === target && fs.existsSync(target)
-        ? replacedCopy(known) : undefined;
-      const files = await placeFiles(snapshot, target, copy?.dir);
+      const copy = known?.validation.ok && fs.existsSync(known.dir) ? replacedCopy(known) : undefined;
+      const target = await placeFiles(snapshot, path.join(paths.capabilitiesDir, name), version);
       const record = await activate(
         { name, version, kind: manifest.kind, dir: target, manifest, status: 'active', origin, validation,
           installedAt: clock.now() },
-        { undoFiles: files.undo, replaced: copy, isInstall: true },
+        { undoFiles: () => removeDir(target), replaced: copy, isInstall: true },
       );
-      await files.commit();
       if (copy) await dropOldCopies(name, version);
+      else if (known && isUnused(name, known.dir)) await removeQuietly(known.dir); // files that never worked
       logger.info(`Capability ${name} ${version} installed`, { kind: manifest.kind });
       return record;
     } finally {
@@ -347,14 +417,12 @@ export function createCapabilityRegistry({ db, clock, paths, logger, getServices
     );
   }
 
-  /** Where the files of an installed version go when others with the same version number replace them.
-   * @param {CapabilityRecord} record @returns {CapabilityRecord} */
+  /** The version that an installed one becomes when other files take over its version number. Its files stay where they
+   * are. @param {CapabilityRecord} record @returns {CapabilityRecord} */
   function replacedCopy(record) {
     const copies = versionsOf(record.name).map((r) => r.version.split('+'))
       .filter(([version]) => version === record.version).map(([, n]) => Number(n ?? 0));
-    let n = Math.max(0, ...copies) + 1;
-    while (fs.existsSync(`${record.dir}+${n}`)) n++; // left over from an installation that was cut off
-    return { ...record, version: `${record.version}+${n}`, dir: `${record.dir}+${n}` };
+    return { ...record, version: `${record.version}+${Math.max(0, ...copies) + 1}` };
   }
 
   /** @param {string} name @param {string} version */
@@ -365,7 +433,7 @@ export function createCapabilityRegistry({ db, clock, paths, logger, getServices
       && r.origin.replacedVersion === undefined && !promised.has(r.version));
     for (const old of copies.slice(MAX_REPLACED_COPIES)) {
       db.run('DELETE FROM capabilities WHERE name = ? AND version = ?', [name, old.version]);
-      await removeQuietly(old.dir);
+      if (isUnused(name, old.dir)) await removeQuietly(old.dir);
     }
   }
 
@@ -539,7 +607,55 @@ export function createCapabilityRegistry({ db, clock, paths, logger, getServices
     }
   }
 
+  /**
+   * Earlier versions moved the files of a version aside before they put new ones in their place. When the computer
+   * stopped in between, the record describes files that lie in the folder next to it, as `x.y.z+n` or `.replaced-…`,
+   * and the new files run in its name. Such a record is pointed at its own files again; nothing is moved or deleted.
+   * Certain is only a folder without a record whose manifest is the recorded one, while the folder of the record holds
+   * another manifest.
+   * @type {FullRegistry['repairFolders']}
+   */
+  function repairFolders() {
+    const { settings } = getServices();
+    const now = clock.now();
+    const stored = settings.get(REPAIRS, /** @type {Repair[]} */ ([]));
+    /** @type {Repair[]} */
+    const repairs = (Array.isArray(stored) ? stored : []).filter((r) => now - r.at < SHOW_REPAIRS_MS);
+    /** @type {Repair[]} */
+    const added = [];
+    const manifestIn = (/** @type {string} */ dir) => {
+      try {
+        return stableStringify(parseJsonFile(path.join(dir, CAPABILITY_FILE)));
+      } catch {
+        return null; // missing or damaged
+      }
+    };
+    for (const record of db.all('SELECT * FROM capabilities').map(toRecord)) {
+      const { name, version, dir } = record;
+      const root = path.join(paths.capabilitiesDir, name);
+      const expected = stableStringify(record.manifest);
+      if (path.dirname(path.resolve(dir)) !== root || !record.validation.ok || manifestIn(dir) === expected) continue;
+      const base = path.basename(dir);
+      const own = fs.readdirSync(root, { withFileTypes: true })
+        .filter((e) => e.isDirectory() && (e.name.startsWith(`${base}+`) || e.name.startsWith('.replaced-')))
+        .map((e) => path.join(root, e.name)).filter((d) => isUnused(name, d) && manifestIn(d) === expected)
+        .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
+      if (!own) continue;
+      db.run('UPDATE capabilities SET dir = ? WHERE name = ? AND version = ?', [own, name, version]);
+      added.push({ name, version, dir: own, at: now });
+      logger.warn(`Capability ${name} ${version}: an installation was interrupted and had left other files in its place. `
+        + `Its own files are in use again (${own}).`);
+    }
+    if (added.length > 0) settings.set(REPAIRS, [...repairs, ...added].slice(-20));
+    return [...repairs, ...added];
+  }
+
   async function loadAll() {
+    try {
+      repairFolders();
+    } catch (err) {
+      logger.error(`The folders of the capabilities could not be checked: ${errorMessage(err)}`);
+    }
     for (const dir of builtinDirs(paths.builtinCapabilitiesDir)) {
       try {
         await installBuiltin(dir);
@@ -554,7 +670,7 @@ export function createCapabilityRegistry({ db, clock, paths, logger, getServices
       if (!record || record.status === 'disabled' || !record.validation.ok) continue;
       try {
         registerRuntime(record);
-        saveWorkflows(record, 'load');
+        for (const notice of saveWorkflows(record, 'load', { continues: true })) logger.warn(`Capability ${name}: ${notice}`);
         if (record.status !== 'active') setStatus(record, 'active');
       } catch (err) {
         unregisterRuntime(record);
@@ -600,13 +716,15 @@ export function createCapabilityRegistry({ db, clock, paths, logger, getServices
       const now = requireCurrent(name);
       const target = rollbackTarget(now);
       if (!target) throw new ConflictError(`Capability ${name} has no earlier version to go back to.`, { name });
-      const record = await activate(target);
-      // Only the first rollback after a replacement goes there; otherwise two versions would alternate for ever.
-      const { replacedVersion, ...origin } = now.origin;
-      if (replacedVersion) saveRecord({ ...now, status: 'superseded', origin });
+      const record = await activate(target, { isRollback: true });
       logger.info(`Capability ${name} rolled back from ${now.version} to ${record.version}`);
       return record;
     }),
+    rollbackVersion(name) {
+      const now = current(name);
+      return (now && rollbackTarget(now)?.version) ?? null;
+    },
+    repairFolders,
     /** Deletes all versions. Data the capability stored (`<home>/capability-data/<name>`) is kept. */
     remove(name) {
       const [record] = versionsOf(name);
@@ -827,35 +945,30 @@ async function hashDir(dir) {
 }
 
 /**
- * Put `source` at `target`, keeping what was there until `commit`, or for good when `keepAs` says where.
- * @param {string} source @param {string} target @param {string} [keepAs]
- * @returns {Promise<{ undo: () => Promise<void>, commit: () => Promise<void> }>}
+ * Put the files into a new folder below `root`: `<version>`, or `<version>_2` and so on when that is taken.
+ * @param {string} source @param {string} root @param {string} version
+ * @returns {Promise<string>} the folder
  */
-async function placeFiles(source, target, keepAs) {
-  const id = randomBytes(6).toString('hex');
-  const incoming = path.join(path.dirname(target), `.incoming-${id}`);
-  const replaced = keepAs ?? path.join(path.dirname(target), `.replaced-${id}`);
-  const hadPrevious = fs.existsSync(target);
-  const undo = async () => {
-    await removeDir(target);
-    if (hadPrevious) await renameWithRetry(replaced, target);
-  };
+async function placeFiles(source, root, version) {
+  const incoming = path.join(root, `.incoming-${randomBytes(6).toString('hex')}`);
   try {
     await copyDir(source, incoming);
-    if (hadPrevious) await renameWithRetry(target, replaced);
-    try {
-      await renameWithRetry(incoming, target);
-    } catch (err) {
-      await undo();
-      throw err;
+    for (let n = 1; ; n++) {
+      const target = path.join(root, n === 1 ? version : `${version}_${n}`);
+      if (fs.existsSync(target)) continue;
+      try {
+        await renameWithRetry(incoming, target);
+        return target;
+      } catch (err) {
+        if (!fs.existsSync(target)) throw err; // otherwise another process was quicker
+      }
     }
   } catch (err) {
     await removeQuietly(incoming);
-    throw new ForgeError(`Cannot write the capability to ${target}: ${errorMessage(err)}`, {
-      code: 'E_CAPABILITY_FILES', details: { dir: target }, cause: err,
+    throw new ForgeError(`Cannot write the capability to ${path.join(root, version)}: ${errorMessage(err)}`, {
+      code: 'E_CAPABILITY_FILES', details: { dir: root }, cause: err,
     });
   }
-  return { undo, commit: async () => (keepAs ? undefined : removeQuietly(replaced)) };
 }
 
 /**

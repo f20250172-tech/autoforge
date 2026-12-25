@@ -64,7 +64,8 @@ test('merging moves everything to the record that is kept', async (t) => {
   assert.equal(res.status, 200, res.text);
   const { customer } = res.json;
   assert.deepEqual([customer.id, customer.name, customer.phone, customer.email, customer.wa_opt_in],
-    [1, 'Annabel Quist', PHONE, MAIL, 1]);
+    [1, 'Annabel Quist', PHONE, MAIL, 0]);
+  assert.equal(s.orders.getOrder(s.second.id).contact_wa, 'agreed', 'her own order still reaches her');
   assert.match(customer.notes, /^Likes oak\n.* Customer #3 gave the phone number of this customer/);
   assert.doesNotMatch(customer.notes, /#1|#2/, 'the question about these two is answered');
   assert.equal(s.customers.get(2), null);
@@ -195,5 +196,27 @@ test('an e-mail that is still waiting follows the merge, so that a later deletio
 
   assert.equal((await s.api('DELETE', 'customers/2')).status, 200);
   assert.deepEqual(mine(), [], 'nothing is sent to a person who was deleted');
+});
+
+test('after a merge with a customer who agreed, a stop still holds for both numbers', async (t) => {
+  const s = await setUp(t);
+  const OTHER = '15550100300';
+  // Record 1 agreed with its own number; record 2 holds the number that says stop.
+  s.customers.update(1, { phone: `+${OTHER}`, waOptIn: true });
+  s.site.clock.advance(1000);
+  s.customers.recordOptOut(2);
+  assert.equal(s.customers.consentOf({ phone: PHONE }), 'stopped');
+  assert.equal(s.customers.consentOf({ phone: OTHER }), 'agreed');
+
+  s.customers.merge(2, 1);
+  // One person said stop: after the merge that holds for every number of this customer, until START (SPEC §15).
+  assert.deepEqual([s.customers.consentOf({ phone: PHONE }), s.customers.consentOf({ phone: OTHER })],
+    ['stopped', 'stopped']);
+  const row = (/** @type {number} */ id) => s.db.get('SELECT status, error FROM wa_messages WHERE id = ?', id);
+  for (const to of [PHONE, OTHER]) {
+    const message = s.whatsapp.enqueue({ to: `+${to}`, text: 'Your order is ready', purpose: 'customer_update' });
+    await s.whatsapp.processOutbox();
+    assert.notEqual(row(message.id)?.status, 'sent', `${to}: ${JSON.stringify(row(message.id))}`);
+  }
 });
 

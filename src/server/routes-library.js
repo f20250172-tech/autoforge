@@ -20,8 +20,18 @@ const SOURCE_SCHEMA = strictObject({
 export function registerCapabilityRoutes(router, { app }) {
   const { capabilities, tools, blueprints } = app.services;
 
+  const registry = /** @type {import('../capabilities/registry.js').FullRegistry} */ (capabilities);
+
+  /** A version as listed; the one in use says where a rollback leads, because only the registry knows. */
+  function listVersions() {
+    const all = capabilities.list();
+    /** @param {string} name */
+    const inUse = (name) => capabilities.get(name)?.version;
+    return all.map((c) => ({ ...c, rollbackTo: c.version === inUse(c.name) ? registry.rollbackVersion(c.name) : null }));
+  }
+
   router.add('GET', '/api/capabilities', () => ({
-    capabilities: capabilities.list(),
+    capabilities: listVersions(),
     tools: tools.list().map(({ name, description, risk, source }) => ({ name, description, risk, source })),
     blueprints: blueprints.list().map(({ manifest: { name, version, title, description }, source }) => (
       { name, version, title, description, source })),

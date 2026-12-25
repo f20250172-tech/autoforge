@@ -138,7 +138,9 @@ export function install(app) {
   const outbox = createOutbox({
     db, clock, log, bus, defaultCountry, wakeIn,
     getDriver: () => driver,
-    mayWriteTo: (person, about) => Boolean(findCustomer(person)?.wa_opt_in) || agreedWithRequest(person, about),
+    // Consent and a "stop" are read per number: a customer merged from two records may have agreed with one number
+    // and said stop with the other.
+    mayWriteTo: (person, about) => services.customers.consentOf(person) === 'agreed' || agreedWithRequest(person, about),
     onSent: (row) => showAsRead(row),
   });
   app.jobs.every(JOB, WORKER_MS, ({ signal }) => outbox.processOutbox({ signal }));
@@ -359,6 +361,8 @@ export function install(app) {
     const readable = kind === 'text';
     const human = () => chat.getConversation(conversation.id)?.mode === 'human';
     if (allowed && readable && !human() && message.provider_id) markRead(message.provider_id, { typing: true });
+    const sayTextOnly = allowed && !readable && !human() && !outbox.recentReply(person, TEXT_ONLY)
+      && chat.mayAutoReply?.(conversation.id) !== false;
     // Always stored in the chat, so that the team sees it. With a person in charge the engine never answers by itself.
     await chat.handleInbound({
       conversationId: conversation.id,
@@ -366,11 +370,9 @@ export function install(app) {
       sender: 'customer',
       clientId: message.provider_id ?? undefined,
       meta: { via: 'whatsapp', waMessageId: message.id, ...(allowed && readable ? {} : { autoReply: false }) },
+      ...(sayTextOnly ? { answered: true } : {}),
     });
-    if (allowed && !readable && !human() && !outbox.recentReply(person, TEXT_ONLY)
-      && chat.mayAutoReply?.(conversation.id) !== false) {
-      chat.addBotMessage(conversation.id, TEXT_ONLY);
-    }
+    if (sayTextOnly) chat.addBotMessage(conversation.id, TEXT_ONLY);
     return { ...result, answered: allowed || human() };
   };
 
@@ -411,8 +413,9 @@ export function install(app) {
     const text = String(input.text ?? '').trim();
     if (!db.isOpen || stopped || SILENT_KINDS.has(kind) || (kind === 'text' && text === '')) return ignored;
     const userId = input.userId || null;
-    // Providers send digits with country code but without "+".
-    const shown = input.from ? normalizePhone(`+${String(input.from).replace(/^\s*\+/, '')}`) : null;
+    // Providers send digits with country code but without "+". What WhatsApp reports exists, whatever we know about the
+    // lengths of numbers in that country.
+    const shown = input.from ? storedPhone(String(input.from).replace(/[^\d]/g, '')) : null;
     if (!shown && !userId) {
       log.warn('A WhatsApp message without a usable sender was ignored', { providerId: input.providerId });
       return ignored;
@@ -422,6 +425,7 @@ export function install(app) {
     if (fromOwnerDevice && !selfChat) {
       // On a personal phone most chats are private; only those with customers belong into this site.
       const isCustomer = settings().autoReply === 'all' || isKnown(findCustomer(person));
+      if (!fromOwner && !isCustomer) services.chat?.seenOnPhone?.(person);
       if (fromOwner || !isCustomer) return ignored;
     }
 

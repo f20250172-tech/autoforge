@@ -2,15 +2,27 @@
 /** Dialog for a new order: from a lead, for a known customer, or for somebody who called. */
 import { ApiError, get, post, withQuery } from '../api.js';
 import { debounce, fill, h } from '../dom.js';
-import { customerName, dateInput, phone } from '../format.js';
+import { customerName, date, dateInput, phone } from '../format.js';
 import { button, clearErrors, dialog, field, form, notice, report, toast } from '../ui.js';
 
-const NOT_CONFIRMED = 'typed by a visitor, never confirmed';
+/** @type {Record<string, string>} */
+const TYPED = {
+  web_form: 'typed in the website form', web_chat: 'typed in the website chat', whatsapp: 'named in a WhatsApp message',
+};
 
-/** Addresses of a customer in one line, with a mark on those nobody has confirmed. @param {any} customer */
-export const markedAddresses = (customer) => [
-  ...customer.phone ? [[phone(customer.phone), 'phone']] : [], ...customer.email ? [[customer.email, 'email']] : [],
-].map(([text, kind]) => (customer.unconfirmed?.includes(kind) ? `${text} (${NOT_CONFIRMED})` : text)).join(', ');
+/** Where an address came from and when, in plain words. @param {any} address of `addresses` */
+export function originOf({ kind, origin, at, used }) {
+  const when = at ? ` on ${date(at)}` : '';
+  const text = origin === 'owner' ? `entered by you${when}`
+    : origin === 'whatsapp' && kind !== 'email' ? `wrote to you from this ${kind === 'phone' ? 'number' : 'account'}${when}`
+      : `${TYPED[origin] ?? 'typed by a visitor'}${when}, never confirmed`;
+  return `${text}${used && origin !== 'owner' ? '; you used it for an earlier order' : ''}`;
+}
+
+/** Addresses of a customer in one line, each with its origin. @param {any} customer with `addresses` */
+export const markedAddresses = (customer) => (customer.addresses ?? []).map((/** @type {any} */ address) => (
+  `${address.kind === 'phone' ? phone(address.value) : address.kind === 'email' ? address.value : 'A WhatsApp account'} `
+    + `(${originOf(address)})`)).join(', ');
 
 /** Where the confirmation of an order for an enquiry goes: to the addresses that came with it. @param {any} notify */
 function confirmationText(notify) {
@@ -21,31 +33,64 @@ function confirmationText(notify) {
 }
 
 /**
- * The addresses of a known customer that this order will use. What only a visitor typed may belong to somebody else, so
- * the owner can leave it out.
- * @param {any} data customer, notify and unconfirmed, as `customers/:id` answers
+ * The addresses of a known customer that this order may use. Whoever wrote from a number has proved that the number is
+ * theirs, not that they are the person behind the e-mail address on the same record. So the owner sees where each one
+ * came from and chooses; only what the owner entered or used before is chosen already.
+ * @param {any} data as `customers/:id` answers
  */
-function targets({ customer, notify, unconfirmed }) {
-  /** @param {string} text @param {'phone' | 'email'} kind @param {string} problem */
-  const line = (text, kind, problem) => {
-    const label = `${text}${problem ? ` – not possible now: ${problem}` : ''}`;
-    if (!unconfirmed.includes(kind)) return { el: h('p', {}, label), isUsed: () => true };
-    const box = field(label, { type: 'checkbox', value: true, hint: `This address was ${NOT_CONFIRMED}. Untick it when `
-      + 'you do not know it.' });
-    return { el: box.el, isUsed: () => box.value() };
-  };
-  const byPhone = customer.phone || customer.wa_user_id ? line(
-    `${phone(customer.phone) || 'The account the customer wrote from'} by WhatsApp`, 'phone',
-    notify.whatsapp ? '' : notify.reason) : null;
-  const byEmail = customer.email ? line(`${customer.email} by e-mail`, 'email', notify.email ? '' : notify.emailReason)
-    : null;
+function targets({ customer, notify, addresses, mixed, stops }) {
+  const boxes = addresses.map((/** @type {any} */ address) => {
+    const byMail = address.kind === 'email';
+    const problem = byMail ? (notify.email ? '' : notify.emailReason)
+      : stops.length > 0 ? 'this person asked to stop WhatsApp messages' : customer.wa_opt_in ? notify.reason : '';
+    const text = byMail ? `${address.value} by e-mail` : `${phone(address.kind === 'phone' ? address.value : '')
+      || 'The account the customer wrote from'} by WhatsApp`;
+    const origin = originOf(address);
+    return { address, box: field(`${text}${problem ? ` – not possible now: ${problem}` : ''}`, {
+      type: 'checkbox', value: address.preselected, hint: `${origin[0].toUpperCase()}${origin.slice(1)}.`,
+    }) };
+  });
+  const isWhatsapp = (/** @type {any} */ { address }) => address.kind !== 'email';
+  const consent = boxes.some(isWhatsapp) && !customer.wa_opt_in && stops.length === 0
+    ? field('Has agreed to get WhatsApp messages about this order', {
+      type: 'checkbox', hint: 'Without this nothing is sent by WhatsApp. Tick it only when the person has said so.',
+    }) : null;
+  const nobody = boxes.length > 0 ? field('Send no messages about this order', { type: 'checkbox' }) : null;
+  /** @param {string} kind */
+  const isChosen = (kind) => boxes.some((/** @type {any} */ { address, box }) => address.kind === kind && box.value());
+  const none = () => boxes.every((/** @type {any} */ { box }) => !box.value());
+  for (const { box } of boxes) {
+    box.input.addEventListener('change', () => {
+      boxes[0].box.setError('');
+      if (box.value() && nobody) nobody.input.checked = false;
+    });
+  }
+  nobody?.input.addEventListener('change', () => {
+    boxes[0].box.setError('');
+    if (nobody.value()) for (const { box } of boxes) box.input.checked = false;
+  });
   return {
-    el: h('fieldset', { class: 'choices' }, h('legend', {}, 'Confirmation goes to:'), byPhone?.el, byEmail?.el,
-      byPhone || byEmail ? null : h('p', { class: 'muted' }, 'Nobody: this customer has no phone number and no e-mail '
+    el: h('fieldset', { class: 'choices' }, h('legend', {}, 'Confirmation goes to:'),
+      mixed ? notice('warning', h('p', {}, h('strong', {}, 'These may be two people.'), ' Nobody has shown that the '
+        + 'number and the e-mail address belong together: anybody can type somebody else’s address into the form. Ask '
+        + 'the person you are talking to, and tick only what they confirm.')) : null,
+      boxes.map((/** @type {any} */ { box }) => box.el), consent?.el, nobody?.el,
+      boxes.length > 0 ? null : h('p', { class: 'muted' }, 'Nobody: this customer has no phone number and no e-mail '
         + 'address.')),
+    /** Nothing is chosen for the owner, so forgetting to choose must not leave the customer without a message.
+     * @returns {boolean} */
+    check() {
+      if (boxes.length === 0 || !none() || nobody?.value()) return true;
+      boxes[0].box.setError('Tick where messages about this order go, or “Send no messages about this order”.');
+      boxes[0].box.input.focus();
+      return false;
+    },
     value: () => ({
-      phone: byPhone?.isUsed() ? customer.phone ?? '' : '', email: byEmail?.isUsed() ? customer.email : '',
-      whatsappAccount: Boolean(byPhone?.isUsed() && customer.wa_user_id),
+      sendTo: {
+        phone: isChosen('phone') ? customer.phone : '', email: isChosen('email') ? customer.email : '',
+        whatsappAccount: Boolean(customer.wa_user_id && (isChosen('phone') || isChosen('account'))),
+      },
+      waOptIn: Boolean(consent?.value()),
     }),
   };
 }
@@ -94,10 +139,10 @@ export function customerPicker({ without, onChoose = () => {}, nobody = 'Nobody 
 }
 
 /**
- * @param {{ customer?: any, interest?: any, notify?: any, unconfirmed?: string[], onDone: (order: any) => void }} options
- *   without `customer` the dialog asks for one
+ * @param {{ customer?: any, interest?: any, notify?: any, known?: any, onDone: (order: any) => void }} options
+ *   without `customer` the dialog asks for one; `known`: the answer of `customers/:id` for that customer
  */
-export function orderDialog({ customer, interest, notify, unconfirmed = [], onDone }) {
+export function orderDialog({ customer, interest, notify, known, onDone }) {
   const title = field('What is ordered', {
     required: true, maxlength: 200, value: interest?.offering_name ?? '',
     hint: 'The customer sees this on the tracking page.',
@@ -119,7 +164,7 @@ export function orderDialog({ customer, interest, notify, unconfirmed = [], onDo
     sendTo = data && targets(data);
     fill(panel, sendTo?.el);
   };
-  if (customer && !interest) showTargets({ customer, notify, unconfirmed });
+  if (customer && !interest) showTargets(known);
   const loadTargets = async (/** @type {number} */ id) => {
     const data = await get(`customers/${id}`);
     if (picker?.id === id) showTargets(data);
@@ -191,13 +236,14 @@ export function orderDialog({ customer, interest, notify, unconfirmed = [], onDo
       let answer;
       if (interest) answer = await post(`interests/${interest.id}/convert`, body);
       else {
+        if (!isNew && sendTo && !sendTo.check()) return;
         const whom = customer ? { customerId: customer.id } : isNew ? { customer: {
           name: person.name.value(), phone: person.phone.value(), email: person.email.value(),
           waOptIn: person.waOptIn.value(),
         } } : { customerId: picker?.id };
         try {
           answer = await post('orders', {
-            ...body, ...whom, ...(isNew && !customer ? { confirmCustomerId: confirmed } : { sendTo: sendTo?.value() }),
+            ...body, ...whom, ...(isNew && !customer ? { confirmCustomerId: confirmed } : sendTo?.value()),
           });
         } catch (err) {
           if (err instanceof ApiError && err.code === 'customer_exists') {

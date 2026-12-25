@@ -39,8 +39,9 @@ test('visit → greeting → answer → wish → contact: one lead, one alert, o
   assert.equal((await stream.waitFor((e) => /Thank you/.test(e.data.body))).data.sender, 'bot');
 
   const customer = s.customers.getByPhone(`+${PHONE}`);
-  assert.deepEqual([customer.name, customer.wa_opt_in, customer.source], ['Anna Lee', 1, 'web_chat']);
+  assert.deepEqual([customer.name, customer.source], ['Anna Lee', 'web_chat']);
   const { items: [lead], total } = s.orders.listInterests();
+  assert.deepEqual([lead.contact_consent, customer.wa_opt_in], [1, 0], 'the consent belongs to this request');
   assert.equal(total, 1);
   assert.deepEqual(
     [lead.customer_id, lead.visitor_id, lead.conversation_id, lead.kind, lead.offering_key, lead.source_channel],

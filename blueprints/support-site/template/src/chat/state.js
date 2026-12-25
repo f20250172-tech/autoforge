@@ -9,7 +9,10 @@ import { normalizeEmail } from '../customers.js';
 import { isPlainObject, safeJsonParse } from '../util.js';
 
 /**
- * @typedef {'contact' | 'order_code'} Awaiting    what the last bot message asked for
+ * @typedef {'contact' | 'phone_check' | 'order_code'} Awaiting   what the last bot message asked for; `phone_check`:
+ *   whether a completed number is the right one
+ * @typedef {{ phone: string, shown: string, name: string, asks: number }} PhoneGuess
+ *   digits, the spelling the person was asked about, the name typed with it, and how often was asked
  * @typedef {'inquiry' | 'quote' | 'order'} InterestKind
  * @typedef {{ kind: InterestKind, offeringKey: string | null, message: string, name: string }} PendingInterest
  *   a request that cannot be stored yet because nobody knows how to reach the visitor
@@ -28,8 +31,11 @@ import { isPlainObject, safeJsonParse } from '../util.js';
  * @property {number} countFrom          id of the last message before the assistant was switched on again
  * @property {boolean} unconfirmed       the contact details were typed after too many others: they are stored for the
  *   team, but no message is sent to them
- * @property {string | null} contactPhone  digits; typed in this conversation and on the record of its customer.
- *   Messages about requests from here go only to these two addresses
+ * @property {PhoneGuess | null} phoneGuess   a number whose country code had to be added. Nobody uses it before "yes"
+ * @property {boolean} contactTyped      the addresses below were typed in this conversation; false: they came with the
+ *   form of the same browser, so the first ones typed here take their place
+ * @property {string | null} contactPhone  digits; the visitor's own claim. Messages about requests from here go only to
+ *   these two addresses
  * @property {string | null} contactEmail  the same for the e-mail address
  * @property {string} contactName        the name typed with them
  * @property {boolean} contactConsent    the consent text was shown before `contactPhone` was typed
@@ -50,6 +56,7 @@ export function emptyState() {
     awaiting: null, pendingInterest: null, capturedInterest: null, contactAsks: 0, optedOut: false,
     stopped: null, countFrom: 0, unconfirmed: false, contactPhone: null, contactEmail: null,
     stoppedAt: 0, stoppedBy: 0, contactName: '', contactConsent: false, customersMade: 0,
+    phoneGuess: null, contactTyped: false,
   };
 }
 
@@ -69,9 +76,9 @@ const kindOf = (value) => /** @type {InterestKind} */ (KINDS.includes(text(value
 export function readState(raw) {
   const data = typeof raw === 'string' ? safeJsonParse(raw, {}) : raw;
   if (!isPlainObject(data)) return emptyState();
-  const { pendingInterest: pending, capturedInterest: captured } = data;
+  const { pendingInterest: pending, capturedInterest: captured, phoneGuess: guess } = data;
   return {
-    awaiting: data.awaiting === 'contact' || data.awaiting === 'order_code' ? data.awaiting : null,
+    awaiting: ['contact', 'phone_check', 'order_code'].includes(text(data.awaiting)) ? /** @type {Awaiting} */ (data.awaiting) : null,
     pendingInterest: isPlainObject(pending) ? {
       kind: kindOf(pending.kind),
       offeringKey: text(pending.offeringKey) || null,
@@ -81,6 +88,11 @@ export function readState(raw) {
     capturedInterest: isPlainObject(captured) ? {
       kind: kindOf(captured.kind), offeringKey: text(captured.offeringKey) || null, at: count(captured.at),
     } : null,
+    // Something else is there after the customer was anonymised.
+    phoneGuess: isPlainObject(guess) && /^\d{5,15}$/.test(text(guess.phone)) ? {
+      phone: text(guess.phone), shown: text(guess.shown), name: text(guess.name), asks: count(guess.asks),
+    } : null,
+    contactTyped: data.contactTyped === true,
     contactAsks: count(data.contactAsks),
     optedOut: data.optedOut === true,
     stopped: text(data.stopped) || null,
@@ -109,6 +121,7 @@ export function askForContact(state, interest) {
   return {
     ...state,
     awaiting: 'contact',
+    phoneGuess: null,
     contactAsks: state.awaiting === 'contact' ? state.contactAsks + 1 : 1,
     pendingInterest: {
       kind: known && order(known.kind) > order(interest.kind) ? known.kind : interest.kind,
@@ -120,12 +133,25 @@ export function askForContact(state, interest) {
 }
 
 /**
+ * Ask whether a completed number is the right one. The request goes on waiting meanwhile.
+ * @param {ConversationState} state
+ * @param {{ kind: InterestKind, offeringKey: string | null, message: string }} interest
+ * @param {{ phone: string, shown: string, name: string }} guess
+ * @returns {ConversationState}
+ */
+export function askAboutPhone(state, interest, guess) {
+  const asks = state.phoneGuess?.phone === guess.phone ? state.phoneGuess.asks + 1 : 1;
+  const contactAsks = Math.max(1, state.contactAsks);
+  return { ...askForContact(state, interest), awaiting: 'phone_check', contactAsks, phoneGuess: { ...guess, asks } };
+}
+
+/**
  * Forget the open request; `contactAsks` stays, so that the visitor is not bothered again without a reason.
  * @param {ConversationState} state
  * @returns {ConversationState}
  */
 export function dropContactRequest(state) {
-  return { ...state, awaiting: null, pendingInterest: null };
+  return { ...state, awaiting: null, pendingInterest: null, phoneGuess: null };
 }
 
 /**
@@ -138,8 +164,9 @@ export function dropContactRequest(state) {
 export function interestCaptured(state, { kind, offeringKey }, now) {
   return {
     ...state,
-    awaiting: state.awaiting === 'contact' ? null : state.awaiting,
+    awaiting: state.awaiting === 'order_code' ? state.awaiting : null,
     pendingInterest: null,
+    phoneGuess: null,
     contactAsks: 0,
     capturedInterest: { kind, offeringKey, at: now },
   };

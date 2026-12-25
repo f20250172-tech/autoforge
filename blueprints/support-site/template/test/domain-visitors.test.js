@@ -186,3 +186,22 @@ test('page views are pruned to the newest rows by the daily job; list and linkCu
   assert.equal(services.visitors.linkCustomer('nobody', customer.id), null);
   assert.deepEqual(services.visitors.recordVisit({ id: 'nobody' }, { path: '/' }), { isNew: false });
 });
+
+test('a visitor carries the fingerprint of the address and of the wide network one IPv6 connection can own', async (t) => {
+  const site = await startTestApp({ clock: true, env: { TRUST_PROXY: '1' } });
+  t.after(site.close);
+  /** @param {string} ip */
+  const hashes = async (ip) => {
+    const cookieJar = new CookieJar();
+    await site.request('POST', '/api/visit', { body: { path: '/' }, cookieJar, headers: { ...BROWSER, 'x-forwarded-for': ip } });
+    const { ip_hash: narrow, ip_wide_hash: wide } = site.app.services.visitors.get(cookieJar.get('vid'));
+    assert.match(wide, /^[0-9a-f]{32}$/);
+    return { narrow, wide };
+  };
+  const home = await hashes('2001:db8:1:1::5');
+  const sameHome = await hashes('2001:db8:1:ffff::7');
+  assert.deepEqual([home.narrow === sameHome.narrow, home.wide === sameHome.wide], [false, true]);
+  assert.notEqual((await hashes('2001:db8:2:1::5')).wide, home.wide, 'another connection');
+  const [one, two] = [await hashes('203.0.113.5'), await hashes('203.0.113.6')];
+  assert.notEqual(one.wide, two.wide, 'an IPv4 address stands for itself');
+});

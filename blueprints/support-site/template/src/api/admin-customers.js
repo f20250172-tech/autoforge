@@ -1,14 +1,38 @@
 // @ts-check
 /** Customer routes: search, details with timeline, editing, data export and anonymisation (SPEC §5, §9). */
 import { asId } from '../customers.js';
-import { validationError } from '../util.js';
+import { HttpError, validationError } from '../util.js';
 import {
-  audit, changedKeys, customerCard, Fields, found, interestView, notifyOptions, orderView, readId, readListQuery,
+  addressFacts, askBack, audit, changedKeys, customerCard, Fields, found, interestView, notifyOptions, orderView, readId, readListQuery,
 } from './admin-util.js';
 
 /** @typedef {import('../app.js').App} App */
 
 const MISSING = 'This customer does not exist.';
+
+/** Linked records on the page and in the dialog; for all others there is one choice. */
+export const LINKED_SHOWN = 10;
+const REST = Object.freeze(['together', 'strip', 'keep']);
+
+/** @param {number} n @param {string} one @param {string} [many] */
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * "2 orders of customer #2 also use the old number".
+ * @param {import('../customers.js').OpenRequest[]} requests
+ */
+function followQuestion(requests) {
+  /** @param {'order' | 'interest'} type */
+  const count = (type) => requests.filter((request) => request.type === type).length;
+  const what = [count('order') && plural(count('order'), 'order'), count('interest') && plural(count('interest'), 'lead')]
+    .filter(Boolean).join(' and ');
+  const whose = [...new Set(requests.map((request) => `#${request.customer_id}`))];
+  const kinds = new Set(requests.map((request) => request.kind));
+  const old = kinds.size > 1 ? 'the old number or e-mail address'
+    : kinds.has('phone') ? 'the old number' : 'the old e-mail address';
+  return `${what} of customer ${whose.join(', ')} also ${requests.length === 1 ? 'uses' : 'use'} ${old}. `
+    + `Change ${requests.length === 1 ? 'it' : 'them'}, too?`;
+}
 
 /** @param {App} app @param {import('./admin-util.js').AdminRoutes} routes */
 export function register(app, routes) {
@@ -19,6 +43,7 @@ export function register(app, routes) {
 
   routes.get('customers/:id', (ctx) => {
     const customer = need(readId(ctx));
+    const { customers } = app.services;
     return {
       customer,
       timeline: app.services.customers.timeline(customer.id),
@@ -28,8 +53,12 @@ export function register(app, routes) {
         .map((order) => orderView(app, order)),
       notify: notifyOptions(app, customer),
       unconfirmed: app.services.customers.unconfirmed(customer),
-      linked: app.services.customers.linked(customer.id)
-        .map((/** @type {import('../customers.js').Customer} */ other) => customerCard(app, other)),
+      ...addressFacts(app, customer),
+      stops: customers.stopsOf(customer.id),
+      linked: customers.linked(customer.id, { limit: LINKED_SHOWN })
+        .map((/** @type {any} */ other) => ({ ...customerCard(app, other), link: other.link })),
+      // `total`: all linked records. `unlisted`: forms that named addresses of two customers after the 20th link.
+      linkCount: customers.linkCount(customer.id),
     };
   });
 
@@ -42,18 +71,34 @@ export function register(app, routes) {
       email: fields.text('email', { max: 254 }),
       notes: fields.text('notes', { max: 4000, multiline: true }),
       waOptIn: fields.bool('waOptIn'),
+      waStop: fields.bool('waStop'),
     };
+    const clearStop = fields.bool('clearStop') === true;
+    const follow = fields.bool('follow');
     fields.done();
     const hasAddress = (patch.phone === undefined ? current.phone : patch.phone) || current.wa_user_id;
     if (patch.waOptIn === true && !hasAddress) {
       throw validationError({ waOptIn: 'Enter a phone number before you record the consent.' });
     }
-    const customer = app.services.customers.update(current.id, patch);
+    const { customers } = app.services;
+    // The person said "stop". Only the person's "start" or a deliberate decision of the owner ends that.
+    const isStopped = patch.waOptIn === true && customers.wouldClearStop(current.id, patch);
+    if (isStopped && !clearStop) {
+      throw askBack('stopped', 'This person asked not to get WhatsApp messages. Switch them on again only when the '
+        + 'person has told you so.', { stops: customers.stopsOf(current.id) });
+    }
+    const followers = customers.followers(current.id, patch);
+    if (followers.length > 0 && follow === undefined) {
+      throw askBack('requests_elsewhere', followQuestion(followers), { requests: followers });
+    }
+    const customer = customers.update(current.id, patch, { follow });
     if (changedKeys(patch).length > 0) {
       audit(app, ctx, 'customer.updated', `customer:${customer.id}`, {
         fields: changedKeys(patch), ...(patch.waOptIn === undefined ? {} : { waOptIn: patch.waOptIn }),
+        ...(followers.length > 0 ? { follow, requests: followers.length } : {}),
       });
     }
+    if (isStopped) audit(app, ctx, 'customer.stop_cleared', `customer:${customer.id}`);
     return { customer };
   });
 
@@ -68,15 +113,24 @@ export function register(app, routes) {
 
   routes.post('customers/:id/merge', async (ctx) => {
     const from = need(readId(ctx));
-    const { into } = await ctx.readJson();
+    const { into, follow } = await ctx.readJson();
     if (!Number.isSafeInteger(into) || into <= 0) throw validationError({ into: 'Choose a customer.' });
-    const customer = app.services.customers.merge(from.id, need(into).id);
-    audit(app, ctx, 'customer.merged', `customer:${customer.id}`, { from: from.id });
+    if (follow !== undefined && typeof follow !== 'boolean') throw validationError({ follow: 'Must be true or false.' });
+    const { customers } = app.services;
+    // One person now: what the remaining record gave up earlier is given up for these requests as well.
+    const followers = customers.mergeFollowers(from.id, need(into).id);
+    if (followers.length > 0 && follow === undefined) {
+      throw askBack('requests_elsewhere', followQuestion(followers), { requests: followers });
+    }
+    const customer = customers.merge(from.id, into, { follow });
+    audit(app, ctx, 'customer.merged', `customer:${customer.id}`, { from: from.id,
+      ...(followers.length > 0 ? { follow, requests: followers.length } : {}) });
     return { customer };
   });
 
-  routes.delete('customers/:id', (ctx) => {
+  routes.delete('customers/:id', async (ctx) => {
     const { id } = need(readId(ctx));
+    const { customers } = app.services;
     /** Linked records and what happens to them. @param {string} name @returns {number[]} */
     const others = (name) => (ctx.query.get(name) ?? '').split(',').filter(Boolean).map((text) => {
       const other = asId(text);
@@ -84,8 +138,34 @@ export function register(app, routes) {
       return other;
     });
     const together = others('together');
-    const customer = app.services.customers.anonymize(id, { together, keep: others('keep') });
-    for (const gone of [...together, id]) audit(app, ctx, 'customer.anonymized', `customer:${gone}`);
+    const keep = others('keep');
+    const named = new Set([...together, ...keep, ...others('strip')]);
+    // One choice for all linked records that are not named. Without it their requests lose this person's addresses.
+    const rest = ctx.query.get('rest') || 'strip';
+    if (!REST.includes(rest)) throw validationError({ rest: `Must be one of: ${REST.join(', ')}.` });
+    const seen = ctx.query.get('total');
+    if (seen && Number(seen) !== customers.linkCount(id).total) {
+      throw new HttpError(409, 'The list of records that are possibly the same person has changed. Please check it again.',
+        { code: 'links_changed' });
+    }
+    /** @type {number[]} all of them, not only those a page shows */
+    const linked = customers.linked(id).map((/** @type {any} */ other) => other.id);
+    // Checked before anything is deleted.
+    if ([...named].some((other) => !linked.includes(other))) {
+      throw validationError({ together: 'Only customers that are listed as possibly the same person.' });
+    }
+    const remaining = linked.filter((other) => !named.has(other));
+    if (rest === 'keep') keep.push(...remaining);
+    /** @type {number[]} */
+    const gone = [];
+    // One at a time, with a pause for everybody else: a stranger can cause many such records.
+    for (const other of rest === 'together' ? remaining : []) {
+      customers.anonymize(other, { keep, of: id });
+      gone.push(other);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    const customer = customers.anonymize(id, { together, keep });
+    for (const one of [...gone, ...together, id]) audit(app, ctx, 'customer.anonymized', `customer:${one}`);
     return { customer };
   });
 }

@@ -21,9 +21,11 @@ import { clamp, HttpError, isPlainObject, nowIso, safeJsonParse, validationError
  * @typedef {{ id: number, name: string, phone: string | null, wa_user_id: string | null, email: string | null,
  *   wa_opt_in: number, wa_opt_in_at: number | null, wa_opt_out_at: number | null, notes: string, source: string,
  *   anonymized_at: number | null, phone_confirmed_at: number | null, email_confirmed_at: number | null,
- *   created_at: number, updated_at: number }} Customer row of `customers`;
- *   `wa_opt_out_at`: when the person asked not to be written to ("stop"). Until they agree again in so many words
- *   (the consent box of a form, "start" on WhatsApp, or the admin records it), nothing switches the updates back on
+ *   phone_origin: string, phone_origin_at: number | null, email_origin: string, email_origin_at: number | null,
+ *   more_links: number, created_at: number, updated_at: number }} Customer row of `customers`;
+ *   `wa_opt_out_at`: when the person asked not to be written to ("stop"). Only "start" from the number itself or the
+ *   owner in the admin area switches the updates back on. What somebody types into a form or a web chat does not:
+ *   anybody can type the number. Such consent counts for that one request (`contact_consent`)
  *
  * @typedef {{ name?: string | null, phone?: string | null, waUserId?: string | null, email?: string | null,
  *   waOptIn?: boolean, source?: string }} ContactInput
@@ -37,6 +39,14 @@ import { clamp, HttpError, isPlainObject, nowIso, safeJsonParse, validationError
  * @typedef {{ customer: Customer, further: string[] }} ContactMatch
  *   a customer who has one of the given addresses; `further`: their addresses that were not given, for people
  * @typedef {'agreed' | 'stopped' | 'none'} WhatsappConsent
+ *
+ * @typedef {{ how: 'new' | 'both' | 'owner', source: string, times: number, created_at: number, last_at: number }} Link
+ *   why two records are possibly one person, and since when
+ * @typedef {{ kind: 'phone' | 'email' | 'account', value: string, origin: string, at: number | null, used: boolean,
+ *   preselected: boolean }} KnownAddress   where an address on a record came from. `used`: the owner sent an order of
+ *   this customer there before; `account`: a WhatsApp account without a visible number
+ * @typedef {{ type: 'order' | 'interest', id: number, code: string | null, title: string, kind: 'phone' | 'email',
+ *   customer_id: number, customer_name: string }} OpenRequest   an open request that carries an address in question
  *
  * @typedef {'page_view' | 'message' | 'interest' | 'order' | 'order_event' | 'whatsapp'} TimelineType
  * @typedef {{ type: TimelineType, at: number, title: string, detail: string,
@@ -54,8 +64,15 @@ import { clamp, HttpError, isPlainObject, nowIso, safeJsonParse, validationError
  * @property {(phone: string) => Customer | null} getByPhone        any notation and any spelling of the same number
  * @property {(options?: { q?: string, limit?: unknown, offset?: unknown }) =>
  *   { items: Customer[], total: number }} find                     newest first
- * @property {(id: number, patch: Record<string, any>) => Customer} update
- *   name, phone, email, notes, waOptIn; column names (`wa_opt_in`) work too, other keys are ignored
+ * @property {(id: number, patch: Record<string, any>, options?: { follow?: boolean }) => Customer} update
+ *   name, phone, email, notes, waOptIn, waStop; column names (`wa_opt_in`) work too, other keys are ignored. For the
+ *   owner, and for "start" from a number of this customer: `waOptIn: true` clears a "stop" of all current numbers of the
+ *   customer and is consent for the open requests that carry them. `follow`: requests of other records that carry a
+ *   corrected address follow as well (`followers`)
+ * @property {(id: number, patch: Record<string, any>) => OpenRequest[]} followers
+ *   open requests on other records that carry an address which this change would replace or remove
+ * @property {(id: number, into: number) => OpenRequest[]} mergeFollowers
+ *   open requests of both records that carry an address which record `into` gave up after they were made
  * @property {(id: number, sender: { phone?: string | null, userId?: string | null, name?: string },
  *   isShell: (holder: Customer) => boolean) => Customer | null} linkWhatsapp
  *   give a customer the WhatsApp address the person writes from, and consent unless they asked to stop before. A
@@ -64,17 +81,30 @@ import { clamp, HttpError, isPlainObject, nowIso, safeJsonParse, validationError
  * @property {(id: number) => Customer} recordOptOut                the person asked not to be written to
  * @property {(request: { contact_phone?: string | null, contact_wa_user_id?: string | null, contact_consent?: number,
  *   created_at: number }) => WhatsappConsent} consentFor
- *   whether WhatsApp messages about an enquiry or order may go to the address that came with it. "stopped": whoever
- *   has this number asked not to be written to
+ *   whether WhatsApp messages about an enquiry or order may go to the address that came with it. "stopped": this
+ *   number asked not to be written to, which counts for every request
+ * @property {(sender: { phone?: string | null, userId?: string | null }) => WhatsappConsent} consentOf
+ *   what this very number or account agreed to, also when it is the second one of a merged customer
+ * @property {(id: number) => { phone: string | null, at: number }[]} stopsOf
+ *   which numbers of this customer asked to stop, and since when; `phone` null: an account without a visible number
+ * @property {(id: number, patch: Record<string, any>) => boolean} wouldClearStop
+ *   whether recording consent with this change would end a "stop", also one of a number that is entered with it
  * @property {(customer: Customer) => ('phone' | 'email')[]} unconfirmed
  *   addresses that only a visitor typed: neither entered by the owner nor used to write from
- * @property {(id: number) => Customer[]} linked        records that are possibly the same person, oldest first
- * @property {(id: number, into: number) => Customer} merge
+ * @property {(customer: Customer) => { addresses: KnownAddress[], mixed: boolean }} addressesOf
+ *   for the owner: where each address came from. `mixed`: one of them is proved or entered by the owner and the other
+ *   was only typed, so they may belong to two people
+ * @property {(id: number, options?: { limit?: number }) => (Customer & { link: Link })[]} linked
+ *   records that are possibly the same person; those with the same name first, then those with orders or a proved
+ *   address
+ * @property {(id: number) => { total: number, unlisted: number }} linkCount
+ *   `unlisted`: how often addresses were typed together after the record had MAX_AUTO_LINKS automatic links
+ * @property {(id: number, into: number, options?: { follow?: boolean }) => Customer} merge
  *   the owner confirms that both are one person: everything moves to `into`, and record `id` disappears
  * @property {(id: number, options?: { limit?: number }) => TimelineEntry[]} timeline  newest first, 200 by default
  * @property {(id: number) => Record<string, any> | null} exportData
- * @property {(id: number, options?: { together?: readonly number[], keep?: readonly number[] }) => Customer} anonymize
- *   cannot be undone. `together`: linked records of the same person, deleted as well; `keep`: linked records of
+ * @property {(id: number, options?: { together?: readonly number[], keep?: readonly number[], of?: number }) =>
+ *   Customer} anonymize   cannot be undone. `of`: the record whose links count, when this one is deleted along with it. `together`: linked records of the same person, deleted as well; `keep`: linked records of
  *   somebody else who typed an address of this record for good reason: what was typed there stays as it is
  * @property {(raw: unknown) => string | null} normalizePhone       digits with country code, null when unusable
  */
@@ -84,7 +114,13 @@ const MAX_NOTES = 4000;
 const REMOVED = '[removed]';
 /** Strangers can cause these notes, so a few must do; the links (`customer_links`) are complete. */
 const MAX_LINK_NOTES = 5;
-const MAX_LINKED = 50;
+/**
+ * Links between records that both existed already ("both"), per record. Beyond it only `more_links` grows. Links of
+ * records that were made for a new address are not limited here: each needs a new record, and those are limited (form and
+ * chat: 5 in 10 minutes per address). So nobody can crowd out the second record of an honest customer.
+ */
+export const MAX_AUTO_LINKS = 20;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** A line that `link` wrote. */
 const LINK_NOTE = /possibly the same person\.$/gm;
@@ -270,6 +306,10 @@ function withoutVisitorIds(value, labels, parent = '') {
 
 /* ------------------------------------------------------------------------------------ service */
 
+/** Whether a customer `c` without consent on the record has requests that came with consent for their number. */
+export const REQUEST_CONSENT = `EXISTS (${['interests', 'orders'].map((table) => `SELECT 1 FROM ${table} r `
+  + 'WHERE r.customer_id = c.id AND r.contact_consent = 1 AND r.contact_phone IS NOT NULL').join(' UNION ALL ')})`;
+
 /** Conversations of customer :id, including those from before the person left contact details. */
 const CONVERSATIONS = `SELECT id FROM conversations WHERE customer_id = :id OR (customer_id IS NULL AND (
   visitor_id IN (SELECT id FROM visitors WHERE customer_id = :id)
@@ -366,13 +406,24 @@ function createCustomerService(app) {
 
   /** Two records may be one person: remembered as a pair, and as a note for the owner on both.
    * Only the number of the other record goes into a note: notes of one person must not hold data of another.
-   * @param {number} id @param {number} holderId who had the address already @param {string} what */
-  const link = (id, holderId, what) => {
+   * @param {number} id @param {number} holderId who had the address already @param {string} what '' for no note
+   * @param {{ how: Link['how'], source: string }} reason */
+  const link = (id, holderId, what, { how, source }) => {
     if (id === holderId) return;
-    db.run(
-      'INSERT INTO customer_links (customer_id, other_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
-      Math.min(id, holderId), Math.max(id, holderId), clock.now(),
-    );
+    const pair = [Math.min(id, holderId), Math.max(id, holderId)];
+    const now = clock.now();
+    const known = db.get('SELECT last_at FROM customer_links WHERE customer_id = ? AND other_id = ?', ...pair);
+    if (known) {
+      db.run('UPDATE customer_links SET times = times + 1, last_at = ? WHERE customer_id = ? AND other_id = ? '
+        + 'AND last_at <= ?', now, ...pair, now - DAY_MS);
+    } else if (how === 'both' && pair.some((one) => Number(db.get("SELECT COUNT(*) AS n FROM customer_links "
+      + "WHERE how = 'both' AND (customer_id = ?1 OR other_id = ?1)", one)?.n) >= MAX_AUTO_LINKS)) {
+      db.run('UPDATE customers SET more_links = more_links + 1 WHERE id IN (?, ?)', ...pair);
+      return;
+    } else {
+      db.run('INSERT INTO customer_links (customer_id, other_id, how, source, created_at, last_at) '
+        + 'VALUES (?, ?, ?, ?, ?, ?)', ...pair, how, source, now, now);
+    }
     if (!what) return;
     for (const [target, line] of /** @type {const} */ ([
       [id, `Gave the ${what} of customer #${holderId}; possibly the same person.`],
@@ -386,12 +437,24 @@ function createCustomerService(app) {
     }
   };
 
+  const LINKED = 'FROM (SELECT other_id AS id, how, source, times, created_at, last_at FROM customer_links '
+    + 'WHERE customer_id = :id UNION ALL SELECT customer_id, how, source, times, created_at, last_at '
+    + 'FROM customer_links WHERE other_id = :id) l JOIN customers c ON c.id = l.id WHERE c.anonymized_at IS NULL';
+
   /** @type {CustomerService['linked']} */
-  const linked = (id) => /** @type {any[]} */ (db.all(
-    'SELECT c.* FROM customers c JOIN customer_links l ON (l.customer_id = :id AND l.other_id = c.id) '
-      + 'OR (l.other_id = :id AND l.customer_id = c.id) WHERE c.anonymized_at IS NULL ORDER BY c.id LIMIT :max',
-    { id, max: MAX_LINKED },
-  ));
+  const linked = (id, { limit = -1 } = {}) => db.all(
+    'SELECT c.*, l.how AS l_how, l.source AS l_source, l.times AS l_times, l.created_at AS l_created_at, '
+      // The second record of a real customer mostly has the same name. Records that somebody makes in masses rarely have
+      // an order or a proved address. A guess, so it only decides who is shown first.
+      + `l.last_at AS l_last_at ${LINKED} ORDER BY (c.name <> '' AND lower(c.name) = `
+      + '(SELECT lower(name) FROM customers WHERE id = :id)) DESC, (c.phone_confirmed_at IS NOT NULL '
+      + 'OR c.email_confirmed_at IS NOT NULL OR EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id)) DESC, '
+      + 'c.id LIMIT :limit', { id, limit },
+  ).map(({ l_how: how, l_source: source, l_times: times, l_created_at: createdAt, l_last_at: lastAt, ...customer }) => (
+    /** @type {any} */ ({ ...customer, link: { how, source, times, created_at: createdAt, last_at: lastAt } })));
+
+  /** All of them, whatever a page shows. @param {number} id @returns {Set<number>} */
+  const linkedIds = (id) => new Set(db.all(`SELECT c.id ${LINKED}`, { id }).map((row) => row.id));
 
   /**
    * @param {unknown} raw @param {(raw: unknown) => string | null} normalize @param {string} field @param {string | ((raw: unknown) => string)} hint
@@ -446,23 +509,116 @@ function createCustomerService(app) {
    * Remember a name or an address that belongs to the customer but not into the customer's row, so that exporting and
    * deleting the personal data do not miss it.
    * @param {number} id @param {IdentityKind} kind @param {unknown} value
-   * @param {{ active?: boolean }} [options] `active`: the person still uses it, and it goes on finding this customer
+   * @param {{ active?: boolean, givenUp?: boolean, inAt?: number | null, outAt?: number | null }} [options]
+   *   `active`: the person still uses it, and it goes on finding this customer; `givenUp`: the owner took it away;
+   *   `inAt`, `outAt`: when this number agreed to messages, or stopped them
    */
-  const remember = (id, kind, value, { active = false } = {}) => {
+  const remember = (id, kind, value, { active = false, givenUp = false, inAt = null, outAt = null } = {}) => {
     if (!value) return;
+    const now = clock.now();
     db.run(
-      'INSERT INTO customer_identities (customer_id, kind, value, active, added_at) VALUES (?, ?, ?, ?, ?) '
-        + 'ON CONFLICT DO UPDATE SET active = max(active, excluded.active)',
-      id, kind, String(value), active, clock.now(),
+      'INSERT INTO customer_identities (customer_id, kind, value, active, added_at, given_up_at, wa_opt_in_at, '
+        + 'wa_opt_out_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET '
+        + 'active = max(active, excluded.active), given_up_at = coalesce(excluded.given_up_at, given_up_at), '
+        + 'wa_opt_in_at = coalesce(excluded.wa_opt_in_at, wa_opt_in_at), '
+        + 'wa_opt_out_at = coalesce(excluded.wa_opt_out_at, wa_opt_out_at)',
+      id, kind, String(value), active, now, givenUp ? now : null, inAt, outAt,
     );
+  };
+
+  /** Values for `IN (SELECT value FROM json_each(?))`. @param {readonly (string | null)[]} values */
+  const listOf = (values) => JSON.stringify(values.filter((value) => value !== null));
+  /** @param {string | null} phone */
+  const spelledOut = (phone) => (phone === null ? [] : spellings(phone));
+
+  /**
+   * What the records say about one number or account, wherever it is on file: in a row, as the second number of a merged
+   * customer, or as a former number. @param {string | null} phone digits @param {string | null} userId
+   * @returns {{ agreed: boolean, stoppedAt: number | null }}
+   */
+  const wordOf = (phone, userId) => {
+    const rows = db.all(
+      'SELECT CASE WHEN wa_opt_in = 1 THEN 1 END AS agreed, wa_opt_out_at AS stopped FROM customers '
+        + 'WHERE phone IN (SELECT value FROM json_each(:phones)) OR wa_user_id = :userId '
+        + 'UNION ALL SELECT wa_opt_in_at, wa_opt_out_at FROM customer_identities WHERE '
+        + "(kind = 'phone' AND value IN (SELECT value FROM json_each(:phones))) "
+        + "OR (kind = 'wa_user_id' AND value = :userId)",
+      { phones: listOf(spelledOut(phone)), userId },
+    );
+    const stops = rows.flatMap((row) => (row.stopped === null ? [] : [Number(row.stopped)]));
+    return { agreed: rows.some((row) => row.agreed !== null), stoppedAt: stops.length > 0 ? Math.max(...stops) : null };
+  };
+
+  /** Numbers and accounts the customer uses now: in the row, and the second ones after a merge. @param {number} id */
+  const inUse = (id) => {
+    const { phone, wa_user_id: userId } = need(id);
+    const more = db.all('SELECT kind, value FROM customer_identities WHERE customer_id = ? AND active = 1', id);
+    /** @param {IdentityKind} kind */
+    const second = (kind) => more.filter((row) => row.kind === kind).map((row) => String(row.value));
+    return {
+      phones: listOf([phone, ...second('phone')].flatMap(spelledOut)), userIds: listOf([userId, ...second('wa_user_id')]),
+    };
+  };
+
+  /** Requests that still go on. @param {'interests' | 'orders'} table */
+  const isOpen = (table) => (table === 'interests' ? "status NOT IN ('converted', 'lost')"
+    : `status NOT IN ('cancelled', '${app.config.orderStages.at(-1)?.key.replaceAll("'", "''")}')`);
+
+  /** "Stop": it counts for every number the person uses. @param {number} id */
+  const stop = (id) => {
+    const now = clock.now();
+    write(id, { wa_opt_in: 0, wa_opt_in_at: null, wa_opt_out_at: need(id).wa_opt_out_at ?? now });
+    db.run('UPDATE customer_identities SET wa_opt_in_at = NULL, wa_opt_out_at = coalesce(wa_opt_out_at, ?) '
+      + "WHERE customer_id = ? AND active = 1 AND kind IN ('phone', 'wa_user_id')", now, id);
+  };
+
+  /** "Start" from one of these numbers, or the owner's decision: the only two things that end a "stop".
+   * @param {number} id */
+  const start = (id) => {
+    const now = clock.now();
+    const { phones, userIds } = inUse(id);
+    if (phones === '[]' && userIds === '[]') return; // there is nothing to write to
+    const byAddress = "((kind = 'phone' AND value IN (SELECT value FROM json_each(?))) "
+      + "OR (kind = 'wa_user_id' AND value IN (SELECT value FROM json_each(?))))";
+    db.run(`UPDATE customer_identities SET wa_opt_out_at = NULL WHERE ${byAddress}`, phones, userIds);
+    db.run(`UPDATE customer_identities SET wa_opt_in_at = ? WHERE customer_id = ? AND ${byAddress}`,
+      now, id, phones, userIds);
+    write(id, { wa_opt_in: 1, wa_opt_in_at: need(id).wa_opt_in_at ?? now, wa_opt_out_at: null });
+    for (const table of /** @type {const} */ (['interests', 'orders'])) {
+      db.run(`UPDATE ${table} SET contact_consent = 1 WHERE customer_id = ? AND ${isOpen(table)} AND (contact_phone IN `
+        + '(SELECT value FROM json_each(?)) OR contact_wa_user_id IN (SELECT value FROM json_each(?)))',
+      id, phones, userIds);
+    }
+  };
+
+  /** Consent for this number that is proved: the owner entered it, or the person wrote from there. A "stop" is not touched: the customer's page shows it,
+   * and clearing it is a click of its own. @param {number} id who has the number @param {string | null} phone */
+  const agree = (id, phone) => {
+    if (wordOf(phone, null).stoppedAt !== null) return;
+    if (samePhone(need(id).phone, phone)) write(id, { wa_opt_in: 1, wa_opt_in_at: clock.now() });
+    else {
+      db.run("UPDATE customer_identities SET wa_opt_in_at = ? WHERE customer_id = ? AND kind = 'phone' AND value IN "
+        + '(SELECT value FROM json_each(?))', clock.now(), id, listOf(spelledOut(phone)));
+    }
+  };
+
+  /** A number that stopped messages keeps its "stop" on whichever record it lands. @param {number} id */
+  const keepStop = (id) => {
+    const customer = need(id);
+    if (customer.wa_opt_out_at !== null || (customer.phone === null && customer.wa_user_id === null)) return;
+    const { stoppedAt } = wordOf(customer.phone, customer.phone === null ? customer.wa_user_id : null);
+    if (stoppedAt === null) return;
+    db.run('UPDATE customers SET wa_opt_in = 0, wa_opt_in_at = NULL, wa_opt_out_at = ? WHERE id = ?', stoppedAt, id);
   };
 
   /** What is in the customer's row again is no earlier value any more. @param {number} id */
   const forgetCurrent = (id) => {
     const customer = need(id);
     for (const kind of IDENTITY_KINDS) {
+      // The account of a merged customer may have stopped messages while the number in the row has not.
       db.run(
-        'DELETE FROM customer_identities WHERE customer_id = ? AND kind = ? AND value = ?', id, kind, customer[kind],
+        'DELETE FROM customer_identities WHERE customer_id = ? AND kind = ? AND value = ? '
+          + 'AND (wa_opt_out_at IS NULL OR ? IS NOT NULL)', id, kind, customer[kind], customer.wa_opt_out_at,
       );
     }
   };
@@ -480,11 +636,16 @@ function createCustomerService(app) {
     const columns = Object.keys(values);
     if (columns.length === 0) return;
     const before = need(id);
-    for (const kind of IDENTITY_KINDS) if (Object.hasOwn(values, kind)) remember(id, kind, before[kind]);
+    for (const kind of IDENTITY_KINDS) {
+      if (!Object.hasOwn(values, kind)) continue;
+      const isWhatsapp = kind === 'phone' || kind === 'wa_user_id';
+      remember(id, kind, before[kind], { outAt: isWhatsapp && values[kind] !== before[kind] ? before.wa_opt_out_at : null });
+    }
     db.run(
       `UPDATE customers SET ${columns.map((c) => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ?`,
       ...Object.values(values), clock.now(), id,
     );
+    if (values.phone || values.wa_user_id) keepStop(id);
     forgetCurrent(id);
   };
 
@@ -495,21 +656,89 @@ function createCustomerService(app) {
     email: trusted && contact.source !== 'whatsapp' ? clock.now() : null,
   });
 
+  /** Where an address comes from, for the owner. What the owner entered stays that. @param {'phone' | 'email'} column
+   * @param {string} source @param {Customer} [known] the record that has this address already */
+  const originOf = (column, source, known) => (known?.[`${column}_origin`] === 'owner' && source !== 'admin' ? {} : {
+    [`${column}_origin`]: source === 'admin' ? 'owner' : source, [`${column}_origin_at`]: clock.now(),
+  });
+
   /**
    * Messages about a request go to the addresses that came with it. When the owner corrects an address of the customer,
    * their requests follow: the old one is wrong, or belongs to somebody else by now.
    * @param {number} id @param {'phone' | 'email'} kind @param {string} before @param {string | null} after
    */
   const moveRequests = (id, kind, before, after) => {
-    const values = kind === 'phone' ? spellings(before) : [before];
     for (const table of ['interests', 'orders']) {
       db.run(
         `UPDATE ${table} SET contact_${kind} = ? WHERE contact_${kind} IN (SELECT value FROM json_each(?)) `
           + 'AND customer_id = ?',
-        after, JSON.stringify(values), id,
+        after, spelled(kind, before), id,
       );
     }
   };
+  /** @param {'phone' | 'email'} kind @param {string} value */
+  const spelled = (kind, value) => listOf(kind === 'phone' ? spellings(value) : [value]);
+
+  /** @typedef {{ kind: 'phone' | 'email', before: string, after: string | null, until?: number }} Correction */
+
+  /**
+   * One rule: a request follows the correction of the address it carries, whichever record it is on. On other records
+   * the owner is asked first, with this list: a request there may be somebody else's.
+   * @param {Correction[]} corrections `until`: only requests made before this time; later ones named the address anew
+   * @param {string} where which records @param {number[]} ids for `where` @returns {OpenRequest[]}
+   */
+  const carrying = (corrections, where, ids) => corrections.flatMap(({ kind, before, until = null }) => (
+    /** @type {const} */ (['orders', 'interests']).flatMap((table) => db.all(
+      `SELECT '${table === 'orders' ? 'order' : 'interest'}' AS type, '${kind}' AS kind, r.id, `
+        + `${table === 'orders' ? 'r.code, r.title' : 'NULL AS code, r.offering_name AS title'}, r.customer_id, `
+        + `c.name AS customer_name FROM ${table} r JOIN customers c ON c.id = r.customer_id WHERE r.${isOpen(table)} `
+        + `AND r.contact_${kind} IN (SELECT value FROM json_each(?)) AND r.created_at <= coalesce(?, r.created_at) `
+        + `AND ${where} ORDER BY r.customer_id, r.id`,
+      spelled(kind, before), until, ...ids,
+    )))).map((row) => /** @type {any} */ ({ ...row, code: row.code && app.services.orders.formatCode(row.code) }));
+
+  /** @param {OpenRequest[]} requests @param {Correction[]} corrections */
+  const follow = (requests, corrections) => {
+    for (const { type, id, kind } of requests) {
+      const correction = corrections.find((one) => one.kind === kind);
+      // Several former addresses lead to the same current one.
+      if (correction) {
+        db.run(`UPDATE ${type === 'order' ? 'orders' : 'interests'} SET contact_${kind} = ? WHERE id = ?`,
+          correction.after, id);
+      }
+    }
+  };
+
+  /** What a change by the owner takes away. @param {Customer} customer
+   * @param {Record<string, any>} values normalised `phone` and `email`, undefined when they stay @returns {Correction[]} */
+  const correctionsOf = (customer, values) => /** @type {const} */ (['phone', 'email']).flatMap((kind) => {
+    const before = customer[kind];
+    const after = values[kind];
+    return before === null || after === undefined || after === before || (kind === 'phone' && samePhone(before, after))
+      ? [] : [{ kind, before, after }];
+  });
+
+  /** @param {Record<string, any>} patch */
+  const addressesIn = (patch) => ({
+    ...(pick(patch, 'phone') === undefined ? {} : { phone: readPhone(patch.phone, { stored: true }) }),
+    ...(pick(patch, 'email') === undefined ? {} : { email: readEmail(patch.email) }),
+  });
+
+  /** What record `to` gave up before two records are merged. @param {Customer} from @param {Customer} to
+   * @returns {Correction[]} */
+  const givenUp = (from, to) => db.all(
+    "SELECT kind, value, given_up_at FROM customer_identities WHERE customer_id = ? AND kind IN ('phone', 'email') "
+      + 'AND given_up_at IS NOT NULL', to.id,
+  ).flatMap((row) => {
+    const kind = /** @type {'phone' | 'email'} */ (row.kind);
+    const before = String(row.value);
+    const after = to[kind] ?? from[kind];
+    return after === before || (kind === 'phone' && samePhone(before, after)) ? []
+      : [{ kind, before, after, until: Number(row.given_up_at) }];
+  });
+
+  /** @param {Customer} from @param {Customer} to */
+  const mergeFollowers = (from, to) => carrying(givenUp(from, to), 'r.customer_id IN (?, ?)', [from.id, to.id]);
 
   /** Former and additional values of a customer. @param {number} id @returns {Record<IdentityKind, string[]>} */
   const identities = (id) => {
@@ -570,15 +799,17 @@ function createCustomerService(app) {
     emails.push(...typed.emails.filter((email) => (findBy('email', email)?.id ?? customer.id) === customer.id));
     phones.push(...typed.phones.filter((phone) => (findByPhone(phone)?.id ?? customer.id) === customer.id));
     const namesakes = db.all('SELECT name FROM customers WHERE id <> ? AND name <> ?', customer.id, '');
+    const ownEmails = [...new Set(emails)].filter((email) => (findBy('email', email)?.id ?? customer.id) === customer.id
+      && !kept.has(email));
     return {
       names,
       ids: [...new Set([...emails, ...typed.emails, ...userIds, ...typed.userIds])],
       phones: [...new Set([...phones, ...typed.phones, ...earlier.phone.flatMap(spellings)])],
       unsharedNames: names.filter((name) => !namesakes.some((other) => sameName(other.name, name))),
+      unsharedEmails: ownEmails,
       unsharedIds: [
-        ...emails.filter((email) => (findBy('email', email)?.id ?? customer.id) === customer.id),
-        .../** @type {string[]} */ (JSON.parse(key.userIds)),
-      ].filter((value) => !kept.has(value)),
+        ...ownEmails, .../** @type {string[]} */ (JSON.parse(key.userIds)).filter((value) => !kept.has(value)),
+      ],
       unsharedPhones: phones.filter((value) => !kept.has(value)),
     };
   };
@@ -587,9 +818,9 @@ function createCustomerService(app) {
   const absorb = (from, to) => {
     db.run('DELETE FROM customer_links WHERE customer_id = ? AND other_id = ?', Math.min(from, to), Math.max(from, to));
     db.run(
-      'INSERT INTO customer_links (customer_id, other_id, created_at) SELECT min(:to, other), max(:to, other), '
-        + 'created_at FROM (SELECT CASE customer_id WHEN :from THEN other_id ELSE customer_id END AS other, created_at '
-        + 'FROM customer_links WHERE customer_id = :from OR other_id = :from) WHERE true ON CONFLICT DO NOTHING',
+      'INSERT INTO customer_links (customer_id, other_id, how, source, times, created_at, last_at) '
+        + 'SELECT min(:to, other), max(:to, other), how, source, times, created_at, last_at FROM (SELECT '
+        + 'CASE customer_id WHEN :from THEN other_id ELSE customer_id END AS other, * FROM customer_links WHERE customer_id = :from OR other_id = :from) WHERE true ON CONFLICT DO NOTHING',
       { from, to },
     );
     for (const table of ['conversations', 'visitors', 'interests', 'orders']) {
@@ -631,33 +862,35 @@ function createCustomerService(app) {
       const { actingCustomerId = null, trusted = contact.source === 'admin', createNew = true } = options;
       const name = cleanText(contact.name, MAX_NAME);
       const given = readContact(contact);
-      const { phone, wa_user_id: userId } = valuesOf(given);
+      const { phone } = valuesOf(given);
       const now = clock.now();
       return db.tx(() => {
         const confirmed = proofOf(contact, trusted);
         const holders = given.flatMap(({ holder }) => (holder ? [holder] : []));
-        const agrees = contact.waOptIn === true;
-        /** Consent belongs to the number it was given for, also when somebody else's record has that number. */
-        const consentOfHolder = () => {
-          const holder = given.find(({ column }) => column === (phone ? 'phone' : 'wa_user_id'))?.holder;
-          if (agrees && holder) write(holder.id, { wa_opt_in: 1, wa_opt_in_at: now, wa_opt_out_at: null });
+        const source = cleanText(contact.source, 40);
+        const isOwner = trusted && source === 'admin';
+        const both = /** @type {const} */ ({ how: isOwner ? 'owner' : 'both', source });
+        /** Consent belongs to the number, on whichever record that is. Only the owner records it here: what a visitor
+         * types counts for that one request (`contact_consent`). @param {number} id */
+        const recordConsent = (id) => {
+          if (contact.waOptIn === true && isOwner && phone) agree(findByPhone(phone)?.id ?? id, phone);
+          return need(id);
         };
 
         /** A new customer with the addresses nobody else has. */
         const create = () => {
           if (!createNew) return null;
           const free = Object.fromEntries(given.filter(({ holder }) => !holder).map((g) => [g.column, g.value]));
-          const optIn = agrees && Boolean(free.phone || free.wa_user_id);
           const { lastInsertRowid: id } = db.run(
-            'INSERT INTO customers (name, phone, wa_user_id, email, wa_opt_in, wa_opt_in_at, source, '
-              + 'phone_confirmed_at, email_confirmed_at, created_at, updated_at) '
-              + 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            name, free.phone, free.wa_user_id, free.email, optIn, optIn ? now : null, cleanText(contact.source, 40),
+            'INSERT INTO customers (name, phone, wa_user_id, email, source, phone_confirmed_at, email_confirmed_at, '
+              + 'created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            name, free.phone, free.wa_user_id, free.email, source,
             free.phone ? confirmed.phone : null, free.email ? confirmed.email : null, now, now,
           );
-          for (const { what, holder } of given) if (holder) link(id, holder.id, what);
-          if (!optIn) consentOfHolder();
-          return need(id);
+          write(id, { ...(free.phone ? originOf('phone', source) : {}), ...(free.email ? originOf('email', source) : {}) });
+          keepStop(id);
+          for (const { what, holder } of given) if (holder) link(id, holder.id, what, { ...both, how: 'new' });
+          return recordConsent(id);
         };
 
         const acting = holders.find((holder) => holder.id === actingCustomerId && !isClaimed(holder.id));
@@ -670,7 +903,7 @@ function createCustomerService(app) {
           if (given.some(({ holder }) => !holder)) return create();
           // From now on, a link to this customer or a code of their orders may be in the hands of a stranger.
           claim(found.id);
-          for (const holder of holders) link(found.id, holder.id, '');
+          for (const holder of holders) link(found.id, holder.id, '', both);
         }
 
         /** @type {Record<string, import('./db.js').SqlValue>} */
@@ -678,11 +911,11 @@ function createCustomerService(app) {
         if (mayExtend) {
           // Never from input without proof: whoever prepared this record would learn the name of the real person.
           if (name && !found.name) values.name = name;
-          for (const { holder, what } of given) if (holder) link(found.id, holder.id, what);
+          for (const { holder, what } of given) if (holder) link(found.id, holder.id, what, both);
           for (const { column, value, holder, what } of given) {
             if (holder?.id === found.id) {
               if (column !== 'wa_user_id' && confirmed[column] && isValueOf(found, column, value)) {
-                values[`${column}_confirmed_at`] = confirmed[column];
+                Object.assign(values, { [`${column}_confirmed_at`]: confirmed[column] }, originOf(column, source, found));
               }
             } else if (holder) continue;
             else if (found[column]) {
@@ -690,22 +923,15 @@ function createCustomerService(app) {
               remember(found.id, column, value);
             } else {
               values[column] = value;
-              if (column !== 'wa_user_id') values[`${column}_confirmed_at`] = confirmed[column];
+              if (column !== 'wa_user_id') {
+                Object.assign(values, { [`${column}_confirmed_at`]: confirmed[column] }, originOf(column, source));
+              }
             }
           }
           if (found.name && !sameName(found.name, name)) remember(found.id, 'name', name);
         }
-        const holdsNumber = phone
-          ? samePhone(/** @type {string | null} */ (values.phone ?? found.phone), phone)
-            || findByPhone(phone)?.id === found.id
-          : userId ? (values.wa_user_id ?? found.wa_user_id) === userId : trusted;
-        if (agrees && holdsNumber) {
-          values.wa_opt_in = 1;
-          values.wa_opt_in_at = now;
-          values.wa_opt_out_at = null; // ticking the consent box is agreeing again
-        } else consentOfHolder();
         write(found.id, values);
-        return need(found.id);
+        return recordConsent(found.id);
       });
     },
 
@@ -726,17 +952,72 @@ function createCustomerService(app) {
 
     consentFor({ contact_phone: phone = null, contact_wa_user_id: userId = null, contact_consent: consent = 0,
       created_at: createdAt }) {
-      const byPhone = (phone === null ? [] : spellings(phone)).map((p) => findInRow('phone', p)).find(Boolean) ?? null;
-      const holders = [byPhone, findInRow('wa_user_id', userId)].filter((holder) => holder !== null);
-      if (holders.some((holder) => holder.wa_opt_out_at !== null)) return 'stopped';
-      // A second number of somebody. What they agreed to after that "stop" counts, as with any other number.
-      if (phone !== null && !byPhone && db.get(
+      const { agreed, stoppedAt } = wordOf(phone, userId);
+      if (stoppedAt !== null) return 'stopped';
+      // A further number that somebody only mentioned: their "stop" ends what they had asked for before it.
+      if (phone !== null && !findInRow('phone', phone) && db.get(
         'SELECT 1 AS yes FROM customer_identities i JOIN customers c ON c.id = i.customer_id '
-          + "WHERE i.kind = 'phone' AND i.value IN (SELECT value FROM json_each(?)) AND c.wa_opt_out_at >= ?",
-        JSON.stringify(spellings(phone)), createdAt,
+          + "WHERE i.kind = 'phone' AND i.active = 0 AND i.given_up_at IS NULL AND c.wa_opt_out_at >= ? "
+          + 'AND i.value IN (SELECT value FROM json_each(?))', createdAt, listOf(spelledOut(phone)),
       )) return 'stopped';
       if (phone === null && userId === null) return 'none';
-      return consent || holders.some((holder) => holder.wa_opt_in) ? 'agreed' : 'none';
+      return consent || agreed ? 'agreed' : 'none';
+    },
+
+    stopsOf(id) {
+      const { phone, wa_user_id: userId, wa_opt_out_at: at } = need(id);
+      const second = db.all('SELECT kind, value, wa_opt_out_at AS at FROM customer_identities WHERE customer_id = ? '
+        + "AND active = 1 AND kind IN ('phone', 'wa_user_id') AND wa_opt_out_at IS NOT NULL ORDER BY kind", id)
+        .filter((row) => row.value !== userId).map((row) => ({ phone: row.kind === 'phone' ? row.value : null, at: row.at }));
+      return /** @type {any[]} */ ([...(at === null ? [] : [{ phone, at }]), ...second]);
+    },
+
+    wouldClearStop(id, patch) {
+      const { phone = need(id).phone } = addressesIn(patch);
+      return this.stopsOf(id).length > 0 || wordOf(phone, null).stoppedAt !== null;
+    },
+
+    consentOf({ phone = null, userId = null }) {
+      const { agreed, stoppedAt } = wordOf(phone && phone.replace(/^\+/, ''), userId);
+      return stoppedAt !== null ? 'stopped' : agreed ? 'agreed' : 'none';
+    },
+
+    addressesOf(customer) {
+      /** The owner sent an order of this customer there before; not one that a visitor or a lead brought along.
+       * @param {string} column @param {string} values JSON list */
+      const isUsed = (column, values) => db.get(
+        `SELECT 1 AS yes FROM orders o WHERE o.customer_id = ? AND o.interest_id IS NULL AND o.${column} IN `
+          + '(SELECT value FROM json_each(?)) AND (SELECT e.created_by FROM order_events e WHERE e.order_id = o.id '
+          + "ORDER BY e.id LIMIT 1) = 'admin' LIMIT 1", customer.id, values,
+      ) !== undefined;
+      /** @param {string} condition @param {string} value @returns {number | null} when they last wrote from there */
+      const wroteAt = (condition, value) => {
+        const at = db.get(`SELECT MAX(created_at) AS at FROM wa_messages WHERE direction = 'in' AND ${condition}`, value)?.at;
+        return at === null || at === undefined ? null : Number(at);
+      };
+      /** @type {KnownAddress[]} */
+      const addresses = [];
+      /** @param {KnownAddress['kind']} kind @param {string} value @param {string} origin @param {number | null} at
+       * @param {boolean} used */
+      const add = (kind, value, origin, at, used) => addresses.push(
+        { kind, value, origin, at, used, preselected: used || origin === 'owner' });
+      if (customer.phone) {
+        const values = listOf(spellings(customer.phone));
+        const wrote = wroteAt('phone IN (SELECT value FROM json_each(?))', values);
+        const isProved = customer.phone_origin !== 'owner' && wrote !== null;
+        add('phone', customer.phone, isProved ? 'whatsapp' : customer.phone_origin,
+          isProved ? wrote : customer.phone_origin_at, isUsed('contact_phone', values));
+      } else if (customer.wa_user_id) {
+        add('account', customer.wa_user_id, 'whatsapp', wroteAt('wa_user_id = ?', customer.wa_user_id),
+          isUsed('contact_wa_user_id', listOf([customer.wa_user_id])));
+      }
+      if (customer.email) {
+        add('email', customer.email, customer.email_confirmed_at ? 'owner' : customer.email_origin,
+          customer.email_origin_at, isUsed('contact_email', listOf([customer.email])));
+      }
+      // Proof of a number says nothing about an e-mail address on the same record, and the other way round.
+      const isTyped = addresses.map((one) => !one.preselected && !(one.origin === 'whatsapp' && one.kind !== 'email'));
+      return { addresses, mixed: isTyped.includes(true) && isTyped.includes(false) };
     },
 
     unconfirmed(customer) {
@@ -753,7 +1034,18 @@ function createCustomerService(app) {
 
     linked,
 
-    merge(id, into) {
+    linkCount(id) {
+      return { total: linkedIds(id).size, unlisted: Number(get(id)?.more_links ?? 0) };
+    },
+
+    followers(id, patch) {
+      const corrections = correctionsOf(need(id), addressesIn(patch));
+      return carrying(corrections, 'r.customer_id <> ?', [id]);
+    },
+
+    mergeFollowers: (id, into) => mergeFollowers(need(id), need(into)),
+
+    merge(id, into, { follow: mayFollow = false } = {}) {
       return db.tx(() => {
         const from = need(id);
         const to = need(into);
@@ -761,16 +1053,7 @@ function createCustomerService(app) {
         if (from.anonymized_at !== null || to.anonymized_at !== null) {
           throw new HttpError(409, 'The data of one of these customers was deleted, so they cannot be merged.');
         }
-        if (from.wa_opt_in || from.wa_opt_out_at !== null) {
-          // What was agreed on the record that goes away, "yes" or "stop", was meant for its number.
-          for (const table of ['interests', 'orders']) {
-            db.run(
-              `UPDATE ${table} SET contact_consent = ? WHERE contact_phone IN (SELECT value FROM json_each(?)) `
-                + 'OR contact_wa_user_id = ?',
-              from.wa_opt_in, JSON.stringify(from.phone ? spellings(from.phone) : []), from.wa_user_id,
-            );
-          }
-        }
+        if (mayFollow) follow(mergeFollowers(from, to), givenUp(from, to));
         absorb(from.id, to.id);
         // The question whether the two are one person is answered.
         const notes = [to.notes, from.notes].flatMap((text) => text.split('\n'))
@@ -779,11 +1062,17 @@ function createCustomerService(app) {
             || line.includes(`ustomer #${to.id};`) || line.includes(`ustomer #${from.id};`))))
           .filter((line, i, all) => line === '' || all.indexOf(line) === i).join('\n').trim();
         const source = to.phone || !from.phone ? to : from; // whose number the merged record has
+        const mail = to.email || !from.email ? to : from;
         const optedOutAt = Math.max(from.wa_opt_out_at ?? 0, to.wa_opt_out_at ?? 0);
         const stopped = optedOutAt > 0 && (source.wa_opt_out_at !== null
           || optedOutAt >= Math.max(from.wa_opt_in_at ?? 0, to.wa_opt_in_at ?? 0));
         for (const kind of IDENTITY_KINDS) {
-          if (to[kind] !== from[kind]) remember(to.id, kind, from[kind], { active: kind !== 'name' });
+          if (to[kind] === from[kind]) continue;
+          // What was agreed on the record that goes away, "yes" or "stop", was meant for its number and stays with it.
+          const isWhatsapp = kind === 'phone' || kind === 'wa_user_id';
+          remember(to.id, kind, from[kind], { active: kind !== 'name',
+            inAt: isWhatsapp && from.wa_opt_in ? from.wa_opt_in_at ?? clock.now() : null,
+            outAt: isWhatsapp ? from.wa_opt_out_at : null });
         }
         write(to.id, {
           name: to.name || from.name,
@@ -792,7 +1081,10 @@ function createCustomerService(app) {
           email: to.email ?? from.email,
           notes,
           phone_confirmed_at: source.phone_confirmed_at,
-          email_confirmed_at: (to.email ? to : from).email_confirmed_at,
+          phone_origin: source.phone_origin, phone_origin_at: source.phone_origin_at,
+          email_confirmed_at: mail.email_confirmed_at,
+          email_origin: mail.email_origin, email_origin_at: mail.email_origin_at,
+          more_links: to.more_links + from.more_links,
           wa_opt_in: !stopped && Boolean(source.wa_opt_in),
           wa_opt_in_at: !stopped && source.wa_opt_in ? source.wa_opt_in_at : null,
           wa_opt_out_at: stopped ? optedOutAt : null,
@@ -807,10 +1099,7 @@ function createCustomerService(app) {
     recordOptOut(id) {
       return db.tx(() => {
         const customer = need(id);
-        if (customer.anonymized_at !== null) return customer;
-        if (customer.wa_opt_in || customer.wa_opt_out_at === null) {
-          write(customer.id, { wa_opt_in: 0, wa_opt_in_at: null, wa_opt_out_at: clock.now() });
-        }
+        if (customer.anonymized_at === null) stop(customer.id);
         return need(customer.id);
       });
     },
@@ -845,7 +1134,9 @@ function createCustomerService(app) {
         }
         const freeUserId = !byUser || shells.has(byUser.id) ? userId : null;
         // Sending a tracking code is no new consent: somebody who wrote "stop" from this number stays out.
-        const optedOutAt = Math.max(0, ...[customer, ...shells.values()].map((c) => c.wa_opt_out_at ?? 0)) || null;
+        const optedOutAt = Math.max(0, wordOf(phone, userId).stoppedAt ?? 0,
+          ...[customer, ...shells.values()].map((c) => c.wa_opt_out_at ?? 0)) || null;
+        const isInRow = customer.phone === null || phone === null || samePhone(customer.phone, phone);
         // What the row has no room for; `write` drops from this what ends up in the row.
         for (const kind of IDENTITY_KINDS) for (const s of shells.values()) remember(customer.id, kind, s[kind]);
         remember(customer.id, 'wa_user_id', freeUserId);
@@ -853,14 +1144,16 @@ function createCustomerService(app) {
           name: customer.name || cleanText(name, MAX_NAME) || [...shells.values()].find((s) => s.name)?.name || '',
           phone: customer.phone ?? phone,
           ...(phone && (customer.phone === null || samePhone(customer.phone, phone))
-            ? { phone_confirmed_at: clock.now() } : {}),
+            ? { phone_confirmed_at: clock.now(), ...originOf('phone', 'whatsapp', customer) } : {}),
           wa_user_id: customer.wa_user_id ?? freeUserId,
           notes,
-          ...(optedOutAt === null ? {
+          // The second number of a merged customer has its own word (below).
+          ...(!isInRow ? {} : optedOutAt === null ? {
             wa_opt_in: 1,
             wa_opt_in_at: customer.wa_opt_in ? customer.wa_opt_in_at : clock.now(),
           } : { wa_opt_in: 0, wa_opt_in_at: null, wa_opt_out_at: optedOutAt }),
         });
+        if (!isInRow) agree(customer.id, phone);
         return need(customer.id);
       });
     },
@@ -878,42 +1171,38 @@ function createCustomerService(app) {
         + "OR (i.kind = 'phone' AND i.value LIKE ?))" : '';
       const params = q ? [...search.params, ...typed.params, ...typed.params, likePattern(q), digits] : [];
       const items = db.all(
-        `SELECT c.* FROM customers c ${where} ORDER BY c.created_at DESC, c.id DESC LIMIT ? OFFSET ?`,
+        // For the list: what a form agreed to counts for its own requests only.
+        `SELECT c.*, ${REQUEST_CONSENT} AS request_consent FROM customers c ${where} ORDER BY c.created_at DESC, c.id DESC LIMIT ? OFFSET ?`,
         ...params, limit, offset,
       );
       const total = Number(db.get(`SELECT COUNT(*) AS n FROM customers c ${where}`, ...params)?.n);
       return { items: /** @type {any[]} */ (items), total };
     },
 
-    update(id, patch) {
+    update(id, patch, { follow: mayFollow = false } = {}) {
       return db.tx(() => {
         const customer = need(id);
         /** @type {Record<string, import('./db.js').SqlValue>} */
         const values = {};
         if (pick(patch, 'name') !== undefined) values.name = cleanText(patch.name, MAX_NAME);
         if (pick(patch, 'notes') !== undefined) values.notes = cleanText(patch.notes, MAX_NOTES, { multiline: true });
-        if (pick(patch, 'phone') !== undefined) values.phone = readPhone(patch.phone, { stored: true });
-        if (pick(patch, 'email') !== undefined) values.email = readEmail(patch.email);
+        Object.assign(values, addressesIn(patch));
         const optIn = pick(patch, 'waOptIn', 'wa_opt_in');
         if (optIn !== undefined) {
           if (![true, false, 0, 1].includes(optIn)) throw validationError({ waOptIn: 'Must be true or false.' });
-          values.wa_opt_in = Boolean(optIn);
-          if (optIn) {
-            if (!customer.wa_opt_in) values.wa_opt_in_at = clock.now();
-            values.wa_opt_out_at = null;
-          } else {
-            values.wa_opt_in_at = null;
-            // Only a real change counts as "asked to stop"; saving a form with the box still empty does not.
-            if (customer.wa_opt_in) values.wa_opt_out_at = clock.now();
-          }
         }
+        const mayStop = pick(patch, 'waStop');
+        if (mayStop !== undefined && typeof mayStop !== 'boolean') throw validationError({ waStop: 'Must be true or false.' });
+        // Only a real change counts as "asked to stop"; saving a form with the box still empty does not.
+        const stops = mayStop === true || (optIn !== undefined && !optIn && Boolean(customer.wa_opt_in));
         if (values.phone === null && !customer.wa_user_id) Object.assign(values, { wa_opt_in: 0, wa_opt_in_at: null });
         if (customer.anonymized_at !== null) {
-          if (Object.values(values).some(Boolean)) {
+          if (Object.values(values).some(Boolean) || optIn || mayStop) {
             throw new HttpError(409, 'This customer was anonymised and can no longer be edited.');
           }
           return customer;
         }
+        const corrections = correctionsOf(customer, values);
         for (const column of /** @type {const} */ (['phone', 'email'])) {
           const value = /** @type {string | null} */ (values[column] ?? null);
           // A second address of a merged customer is not in the way: the owner says whose it is.
@@ -929,14 +1218,19 @@ function createCustomerService(app) {
           if (values[column] === undefined) continue;
           const value = /** @type {string | null} */ (values[column]);
           values[`${column}_confirmed_at`] = value === null ? null : clock.now();
+          Object.assign(values, originOf(column, value === null ? '' : 'admin'));
           db.run(
-            'UPDATE customer_identities SET active = 0 WHERE kind = ? AND value IN (SELECT value FROM json_each(?))',
+            'UPDATE customer_identities SET active = 0, given_up_at = NULL WHERE kind = ? AND value IN (SELECT value FROM json_each(?))',
             column, JSON.stringify(value === null ? [] : column === 'phone' ? spellings(value) : [value]),
           );
           const before = customer[column];
           if (before !== null && before !== value) moveRequests(customer.id, column, before, value);
         }
+        if (mayFollow) follow(carrying(corrections, 'r.customer_id <> ?', [customer.id]), corrections);
         write(customer.id, values);
+        for (const { kind, before } of corrections) remember(customer.id, kind, before, { givenUp: true });
+        if (stops) stop(customer.id);
+        else if (optIn) start(customer.id);
         return need(customer.id);
       });
     },
@@ -980,7 +1274,7 @@ function createCustomerService(app) {
       }, new Map());
     },
 
-    anonymize(id, { together = [], keep = [] } = {}) {
+    anonymize(id, { together = [], keep = [], of = id } = {}) {
       /** @param {number} which */
       const erase = (which) => {
         const customer = need(which);
@@ -990,6 +1284,7 @@ function createCustomerService(app) {
         write(customer.id, {
           name: '', phone: null, wa_user_id: null, email: null, notes: '', wa_opt_in: 0, wa_opt_in_at: null,
           wa_opt_out_at: null, phone_confirmed_at: null, email_confirmed_at: null, anonymized_at: clock.now(),
+          phone_origin: '', phone_origin_at: null, email_origin: '', email_origin_at: null, more_links: 0,
         });
         // After the update, which keeps the values it replaces.
         db.run('DELETE FROM customer_identities WHERE customer_id = ?', customer.id);
@@ -998,7 +1293,8 @@ function createCustomerService(app) {
         return need(customer.id);
       };
       return db.tx(() => {
-        const known = new Set(linked(need(id).id).map((other) => other.id));
+        need(id);
+        const known = linkedIds(of);
         if ([...together, ...keep].some((other) => !known.has(other))) {
           throw validationError({ together: 'Only customers that are listed as possibly the same person.' });
         }
@@ -1075,6 +1371,7 @@ function readTimeline({ db, config, services }, key, limit) {
  * @property {string[]} ids              e-mail addresses and WhatsApp user ids
  * @property {string[]} phones           digits, every spelling
  * @property {string[]} unsharedNames    without those that another customer has as well
+ * @property {string[]} unsharedEmails   e-mail addresses that nobody else has; what waits for them is not sent
  * @property {string[]} unsharedIds      without those that belong to another customer now
  * @property {string[]} unsharedPhones   the same for numbers
  */
@@ -1246,7 +1543,7 @@ function scrubRecords({ db, services }, customer, key, person) {
       for (const request of [after.interest, after.order]) {
         if (isPlainObject(request) && Object.hasOwn(request, 'contact_name')) request.contact_name = '';
       }
-      if (isPlainObject(after.visitor)) Object.assign(after.visitor, { ip_hash: '', ua: '' });
+      if (isPlainObject(after.visitor)) Object.assign(after.visitor, { ip_hash: '', ip_wide_hash: '', ua: '' });
     } else {
       const chat = payload.message?.conversation_id ?? payload.conversation?.id ?? payload.interest?.conversation_id;
       const clean = payload.message?.direction === 'out' ? addresses : inChat(chat);
@@ -1264,13 +1561,13 @@ function scrubRecords({ db, services }, customer, key, person) {
     if (json !== row.detail) db.run('UPDATE audit_log SET detail = ? WHERE id = ?', json, row.id);
   }
 
-  services.notify?.forgetCustomer?.(customer.id, foreign);
+  services.notify?.forgetCustomer?.(customer.id, foreign, { addresses: person.unsharedEmails });
 
   // Nobody can be reached in a WhatsApp conversation any more, so it does not stay in the list of open ones.
   db.run("UPDATE conversations SET wa_phone = NULL, wa_user_id = NULL, status = CASE channel WHEN 'whatsapp' "
     + `THEN 'closed' ELSE status END WHERE id IN (${CONVERSATIONS})`, byId);
   // Last, because the queries above find records through this link.
-  db.run("UPDATE visitors SET customer_id = NULL, ip_hash = '', ua = '' WHERE customer_id = :id", byId);
+  db.run("UPDATE visitors SET customer_id = NULL, ip_hash = '', ip_wide_hash = '', ua = '' WHERE customer_id = :id", byId);
 }
 
 /**

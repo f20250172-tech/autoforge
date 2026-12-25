@@ -21,7 +21,7 @@ import * as smtp from './email/smtp.js';
 import { loadEnv } from './env.js';
 import { createEventBus, pruneEventLog } from './events.js';
 import { createRouter } from './http/router.js';
-import { clientIp, createRateLimiter, hashIp, ipRateKey, isHttps } from './http/security.js';
+import { clientIp, createRateLimiter, hashIp, ipRateKey, ipWideKey, isHttps } from './http/security.js';
 import { createSseHub } from './http/sse.js';
 import { createJobs } from './jobs.js';
 import * as kb from './kb.js';
@@ -310,7 +310,10 @@ function createRequestInfo(settings, trustProxy) {
     const ip = clientIp(req, trustProxy);
     // The fingerprint follows the rate-limit key: one IPv6 customer owns a whole /64 network and could otherwise look
     // like a new address with every request.
-    return { ip, secure: isHttps(req, trustProxy), ipHash: hashIp(ipRateKey(ip), salt) };
+    return {
+      ip, secure: isHttps(req, trustProxy),
+      ipHash: hashIp(ipRateKey(ip), salt), ipWideHash: hashIp(ipWideKey(ip), salt),
+    };
   };
 }
 

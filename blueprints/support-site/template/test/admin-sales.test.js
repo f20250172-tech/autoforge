@@ -156,12 +156,13 @@ test('an order moves on, the history grows and the customer is told', async (t) 
 test('an order says why its customer cannot be told', async (t) => {
   const { api, submit } = await setUp(t);
   await submit();
-  await api('POST', 'orders', { customerId: 1, title: 'Shelf' });
+  const { phone, email } = (await api('GET', 'customers/1')).json.customer;
+  await api('POST', 'orders', { customerId: 1, title: 'Shelf', sendTo: { phone, email }, waOptIn: true });
   const notify = async () => (await api('GET', 'orders/1')).json.notify;
   assert.deepEqual(await notify(), { whatsapp: true, email: false, reason: '', whatsappTo: '15550100200', emailTo: '',
     emailReason: 'Sending e-mail is not set up.' });
-  await api('PATCH', 'customers/1', { waOptIn: false });
-  assert.match((await notify()).reason, /not agreed/);
+  await api('PATCH', 'customers/1', { waStop: true });
+  assert.match((await notify()).reason, /not agreed .* any more/);
   await api('PATCH', 'customers/1', { phone: '' });
   assert.match((await notify()).reason, /without a phone number/);
   await api('PUT', 'settings', { notifications: { 'customer.orderUpdates': false } });

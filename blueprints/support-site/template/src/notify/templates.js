@@ -41,8 +41,11 @@ const REASONS = /** @type {Record<string, string>} */ ({
 /** Contact details were typed after too many others and are only in the chat (chat/engine.js). */
 const CONTACT_LIMIT = 'contact_limit';
 
-/** These stops end by themselves. */
-const PASSING = ['same_text', 'limit_hour'];
+/** When the assistant goes on by itself (chat/limits.js). */
+const STOP_ENDS = /** @type {Record<string, string>} */ ({
+  same_text: 'when they write something else, or after 6 hours', limit_hour: 'when there is room again, within an hour',
+  limit_day: 'after 24 hours', not_sure: 'after 24 hours',
+});
 
 /** Why the assistant stopped answering somebody on WhatsApp (chat/limits.js). */
 const STOPPED = /** @type {Record<string, string>} */ ({
@@ -234,10 +237,8 @@ const OWNER = {
       return message([
         `The assistant stopped answering in ${chatTitle(conversation)}: ${STOPPED[reason]}.`,
         field('From', person(conversation, record(payload.customer))),
-        PASSING.includes(reason) ? 'The person was told that your team takes over. If you do not answer, the assistant '
-          + 'goes on when they write something else, or after 3 hours.'
-          : `The person was told that your team takes over.${id === null ? '' : ` "ai on ${id}" switches the assistant `
-            + 'on again.'}`,
+        `The person was told that your team takes over. If you do not answer, the assistant goes on ${STOP_ENDS[reason]}`
+          + `${id === null ? '.' : `, or at once with "ai on ${id}".`}`,
         adminLink(ctx, 'inbox', id),
       ]);
     }
@@ -245,6 +246,7 @@ const OWNER = {
       `Someone wants a person in ${chatTitle(conversation)}`,
       field('From', person(conversation, record(payload.customer))),
       field('Reason', Object.hasOwn(REASONS, reason) ? REASONS[reason] : reason.replace(/_/g, ' ')),
+      quoted(oneLine(payload.text, MAX_QUOTE)),
       adminLink(ctx, 'inbox', idOf(conversation)),
     ]);
   },

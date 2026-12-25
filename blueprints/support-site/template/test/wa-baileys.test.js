@@ -528,8 +528,11 @@ test('baileys: in the site, from the phone’s message to the stored conversatio
   });
   await whatsapp.restart();
   await waitUntil(() => world.last()?.connects === 1);
-  await new Promise((resolve) => setImmediate(resolve));
-  world.last().open();
+  // The driver begins to listen a moment after it has connected.
+  await waitUntil(() => {
+    world.last().open();
+    return whatsapp.status().state === 'ready';
+  });
   fakes.addCustomer({ phone: ANN });
   fakes.answer = () => 'Hello Ann';
   world.numbers.set(ANN, `${ANN}@s.whatsapp.net`);

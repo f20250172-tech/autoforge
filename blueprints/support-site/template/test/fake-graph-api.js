@@ -248,6 +248,12 @@ export function installFakeServices(app) {
       db.run('UPDATE customers SET phone = COALESCE(phone, ?), wa_opt_in = 1 WHERE id = ?', digits(phone), id);
       return customer(id);
     },
+    /** As the real service answers: per number, a stop before an agreement. */
+    consentOf(/** @type {{ phone?: string | null, userId?: string | null }} */ { phone = null, userId = null }) {
+      const row = (phone && services.customers.getByPhone(phone))
+        || (userId && db.get('SELECT * FROM customers WHERE wa_user_id = ?', userId)) || null;
+      return row?.wa_opt_out_at != null ? 'stopped' : row?.wa_opt_in ? 'agreed' : 'none';
+    },
     upsertByContact(/** @type {any} */ { phone, name, waUserId, waOptIn, source }) {
       const found = (phone && services.customers.getByPhone(phone))
         || (waUserId && db.get('SELECT * FROM customers WHERE wa_user_id = ?', waUserId));

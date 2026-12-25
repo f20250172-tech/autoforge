@@ -176,13 +176,27 @@ export function isHttps(req, trustProxy) {
  * @param {string} ip
  */
 export function ipRateKey(ip) {
+  return networkKey(ip, 4);
+}
+
+/**
+ * The same for everything that one IPv6 connection can own: homes and small companies get up to a /48 network, which
+ * holds 65,536 networks of the size `ipRateKey` tells apart. An IPv4 address stands for itself.
+ * @param {string} ip
+ */
+export function ipWideKey(ip) {
+  return networkKey(ip, 3);
+}
+
+/** @param {string} ip @param {number} size how many of the eight groups of an IPv6 address name the network */
+function networkKey(ip, size) {
   if (!net.isIPv6(ip)) return ip || 'unknown';
   const [head, tail] = ip.split('::');
   const left = head ? head.split(':') : [];
   const right = tail ? tail.split(':') : [];
   const missing = tail === undefined ? 0 : Math.max(0, 8 - left.length - right.length);
   const groups = [...left, ...Array(missing).fill('0'), ...right];
-  return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '')).join(':')}::/64`;
+  return `${groups.slice(0, size).map((g) => g.replace(/^0+(?=.)/, '')).join(':')}::/${size * 16}`;
 }
 
 /** Rate-limit keys of requests, for code that gets the bare request. @type {WeakMap<IncomingMessage, string>} */

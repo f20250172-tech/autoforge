@@ -185,22 +185,26 @@ test('provider input is checked without repeating the key', async (t) => {
   assert.deepEqual(app.providers.list(), []);
 });
 
-test('saving and testing a provider leaves out retired models and keeps the order of a person', async (t) => {
+test('a chain that AutoForge chose leaves out a model that is not there; one of a person keeps it, and it comes back', async (t) => {
   const { api } = await startWorld(t);
-  const llm = await startFakeLlmServer((body) => (body.model === 'gemini-test'
+  let isInstalled = false;
+  const llm = await startFakeLlmServer((body) => (body.model === 'gemini-test' && !isInstalled
     ? { status: 404, json: { error: { message: 'model "gemini-test" not found' } } } : { text: 'OK' }));
   try {
     const added = await api('POST', '/api/providers', { preset: 'custom', label: 'Mine', baseUrl: llm.baseUrl });
     assert.equal(added.status, 200, added.text);
     assert.deepEqual(added.json.test.probe.models.map((/** @type {any} */ m) => [m.model, m.state]).sort(),
-      [['auto', 'answers'], ['gemini-test', 'gone'], ['llama-test', 'answers']]);
+      [['auto', 'answers'], ['gemini-test', 'missing'], ['llama-test', 'answers']]);
     const { routes } = (await api('GET', '/api/providers')).json;
     assert.ok(routes.code.length > 0 && !JSON.stringify(routes).includes('gemini-test'));
 
     const plan = ['llama-test', 'gemini-test', 'auto'].map((model) => ({ provider: 'mine', model, temperature: 0.1 }));
     await api('PUT', '/api/routes', { routes: { ...routes, plan } });
     assert.equal((await api('POST', '/api/providers/mine/test')).json.probe.answered, true);
-    assert.deepEqual((await api('GET', '/api/providers')).json.routes.plan, [plan[0], plan[2]]);
+    assert.deepEqual((await api('GET', '/api/providers')).json.routes.plan, plan);
+    isInstalled = true;
+    await api('POST', '/api/providers/mine/test');
+    assert.deepEqual((await api('GET', '/api/providers')).json.routes.plan, plan);
 
     const calls = llm.requests.length;
     const off = await api('POST', '/api/providers', { id: 'mine', enabled: false });

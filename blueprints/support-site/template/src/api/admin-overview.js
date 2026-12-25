@@ -1,5 +1,6 @@
 // @ts-check
 /** `GET /admin/api/overview`: key figures, connection states and the latest activity. */
+import { waitsForPerson } from '../chat/waiting.js';
 import { formatCode } from '../orders.js';
 import { isPlainObject, safeJsonParse } from '../util.js';
 import { formatPhone } from '../whatsapp/phone.js';
@@ -126,7 +127,7 @@ export function register(app, routes) {
       visitors: { today: count(seen, dayStart(0)), last7Days: count(seen, dayStart(6)) },
       conversations: {
         open: count("conversations WHERE status = 'open' AND last_inbound_at IS NOT NULL"),
-        pendingHuman: count("conversations WHERE status = 'pending_human'"),
+        pendingHuman: count(`conversations WHERE ${waitsForPerson()}`),
         unread: count('conversations WHERE unread_admin > 0'),
       },
       interests: { new: count("interests WHERE status = 'new'") },

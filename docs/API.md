@@ -66,17 +66,23 @@ The dashboard can start builds and run generated code, so every request is authe
 when the connection failed or the provider is switched off, otherwise `{ answered, summary, models: Array<{ model,
 state, text }>, keyProblem }`: up to six models that would be used got one tiny request each, one after another and
 with at most 20 seconds for each, so these two requests can take two minutes. `state` is `answers`, `gone`,
-`no_allowance`, `busy`, `slow` or `failed`; `text` is one line for a person. The requests count against the allowance
-of the provider, and fewer are made when a daily limit leaves less. `keyProblem` is set when the key was refused only
-when a model was used; then `ok` is false. When no model answers for another reason, `ok` stays true, `answered` is
+`missing` (not installed on a local server), `no_allowance`, `busy`, `slow` or `failed`; `text` is one line for a person. The requests count against the allowance
+of the provider, and fewer are made when a daily limit leaves less. `keyProblem` is set when no model answered and the
+key was refused with 401 for two models, or for the only one that could be judged; then `ok` is false. A 401 next to an
+answer means that the key may not use that model (`no_allowance`). When no model answers for another reason, `ok` stays true, `answered` is
 false and `summary` says so.
 
-Models that are `gone` are taken out of the routes of the provider. In a chain that was chosen automatically, models
-that answer are put first; an order chosen by a person stays. Roles that have no model yet get the provider's models.
+In a chain that was chosen automatically, models that answer are put first, and `gone` and `missing` ones are left out. A
+chain chosen by a person keeps every model and its order. A model that answers does not rest any longer. Roles that have
+no model yet get the provider's models.
 FreeLLMAPI gets one request, for its model `auto`.
 
-In `RouterStatus.routes`, `modelGone: true` marks a model that its provider no longer offers; `lastError` holds the
-provider's sentence. Such a model is not asked for 24 hours, unless a test in which it answers ends that rest.
+In `RouterStatus.routes`, a route that is not used at the moment has a `note`: `{ state, until, text }`. `state` is
+`gone_once` (the provider said that it does not offer the model and is asked once more after 10 minutes), `gone` (it said
+so again; the model rests for 24 hours), `missing` (not installed on a local server; asked again after a minute),
+`resting` (any other pause) or `disabled` (refused by the provider until a test or a change); `until` is null for
+`disabled`, and `text` is a sentence for a person. `lastError` holds the provider's words. `modelGone: true` marks `gone`.
+A test in which the model answers ends every rest.
 
 ### Settings
 
@@ -145,13 +151,16 @@ A workflow whose webhook has no `secretRef` cannot be switched on when it contai
 
 | Method + path | Response |
 |---|---|
-| `GET /api/capabilities` | `{ capabilities: CapabilityRecord[], tools: Array<{ name, description, risk, source }>, blueprints: Array<{ name, version, title, description, source }> }` |
+| `GET /api/capabilities` | `{ capabilities: Array<CapabilityRecord & { rollbackTo: string \| null }>, tools: Array<{ name, description, risk, source }>, blueprints: Array<{ name, version, title, description, source }> }` |
 | `POST /api/capabilities/:name/enable` \| `disable` \| `rollback` | `{ capability }` |
 | `DELETE /api/capabilities/:name` | `{ ok: true }` |
 
 Files that a new build of the same version replaced are kept as version `x.y.z+n` (the last three), so `rollback` can
 bring them back. The first `rollback` after a capability was replaced by one of another origin returns to the version that
-was in use then (`origin.replacedVersion`); otherwise `rollback` goes to the next lower version.
+was in use then (`origin.replacedVersion`); otherwise `rollback` goes to the next lower version. `rollbackTo` of the
+version in use says which one it will be (null: there is none; it is null for all other versions). The answer of
+`rollback` holds the version that is in use now, with its workflows on or off as they were. What stays off, and changes to
+workflows that are not kept, are named in `validation.checks`, name `automatic workflows`.
 
 ### Research base
 

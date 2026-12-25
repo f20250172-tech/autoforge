@@ -60,15 +60,22 @@ test('derives the phases of a build', () => {
   assert.deepEqual(buildPhases({ kind: 'research', progress: {} }), []);
 });
 
-test('a model that its provider no longer offers is marked, with the words of the provider', () => {
+test('a model that is not used right now says why, with the words of the provider, and never advises removal', () => {
+  const note = (/** @type {string} */ state, /** @type {string} */ text) => ({ state, until: 1, text });
   const routes = [
-    { role: 'code', provider: 'g', model: 'old', modelGone: true, lastError: 'no longer available to new users' },
+    { role: 'code', provider: 'g', model: 'old', modelGone: true, lastError: 'no longer available to new users',
+      note: note('gone', 'the provider does not offer this model; it rests until 14:05') },
     { role: 'fast', provider: 'g', model: 'older', modelGone: true, lastError: null },
+    { role: 'plan', provider: 'g', model: 'local', lastError: null, note: note('missing', 'not installed on the server; asking again from 09:01') },
     { role: 'plan', provider: 'g', model: 'tired', lastError: 'rate limit' },
   ];
   const now = status({}, { llm: { configured: true, routes } });
-  assert.equal(goneText(now, 'g', 'old'), 'No longer offered by the provider: remove it. (no longer available to new users)');
-  assert.equal(goneText(now, 'g', 'older'), 'No longer offered by the provider: remove it.');
+  assert.equal(goneText(now, 'g', 'old'), 'Not used right now: the provider does not offer this model; it rests until 14:05. '
+    + '"Test" on the provider asks it again now. (no longer available to new users)');
+  assert.equal(goneText(now, 'g', 'older'), 'The provider answered that it does not offer this model. "Test" on the provider asks it again now.');
+  assert.equal(goneText(now, 'g', 'local'), 'Not used right now: not installed on the server; asking again from 09:01. '
+    + '"Test" on the provider asks it again now.');
   for (const [provider, model] of [['g', 'tired'], ['other', 'old'], ['g', 'new']]) assert.equal(goneText(now, provider, model), '');
   assert.equal(goneText(null, 'g', 'old'), '');
+  for (const [, model] of [['g', 'old'], ['g', 'older'], ['g', 'local']]) assert.doesNotMatch(goneText(now, 'g', model), /remove it/);
 });

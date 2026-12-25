@@ -185,9 +185,10 @@ function formPage(site, ctx, state) {
 
 /**
  * @param {Site} site @param {Context} ctx
- * @param {{ orderCode?: string, whatsappLink?: string }} result  answer of `saveInterest`
+ * @param {{ orderCode?: string, whatsappLink?: string, whatsappNote?: string, confirmationNote?: string }} result
+ *   answer of `saveInterest`
  */
-function confirmationPage(site, ctx, { orderCode: code, whatsappLink }) {
+function confirmationPage(site, ctx, { orderCode: code, whatsappLink, whatsappNote, confirmationNote }) {
   const title = code ? 'Thank you, we have your order' : 'Thank you, we have your request';
   return renderPage(site, ctx, {
     title,
@@ -199,6 +200,8 @@ function confirmationPage(site, ctx, { orderCode: code, whatsappLink }) {
 ${code ? html`<p>Your tracking code is</p><p class="tracking-code">${code}</p>
 <p>Keep it: with this code you can see at any time how far your order is.</p>`
     : html`<p>We will read it and get back to you with the contact details you gave us.</p>`}
+${code && confirmationNote && html`<p class="hint">${confirmationNote}</p>`}
+${whatsappNote && html`<p class="hint">${whatsappNote}</p>`}
 <p class="button-row">${code && html`<a class="button" href="/track?code=${code}">Track this order</a>`}
 ${whatsappLink && html`<a class="button button-quiet" href="${whatsappLink}" target="_blank"
  rel="noopener noreferrer">${icon('chat')}Continue on WhatsApp</a>`}

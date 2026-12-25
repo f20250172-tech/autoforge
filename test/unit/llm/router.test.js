@@ -321,42 +321,177 @@ test('a run that owns its cache keeps its rejected answers for good', async (t) 
   assert.equal(seen.length, 2);
 });
 
-test('a model that the provider no longer offers is asked once a day, and the state says so', async (t) => {
-  const SENTENCE = 'This model models/gemini-2.5-pro is no longer available to new users.';
+const SENTENCE = 'This model models/gemini-2.5-pro is no longer available to new users.';
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+
+test('"no longer offered" is believed when a second request ten minutes later gets the same answer, and then for a day', async (t) => {
   const { router, seen, clock, db } = setup(t, async (provider) => {
     if (provider.id === 'a') throw new LlmModelGoneError(`A: ${SENTENCE}`, { status: 404 });
     return ok('from b');
   });
   const ask = () => router.complete({ ...REQ, cache: false });
+  const asked = () => seen.filter((s) => s.provider === 'a').length;
+  const state = () => /** @type {any} */ (router.status().routes.find((r) => r.provider === 'a'));
   for (let i = 0; i < 12; i++) assert.equal((await ask()).providerId, 'b', 'the other routes answer at once');
-  assert.equal(seen.filter((s) => s.provider === 'a').length, 1);
-  assert.deepEqual(db.all("SELECT status, http_status FROM llm_calls WHERE provider_id = 'a'"), [{ status: 'model_gone', http_status: 404 }]);
-  const state = () => router.status().routes.find((r) => r.provider === 'a');
-  assert.deepEqual([state()?.modelGone, state()?.available, state()?.cooldownUntil], [true, false, clock.now() + 24 * 3600_000]);
-  assert.ok(state()?.lastError?.includes(SENTENCE));
+  assert.equal(asked(), 1);
+  assert.deepEqual([state().available, state().cooldownUntil, state().modelGone], [false, clock.now() + 10 * MINUTE, undefined]);
+  assert.match(state().note.text, /^the provider answered that it does not offer this model; asking once more at \d\d:\d\d$/);
+  assert.ok(state().lastError.includes(SENTENCE));
+
+  clock.advance(10 * MINUTE);
+  for (let i = 0; i < 12; i++) await ask();
+  assert.equal(asked(), 2);
+  assert.deepEqual([state().modelGone, state().cooldownUntil, state().note.state], [true, clock.now() + 24 * HOUR, 'gone']);
+  assert.match(state().note.text, /^the provider does not offer this model; it rests until \d{4}-\d\d-\d\d \d\d:\d\d$/);
+  assert.equal(state().lastError, `A: ${SENTENCE}`);
+  assert.deepEqual(db.all("SELECT status, http_status FROM llm_calls WHERE provider_id = 'a'"),
+    Array(2).fill({ status: 'model_gone', http_status: 404 }));
   assert.equal(router.status().routes.find((r) => r.provider === 'b')?.modelGone, undefined);
 
-  clock.advance(24 * 3600_000 + 1);
-  assert.equal(state()?.available, true, 'asked again after a day: providers make mistakes too');
-  assert.equal(state()?.modelGone, undefined);
+  clock.advance(24 * HOUR);
+  assert.deepEqual([state().available, state().modelGone, state().note], [true, undefined, undefined], 'asked again after a day');
   await ask();
-  assert.equal(seen.filter((s) => s.provider === 'a').length, 2);
+  assert.deepEqual([asked(), state().cooldownUntil], [3, clock.now() + 24 * HOUR]);
 });
 
-test('when every model is gone, a waiting run looks for new routes every hour and is told what to do', async (t) => {
-  const { router, seen, clock, settings } = setup(t, async (provider, _secret, request) => {
-    if (request.model === 'new') return ok('from the new model');
-    throw new LlmModelGoneError(`${provider.id}: model not found`, { status: 404 });
+test('one mistaken "no longer offered" costs a model ten minutes, not a day', async (t) => {
+  let isMistaken = true;
+  const { router, clock } = setup(t, async (provider) => {
+    if (provider.id === 'a' && isMistaken) throw new LlmModelGoneError(`A: ${SENTENCE}`, { status: 404 });
+    return ok(`from ${provider.id}`);
+  });
+  const ask = async () => (await router.complete({ ...REQ, cache: false })).providerId;
+  assert.equal(await ask(), 'b');
+  isMistaken = false;
+  clock.advance(10 * MINUTE);
+  assert.equal(await ask(), 'a');
+  // After an answer the next such sentence is a first one again.
+  isMistaken = true;
+  await ask();
+  assert.equal(router.status().routes[0].cooldownUntil, clock.now() + 10 * MINUTE);
+});
+
+/** Three models of one provider, and a run that wakes up exactly when it was told to. @param {import('node:test').TestContext} t */
+function restingWorld(t) {
+  /** @type {Set<string>} */
+  const working = new Set();
+  const world = setup(t, async (_provider, _secret, { model }) => {
+    if (working.has(model)) return ok(`from ${model}`);
+    throw new LlmModelGoneError(`A: ${SENTENCE}`, { status: 404 });
+  });
+  const code = ['m1', 'm2', 'm3'].map((model) => ({ provider: 'a', model }));
+  world.settings.set('llm.routes', { plan: [], code, review: [], fast: [], chat: [] });
+  /** @returns {Promise<LlmUnavailableError | null>} null when a model answered */
+  const ask = async () => {
+    try {
+      await world.router.complete({ ...REQ, cache: false });
+      return null;
+    } catch (err) {
+      assert.ok(err instanceof LlmUnavailableError);
+      return err;
+    }
+  };
+  /** One waiting run. @param {number} until */
+  const wait = async (until) => {
+    for (;;) {
+      const err = await ask();
+      if (!err || err.retryAt > until) return err;
+      world.clock.set(err.retryAt);
+    }
+  };
+  return { ...world, working, ask, wait };
+}
+
+test('a provider that really retired everything is not stormed: 3 requests an hour from a waiting run, 12 from any number', async (t) => {
+  const w = restingWorld(t);
+  const start = w.clock.now();
+  await w.wait(start + HOUR);
+  assert.ok(w.seen.length <= 2 * 3 + 3, `first hour: ${w.seen.length}`);
+  w.seen.length = 0;
+  w.clock.set(start + 2 * HOUR);
+  await w.wait(start + 5 * HOUR - 1);
+  assert.ok(w.seen.length >= 9 && w.seen.length <= 3 * 3 + 1, `three later hours: ${w.seen.length}`);
+  assert.equal(new Set(w.seen.map((s) => s.model)).size, 3, 'every model gets its turn');
+
+  w.seen.length = 0;
+  for (let i = 0; i < 600; i++) { // ten new runs a minute, for an hour
+    await w.ask();
+    w.clock.advance(6_000);
+  }
+  assert.ok(w.seen.length <= 13, `an hour with 600 runs: ${w.seen.length}`);
+});
+
+test('a waiting run goes on at its next wake-up when the provider is back, and a new run at once', async (t) => {
+  const w = restingWorld(t);
+  const start = w.clock.now();
+  const last = await w.wait(start + 3 * HOUR);
+  assert.ok(last && last.retryAt - w.clock.now() <= 20 * MINUTE);
+  assert.match(last.message, /No configured model is offered by its provider right now\. AutoForge asks again at \d\d:\d\d by itself\. "Test"/);
+  for (const model of ['m1', 'm2', 'm3']) w.working.add(model);
+  w.clock.set(last.retryAt);
+  assert.equal(await w.ask(), null);
+  assert.equal(await w.ask(), null, 'the model that answered is in use again');
+
+  const fresh = restingWorld(t);
+  assert.ok(await fresh.ask());
+  for (const model of ['m1', 'm2', 'm3']) fresh.working.add(model);
+  assert.equal(await fresh.ask(), null, 'a new run asks once instead of failing without asking');
+});
+
+test('when only one of several resting models is back, it is found within as many wake-ups as there are models', async (t) => {
+  const w = restingWorld(t);
+  await w.wait(w.clock.now() + 3 * HOUR);
+  const back = w.clock.now();
+  w.working.add('m2');
+  assert.equal(await w.wait(back + 3 * 20 * MINUTE), null);
+  assert.ok(w.clock.now() - back <= 3 * 20 * MINUTE);
+});
+
+test('a new run asks once although a used-up allowance rests for hours, but never beyond a limit that a person has set', async (t) => {
+  let isEmpty = true;
+  const { router, seen } = setup(t, async () => {
+    if (isEmpty) throw new LlmRateLimitError('A: used up', { retryAfterMs: 6 * HOUR });
+    return ok('it was filled up');
+  });
+  const ask = () => router.complete({ ...REQ, cache: false });
+  await assert.rejects(ask(), LlmUnavailableError);
+  isEmpty = false;
+  assert.equal((await ask()).text, 'it was filled up');
+
+  isEmpty = true;
+  for (const id of ['a', 'b']) router.providers.save({ id, options: { limits: { rpd: 1 } } });
+  await assert.rejects(ask(), LlmUnavailableError);
+  seen.length = 0;
+  await assert.rejects(ask(), LlmUnavailableError);
+  assert.ok(!seen.some((s) => s.provider === 'a'), 'the daily limit of A is used up');
+});
+
+test('while every model is gone, a waiting run notices another model that the person chooses', async (t) => {
+  const w = restingWorld(t);
+  const err = await w.wait(w.clock.now() + HOUR);
+  w.settings.set('llm.routes', { plan: [], code: [{ provider: 'a', model: 'new' }], review: [], fast: [], chat: [] });
+  w.working.add('new');
+  w.clock.set(/** @type {LlmUnavailableError} */ (err).retryAt);
+  assert.equal((await w.router.complete({ ...REQ, cache: false })).text, 'from new');
+});
+
+test('a model that is not installed is asked again after a minute, and a refused key only after a test', async (t) => {
+  let isInstalled = false;
+  const { router, clock, db } = setup(t, async (provider) => {
+    if (provider.id === 'b') throw new LlmAuthError('B: bad key', { status: 401 });
+    if (isInstalled) return ok('here');
+    throw new LlmServerError('A: model "x" not found. Run: ollama pull x', { status: 404, retryAfterMs: MINUTE, details: { modelMissing: true } });
   });
   await assert.rejects(router.complete({ ...REQ, cache: false }), (err) => {
-    assert.ok(err instanceof LlmUnavailableError);
-    assert.equal(err.retryAt, clock.now() + 3600_000);
-    assert.match(err.message, /choose others under Models/);
+    assert.ok(err instanceof LlmUnavailableError && /ollama pull x/.test(err.message));
+    assert.equal(err.retryAt, clock.now() + MINUTE);
     return true;
   });
-  clock.advance(3600_000);
-  await assert.rejects(router.complete({ ...REQ, cache: false }), LlmUnavailableError);
-  assert.equal(seen.length, 2, 'looking costs no request');
-  settings.set('llm.routes', { plan: [], code: [{ provider: 'a', model: 'new' }], review: [], fast: [], chat: [] });
-  assert.equal((await router.complete({ ...REQ, cache: false })).text, 'from the new model');
+  const notes = router.status().routes.map((r) => /** @type {any} */ (r).note?.state);
+  assert.deepEqual(notes, ['missing', 'disabled']);
+  isInstalled = true;
+  clock.advance(MINUTE);
+  assert.equal((await router.complete({ ...REQ, cache: false })).text, 'here');
+  assert.equal(db.get("SELECT last_error FROM llm_route_state WHERE route_key = 'a|m1'")?.last_error, null);
 });

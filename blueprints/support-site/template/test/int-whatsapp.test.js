@@ -80,7 +80,7 @@ test('one person with two spellings of the number is one customer, whichever com
     const other = await startShop(t);
     await other.write(reported, 'Hello');
     await other.visitor().form({ phone: typed });
-    assert.deepEqual([other.count('customers'), other.customers.find().items[0].wa_opt_in], [1, 1]);
+    assert.equal(other.count('customers'), 1);
   }
 });
 
@@ -186,13 +186,12 @@ test('stop is confirmed once, also while a person answers, and ends the updates'
   assert.equal(s.outbox().find((m) => m.id === waiting.id)?.status, 'failed');
 });
 
-test('after stop a tracking code is answered but switches nothing on; only start or a new consent does', async (t) => {
+test('after stop a tracking code is answered but switches nothing on; only start does', async (t) => {
   const s = await startShop(t);
   const { orderCode } = (await s.visitor().form({ kind: 'order' })).json;
   const { id } = s.orders.getOrderByCode(orderCode);
   const ann = () => s.customers.getByPhone(`+${ANN}`);
   const updates = () => s.outbox({ purpose: 'customer_update' }).length;
-  assert.equal(ann().wa_opt_in, 1);
   await s.write(ANN, 'stop');
   assert.deepEqual([ann().wa_opt_in, ann().wa_opt_in_at, typeof ann().wa_opt_out_at], [0, null, 'number']);
 
@@ -210,11 +209,12 @@ test('after stop a tracking code is answered but switches nothing on; only start
   s.orders.setStatus(id, 'ready');
   assert.equal(updates(), before + 1);
 
-  // The consent box of the form counts as well.
+  // Anybody can type this number into a form, so the consent box there does not take the stop back.
   await s.write(ANN, 'STOP');
-  assert.equal(ann().wa_opt_in, 0);
+  const count = updates();
   await s.visitor().form({ kind: 'quote' });
-  assert.deepEqual([ann().wa_opt_in, ann().wa_opt_out_at, s.count('customers')], [1, null, 1]);
+  assert.deepEqual([ann().wa_opt_in, typeof ann().wa_opt_out_at, s.count('customers')], [0, 'number', 1]);
+  assert.equal(updates(), count, 'not even a confirmation');
   assert.deepEqual(s.site.errors(), []);
 });
 

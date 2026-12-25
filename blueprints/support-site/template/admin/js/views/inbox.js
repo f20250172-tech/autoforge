@@ -30,7 +30,7 @@ function row(item, openId) {
   h('time', {}, shortTime(item.last_message_at)),
   h('span', { class: 'chat-preview' }, last ? `${from}${last.body}` : 'No messages yet'),
   h('span', { class: 'chat-marks' },
-    item.status === 'pending_human' ? h('span', { class: 'mark mark-waiting' }, 'Waiting')
+    item.waiting ? h('span', { class: 'mark mark-waiting' }, 'Waiting')
       : item.status === 'closed' ? h('span', { class: 'mark' }, 'Closed') : null,
     unread ? h('span', { class: 'dot' }, h('span', { class: 'visually-hidden' }, `${item.unread_admin} `
       + `unread`)) : null)));

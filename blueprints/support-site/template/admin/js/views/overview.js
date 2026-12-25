@@ -1,8 +1,8 @@
 // @ts-check
 /** Start page: what is waiting, how things run, what happened lately. */
-import { get } from '../api.js';
+import { get, withQuery } from '../api.js';
 import { fill, h, icon } from '../dom.js';
-import { count, dateTime, plural, shortTime } from '../format.js';
+import { count, dateTime, personOf, plural, shortTime } from '../format.js';
 import { card, empty, notice, pill } from '../ui.js';
 import { connectionText } from './whatsapp.js';
 
@@ -77,19 +77,29 @@ function aiState(ai) {
     : 'No answer needed since the site was started.' };
 }
 
-/** @param {any} data @param {boolean | null} hasCountry */
-function content(data, hasCountry) {
+/** Chats named on this page; the others are in the inbox. */
+const WAITING_SHOWN = 5;
+
+/** Who waits for a person, the same list as in the inbox. @param {{ items: any[], total: number }} waiting */
+const waitingList = ({ items, total }) => (total === 0 ? null : notice('warning',
+  h('p', {}, h('strong', {}, total === 1 ? 'Someone is waiting for a person.' : `${plural(total, 'person', 'people')} `
+    + 'are waiting for you.'), ' ', h('a', { href: '#/inbox' }, 'Open the inbox')),
+  h('ul', { class: 'side-links' }, items.slice(0, WAITING_SHOWN).map((item) => h('li', {},
+    h('a', { href: `#/inbox/${item.id}` }, personOf(item)),
+    h('span', { class: 'muted' }, [item.channel === 'whatsapp' ? 'WhatsApp' : 'Website', shortTime(item.last_message_at)]
+      .join(', '))))),
+  total > WAITING_SHOWN ? h('p', {}, `and ${count(total - WAITING_SHOWN)} more`) : null));
+
+/** @param {any} data @param {boolean | null} hasCountry @param {{ items: any[], total: number }} waitingChats */
+function content(data, hasCountry, waitingChats) {
   const { visitors, conversations, interests, orders, whatsapp, ai, activity } = data;
   const most = Math.max(1, ...orders.byStage.map((/** @type {any} */ stage) => stage.count));
   const aiNow = aiState(ai);
   const connection = connectionText(whatsapp);
-  const waiting = conversations.pendingHuman;
   return [
-    waiting === 0 ? null : notice('warning', h('p', {},
-      h('strong', {}, waiting === 1 ? 'Someone is waiting for a person.' : `${plural(waiting, 'person', 'people')} are `
-        + 'waiting for you.'), ' ', h('a', { href: '#/inbox' }, 'Open the inbox'))),
+    waitingList(waitingChats),
     h('div', { class: 'kpis' },
-      figure('Unread chats', conversations.unread, `${count(conversations.open + waiting)} active`, '#/inbox',
+      figure('Unread chats', conversations.unread, `${count(conversations.open + conversations.pendingHuman)} active`, '#/inbox',
         conversations.unread > 0),
       figure('New leads', interests.new, 'not contacted yet', '#/leads', interests.new > 0),
       figure('Open orders', orders.open, 'not finished', '#/orders'),
@@ -121,17 +131,26 @@ export function overviewView(ctx) {
   /** @type {boolean | null} */
   let hasCountry = null;
   let latest = ctx.overview;
-  const body = h('div', { class: 'stack' }, content(latest, hasCountry));
-  let shown = JSON.stringify([latest, hasCountry]);
+  /** @type {{ items: any[], total: number }} */
+  let waiting = { items: [], total: 0 };
+  const body = h('div', { class: 'stack' }, content(latest, hasCountry, waiting));
+  let shown = JSON.stringify([latest, hasCountry, waiting]);
   const draw = () => {
-    const key = JSON.stringify([latest, hasCountry]);
+    const key = JSON.stringify([latest, hasCountry, waiting]);
     if (key === shown) return;
     shown = key;
-    fill(body, content(latest, hasCountry));
+    fill(body, content(latest, hasCountry, waiting));
   };
+  const loadWaiting = () => void get(withQuery('conversations', { status: 'pending_human', limit: WAITING_SHOWN }),
+    { signal: ctx.signal }).then(({ items, total }) => {
+    waiting = { items, total };
+    draw();
+  }).catch(() => {});
+  loadWaiting();
   ctx.onOverview((data) => {
     latest = data;
     draw();
+    loadWaiting();
   });
   // The country code is a setting and not part of the overview. Without an answer the step is simply not shown.
   void get('settings', { signal: ctx.signal }).then((settings) => {

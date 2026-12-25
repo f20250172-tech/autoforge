@@ -485,6 +485,8 @@
   let live = false;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let pollTimer;
+  /** When the scheduled poll is due (milliseconds since 1970); 0 while none is scheduled. */
+  let pollDue = 0;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let streamTimer;
 
@@ -497,7 +499,16 @@
   /** @param {number} [delay] */
   function schedulePoll(delay = pollDelay()) {
     clearTimeout(pollTimer);
+    pollDue = Date.now() + delay;
     if (live) pollTimer = setTimeout(poll, delay);
+  }
+
+  /**
+   * Ask soon, but never push back a poll that is already due earlier: a stream that keeps failing calls this often.
+   * @param {number} delay
+   */
+  function pollWithin(delay) {
+    if (pollDue === 0 || pollDue - Date.now() > delay) schedulePoll(delay);
   }
 
   async function poll() {
@@ -553,7 +564,7 @@
     failures++;
     if (!live) return;
     // The first interruption is usually the network taking a breath; from the second on messages come by polling.
-    if (failures >= 2) schedulePoll(Math.min(POLL_MS, failures === 2 ? 0 : POLL_MS));
+    if (failures >= 2) pollWithin(failures === 2 ? 0 : POLL_MS);
     const delay = Math.min(60_000, 1000 * 2 ** (failures - 1));
     streamTimer = setTimeout(openStream, delay * (0.8 + Math.random() * 0.4));
   }

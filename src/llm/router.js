@@ -28,6 +28,7 @@ import { validate } from '../core/schema-validate.js';
 import { safeJsonParse, sha256, sleep, stableStringify, truncateMiddle } from '../core/util.js';
 import { chatCompletion } from './client.js';
 import { createProviderStore } from './providers.js';
+import { clockText, createRouteStates, noteOf } from './route-state.js';
 import { extractJson } from './text.js';
 
 /**
@@ -68,10 +69,19 @@ const DEFAULTS = {
 };
 
 const CACHE_MAX_BYTES = 200 * 1024 * 1024;
-/** A model that a provider has retired does not come back within minutes; a mistake on their side is gone by then. */
-const MODEL_GONE_COOLDOWN_MS = 24 * 3600_000;
-/** How often a waiting run looks whether somebody has configured another model, when every one it has is retired. */
-const ALL_GONE_RETRY_MS = 3600_000;
+/**
+ * Work never stops because of a rest alone. When every route of a role rests, one of them, the one that has rested
+ * longest, is asked anyway: at the start of a run, and each time a waiting run wakes up. A run that waits for models
+ * their provider does not offer wakes up every 20 minutes.
+ *
+ * What a provider that really retired everything gets at most: two requests per model in the first ten minutes (the
+ * answer and its confirmation), then 3 an hour from one waiting run, and 12 an hour from any number of runs together,
+ * because there are at least 5 minutes between two such requests to one provider (counted per process). What an honest owner gets at least: a
+ * provider that is back is noticed at the next wake-up. When only one of several models is back, the others are asked
+ * before it, one per wake-up.
+ */
+const RESTING_WAKE_MS = 20 * 60_000;
+const RESTING_GAP_MS = 5 * 60_000;
 const CONTINUE_PROMPT =
   'Your previous message was cut off by the output limit. Continue EXACTLY where it stopped: start with the next ' +
   'character, do not repeat anything already written, and do not add any commentary.';
@@ -128,6 +138,9 @@ export function createLlmRouter(deps) {
   let defaults = DEFAULTS;
   /** Per-provider pacing state. @type {Map<string, { active: number, lastStart: number }>} */
   const pacing = new Map();
+  const states = createRouteStates({ db, clock });
+  /** When a resting route of a provider was last asked anyway. @type {Map<string, number>} */
+  const askedAnyway = new Map();
   /** Routes that rejected sampling parameters. @type {Set<string>} */
   const noTemperature = new Set();
 
@@ -166,34 +179,6 @@ export function createLlmRouter(deps) {
     return [];
   }
 
-  /** @param {string} routeKey */
-  function readState(routeKey) {
-    const row = db.get('SELECT * FROM llm_route_state WHERE route_key = ?', [routeKey]);
-    return {
-      cooldownUntil: Number(row?.cooldown_until ?? 0),
-      failures: Number(row?.consecutive_failures ?? 0),
-      lastError: /** @type {string | null} */ (row?.last_error ?? null),
-      disabledReason: /** @type {string | null} */ (row?.disabled_reason ?? null),
-    };
-  }
-
-  /**
-   * @param {string} routeKey
-   * @param {{ cooldownUntil: number, failures: number, lastError: string | null, disabledReason: string | null, ok?: boolean }} s
-   */
-  function writeState(routeKey, s) {
-    const now = clock.now();
-    db.run(
-      `INSERT INTO llm_route_state (route_key, cooldown_until, consecutive_failures, last_error, last_ok_at, disabled_reason, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT (route_key) DO UPDATE SET cooldown_until = excluded.cooldown_until,
-         consecutive_failures = excluded.consecutive_failures, last_error = excluded.last_error,
-         last_ok_at = COALESCE(excluded.last_ok_at, llm_route_state.last_ok_at),
-         disabled_reason = excluded.disabled_reason, updated_at = excluded.updated_at`,
-      [routeKey, s.cooldownUntil, s.failures, s.lastError, s.ok ? now : null, s.disabledReason, now],
-    );
-  }
-
   function startOfToday() {
     const d = new Date(clock.now());
     d.setHours(0, 0, 0, 0);
@@ -228,17 +213,17 @@ export function createLlmRouter(deps) {
 
   /**
    * When can this route be used? 0 = now.
-   * @param {Route} route
+   * @param {Route} route @param {{ ignoreRest?: boolean }} [options] `ignoreRest`: only what no request may break
    * @returns {{ at: number, reason: string | null, disabled: boolean }}
    */
-  function availability(route) {
+  function availability(route, { ignoreRest = false } = {}) {
     const provider = providerMap.get(route.provider);
     if (!provider) return { at: Infinity, reason: `provider "${route.provider}" is not configured`, disabled: true };
     if (!provider.enabled) return { at: Infinity, reason: `provider "${provider.label}" is disabled`, disabled: true };
-    const state = readState(keyOf(route));
+    const state = states.read(keyOf(route));
     if (state.disabledReason) return { at: Infinity, reason: state.disabledReason, disabled: true };
     const now = clock.now();
-    if (state.cooldownUntil > now) return { at: state.cooldownUntil, reason: state.lastError ?? 'cooling down', disabled: false };
+    if (!ignoreRest && state.cooldownUntil > now) return { at: state.cooldownUntil, reason: state.lastError ?? 'cooling down', disabled: false };
     const limits = provider.options.limits ?? {};
     if (limits.rpd || limits.tpd) {
       const used = usageToday(provider.id);
@@ -253,6 +238,36 @@ export function createLlmRouter(deps) {
       }
     }
     return { at: 0, reason: null, disabled: false };
+  }
+
+  /**
+   * When every route rests: the one to ask all the same, or when it is this provider's turn again. Limits that a person
+   * has set, and short pauses that the router waits for in place, are kept.
+   * @param {Route[]} list
+   * @returns {{ route: Route | null, turnAt: number }}
+   */
+  function pickResting(list) {
+    const nobody = { route: null, turnAt: Infinity };
+    const now = clock.now();
+    let earliest = Infinity;
+    /** @type {Array<{ route: Route, since: number, turnAt: number }>} */
+    const resting = [];
+    for (const route of list) {
+      const { at, disabled } = availability(route);
+      if (disabled) continue;
+      if (at <= now) return nobody;
+      earliest = Math.min(earliest, at);
+      if (availability(route, { ignoreRest: true }).at > now) continue; // a used-up daily limit
+      const last = askedAnyway.get(route.provider);
+      const turnAt = last === undefined || last > now ? now : last + RESTING_GAP_MS; // the clock may be set back
+      resting.push({ route, since: states.read(keyOf(route)).changedAt, turnAt });
+    }
+    if (resting.length === 0 || earliest - now <= maxInlineWaitMs) return nobody;
+    resting.sort((a, b) => a.since - b.since);
+    const next = resting.find((r) => r.turnAt <= now);
+    if (!next) return { route: null, turnAt: Math.min(...resting.map((r) => r.turnAt)) };
+    askedAnyway.set(next.route.provider, now);
+    return { route: next.route, turnAt: Infinity };
   }
 
   /**
@@ -462,7 +477,6 @@ export function createLlmRouter(deps) {
 
   /** @param {number} failures @param {unknown} err @returns {number} cool-down in ms */
   function cooldownFor(failures, err) {
-    if (err instanceof LlmModelGoneError) return MODEL_GONE_COOLDOWN_MS;
     if (err instanceof LlmError && err.retryAfterMs !== undefined) return Math.max(1000, err.retryAfterMs);
     if (err instanceof LlmQuotaError) return 3600_000;
     if (err instanceof LlmEmptyResponseError) return 2000;
@@ -502,13 +516,14 @@ export function createLlmRouter(deps) {
     const tooSmall = new Set();
     /** @type {string[]} */
     const reasons = [];
+    const { route: anyway, turnAt } = pickResting(list);
     for (let round = 0; round < 3; round++) {
       let earliest = Infinity;
       for (const route of list) {
         if (request.signal?.aborted) throw new CancelledError('LLM request cancelled');
         if (tooSmall.has(keyOf(route))) continue;
         const avail = availability(route);
-        if (avail.at > clock.now()) {
+        if (avail.at > clock.now() && !(route === anyway && round === 0)) {
           if (!avail.disabled) earliest = Math.min(earliest, avail.at);
           if (avail.reason) reasons.push(`${route.provider}/${route.model}: ${avail.reason}`);
           continue;
@@ -529,7 +544,7 @@ export function createLlmRouter(deps) {
             noTemperature.add(routeKey);
             result = await runRoute(request, route, provider);
           }
-          writeState(routeKey, { cooldownUntil: 0, failures: 0, lastError: null, disabledReason: null, ok: true });
+          states.succeeded(routeKey);
           if (!useCache || result.finishReason === 'length') return result;
           cachePut(key, result);
           return { ...result, cacheKey: key };
@@ -548,15 +563,12 @@ export function createLlmRouter(deps) {
             lastBadRequest = err;
             continue;
           }
-          const state = readState(routeKey);
           if (err instanceof LlmAuthError) {
-            writeState(routeKey, { ...state, lastError: message, disabledReason: message });
+            states.disable(routeKey, message);
             logger.warn('LLM route disabled until the provider is fixed', { route: routeKey, reason: message });
             continue;
           }
-          const failures = state.failures + 1;
-          const until = clock.now() + cooldownFor(failures, err);
-          writeState(routeKey, { cooldownUntil: until, failures, lastError: message, disabledReason: null });
+          const until = states.failed(routeKey, err, (failures) => cooldownFor(failures, err));
           earliest = Math.min(earliest, until);
           logger.info('LLM route cooling down', { route: routeKey, forMs: until - clock.now(), reason: message });
         } finally {
@@ -575,10 +587,14 @@ export function createLlmRouter(deps) {
         if (lastBadRequest) throw lastBadRequest;
       }
       let retryAt = earliest === Infinity ? clock.now() + 5 * 60_000 : earliest;
-      // Only a person can help here, and the run should go on soon after they did. Waking up costs no request.
-      if (list.some(isModelGone) && list.every((route) => isModelGone(route) || availability(route).disabled)) {
-        retryAt = Math.min(retryAt, clock.now() + ALL_GONE_RETRY_MS);
-        reasons.push('No configured model is offered by its provider any more: choose others under Models');
+      retryAt = Math.min(retryAt, turnAt);
+      if (list.some(isGone)) {
+        // A day is long for a run that waits: look again soon, for another model as well. Reading that is free.
+        retryAt = Math.min(retryAt, clock.now() + RESTING_WAKE_MS);
+        if (list.every((route) => isGone(route) || availability(route).disabled)) {
+          reasons.push(`No configured model is offered by its provider right now. AutoForge asks again at ${clockText(retryAt, clock.now())} `
+            + 'by itself. "Test" next to the provider (Settings, Models) or "forge providers test" asks now; you can also choose other models');
+        }
       }
       const unique = [...new Set(reasons)].slice(-3).join(' | ');
       throw new LlmUnavailableError(`No model is available for "${role}" right now. ${unique}`.trim(), {
@@ -649,19 +665,16 @@ export function createLlmRouter(deps) {
     for (const route of list) {
       const a = availability(route);
       if (a.at <= clock.now()) return null;
-      if (!a.disabled) earliest = Math.min(earliest, a.at);
+      // A waiting run looks again long before a retired model has rested for its day.
+      if (!a.disabled) earliest = Math.min(earliest, isGone(route) ? clock.now() + RESTING_WAKE_MS : a.at, a.at);
     }
     return earliest === Infinity ? clock.now() + 5 * 60_000 : earliest;
   }
 
-  /** Whether the last call of a route failed because the provider does not offer the model. @param {Route} route */
-  function isModelGone(route) {
-    if (readState(keyOf(route)).cooldownUntil <= clock.now()) return false;
-    const last = db.get(
-      'SELECT status FROM llm_calls WHERE provider_id = ? AND model = ? AND cached = 0 ORDER BY id DESC LIMIT 1',
-      [route.provider, route.model],
-    );
-    return last?.status === 'model_gone';
+  /** Whether the provider has said, and confirmed, that it does not offer the model. @param {Route} route */
+  function isGone(route) {
+    const state = states.read(keyOf(route));
+    return state.model === 'gone' && state.cooldownUntil > clock.now();
   }
 
   /** @returns {RouterStatus} */
@@ -671,7 +684,8 @@ export function createLlmRouter(deps) {
     for (const role of ROLES) {
       for (const route of routes[role]) {
         const a = availability(route);
-        const s = readState(keyOf(route));
+        const s = states.read(keyOf(route));
+        const note = a.reason === null || (a.disabled && !s.disabledReason) ? null : noteOf(s, clock.now());
         out.push({
           role,
           provider: route.provider,
@@ -681,7 +695,8 @@ export function createLlmRouter(deps) {
           consecutiveFailures: s.failures,
           lastError: a.reason ?? s.lastError,
           disabledReason: a.disabled ? a.reason : null,
-          ...(isModelGone(route) ? { modelGone: true } : {}),
+          ...(isGone(route) ? { modelGone: true } : {}),
+          ...(note ? { note } : {}),
         });
       }
     }

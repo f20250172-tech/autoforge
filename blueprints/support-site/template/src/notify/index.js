@@ -30,10 +30,13 @@ import { renderCustomer, renderOwner, renderSubject } from './templates.js';
  *   (and no reply) after too many messages in a row that are no commands
  * @property {() => boolean} mayExplain   whether one more message of the owner that is no command (a picture, a voice
  *   message) may be answered; counts it
+ * @property {(orderId: number) => boolean} isConfirmationWaiting   the confirmation of this order had to wait for room
+ *   (SPEC §7): the page that shows its code says that the message may arrive later
  * @property {(fromId: number, intoId: number) => void} mergeCustomer
  *   for `customers.merge`: waiting e-mails of the merged record now belong to the remaining one
- * @property {(customerId: number, scrub: (text: string) => string) => void} forgetCustomer
- *   for `customers.anonymize`: remove a person from the e-mails that are still waiting
+ * @property {(customerId: number, scrub: (text: string) => string, options?: { addresses?: string[] }) => void}
+ *   forgetCustomer   for `customers.anonymize`: remove a person from the e-mails that are still waiting. `addresses`:
+ *   e-mail addresses that belonged only to this person; what waits for them goes, whatever record it names
  */
 
 const MINUTE_MS = 60 * 1000;
@@ -188,11 +191,14 @@ function createEmailQueue(app) {
     /**
      * A customer was anonymised: drop what was meant for them and clean the rest.
      * @param {number} customerId @param {(text: string) => string} scrub
+     * @param {{ addresses?: string[] }} [options] `addresses`: belonged only to this person, so e-mails to them go,
+     *   whichever customer they are filed under
      */
-    forgetCustomer(customerId, scrub) {
+    forgetCustomer(customerId, scrub, { addresses = [] } = {}) {
       const queue = read();
       if (queue.length === 0) return;
-      write(queue.filter((item) => item.customerId !== customerId)
+      const gone = new Set(addresses.map((address) => address.trim().toLowerCase()));
+      write(queue.filter((item) => item.customerId !== customerId && !gone.has(item.to.trim().toLowerCase()))
         .map((item) => {
           // Together, because only the text may show whom the name in the subject belongs to.
           const [subject, ...text] = scrub(`${item.subject}\n${item.text}`).split('\n');
@@ -368,7 +374,8 @@ export function install(app) {
 
   const budgets = createAlertBudgets(app, {
     send: ({ text, subject }) => sendOwner({ text, subject: `${subject} – ${app.config.business.name}` }),
-    wanted: (type) => (ownerNumber() !== '' || ownerEmail() !== '') && switches().owner[type],
+    wanted: (type) => (ownerNumber() !== '' || ownerEmail() !== '')
+      && switches().owner[type === 'chat' ? 'handoff' : type],
     // Being listed counts as a reminder, so the next message of the visitor is no news for a while.
     onListed: (ids) => {
       for (const id of ids) for (const channel of ['wa', 'mail']) ledger.add(`${channel}:owner:chat.message:${id}`, '');
@@ -466,13 +473,19 @@ export function install(app) {
     if (confirms !== null && sent > 0) confirmations.count(confirms, related.id);
   };
 
+  /**
+   * Whether the confirmation of an order still makes sense: no update about the order was sent in the meantime, which has
+   * the code and the link as well.
+   * @param {number} id
+   */
+  const needsConfirmation = (id) => switches().customer.orderUpdates && app.services.orders.getOrder(id) !== null
+    && !['wa', 'mail'].some((channel) => ledger.get(`${channel}:customer:order.status:${id}`));
+
   /** Confirmations of orders that had to wait. */
   const sendPostponed = () => confirmations.sendWaiting((id) => {
     const order = app.services.orders.getOrder(id);
     const customer = order && app.services.customers.get(order.customer_id);
-    if (!customer || !switches().customer.orderUpdates) return;
-    // An update about the order was sent in the meantime; it has the code and the link as well.
-    if (['wa', 'mail'].some((channel) => ledger.get(`${channel}:customer:order.status:${id}`))) return;
+    if (!customer || !needsConfirmation(id)) return;
     tellCustomer('order.created', { order, customer }, once, { type: 'order', id });
   });
 
@@ -523,31 +536,37 @@ export function install(app) {
   bus.on('chat.started', (payload) => {
     if (!switches().owner.chatStarted) return;
     const related = about('conversation', payload.conversation);
-    alertOwner('chat.started', withCustomer(payload), related.id, once, (alert) => budgets.chat(alert), related);
+    alertOwner('chat.started', withCustomer(payload), related.id, once, (alert) => budgets.news(related.id, alert), related);
   });
 
-  bus.on('chat.handoff', (payload) => {
+  /**
+   * Somebody waits for a person. Every such chat comes through here, whatever the reason (src/chat/waiting.js).
+   * @param {'chat.handoff' | 'chat.message'} type @param {any} payload @param {string} key @param {SameEvent} isSame
+   * @param {{ reminder: boolean }} options
+   */
+  const tellAboutWaiting = (type, payload, key, isSame, options) => {
     if (!switches().owner.handoff) return;
     const related = about('conversation', payload.conversation);
-    // Whoever types number after number must not use up the alerts about people who ask for somebody.
-    const isNews = payload.reason === 'contact_limit';
-    alertOwner('chat.handoff', withCustomer(payload), related.id, within(SAME_HANDOFF_MS), (alert) => (
-      isNews ? budgets.chat(alert, { waits: related.id }) : budgets.handoff(related.id, alert)), related);
+    alertOwner(type, withCustomer(payload), key, isSame,
+      (alert) => budgets.event('chat', related.id, alert, options), related);
+  };
+
+  bus.on('chat.handoff', (payload) => {
+    tellAboutWaiting('chat.handoff', payload, String(about('conversation', payload.conversation).id),
+      within(SAME_HANDOFF_MS), { reminder: false });
   });
 
-  // Nobody answers automatically in human mode, so the owner has to hear about it (SPEC §6 stage 2).
-  bus.on('chat.message', (payload) => {
-    const { conversation, message } = payload;
-    if (conversation.mode !== 'human' || message.direction !== 'in' || !switches().owner.handoff) return;
-    const related = about('conversation', conversation);
-    // While the assistant pauses because of a limit, the person has nobody else. Only the text that brought it there,
-    // which may come from a program, is no news; and a wish is not kept back because of an earlier reminder.
+  // A message that got no answer, and none is coming (`stayUnanswered` in src/chat/engine.js, SPEC §15).
+  bus.on('chat.waiting', (payload) => {
+    const { conversation, message, isNew = false } = payload;
+    const { id } = about('conversation', conversation);
+    // Only the text that stopped the assistant, which may come from a program, is no news for a while; and a wish is not
+    // kept back because of an earlier reminder.
     const urgent = conversation.state?.stopped ? wishIn(conversation, message.body) : null;
     if (urgent === null && (conversation.state?.stopped
-      ? repeatsStop(app.db, conversation, message.body) : justAlerted(related.id))) return;
-    alertOwner('chat.message', withCustomer(payload), `${related.id}${urgent ? `:${urgent}` : ''}`,
-      within(REMINDER_INTERVAL_MS),
-      (alert) => budgets.handoff(related.id, alert), related);
+      ? repeatsStop(app.db, conversation, message) : justAlerted(id))) return;
+    tellAboutWaiting('chat.message', payload, `${id}${urgent ? `:${urgent}` : ''}`, within(REMINDER_INTERVAL_MS),
+      { reminder: !isNew });
   });
 
   bus.on('interest.created', (payload) => {
@@ -559,8 +578,8 @@ export function install(app) {
     const { owner, customer } = switches();
     const related = about('interest', payload.interest);
     if (owner.interest) {
-      alertOwner('interest.created', payload, related.id, once, (alert) => (fromChat
-        ? budgets.chat(alert, { lead: related.id }) : budgets.lead('interest', related.id, alert)), related);
+      alertOwner('interest.created', payload, related.id, once,
+        (alert) => budgets.event('interest', related.id, alert), related);
     }
     // Typed after too many others: the address may belong to anybody.
     const doubtful = fromChat && conversationId
@@ -573,7 +592,7 @@ export function install(app) {
     const related = about('order', payload.order);
     if (owner.order) {
       alertOwner('order.created', payload, related.id, once,
-        (alert) => budgets.lead('order', related.id, alert), related);
+        (alert) => budgets.event('order', related.id, alert), related);
     }
     if (customer.orderUpdates) tellCustomer('order.created', payload, once, related);
   });
@@ -610,7 +629,7 @@ export function install(app) {
     overflow: visitors.overflow,
     clearOverflow: visitors.clearOverflow,
     unconfirmed() {
-      const { held, orders, lost } = confirmations.report();
+      const { held, orders, lost } = confirmations.report(needsConfirmation);
       /** @param {number[]} ids */
       const withCode = (ids) => ids.map((id) => ({
         id, code: formatCode(String(app.db.get('SELECT code FROM orders WHERE id = ?', id)?.code ?? id)),
@@ -629,6 +648,7 @@ export function install(app) {
 
   /** @type {NotifyService} */
   const service = {
+    isConfirmationWaiting: confirmations.isPostponed,
     forgetCustomer: emails.forgetCustomer,
     mergeCustomer: emails.mergeCustomer,
     mayExplain: () => mayExplainCommands(app),

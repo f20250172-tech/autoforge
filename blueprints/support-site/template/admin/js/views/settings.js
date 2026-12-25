@@ -209,7 +209,7 @@ function passwordCard() {
     },
   }),
   h('p', { class: 'muted' }, 'Lost a phone or used a computer that is not yours? This signs out every browser, '
-    + 'this one included, and makes all of them unknown again for the sign-in limit.'),
+    + 'this one included. All other browsers count as new for the sign-in limit; this one stays known.'),
   h('div', { class: 'form-actions' }, button('Sign out everywhere', { kind: 'danger',
     onClick: (b) => void busy(b, async () => {
       await post('logout-everywhere');

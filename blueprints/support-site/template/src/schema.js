@@ -13,7 +13,8 @@
  * Table owners: visitors → visitors, page_views · customers → customers, customer_identities, customer_claims,
  * customer_links · chat → conversations, messages · orders → interests, orders, order_events ·
  * whatsapp → wa_messages ·
- * kb → kb_articles · settings → settings · auth → admin_users, admin_sessions, admin_devices, audit_log ·
+ * kb → kb_articles · settings → settings · auth → admin_users, admin_sessions, admin_devices, admin_links,
+ * audit_log ·
  * events → event_log.
  *
  * Never edit a released migration; append a new one.
@@ -23,6 +24,9 @@
 
 const INITIAL = `
 -- *_confirmed_at: when the owner entered the address, or the person wrote from this number. NULL: a visitor typed it.
+-- *_origin: where the address came from (owner, whatsapp, web_form, web_chat), *_origin_at: when.
+-- wa_opt_in, wa_opt_out_at: about the number in this row. Only the number itself or the owner changes them.
+-- more_links: how often addresses of this and another record were typed together after MAX_AUTO_LINKS links.
 CREATE TABLE customers (
   id INTEGER PRIMARY KEY,
   name TEXT NOT NULL DEFAULT '',
@@ -37,6 +41,11 @@ CREATE TABLE customers (
   anonymized_at INTEGER,
   phone_confirmed_at INTEGER,
   email_confirmed_at INTEGER,
+  phone_origin TEXT NOT NULL DEFAULT '',
+  phone_origin_at INTEGER,
+  email_origin TEXT NOT NULL DEFAULT '',
+  email_origin_at INTEGER,
+  more_links INTEGER NOT NULL DEFAULT 0 CHECK (more_links >= 0),
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 ) STRICT;
@@ -44,12 +53,17 @@ CREATE INDEX customers_created ON customers (created_at);
 
 -- Former and additional contact details of a customer. Deleting personal data has to find those in old texts, too.
 -- active: the owner merged two records, and the person still uses this second address; it finds the customer as well.
+-- given_up_at: the owner corrected or removed this address. wa_opt_in_at, wa_opt_out_at: what this very number agreed to
+-- or stopped; it outlives a merge and a correction.
 CREATE TABLE customer_identities (
   customer_id INTEGER NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
   kind TEXT NOT NULL CHECK (kind IN ('name', 'phone', 'email', 'wa_user_id')),
   value TEXT NOT NULL CHECK (value <> ''),
   active INTEGER NOT NULL DEFAULT 0 CHECK (active IN (0, 1)),
   added_at INTEGER NOT NULL,
+  given_up_at INTEGER,
+  wa_opt_in_at INTEGER,
+  wa_opt_out_at INTEGER,
   PRIMARY KEY (customer_id, kind, value)
 ) STRICT;
 CREATE INDEX customer_identities_value ON customer_identities (kind, value);
@@ -61,11 +75,17 @@ CREATE TABLE customer_claims (
   claimed_at INTEGER NOT NULL
 ) STRICT;
 
--- Two records that are possibly one person, because somebody typed addresses of both together. One row per pair.
+-- Two records that are possibly one person. One row per pair. how: 'new' (the second record was made because somebody
+-- typed a known address with a new one), 'both' (somebody typed addresses of two existing records together) or 'owner'
+-- (the owner entered them together). source: form, chat or WhatsApp. times counts at most one a day, last_at the newest.
 CREATE TABLE customer_links (
   customer_id INTEGER NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
   other_id INTEGER NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+  how TEXT NOT NULL DEFAULT 'new' CHECK (how IN ('new', 'both', 'owner')),
+  source TEXT NOT NULL DEFAULT '',
+  times INTEGER NOT NULL DEFAULT 1,
   created_at INTEGER NOT NULL,
+  last_at INTEGER NOT NULL,
   PRIMARY KEY (customer_id, other_id),
   CHECK (customer_id < other_id)
 ) STRICT;
@@ -81,6 +101,7 @@ CREATE TABLE visitors (
   utm TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(utm)),
   ua TEXT NOT NULL DEFAULT '',
   ip_hash TEXT NOT NULL DEFAULT '',
+  ip_wide_hash TEXT NOT NULL DEFAULT '',
   is_bot INTEGER NOT NULL DEFAULT 0 CHECK (is_bot IN (0, 1)),
   customer_id INTEGER REFERENCES customers (id) ON DELETE SET NULL
 ) STRICT;
@@ -302,6 +323,16 @@ CREATE TABLE admin_devices (
   last_used_at INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX admin_devices_admin ON admin_devices (admin_id, last_used_at);
+
+-- One-time sign-in links that the command for a new password prints. Kept for a while after use, to say what is wrong.
+CREATE TABLE admin_links (
+  token_hash TEXT PRIMARY KEY,
+  admin_id INTEGER NOT NULL REFERENCES admin_users (id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  used_at INTEGER
+) STRICT;
+CREATE INDEX admin_links_admin ON admin_links (admin_id);
 
 CREATE TABLE audit_log (
   id INTEGER PRIMARY KEY,

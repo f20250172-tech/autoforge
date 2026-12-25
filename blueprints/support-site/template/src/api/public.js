@@ -25,6 +25,9 @@ import { phoneProblem } from '../whatsapp/phone.js';
 
 const MINUTE_MS = 60 * 1000;
 
+/** Shown with the order code when the confirmation message has to wait for room. */
+export const CONFIRMATION_NOTE = 'Keep this code; the confirmation message may arrive later.';
+
 /** The same form from the same visitor within this time is the same request, sent again. */
 export const SAME_FORM_MS = 10 * MINUTE_MS;
 const RULES = Object.freeze({
@@ -34,6 +37,12 @@ const RULES = Object.freeze({
   // Rejected forms have their own, wider limit: a few typing mistakes must not lock a customer out.
   interestAttempt: { limit: 30, windowMs: 10 * MINUTE_MS },
 });
+
+/**
+ * Under every promise to write on WhatsApp. The same for everybody: whether this number asked to stop is nobody's
+ * business but its owner's, and anybody may have typed the number.
+ */
+export const START_NOTE = 'If you once asked us to stop writing on WhatsApp, send START to our WhatsApp number.';
 
 /** Per address and per visitor (SPEC §5). @param {Context} ctx @returns {(string | null)[]} */
 const rateKeys = (ctx) => {
@@ -133,10 +142,10 @@ export function saveInterest(app, ctx, form) {
   const { business, offerings } = app.config;
   const visitor = visitors.identify(ctx.req, ctx.res);
   // Nothing in a form proves who sent it. What it adds to a customer who is known already is kept apart, unless this
-  // browser belongs to that customer.
+  // browser belongs to that customer. The consent of the form is stored with the request below, not with the number.
   const customer = customers.upsertByContact({
     // With the plus: the digits are complete, and the customer service reads them once more.
-    name: form.name, phone: form.phone && `+${form.phone}`, email: form.email, waOptIn: form.phone !== null,
+    name: form.name, phone: form.phone && `+${form.phone}`, email: form.email,
     source: 'web_form',
   }, { actingCustomerId: visitor.customer_id, trusted: false });
   visitors.linkCustomer(visitor.id, customer.id);
@@ -156,7 +165,8 @@ export function saveInterest(app, ctx, form) {
   );
   const repeated = earlier !== undefined && (form.kind !== 'order' || typeof earlier.order_code === 'string');
 
-  /** @type {{ ok: true, interestId: number, orderCode?: string, trackUrl?: string, whatsappLink?: string }} */
+  /** @type {{ ok: true, interestId: number, orderCode?: string, trackUrl?: string, whatsappLink?: string,
+   *   whatsappNote?: string, confirmationNote?: string }} */
   const answer = { ok: true, interestId: 0 };
   /** @type {string | null} */
   let orderCode = null;
@@ -195,8 +205,13 @@ export function saveInterest(app, ctx, form) {
     answer.orderCode = formatCode(orderCode);
     answer.trackUrl = `${app.publicUrl}/track?code=${answer.orderCode}`;
     text = `Hi ${business.name}! I just placed the order ${answer.orderCode} on your website.`;
+    // The confirmation message can be held back while many orders arrive (SPEC §7): say so instead of letting the
+    // customer wait for a message that comes later.
+    const order = orders.getOrderByCode(orderCode);
+    if (order && app.services.notify?.isConfirmationWaiting?.(order.id)) answer.confirmationNote = CONFIRMATION_NOTE;
   }
   if (business.whatsappNumber) answer.whatsappLink = waLink(business.whatsappNumber, text);
+  if (form.phone !== null && app.services.whatsapp.status().canReceive) answer.whatsappNote = START_NOTE;
   return answer;
 }
 

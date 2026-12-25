@@ -15,7 +15,8 @@ import { isPlainObject, newId, safeJsonParse } from './util.js';
 
 /**
  * @typedef {{ id: string, first_seen: number, last_seen: number, visits: number, landing_path: string,
- *   referrer: string, utm: Record<string, string>, ua: string, ip_hash: string, is_bot: number,
+ *   referrer: string, utm: Record<string, string>, ua: string, ip_hash: string,
+ *   ip_wide_hash: string, is_bot: number,
  *   customer_id: number | null }} Visitor row of `visitors` with `utm` parsed
  * @typedef {{ path?: unknown, referrer?: unknown, utm?: unknown }} Visit
  *
@@ -110,7 +111,7 @@ function createVisitorService(app) {
   return {
     identify(req, res) {
       const now = clock.now();
-      const { secure, ipHash } = app.requestInfo(req);
+      const { secure, ipHash, ipWideHash } = app.requestInfo(req);
       const cookie = { maxAgeSec: COOKIE_MAX_AGE_SEC, httpOnly: true, sameSite: /** @type {const} */ ('Lax'), secure };
       const sent = identified.get(req) ?? parseCookies(req.headers.cookie)[VISITOR_COOKIE];
       const known = /^[0-9a-f]{32}$/.test(sent ?? '') ? get(sent) : null;
@@ -125,8 +126,9 @@ function createVisitorService(app) {
       const ua = cleanText(req.headers['user-agent'], MAX_UA);
       setCookie(res, VISITOR_COOKIE, id, cookie);
       db.run(
-        'INSERT INTO visitors (id, first_seen, last_seen, ua, ip_hash, is_bot) VALUES (?, ?, ?, ?, ?, ?)',
-        id, now, now, ua, ipHash, isBotUserAgent(req.headers['user-agent']),
+        'INSERT INTO visitors (id, first_seen, last_seen, ua, ip_hash, ip_wide_hash, is_bot) '
+          + 'VALUES (?, ?, ?, ?, ?, ?, ?)',
+        id, now, now, ua, ipHash, ipWideHash ?? '', isBotUserAgent(req.headers['user-agent']),
       );
       identified.set(req, id);
       return /** @type {Visitor} */ (get(id));

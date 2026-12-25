@@ -193,7 +193,9 @@ test('visitor addresses: header honoured only with TRUST_PROXY, stored form is a
   /** @param {string} trust */
   const probe = async (trust) => {
     const site = await startTestApp({ env: { TRUST_PROXY: trust }, setup: (app) => app.router.get('/api/who', (ctx) => {
-      assert.deepEqual(app.requestInfo(ctx.req), { ip: ctx.ip, secure: ctx.secure, ipHash: ctx.ipHash });
+      assert.deepEqual(app.requestInfo(ctx.req), {
+        ip: ctx.ip, secure: ctx.secure, ipHash: ctx.ipHash, ipWideHash: ctx.ipHash, // the same for an IPv4 address
+      });
       return { ip: ctx.ip, secure: ctx.secure, hash: ctx.ipHash };
     }) });
     t.after(site.close);
@@ -291,7 +293,8 @@ test('set-admin-password.js: from an argument and from standard input', async (t
   const env = { DATA_DIR: dir };
   const script = path.join('scripts', 'set-admin-password.js');
   const created = runScript([script, 'first-password'], env);
-  assert.deepEqual([created.status, created.stdout], [0, 'Admin user "admin" created.\n'], created.stderr);
+  assert.equal(created.status, 0, created.stderr);
+  assert.match(created.stdout, /^Admin user "admin" created\.\n[^]*\/admin\/#\/sign-in\/[\w-]{43}\n/);
   const hashOf = () => {
     const db = openDb(path.join(dir, 'site.db'));
     try {

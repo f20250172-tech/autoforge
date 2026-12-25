@@ -326,7 +326,12 @@ export async function startMockDashboard({ configured = true } = {}) {
     ['DELETE', '/api/workflows/:id', ([id]) => ({ ok: state.workflows.splice(state.workflows.indexOf(find(state.workflows, id, 'workflow')), 1).length === 1 })],
     ['POST', '/api/workflows/:id/run', ([id], body) => ({ run: addRun({ kind: 'workflow', title: find(state.workflows, id, 'workflow').name, workflowId: id, input: body.input ?? {} }) })],
     ['GET', '/api/capabilities', () => ({
-      capabilities: state.capabilities,
+      // Like the real server: the version in use says where a rollback would lead.
+      capabilities: state.capabilities.map((c) => ({
+        ...c,
+        rollbackTo: c.status === 'superseded' ? null
+          : state.capabilities.find((x) => x.name === c.name && x.status === 'superseded')?.version ?? null,
+      })),
       tools: [{ name: 'fs.read', description: 'Read a text file of the project.', risk: 'safe', source: 'builtin' }, { name: 'shell.run', description: 'Run an allowed program in the project folder.', risk: 'exec', source: 'builtin' }, { name: 'cap.secret-scan.scan', description: 'Scan the text files of a project.', risk: 'safe', source: 'capability:secret-scan' }],
       blueprints: [{ name: 'support-site', version: '1.0.0', title: 'Small-business website with support chat', description: 'Public pages, live chat, order tracking and an admin dashboard.', source: 'builtin' }],
     })],

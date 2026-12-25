@@ -75,11 +75,11 @@ test('upsertByContact creates, fills gaps and never loses a name', async (t) => 
   const b = customers.upsertByContact({ name: '', phone: '15550100200', email: 'Ann@X.example', waOptIn: true,
     source: 'web_chat' }, { actingCustomerId: a.id });
   assert.deepEqual([b.id, b.name, b.email, b.wa_opt_in, b.wa_opt_in_at],
-    [a.id, 'Ann Lee', 'ann@x.example', 1, site.clock.now()]);
+    [a.id, 'Ann Lee', 'ann@x.example', 0, null], 'typed consent counts for the request, not for the record');
   assert.equal(b.source, 'web_form');
   assert.equal(b.updated_at, site.clock.now());
   const c = customers.upsertByContact({ name: 'Somebody Else', email: 'ANN@x.example', waOptIn: false });
-  assert.deepEqual([c.id, c.name, c.wa_opt_in], [a.id, 'Ann Lee', 1]);
+  assert.deepEqual([c.id, c.name], [a.id, 'Ann Lee']);
   assert.throws(() => customers.upsertByContact({ name: 'No contact' }), fails(400, ['phone', 'email']));
   assert.throws(() => customers.upsertByContact({ phone: 'abc' }), fails(400, ['phone']));
   assert.throws(() => customers.upsertByContact({ email: 'abc', phone: '+15550100200' }), fails(400, ['email']));
@@ -106,7 +106,8 @@ test('merge rules: phone, then WhatsApp user id, then e-mail; conflicts leave a 
   assert.match(notes, /Customer #1 gave the e-mail address of this customer; possibly the same person\.$/);
   assert.equal(customers.upsertByContact({ waUserId: 'US.123', email: 'e@x.example' }).id, user.id);
 
-  const filled = customers.upsertByContact({ email: 'e@x.example', phone: '+15550100202', waOptIn: true }, trusted);
+  const filled = customers.upsertByContact(
+    { email: 'e@x.example', phone: '+15550100202', waOptIn: true, source: 'admin' }, trusted);
   assert.deepEqual([filled.id, filled.phone, filled.wa_opt_in], [mail.id, '15550100202', 1]);
 });
 

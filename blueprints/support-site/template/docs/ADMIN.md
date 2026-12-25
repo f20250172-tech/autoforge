@@ -17,29 +17,41 @@ phone too. A sign-in lasts 12 hours. If you cannot get in, see [Signing in](#sig
 ## Signing in
 
 **While somebody is guessing your password.** The site remembers the browsers in which you signed in, up to 10 of them, each
-for 180 days after its last sign-in. When many wrong passwords arrive for your user name, these browsers still let you in as
-usual. All other browsers in the world together then get only 10 more attempts a minute.
+for 180 days after its last sign-in. Whatever strangers send, these browsers still let you in as usual: they have a limit of
+their own (10 wrong passwords a minute) and are not refused because somebody guesses from the same internet connection. All
+other browsers in the world together get at most 40 guesses a minute, which is 57,600 a day. A password that nobody can guess
+from a list, such as the one the site makes at its first start, withstands that for ever; a word from a dictionary does not.
 
-- *You are at a browser you know:* sign in as always. After 5 attempts in a minute from your internet connection, or 10
-  wrong passwords in a minute in this browser, wait a minute.
-- *You are at a new browser, or your browser has deleted its cookies:* you share the few attempts with whoever is guessing,
-  so you may read "Too many sign-in attempts". Use a browser in which you signed in before, or try again after a minute.
+The page says which limit you have met:
+
+- *"Too many attempts from browsers this site does not know":* you are at a new browser, or yours has deleted its cookies, and
+  you share the few attempts with whoever is guessing. Waiting may not help. Use a browser in which you signed in before, or
+  the link described below.
+- *"Too many attempts from your internet connection":* wait a minute.
+- *"Too many wrong passwords in this browser":* wait a minute.
 - *"Several sign-ins are being checked at the moment":* try again after a few seconds. This attempt was not counted.
 
-**Forgot the password?** On the computer that runs the site, open its folder in a terminal and run
-`npm run set-password`. It asks for the new password and works while the site is running. It signs out every browser and
-makes all of them unknown, so do not use it only because of "Too many sign-in attempts": it does not end an attack, and
-afterwards none of your browsers has the advantage described above until you have signed in there again.
+**The way in that always works, also when you forgot the password.** On the computer that runs the site, open its folder in a
+terminal and run `npm run set-password`. It asks for the new password, works while the site is running, and prints a link. Open
+the link in the browser you want to use: it signs you in, whatever strangers are doing, and the site knows this browser from
+then on. The link works once and for 15 minutes; when it was used or has expired, run the command again. Do not send it to
+anybody. The command signs out every browser and makes all others unknown.
 
 **Sign out everywhere.** Lost a phone, or used a computer that is not yours? Choose **Sign out everywhere** under
-**Settings**, next to the password. It ends every session, this one too, and all browsers count as new. Signing out in the
-normal way keeps the browser known. Changing the password signs out all other browsers and makes them unknown; the one you
-use stays signed in.
+**Settings**, next to the password. It ends every session, this one too. Only the browser in which you press the button stays
+known; all others count as new. Signing out in the normal way keeps the browser known. Changing the password signs out all
+other browsers and makes them unknown; the one you use stays signed in.
 
 ## Chats
 
 The assistant answers visitors by itself: about offerings, prices, opening hours, order tracking and everything in the
 knowledge base. When a visitor writes something like "talk to a person", the chat waits for you and you get an alert.
+
+**Who waits for you.** Everybody whose last message got no answer, and everybody who was told that your team takes over. That
+includes people who write to you on WhatsApp for the first time, because by default the assistant answers only known
+customers there. You get an alert, and a reminder when they write again (at most one every 10 minutes per chat). The overview page and the
+filter **Waiting for you** in the inbox list them. A chat leaves the list when you answer, hand it back or close it; where the assistant goes on
+answering, or never answered, opening the chat is enough. "Thank you" from the customer does not remove it.
 
 **Take over a chat.** Open it in the inbox and choose **Take over**, or simply write. From your first message on, automatic replies are off in this chat, so
 that you and the assistant never talk at the same time. While you are in charge, you get a reminder when the visitor writes
@@ -48,10 +60,19 @@ again (at most one every 10 minutes per chat).
 **When the assistant pauses on WhatsApp.** It stops answering a person after 15 automatic replies in an hour or 40 in a day,
 when the same message arrives three times within half an hour (often the away message of another program), and after three
 questions in a row that it cannot answer. The person reads once that your team takes over, the chat waits for you, and you get
-an alert. After repeated text or the limit of an hour the assistant goes on by itself: when the person writes something else
-and the limit allows it, or after 3 hours. Until then you get an alert when they write (at most one every 10 minutes per chat, and in any case when
-they ask for a person or want to order), but not when the same text comes again. When you answer or take over, the chat stays
+an alert. If you do nothing, the assistant goes on by itself: after repeated text when the person writes something else (not just
+"thanks" or "ok"), or after 6 hours; after the limit of an hour within an hour; after the other two after 24 hours. The chat
+stays on your list all the same. Until then you get an alert when they write (at most one every 10 minutes per chat, and in any case when
+they ask for a person or want to order), but not when the same text comes again within 6 hours. When you answer or take over, the chat stays
 yours.
+
+**Phone numbers in a chat.** Sizes, times and prices look like phone numbers, so digits count only with `+` or `00` in front, directly
+after words such as "my number is", or as the answer to the question for a number. When the country code is missing, the assistant
+adds yours and asks "Is +44 20 7946 0958 your number?"; it uses the number only after "yes". Somebody who leaves without
+answering leaves no lead, but the text is in the chat.
+
+**A visitor who sent the form before** gets the answers to a wish in the chat at the same addresses, as long as they use the same
+browser and type no others.
 
 **Somebody else's details.** A chat belongs to the first person who left contact details in it. When this person later
 names somebody else, for example a colleague, those details are in the note of the lead. When very many details come from one
@@ -92,11 +113,15 @@ Cancelling works the same way: choose *Cancelled*. The texts of the stages are i
 **Who gets the message.** Anybody can type somebody else's address into the form. So the confirmation and all updates go
 only to the addresses that came with this very order: what was typed in the form, what was given in the chat the request
 comes from, or the WhatsApp number that wrote to you. WhatsApp also needs the consent of the customer, and e-mail has to be
-set up. Somebody who ordered with an e-mail address only gets WhatsApp updates after sending
+set up. The consent box of the form counts for that one request; see [Stopping messages](#stopping-messages). Somebody who ordered with an e-mail address only gets WhatsApp updates after sending
 the tracking code to your WhatsApp number. A lead you convert keeps the addresses it came with.
 
 When you correct the number or the e-mail address on the customer's page, the messages about the orders that came with the old
-one follow. When you remove it, they no longer go there.
+one follow. When you remove it, they no longer go there. Orders and leads on the records of other customers may carry the old
+address, too, mostly because the same person ordered on another device. The site then asks, before it saves anything: "1 order
+of customer #2 also uses the old number. Change it, too?" **Change them, too** is right when it is the same person;
+**Leave them as they are** when it is somebody else. Closing the question saves nothing. Only leads and orders that still go
+on are asked about. Merging two customers asks the same about an address that the remaining customer gave up earlier.
 
 **Release an order.** The page of an order shows under **Updates for this order** where its messages go, and why one of the
 ways is not available. When the customer's record would lead somewhere else, there is a button **Use all addresses on the
@@ -113,9 +138,15 @@ greet with the typed name, not with the one on the record, unless you have relea
 
 Choose **New order** on the page **Orders** or on the page of a customer.
 
-- **Existing customer:** the dialog shows "Confirmation goes to:" with the addresses on the record. An address that was typed
-  by a visitor and never confirmed has a box with a tick. Take the tick away when you do not know the address; the order then
-  sends nothing there.
+- **Existing customer:** the dialog shows "Confirmation goes to:" with a box for each address on the record, and where it came
+  from: "Wrote to you from this number on 3 May", "Typed in the website form on 2 May, never confirmed" or "Entered by you".
+  Tick those the person confirms to you. Only addresses that you entered yourself, or used for an earlier order of this
+  customer, are ticked already. When nobody shall get a message, tick **Send no messages about this order**. For WhatsApp the
+  dialog also asks whether the person has agreed, unless you noted that on their page; the tick counts for this order.
+
+  **"These may be two people."** Somebody who writes from a number has shown that the number is theirs, not that they are the
+  person behind the e-mail address on the same record. A stranger can order with the e-mail address of your customer and then
+  write from an own number. Ask the person you are talking to, and tick only what they confirm.
 - **New customer:** messages about the order go to the addresses you enter, and to no others. Tick "Has agreed to receive
   WhatsApp messages" only when the person has said so.
 
@@ -199,27 +230,30 @@ Set your WhatsApp number (and an e-mail address, if you like) in the settings. T
   visitor, at most one a minute and 30 a day. *off* sends none.
 - **First message of a chat**, **somebody wants a person**, **new enquiry**, **new order**: each can be switched off.
 
-Alerts can arrive bundled: one message with a list of links instead of one message each. Your phone is protected from floods,
-but nobody who opens chat after chat can hide the important news from you:
+**You hear of every order, every enquiry and everybody who waits for you.** Normally each has an alert of its own. When a lot
+happens at once, the others come together in one message with a list, at most one every 10 minutes. Nobody can hide the others
+from you by sending very much, because everything is counted per internet connection (or WhatsApp number) first:
 
-- **New chats, and wishes mentioned in a chat:** after 12 alerts in 10 minutes, or 200 in 24 hours, one message says that
-  these alerts pause: for 30 minutes, or, after 200, until enough of them are a day old. After the pause one message lists
-  the enquiries that were noted in chats meanwhile and the chats that still wait for a person.
-- **Somebody wants a person, or writes again while you are in charge:** never left out. When more than 12 chats need you
-  within 10 minutes, or after 60 such alerts in 24 hours, the others come together in one message with links: at first at
-  most every 10 minutes, later every 30 and then every 60 minutes while it goes on. Customers and people on WhatsApp are at
-  the top of the list. That makes at most 100 messages in 24 hours.
-- **Orders, and enquiries from the form:** never left out. After 200 in 24 hours the others come together in one message with
-  codes and links, at most one per hour.
+- **Up to 12 alerts of their own in 24 hours for one connection.** Its first 12 orders, enquiries and waiting chats are named to you
+  within about 10 minutes, whatever other people do. What goes beyond comes in a list once an hour; what does not fit there is only
+  counted: "And 388 more from the same connection".
+- **In a list everybody has a turn** before somebody has a second one. Customers who ordered before and people on WhatsApp come first.
+- **Chats that the assistant answers** are news, not work: up to 6 alerts in 10 minutes, then only a number.
+
+The most that can arrive in 24 hours is 344 messages: 200 single alerts (12 in 10 minutes) and 144 lists. One connection alone
+can cause 48. Alerts about new visitors, summaries and answers to your commands come on top.
 
 A list that does not fit into one message goes on in the next one. Without a message from you in the last 24 hours, WhatsApp
-only allows short ones, so write to your business number now and then when a lot is going on.
+only allows short ones: then a long list has codes and numbers only, with one link for all. A short list has room for about
+60 connections, a long one for about 300. Only when more than that send something in the same 10 minutes, it takes longer. Everything is
+in the admin area at once.
 
 With the official WhatsApp connection this also protects your free messages of the month.
 
 **Confirmations to customers** have limits too, because anybody can type somebody else's number or e-mail address into the
-form or the chat. For one internet connection: 5 in an hour and 10 in 24 hours. For one phone number or e-mail address: 3 in
-24 hours. For the whole site: 20 in an hour and 100 in 24 hours for enquiries, and another 100 in 24 hours for orders.
+form or the chat. For one internet connection: 5 in an hour and 10 in 24 hours, but its first 3 orders of a day are always confirmed at once. For one phone number or e-mail address: 5 in
+24 hours, at most 3 of them because of the same connection. For the whole site: 20 in an hour and 100 in 24 hours for enquiries. For orders:
+the first 3 of up to 100 connections, and another 100, so at most 400 in 24 hours.
 Updates about orders, orders you enter yourself and leads you convert are not limited.
 
 **What "held back" means.** The enquiry or order itself is always stored. What is held back is a message about it:
@@ -227,8 +261,7 @@ Updates about orders, orders you enter yourself and leads you convert are not li
 | | What happens | Where you find it |
 |---|---|---|
 | Confirmation of an enquiry | It is left out and not sent later | The next summary says how many; the enquiries are under **Leads** |
-| Confirmation of an order | It waits and is sent when there is room, for up to 3 days | The next summary names the orders that wait, and later those that got none. Write to these customers yourself |
-| Your alert about a wish in a chat, during a pause | It comes in a list | The message at the end of the pause, or the hourly list; the wish is under **Leads** |
+| Confirmation of an order | It waits and is sent when there is room, for up to 3 days, one per connection in turn. The page tells the customer to keep the code | The next summary names the orders that wait, and later those that got none. Write to these customers yourself |
 
 The summary also comes when you have switched off the summary about visitors, by WhatsApp or e-mail, whichever you have set
 up. The pages of a lead and of an order do not show that a confirmation was held back. A confirmation that was tried and
@@ -244,9 +277,9 @@ on answering, but creates no new customer from further details: they are a note 
 ## Customers and privacy
 
 - The page of a customer shows everything stored about them.
-- **"Typed by a visitor, never confirmed"** next to a phone number or an e-mail address means that somebody typed it into the
-  form or the chat, and nothing has shown yet that it is theirs. Most honest customers have this mark. It goes away for a
-  number when the person writes to you from it on WhatsApp, and for both when you type the address into a new order for them.
+- Next to a phone number and an e-mail address you see where it came from. **"Typed in the website form on …, never
+  confirmed"** means that nothing has shown yet that it belongs to this person. Most honest customers have this mark. A number
+  says "wrote to you from this number" once somebody has done so on WhatsApp, and both say "entered by you" when you enter them.
 - **Export** (**Export data**) when somebody asks what you know about them. The file names records that are possibly the same
   person by their number only, because they may belong to somebody else.
 - The CSV lists of leads and orders have the columns *Requested by*, *Request phone* and *Request e-mail*: what was typed with
@@ -256,13 +289,19 @@ on answering, but creates no new customer from further details: they are a note 
 
 When somebody types a known address together with a new one, the site cannot tell whether this is your customer with a second
 phone or a stranger who knows the address. It makes a separate customer, writes a note on both records, and shows the card
-**Possibly the same person** on both pages. The messages about each order go to the addresses that came with it, so they
-arrive also while you have not decided.
+**Possibly the same person** on both pages, with the reason and the date ("One form named addresses of both, 3 May"). The
+messages about each order go to the addresses that came with it, so they arrive also while you have not decided.
+
+The card shows 10 records: those with the same name first, then those with orders or a proved address. "And 12 more records"
+means that there are others; search for the number or the e-mail address to see them all. Strangers can make this list long, but
+not endless: the form and the chat accept 5 new contact details in 10 minutes per internet connection. When forms name
+addresses of two customers you already have, the site keeps at most 20 such pairs per customer, counts each pair at most once
+a day, and only tells you the number of the others.
 
 - **They are one person** (you know it, or you asked): choose **Merge into this customer** on the page of the record you want
   to keep. Chats, leads, orders and addresses move there, and the other record disappears. A second number or address is kept
   and still finds the customer. Somebody who asked to stop messages is not switched on again by a merge. This cannot be
-  undone.
+  undone. When one of the two numbers had asked to stop, nothing is sent to that number afterwards either.
 - **You are not sure:** leave both as they are.
 - For two records without this card there is **Merge with another customer** under *Privacy*.
 
@@ -286,11 +325,26 @@ If there are records that are possibly the same person, you choose for each of t
 
 The third choice matters most when you delete spam: a stranger may have typed the address of a real customer.
 
+When there are more than 10 such records, one further choice counts for all the others together. If new ones appear while you
+decide, nothing is deleted and the site asks you to look again. E-mails that still wait for the deleted person are not sent, except
+those of records you keep. A "stop" of the deleted number is forgotten as well: when somebody types the number into the form
+later, that request counts like one of a new customer.
+
 Old backups still contain deleted data. Remove them when their time has come.
 
 ### Stopping messages
 
 - A customer who sends `stop` on WhatsApp, or a plain sentence such as "please remove me from your list", gets no more updates
-  there, until they send `start` or agree again in the form. A question ("No more updates?"), a request about phone
+  there, also no confirmation, until the number itself sends `start` or you decide otherwise. A question ("No more updates?"), a request about phone
   calls, or "stop" together with another wish ends nothing: the customer is told to send STOP.
   Their customer page shows the date.
+- **What somebody types into the form or the website chat never ends a "stop"**, because anybody can type the number. The request
+  arrives as always, and the confirmation goes by e-mail when an address was given. The form tells everybody who leaves a
+  number: "If you once asked us to stop writing on WhatsApp, send START to our WhatsApp number."
+- The person tells you on the telephone that they want messages again? Choose **Switch on again** on the customer's page. The
+  site keeps a record of this in its log. Entering an order with "Has agreed to receive WhatsApp messages" does not do it.
+- The person tells you to stop? Choose **The person asked to stop WhatsApp messages** on the customer's page.
+- The consent box of the form counts for that one request: its confirmation and its updates. For orders that you enter later,
+  tick the consent in the order dialog, or on the customer's page for all of them. The list of customers says "For a request",
+  "Agreed", "Stopped" or "Not agreed".
+- After you merged two customers, `stop` and `start` from either number count for both, because you said it is one person.

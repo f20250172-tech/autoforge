@@ -182,7 +182,7 @@ export class LlmBadRequestError extends LlmError {
 }
 
 /**
- * The provider does not offer this model (any more): it does not exist, was retired, or is closed to this account.
+ * The provider does not offer this model (any more): it does not exist or was retired.
  * Asking again is useless for this model, but another route can serve the same request.
  */
 export class LlmModelGoneError extends LlmError {

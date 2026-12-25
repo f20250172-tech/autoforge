@@ -218,7 +218,8 @@ test('contact extraction', () => {
   assert.equal(extractContact('Anna Smith', { expected: true }).name, 'Anna Smith');
   assert.equal(extractContact('Anna Smith').name, '');
   assert.equal(extractContact('Yes please', { expected: true }).name, '');
-  assert.equal(extractContact('5550100', { expected: true, normalizePhone: (raw) => `1${raw}` }).phone, '15550100');
+  assert.deepEqual(extractContact('5550100', { expected: true, normalizePhone: (raw) => `1${raw}` }).guess,
+    { phone: '15550100', shown: '+1 5550100' }, 'a completed number is only a guess');
   assert.equal(basicPhone('07946 0958', '44'), '4479460958');
   assert.equal(basicPhone('07946 0958'), null);
   assert.equal(basicPhone('+123'), null);

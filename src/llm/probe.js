@@ -14,7 +14,9 @@ import { LLM_ROLES } from '../core/schema.js';
 import { getSetting } from '../core/settings.js';
 import { truncateMiddle } from '../core/util.js';
 import { chatCompletion } from './client.js';
+import { isLocalProvider } from './model-gone.js';
 import { defaultRoutesFor, testProvider } from './providers.js';
+import { createRouteStates, isModelMissing, noteOf } from './route-state.js';
 
 /**
  * @typedef {import('../types.js').Db} Db
@@ -27,9 +29,10 @@ import { defaultRoutesFor, testProvider } from './providers.js';
  */
 
 /**
- * `answers`; `gone`: not offered (any more); `no_allowance`: the account may not use it, or not today; `busy`:
- * overloaded or too many requests; `slow`: no answer in time; `failed`: anything else.
- * @typedef {'answers' | 'gone' | 'no_allowance' | 'busy' | 'slow' | 'failed'} ProbeState
+ * `answers`; `gone`: the provider says that it does not offer it; `missing`: not installed on a local server;
+ * `no_allowance`: the account may not use it, or not today; `busy`: overloaded or too many requests; `slow`: no answer
+ * in time; `failed`: anything else.
+ * @typedef {'answers' | 'gone' | 'missing' | 'no_allowance' | 'busy' | 'slow' | 'failed'} ProbeState
  */
 /**
  * What a test of a provider found. `text` is one line for a person.
@@ -50,12 +53,9 @@ const MAX_REASON_CHARS = 200;
 /** Setting with the chains that were chosen here, to tell them from what a person has chosen. */
 const AUTO_ROUTES = 'llm.autoRoutes';
 
-/** Shown wherever a model is listed that the provider does not offer. */
-export const GONE_ADVICE = 'no longer offered by the provider: remove it';
-
 /**
- * Test the connection to a provider, and then its models. Nothing is changed besides the usage ledger and the
- * cool-downs of models that answer; `applyProbe` uses the result.
+ * Test the connection to a provider, and then its models. Nothing is changed besides the usage ledger and how long the
+ * models that were tried rest; `applyProbe` uses the result.
  * @param {ProbeDeps} deps @param {ProviderConfig} provider @param {string | undefined} secret
  * @param {{ signal?: AbortSignal }} [options]
  * @returns {Promise<ProviderTest>}
@@ -83,19 +83,29 @@ async function probeModels(deps, provider, secret, signal) {
   /** @type {ProbeResult[]} */
   const results = [];
   const limit = Math.min(MAX_PROBES, remainingCalls(deps, provider));
-  /** @type {string | null} */
-  let keyProblem = null;
+  /** Models for which the key was refused. One of them says nothing yet about the others. @type {ProbeResult[]} */
+  const refused = [];
+  let refusal = '';
   while (results.length < limit) {
     const model = nextModel(deps.settings, provider, results);
     if (model === undefined) break;
     const { result, err } = await askOnce(deps, provider, secret, model, signal);
     results.push(result);
     if (err instanceof LlmAuthError && err.status === 401) {
-      keyProblem = `${provider.label} rejected the key: ${reasonOf(provider, err)}`;
+      refused.push(result);
+      refusal = reasonOf(provider, err);
+      if (refused.length === 2 && !results.some((r) => r.state === 'answers')) break;
     }
-    if (keyProblem || err instanceof LlmNetworkError) break; // the same for every model
+    if (err instanceof LlmNetworkError) break; // the same for every model
   }
   const answered = results.some((r) => r.state === 'answers');
+  const keyProblem = refused.length > 0 && !answered ? `${provider.label} rejected the key: ${refusal}` : null;
+  if (answered) {
+    for (const result of refused) {
+      result.state = 'no_allowance';
+      result.text = `${result.model}: this key may not use it, although it works for other models; kept as a fallback.`;
+    }
+  }
   return { answered, summary: summaryOf(provider, results, answered, limit), models: results, keyProblem };
 }
 
@@ -119,13 +129,16 @@ function summaryOf(provider, results, answered, limit) {
 function nextModel(settings, provider, results) {
   if (provider.kind === 'freellmapi') return results.length === 0 ? 'auto' : undefined; // it chooses by itself
   const tried = new Set(results.map((r) => r.model));
-  const gone = new Set(results.filter((r) => r.state === 'gone').map((r) => r.model));
+  const gone = new Set(results.filter(isNotThere).map((r) => r.model));
   const routes = getSetting(settings, 'llm.routes');
   const inUse = LLM_ROLES.flatMap((role) => ownRoutes(routes[role], provider)).map((r) => r.model);
   const next = [...inUse, ...defaultModels(provider, gone)].find((model) => !tried.has(model));
   if (next !== undefined || results.some((r) => r.state === 'answers')) return next;
   return defaultModels(provider, tried)[0];
 }
+
+/** @param {{ state: ProbeState }} result */
+const isNotThere = ({ state }) => state === 'gone' || state === 'missing';
 
 /** @param {ProviderConfig} provider @param {Set<string>} without @returns {string[]} */
 function defaultModels(provider, without) {
@@ -169,14 +182,23 @@ async function askOnce({ db, clock, attempt = chatCompletion }, provider, secret
       err === undefined ? null : truncateMiddle(errorMessage(err), 500, 'error'),
     ],
   );
-  // A model that answers need not wait for the end of a pause that an earlier failure has caused.
-  if (state === 'answers') db.run('DELETE FROM llm_route_state WHERE route_key = ?', [`${provider.id}|${model}`]);
-  return { result: { model, state, text: textOf(provider, model, state, err) }, err };
+  const states = createRouteStates({ db, clock });
+  const key = `${provider.id}|${model}`;
+  if (state === 'answers') {
+    // It need not wait for the end of a pause that an earlier failure has caused. What FreeLLMAPI's "auto" can do, its
+    // other choices can do as well.
+    states.clear(provider.id, provider.kind === 'freellmapi' ? undefined : model);
+  } else if (isNotThere({ state })) {
+    states.failed(key, err, () => /** @type {any} */ (err).retryAfterMs ?? 60_000);
+  }
+  const note = isNotThere({ state }) ? noteOf(states.read(key), clock.now())?.text ?? '' : '';
+  return { result: { model, state, text: textOf(provider, model, state, err, note) }, err };
 }
 
 /** @param {unknown} err @returns {{ state: ProbeState, ledger: string }} */
 function stateOf(err) {
   if (err instanceof LlmModelGoneError) return { state: 'gone', ledger: 'model_gone' };
+  if (isModelMissing(err)) return { state: 'missing', ledger: 'server_error' };
   if (err instanceof LlmEmptyResponseError) return { state: 'answers', ledger: 'empty' }; // thought until the limit
   if (err instanceof LlmQuotaError) return { state: 'no_allowance', ledger: 'quota' };
   if (err instanceof LlmRateLimitError) {
@@ -191,13 +213,15 @@ function stateOf(err) {
   return { state: needsPayment ? 'no_allowance' : 'failed', ledger: 'bad_request' };
 }
 
-/** @param {ProviderConfig} provider @param {string} model @param {ProbeState} state @param {unknown} err */
-function textOf(provider, model, state, err) {
+/** @param {ProviderConfig} provider @param {string} model @param {ProbeState} state @param {unknown} err
+ * @param {string} note how a model that is not there is treated from now on */
+function textOf(provider, model, state, err, note) {
   const reason = err === undefined ? '' : reasonOf(provider, err);
   if (state === 'answers') return `${model}: answers.`;
   if (provider.kind === 'freellmapi') return `${model}: did not answer (${reason}).`;
-  if (state === 'gone') return `${model}: no longer offered by the provider, so it is left out (${reason}).`;
+  if (note) return `${model}: ${note} (${reason}).`;
   const what = {
+    gone: '', missing: '', // said by the note
     no_allowance: 'no allowance for this account right now',
     busy: 'overloaded right now',
     slow: `no answer within ${PROBE_TIMEOUT_MS / 1000} seconds`,
@@ -237,9 +261,9 @@ function remainingCalls({ db, settings, clock }, provider) {
 /* ───────────── using the result ───────────── */
 
 /**
- * Bring the routes in line with what a test found. Models that are gone are left out everywhere. The order is changed
- * only in a chain that was chosen automatically: a person who puts a strong model first wants it first tomorrow,
- * even if its allowance is used up today.
+ * Bring the routes in line with what a test found. Only a chain that was chosen automatically is chosen again, without
+ * the models that are not there. A chain of a person keeps every model and its order: one that does not answer today is
+ * skipped by the router while it rests, and used again as soon as it answers.
  * @param {SettingsStore} settings
  * @param {ProviderConfig | undefined} before the provider as it was stored before the test
  * @param {ProviderConfig} provider the provider with the models it lists now
@@ -252,7 +276,6 @@ export function applyProbe(settings, before, provider, probe, { fill }) {
   const automatic = settings.get(AUTO_ROUTES, {});
   const earlier = automatic[provider.id] ?? modelsByRole(before ? defaultRoutesFor(before) : {});
   const wanted = chooseRoutes(provider, probe);
-  const states = new Map(provider.kind === 'freellmapi' ? [] : probe?.models.map((r) => [r.model, r.state]));
   /** @type {Partial<Record<Role, string[]>>} */
   const chosen = {};
   /** @type {RoutesByRole} */
@@ -266,7 +289,7 @@ export function applyProbe(settings, before, provider, probe, { fill }) {
       const at = all.indexOf(own[0]);
       next[role] = [...all.slice(0, at), ...mine, ...all.slice(at + own.length)];
     } else {
-      const left = all.filter((r) => r.provider !== provider.id || states.get(r.model) !== 'gone');
+      const left = [...all];
       // Without a test nothing new is known, so what was left out before must not come back.
       const isExtended = fill === 'every role' && (own.length === 0 || probe !== null);
       if (left.length === 0 || isExtended) {
@@ -297,16 +320,17 @@ function modelsByRole(routes) {
 }
 
 /**
- * The default routes without models that are gone, those that answer first.
+ * The default routes without models that are not there, those that answer first.
  * @param {ProviderConfig} provider @param {Probe | null} probe
  */
 function chooseRoutes(provider, probe) {
   if (!probe || provider.kind === 'freellmapi') return defaultRoutesFor(provider);
   const states = new Map(probe.models.map((r) => [r.model, r.state]));
-  const models = (provider.options.models ?? []).filter((model) => states.get(model) !== 'gone');
+  const absent = new Set(probe.models.filter(isNotThere).map((r) => r.model));
+  const models = (provider.options.models ?? []).filter((model) => !absent.has(model));
   const answering = probe.models.find((r) => r.state === 'answers' && models.includes(r.model))?.model;
   // A model on this computer may take longer than the test allows until it is loaded; that says nothing against it.
-  const isLocal = provider.kind === 'ollama' || /^(?:localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(hostOf(provider));
+  const isLocal = isLocalProvider(provider);
   /** @param {Route} route */
   const place = ({ model }) => {
     const state = states.get(model);
@@ -322,9 +346,4 @@ function chooseRoutes(provider, probe) {
     chain.sort((a, b) => place(a) - place(b));
   }
   return routes;
-}
-
-/** @param {ProviderConfig} provider */
-function hostOf(provider) {
-  return URL.canParse(provider.baseUrl) ? new URL(provider.baseUrl).hostname : '';
 }

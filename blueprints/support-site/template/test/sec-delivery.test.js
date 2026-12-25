@@ -183,16 +183,17 @@ test('two chats that give the same address never share a lead', async (t) => {
   assert.equal(s.leads().filter((row) => row.message.includes('walnut')).length, 1);
 });
 
-test('a chat that is only linked to a customer sends nothing to addresses nobody typed there', async (t) => {
+test('a chat uses what the same browser typed before, and nothing else that is on the customer’s record', async (t) => {
   const s = await setUp(t);
   const shared = s.browser();
-  await shared.form({ email: VICTIM_MAIL, phone: `+${STRANGER}` });
+  await shared.form({ email: VICTIM_MAIL });
+  s.customers.update(1, { phone: `+${STRANGER}`, waOptIn: true });
   await s.deliver();
   const before = [s.phoneGot(STRANGER).length, s.mailGot(VICTIM_MAIL).length];
   await shared.say('I want a quote for a table');
   await s.deliver();
-  assert.deepEqual(contact(s.leads()[1]), [null, null, null, 1]);
-  assert.deepEqual([s.phoneGot(STRANGER).length, s.mailGot(VICTIM_MAIL).length], before);
+  assert.deepEqual(contact(s.leads()[1]), [null, VICTIM_MAIL, null, 1]);
+  assert.deepEqual([s.phoneGot(STRANGER).length, s.mailGot(VICTIM_MAIL).length], [before[0], before[1] + 1]);
 });
 
 test('a request on WhatsApp is answered where it was written, not at an e-mail address on the record', async (t) => {
@@ -257,7 +258,9 @@ test('the owner releases an order: it then uses the whole record, and the audit 
 
   const released = (await s.api('PATCH', path, { contactBound: false })).json;
   assert.deepEqual([released.order.contact_bound, released.notify.whatsapp, released.notify.whatsappTo],
-    [0, true, VICTIM]);
+    [0, false, ''], 'the form agreed to messages about its own request only');
+  await s.api('PATCH', `customers/${released.customer.id}`, { waOptIn: true });
+  assert.equal((await s.api('GET', path)).json.notify.whatsappTo, VICTIM);
   await s.api('PATCH', path, { contactBound: false });
   assert.deepEqual(s.db.all("SELECT target FROM audit_log WHERE action = 'order.contact_released'")
     .map((row) => row.target), [`order:${id}`]);
@@ -416,8 +419,10 @@ test('nobody who asked to stop is written to, whichever record holds the number'
   assert.match(notify.reason, /not agreed/);
   await s.progress(id);
   assert.doesNotMatch(s.phoneGot('541123456789').join('\n'), /4711/);
-  // Agreeing again in so many words brings the updates back, also on another device with another address.
+  // Whoever types the number into a form is not its owner. The number itself switches the updates on again.
   await s.browser().form({ phone: '+541123456789', email: 'second@victim.example' });
+  assert.equal(s.byCode(orderCode).contact_wa, 'stopped');
+  await s.write('5491123456789', 'start');
   assert.equal(s.byCode(orderCode).contact_wa, 'agreed');
 });
 

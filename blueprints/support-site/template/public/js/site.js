@@ -161,7 +161,7 @@
     return link;
   }
 
-  /** @param {{ orderCode?: string, whatsappLink?: string }} result */
+  /** @param {{ orderCode?: string, whatsappLink?: string, whatsappNote?: string, confirmationNote?: string }} result */
   function showSuccess(result) {
     const code = typeof result.orderCode === 'string' ? result.orderCode : '';
     const panel = element('div', 'success-panel');
@@ -178,6 +178,8 @@
     } else {
       panel.append(element('p', '', 'We will read it and get back to you with the contact details you gave us.'));
     }
+    if (code && typeof result.confirmationNote === 'string') panel.append(element('p', 'hint', result.confirmationNote));
+    if (typeof result.whatsappNote === 'string') panel.append(element('p', 'hint', result.whatsappNote));
     const buttons = element('p', 'button-row');
     // Relative on purpose: the absolute address from the server is only right when PUBLIC_URL is configured.
     if (code) buttons.append(linkButton('Track this order', `/track?code=${encodeURIComponent(code)}`, 'button'));

@@ -9,9 +9,10 @@ import { ensureDirs } from '../core/paths.js';
 import { runCommand } from '../core/proc.js';
 import { LLM_ROLES } from '../core/schema.js';
 import { getSetting } from '../core/settings.js';
+import { clockText } from '../llm/route-state.js';
 import { findDaemon } from './follow.js';
 import { oneLine } from './output.js';
-import { checkProvider, goneRoutes } from './provider-setup.js';
+import { checkProvider, restingRoutes } from './provider-setup.js';
 
 /** @typedef {import('../app.js').App} App */
 /** @typedef {import('./context.js').CommandContext} CommandContext */
@@ -23,6 +24,7 @@ import { checkProvider, goneRoutes } from './provider-setup.js';
 
 export const MIN_NODE = [22, 13];
 const LOW_DISK_BYTES = 1024 ** 3;
+const LONG_REST_MS = 30 * 60_000;
 
 /** @param {string} version such as `22.13.0` */
 export function isNodeSupported(version) {
@@ -175,14 +177,29 @@ async function checkProviders(ctx, app) {
     id: 'routes', title: 'Model choice', status: isEmpty ? 'warn' : 'ok', detail,
     ...(isEmpty ? { fix: `Test the providers, which also chooses models: ${ctx.cmd('providers test')}` } : {}),
   });
-  const gone = goneRoutes(ctx, app);
-  if (gone.routes.length > 0) {
+  const resting = restingRoutes(ctx, app);
+  // A short pause after an overload ends by itself and is nothing to act on.
+  const notable = resting.routes.filter((r) => r.state !== 'resting' || (r.until ?? 0) - ctx.now() > LONG_REST_MS);
+  if (notable.length > 0) {
     checks.push({
-      id: 'models', title: 'Retired models', status: 'warn', detail: gone.routes.map((r) => r.text).join('; '),
-      fix: gone.fix,
+      id: 'models', title: 'Models that are not used now', status: 'warn', detail: notable.map((r) => r.text).join('; '),
+      fix: resting.fix,
     });
   }
   return checks;
+}
+
+/** @param {App} app @returns {Check[]} */
+function checkCapabilities(app) {
+  const registry = /** @type {import('../capabilities/registry.js').FullRegistry} */ (app.services.capabilities);
+  const repairs = registry.repairFolders();
+  if (repairs.length === 0) return [];
+  const list = repairs.map((r) => `${r.name} ${r.version} (${clockText(r.at, app.services.clock.now())})`).join(', ');
+  return [{
+    id: 'capabilities', title: 'Capabilities', status: 'ok',
+    detail: `repaired after an interrupted installation, their own files are in use again: ${list}. `
+      + 'If you wanted the new version, install it again.',
+  }];
 }
 
 /** @param {CommandContext} ctx @returns {Promise<Check[]>} */
@@ -216,6 +233,7 @@ async function runChecks(ctx) {
       { id: 'database', title: 'Database', status: 'ok', detail: ctx.paths.dbFile },
       await checkPort(ctx, app),
       ...(await checkProviders(ctx, app)),
+      ...checkCapabilities(app),
     );
   } catch (err) {
     ctx.interruptible().throwIfAborted();

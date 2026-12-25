@@ -158,12 +158,17 @@ export function phaseLabel(phase) {
 }
 
 /**
- * What to say next to a model in the list of routes, or '' when its provider still offers it.
+ * What to say next to a model in the list of routes, or '' when it is used as usual.
  * @param {any} status answer of GET /api/status @param {string} provider @param {string} model
  */
 export function goneText(status, provider, model) {
   const routes = Array.isArray(status?.llm?.routes) ? status.llm.routes : [];
-  const route = routes.find((/** @type {any} */ r) => r.modelGone === true && r.provider === provider && r.model === model);
+  const mine = routes.filter((/** @type {any} */ r) => r.provider === provider && r.model === model);
+  // The server says in words why a model is not used right now (it rests, is not installed, is asked once more).
+  const noted = mine.find((/** @type {any} */ r) => typeof r.note?.text === 'string' && r.note.text !== '');
+  const route = noted ?? mine.find((/** @type {any} */ r) => r.modelGone === true);
   if (!route) return '';
-  return `No longer offered by the provider: remove it.${route.lastError ? ` (${route.lastError})` : ''}`;
+  const words = route.lastError ? ` (${route.lastError})` : '';
+  if (noted) return `Not used right now: ${noted.note.text}. "Test" on the provider asks it again now.${words}`;
+  return `The provider answered that it does not offer this model. "Test" on the provider asks it again now.${words}`;
 }

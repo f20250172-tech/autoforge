@@ -8,6 +8,7 @@ import { createFakeClock } from '../../../src/core/clock.js';
 import { CancelledError, LlmModelGoneError, LlmRateLimitError, LlmTimeoutError } from '../../../src/core/errors.js';
 import { createSecretStore } from '../../../src/core/secrets.js';
 import { createSettingsStore, getSetting } from '../../../src/core/settings.js';
+import { chatCompletion } from '../../../src/llm/client.js';
 import { MAX_PROBES, applyProbe, testWithModels } from '../../../src/llm/probe.js';
 import { createProviderStore, defaultRoutesFor } from '../../../src/llm/providers.js';
 import { createTestDb } from '../../helpers/db.js';
@@ -27,6 +28,11 @@ const NO_ALLOWANCE = [429, [{ error: { code: 429, status: 'RESOURCE_EXHAUSTED',
   message: `You exceeded your current quota, limit: 0. Key ${KEY}` } }]];
 /** @type {Answer} */
 const BUSY = [503, { error: { code: 503, message: 'This model is currently experiencing high demand.' } }];
+
+/** The test server stands for one far away, although its address is on this computer. @type {typeof chatCompletion} */
+const asRemote = (provider, secret, request, options) => chatCompletion(provider, secret, request, {
+  ...options, ...(provider.kind === 'freellmapi' ? {} : { modelHome: 'remote' }),
+});
 
 /**
  * A provider whose list of models says nothing about what works.
@@ -69,7 +75,7 @@ async function world(t, answers) {
   const saved = providers.save({ id: 'g', kind: 'openai', label: 'Gemini', baseUrl, apiKey: KEY });
 
   /** What the command line and the dashboard do. @param {'every role' | 'empty roles'} [fill] @param {any} [attempt] */
-  async function run(fill = 'every role', attempt = undefined) {
+  async function run(fill = 'every role', attempt = asRemote) {
     const provider = /** @type {ProviderConfig} */ (providers.get(saved.id));
     const result = await testWithModels({ db, settings, clock, attempt }, provider, KEY);
     if (result.models.length > 0) providers.setModels(saved.id, result.models);
@@ -98,7 +104,7 @@ test('retired models are left out, those that answer come first, the others stay
   }
   assert.equal(w.chain().at(-1), 'gemini-3.1-pro-preview');
   const text = Object.fromEntries((probe?.models ?? []).map((r) => [r.model, r.text]));
-  assert.match(text['gemini-2.5-pro'], /^gemini-2\.5-pro: no longer offered by the provider, so it is left out \(This model/);
+  assert.match(text['gemini-2.5-pro'], /^gemini-2\.5-pro: the provider answered that it does not offer this model; asking once more at \d\d:\d\d \(This model/);
   assert.match(text['gemini-3.1-pro-preview'], /^gemini-3\.1-pro-preview: no allowance for this account right now; kept as a fallback/);
   assert.equal(text['gemini-3-flash'], 'gemini-3-flash: answers.');
 
@@ -118,7 +124,7 @@ test('retired models are left out, those that answer come first, the others stay
   assert.ok(!everything.includes(KEY) && everything.includes('••••cdef'), 'the key is not repeated');
 });
 
-test('an order chosen by a person stays, only a retired model is taken out of it', async (t) => {
+test('a chain chosen by a person keeps every model and its order, also one that is retired', async (t) => {
   const w = await world(t, LIVE);
   const mine = [
     { provider: 'g', model: 'gemini-3.1-pro-preview', temperature: 0.3 }, { provider: 'other', model: 'x' },
@@ -126,11 +132,11 @@ test('an order chosen by a person stays, only a retired model is taken out of it
   ];
   w.settings.set('llm.routes', { ...getSetting(w.settings, 'llm.routes'), code: mine });
   await w.run('empty roles');
-  assert.deepEqual(getSetting(w.settings, 'llm.routes').code, [mine[0], mine[1], mine[3]]);
+  assert.deepEqual(getSetting(w.settings, 'llm.routes').code, mine);
   assert.ok(w.asked.some((a) => a.model === 'gemini-2.5-pro'), 'models in use are tried');
   assert.ok(w.chain('plan')[0].startsWith('gemini-3-flash'), 'roles without a model get a chain');
   await w.run('every role');
-  assert.deepEqual(getSetting(w.settings, 'llm.routes').code.slice(0, 3), [mine[0], mine[1], mine[3]]);
+  assert.deepEqual(getSetting(w.settings, 'llm.routes').code.slice(0, 4), mine);
 
   // Moving one of the chosen models by hand makes the chain a person's own.
   const [first, second, ...rest] = getSetting(w.settings, 'llm.routes').plan;
@@ -188,7 +194,57 @@ test('a key that is refused by the models is reported, although the list is publ
   const { ok, detail } = await w.run();
   assert.equal(ok, false);
   assert.match(detail, /^Gemini rejected the key: No such key ••••cdef/);
-  assert.equal(w.asked.length, 1, 'the others would refuse it as well');
+  assert.equal(w.asked.length, 2, 'one more model was tried before the key was blamed');
+});
+
+test('a 401 for one model is not blamed on a key that works for another', async (t) => {
+  const refused = /** @type {Answer} */ ([401, { error: { message: 'Not allowed' } }]);
+  // Whichever is asked first, the refusal or the answer.
+  for (const working of ['llama-70b', 'gemma-2b']) {
+    const w = await world(t, { 'llama-70b': refused, 'gemma-2b': refused, [working]: OK });
+    const { ok, detail, probe } = await w.run();
+    assert.deepEqual([ok, probe?.keyProblem, probe?.answered], [true, null, true], detail);
+    const other = probe?.models.find((r) => r.model !== working);
+    assert.equal(other?.state, 'no_allowance');
+    assert.match(other?.text ?? '', /: this key may not use it, although it works for other models/);
+    assert.equal(w.chain()[0], working);
+    assert.equal(w.asked.length, 2, 'the test went on');
+  }
+  // A single model leaves nobody else to ask.
+  const single = await world(t, { 'llama-70b': refused });
+  assert.match((await single.run()).detail, /rejected the key/);
+});
+
+test('a model that is missing on a local server is kept, and used as soon as it is there', async (t) => {
+  const w = await world(t, { 'gemma-2b': OK });
+  const mine = ['qwen-32b', 'gemma-2b'].map((model) => ({ provider: 'g', model }));
+  w.settings.set('llm.routes', { plan: mine, code: mine, review: mine, fast: mine, chat: mine });
+  const { probe } = await w.run('empty roles', chatCompletion);
+  const missing = probe?.models.find((r) => r.model === 'qwen-32b');
+  assert.equal(missing?.state, 'missing');
+  assert.match(missing?.text ?? '', /not installed on the server; asking again from \d\d:\d\d/);
+  assert.deepEqual(w.chain(), ['qwen-32b', 'gemma-2b']);
+  assert.equal(w.db.get('SELECT cooldown_until AS at FROM llm_route_state')?.at, w.clock.now() + 60_000);
+  w.state.answers['qwen-32b'] = OK;
+  await w.run('empty roles', chatCompletion);
+  assert.deepEqual([w.chain(), w.db.all('SELECT * FROM llm_route_state')], [['qwen-32b', 'gemma-2b'], []]);
+});
+
+test('tests count as requests: pressing the button twice proves nothing, ten minutes later it does', async (t) => {
+  const w = await world(t, { 'llama-70b': GONE, 'gemma-2b': OK });
+  const rest = () => Number(w.db.get("SELECT cooldown_until AS at FROM llm_route_state WHERE route_key = 'g|llama-70b'")?.at);
+  const first = w.clock.now();
+  await w.run();
+  w.clock.advance(60_000);
+  await w.run();
+  assert.equal(rest(), first + 10 * 60_000);
+  w.clock.advance(9 * 60_000);
+  await w.run();
+  assert.equal(rest(), w.clock.now() + 24 * 3600_000);
+  w.state.answers['llama-70b'] = OK;
+  await w.run();
+  assert.equal(w.db.all('SELECT * FROM llm_route_state').length, 0);
+  assert.equal(w.chain()[0], 'llama-70b', 'an automatic chain takes it back');
 });
 
 test('FreeLLMAPI is asked once, through its own "auto", and keeps its routes', async (t) => {
@@ -198,6 +254,13 @@ test('FreeLLMAPI is asked once, through its own "auto", and keeps its routes', a
   assert.deepEqual(w.asked.map((a) => a.model), ['auto']);
   assert.match(probe?.models[0].text ?? '', /^auto: did not answer/);
   assert.deepEqual([w.chain(), w.chain('fast')], [['auto:smart', 'auto'], ['auto:fast', 'auto']]);
+  // When "auto" answers, the rests of its other choices end as well.
+  for (const model of ['auto', 'auto:smart', 'auto:fast']) {
+    w.db.run('INSERT INTO llm_route_state (route_key, cooldown_until, updated_at) VALUES (?, 9e15, 0)', [`g|${model}`]);
+  }
+  w.state.answers.auto = OK;
+  await w.run();
+  assert.equal(w.db.all('SELECT * FROM llm_route_state').length, 0);
 });
 
 test('the limits of the provider and those of the person apply to the test as well', async (t) => {

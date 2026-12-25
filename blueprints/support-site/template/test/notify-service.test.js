@@ -1,7 +1,7 @@
 // @ts-check
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CHAT_ALERT_PAUSE_MS, CHAT_ALERTS_PER_WINDOW } from '../src/notify/alerts.js';
+import { ALERT_WINDOW_MS, ALERTS_PER_WINDOW, BUNDLE_MS } from '../src/notify/alerts.js';
 import { EMAIL_ATTEMPTS } from '../src/notify/index.js';
 import { SmtpError } from '../src/email/smtp.js';
 import { startTestApp, waitUntil } from './helpers.js';
@@ -190,14 +190,13 @@ test('human mode: one reminder per conversation in ten minutes', async (t) => {
   const human = { ...conversation, mode: 'human' };
   /** @param {number} id @param {Record<string, any>} [message] */
   const say = async (id, message = question) => {
-    s.emit('chat.message', { conversation: { ...human, id }, message });
+    s.emit('chat.waiting', { conversation: { ...human, id }, message });
     await s.site.app.bus.idle();
     return s.take().length;
   };
   s.emit('chat.message', { conversation, message: question });
   await s.site.app.bus.idle();
   assert.equal(s.take().length, 0, 'the bot answers this one');
-  assert.equal(await say(1, { ...question, direction: 'out', sender: 'admin' }), 0);
   assert.equal(await say(1), 1);
   assert.equal(await say(1), 0);
   assert.equal(await say(2), 1, 'another conversation');
@@ -222,7 +221,7 @@ test('human mode: the reminder also goes out by e-mail, as rarely', async (t) =>
   const email = fakeEmail(s.site);
   const human = { ...conversation, mode: 'human' };
   for (const minutes of [0, 9, 10]) {
-    s.emit('chat.message', { conversation: human, message: question });
+    s.emit('chat.waiting', { conversation: human, message: question });
     s.site.clock.advance(minutes === 0 ? 9 * MINUTE : MINUTE);
   }
   await waitUntil(() => email.sent.length === 2);
@@ -232,47 +231,25 @@ test('human mode: the reminder also goes out by e-mail, as rarely', async (t) =>
   assert.deepEqual(s.take(), []);
 });
 
-test('a burst of chats: the first alerts, one notice, then quiet until the pause is over; other news still arrive', async (t) => {
+test('a burst of chats that the assistant answers: some alerts, then only a count; other news still arrive', async (t) => {
   const s = await setUp(t);
   /** @param {number} id */
   const start = (id) => s.emit('chat.started', { conversation: { ...conversation, id }, message: question });
-  for (let id = 1; id <= CHAT_ALERTS_PER_WINDOW; id++) start(id);
-  assert.equal(s.take().length, CHAT_ALERTS_PER_WINDOW);
+  for (let id = 1; id <= 40; id++) start(id);
+  assert.equal(s.take().length, ALERTS_PER_WINDOW / 2, 'half of the room stays free for what matters more');
 
-  start(100);
-  const [notice, ...rest] = s.take();
-  assert.match(notice.text, /alerts about new chats are paused for 30 minutes\..* Nothing is lost: https:\/\/shop\.example\/admin\/#\/inbox$/);
-  assert.equal(notice.purpose, 'owner_alert');
-  assert.deepEqual(rest, []);
-  for (let id = 101; id <= 140; id++) start(id);
-  assert.deepEqual(s.take(), [], 'no further message while paused, not even a second notice');
-  assert.equal(s.site.logs.filter((entry) => entry.level === 'warn').length > 0, true);
-
-  // An order is no chat alert, and neither is somebody who asks for a person: both still reach the owner.
+  // An order is no news about a chat, and neither is somebody who asks for a person: both still reach the owner.
   s.emit('order.created', { order, customer });
   s.emit('chat.handoff', { conversation: { ...conversation, id: 3 }, reason: 'requested' });
   assert.equal(s.owner().length, 2);
   s.take();
 
-  s.site.clock.advance(CHAT_ALERT_PAUSE_MS - 1);
-  start(200);
-  assert.deepEqual(s.take(), []);
-  s.site.clock.advance(1);
+  s.site.clock.advance(ALERT_WINDOW_MS);
   start(201);
   assert.match(s.take()[0].text, /^New chat #201/);
   assert.deepEqual(s.site.errors(), []);
-});
-
-test('the pause for chat alerts survives a restart', async (t) => {
-  const first = await setUp(t);
-  for (let id = 1; id <= CHAT_ALERTS_PER_WINDOW + 1; id++) {
-    first.emit('chat.started', { conversation: { ...conversation, id }, message: question });
-  }
-  assert.equal(first.take().length, CHAT_ALERTS_PER_WINDOW + 1);
-  const saved = first.site.app.settings.get('internal.notify.flood', null);
-  assert.equal(saved.chat.length, CHAT_ALERTS_PER_WINDOW);
-  assert.ok(saved.chatPausedUntil > first.site.clock.now());
-  assert.doesNotMatch(JSON.stringify(saved), /Jane|15550100200|deliver/, 'only times are stored');
+  const saved = JSON.stringify(s.site.app.settings.get('internal.notify.flood', null));
+  assert.doesNotMatch(saved, /Jane|15550100200|deliver/, 'only times and record numbers are stored');
 });
 
 test('interest.created of kind order: silent for the form, whose order is announced, but not for a chat', async (t) => {
@@ -347,9 +324,12 @@ test('problems are logged and never reach the emitter or the other recipient', a
   assert.ok(warnings.includes('A notification could not be queued: not a number'));
   s.whatsapp.enqueue = enqueue;
   s.emit('order.created', { order, customer });
-  assert.deepEqual(s.take().map((m) => m.purpose), ['owner_alert'], 'only the one that failed is made up for');
+  assert.deepEqual(s.take(), [], 'the customer has the message, and the owner’s alert waits for the next bundle');
+  s.site.clock.advance(BUNDLE_MS);
+  await s.site.app.jobs.runNow('notify.bundles');
+  assert.match(s.take().map((m) => m.text).join('|'), /^1 new order:\nNew order #9: [^|]*$/, 'made up for');
 
-  for (const type of ['visitor.new', 'chat.started', 'chat.message', 'chat.handoff', 'interest.created',
+  for (const type of ['visitor.new', 'chat.started', 'chat.waiting', 'chat.handoff', 'interest.created',
     'order.created', 'order.status']) {
     s.site.app.settings.set('notifications.owner.newVisitor', 'instant');
     for (const payload of [{}, { conversation: null }, { order: 5 }]) s.emit(type, payload);
@@ -503,6 +483,25 @@ test('e-mail: a customer who is anonymised while the queue is being worked off l
   assert.deepEqual(queue.map((/** @type {any} */ item) => [item.to, item.attempts]),
     [['owner@example.com', 2], ['owner@example.com', 0]], 'the second waits behind the first');
   assert.doesNotMatch(JSON.stringify(queue), /Jane/);
+});
+
+test('e-mail: with a deleted customer goes what waits for addresses of theirs, whatever record it names', async (t) => {
+  const s = await setUp(t, { owner: '' });
+  const email = fakeEmail(s.site);
+  email.on = false;
+  const queue = () => /** @type {any[]} */ (s.site.app.settings.get('internal.notify.emails', null) ?? []).map((m) => m.to);
+  const item = (/** @type {string} */ to, /** @type {number | null} */ customerId) => ({
+    id: `${to}-${customerId}`, to, customerId, subject: 'x', text: 'Hello Jane', attempts: 0,
+    createdAt: s.site.clock.now(), nextAt: s.site.clock.now(),
+  });
+  s.site.app.settings.set('internal.notify.emails', [item('Jane@Example.org', 8), item('jane@example.org', null),
+    item('bob@example.org', 8), item('new@example.org', 3)]);
+  const { notify } = s.site.app.services;
+  notify.forgetCustomer(3, (/** @type {string} */ text) => text);
+  assert.deepEqual(queue(), ['Jane@Example.org', 'jane@example.org', 'bob@example.org'], 'without a list as before');
+  notify.forgetCustomer(3, (/** @type {string} */ text) => text.replace('Jane', '[removed]'),
+    { addresses: ['jane@example.org'] });
+  assert.deepEqual(queue(), ['bob@example.org'], 'mail for somebody else stays');
 });
 
 test('e-mail: stopping the site interrupts a hanging server and keeps the message for the next start', async (t) => {

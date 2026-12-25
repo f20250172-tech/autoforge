@@ -26,7 +26,7 @@ import {
   LlmServerError,
   LlmTimeoutError,
 } from '../core/errors.js';
-import { isModelGone } from './model-gone.js';
+import { homeOf, installAdvice, judgeModelAnswer } from './model-gone.js';
 import { HIDDEN, createRedactor, redactData, redactError, revealHeaders } from '../core/redact.js';
 import { estimateMessagesTokens, estimateTokens, splitThink } from './text.js';
 
@@ -68,8 +68,14 @@ import { estimateMessagesTokens, estimateTokens, splitThink } from './text.js';
  * @property {number} [totalTimeoutMs]
  * @property {string} [userAgent]
  * @property {() => number} [now]
+ * @property {import('./model-gone.js').ModelHome} [modelHome] where the model lives; follows from the provider and the
+ *   model when it is not given
  */
 
+/** A local server is asked again soon: its owner may be installing the model right now. */
+const MISSING_REST_MS = 60_000;
+/** The owner can change what closes a model to the account (payment, plan, settings), at any time. */
+const CLOSED_REST_MS = 3600_000;
 /** How much of an answer that is not JSON is shown. */
 const MAX_EXCERPT_CHARS = 300;
 
@@ -135,8 +141,9 @@ export function redactorFor(secret, headers) {
  * @param {number} status
  * @param {any} payload parsed JSON body or null
  * @param {Record<string, string | string[] | undefined>} headers
- * @param {{ providerLabel: string, now: number, bodyText?: string, redact?: import('../core/redact.js').Redactor }} ctx
- *   `redact` removes keys that the server repeated
+ * @param {{ providerLabel: string, now: number, bodyText?: string, redact?: import('../core/redact.js').Redactor,
+ *   modelHome?: import('./model-gone.js').ModelHome, installAdvice?: string }} ctx
+ *   `redact` removes keys that the server repeated; `installAdvice` is said when a local server lacks the model
  * @returns {LlmError}
  */
 export function toLlmError(status, payload, headers, ctx) {
@@ -183,9 +190,17 @@ export function toLlmError(status, payload, headers, ctx) {
       `${code} ${rawMessage}`,
     );
 
-  if (!looksLikeContext && isModelGone(status, code, rawMessage)) {
-    return new LlmModelGoneError(message, { status, details });
+  const verdict = looksLikeContext || code === 'no_providers_configured' ? null : judgeModelAnswer(status, code, rawMessage, ctx.modelHome);
+  if (verdict === 'gone') return new LlmModelGoneError(message, { status, details });
+  if (verdict === 'missing') {
+    return new LlmServerError(ctx.installAdvice ? `${message.replace(/\.$/, '')}. ${ctx.installAdvice}` : message, {
+      status, retryAfterMs: MISSING_REST_MS, details: { ...details, modelMissing: true },
+    });
   }
+  if (verdict === 'closed') {
+    return new LlmQuotaError(message, { status, retryAfterMs: retryAfterMs ?? CLOSED_REST_MS, details });
+  }
+  if (verdict === 'later') return new LlmServerError(message, { status, retryAfterMs, details });
   if (status === 401 || status === 403) {
     return new LlmAuthError(
       `${message} — check the API key / token for this provider (Settings → Providers).`,
@@ -336,7 +351,11 @@ export async function chatCompletion(provider, secret, request, options = {}) {
 
   const url = new URL(endpointUrl(provider, secret));
   const lib = url.protocol === 'https:' ? https : http;
-  const ctx = { providerLabel: provider.label, now: started, redact };
+  const ctx = {
+    providerLabel: provider.label, now: started, redact,
+    modelHome: options.modelHome ?? homeOf(provider, request.model),
+    installAdvice: installAdvice(provider, request.model),
+  };
 
   return new Promise((resolve, reject) => {
     let settled = false;

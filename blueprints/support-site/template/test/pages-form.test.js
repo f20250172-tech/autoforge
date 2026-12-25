@@ -41,7 +41,8 @@ test('a quote without JavaScript is stored like one with it', async (t) => {
     ['quote', 'Tables', 'line 1\nline 2', 2, 'web_form'],
   );
   const customer = customers.get(interest.customer_id);
-  assert.deepEqual([customer.name, customer.phone, customer.wa_opt_in], ['Ann Lee', '15550100200', 1]);
+  assert.deepEqual([customer.name, customer.phone], ['Ann Lee', '15550100200']);
+  assert.deepEqual([customer.wa_opt_in, interest.contact_consent], [0, 1], 'the consent is with the request');
   assert.equal(visitors.get(site.jar.get('vid')).customer_id, customer.id);
   assert.equal(site.count('orders'), 0);
 });
@@ -179,3 +180,20 @@ test('tracking: empty, unknown and absurd codes, and the shared limit', async (t
   assert.equal((await site.request('GET', '/track')).status, 200, 'the empty form always works');
   assert.deepEqual(site.errors(), []);
 });
+
+test('without JavaScript the page with the code also says when the confirmation has to wait', async (t) => {
+  const site = await start(t);
+  const { notify } = site.app.services;
+  const real = notify.isConfirmationWaiting;
+  t.after(() => { notify.isConfirmationWaiting = real; });
+
+  const prompt = (await site.submit({ kind: 'order', message: 'first' })).text;
+  assert.match(prompt, /Your tracking code is/);
+  assert.doesNotMatch(prompt, /may arrive later/);
+
+  notify.isConfirmationWaiting = () => true;
+  const held = (await site.submit({ kind: 'order', message: 'second' })).text;
+  assert.match(held, /Your tracking code is/);
+  assert.match(held, /Keep this code; the confirmation message may arrive later\./);
+});
+

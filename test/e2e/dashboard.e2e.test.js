@@ -374,7 +374,7 @@ describe('dashboard with the mock API', { skip: browser ? false : reason }, () =
     const { page, close } = await openPage(mock.signInUrl);
     await page.goto(`${mock.origin}/#/settings/providers`);
     const list = page.getByRole('group', { name: 'Writing code' });
-    await list.getByText(/No longer offered by the provider: remove it\. \(closed to new users/).waitFor();
+    await list.getByText(/The provider answered that it does not offer this model\. "Test" on the provider asks it again now\. \(closed to new users/).waitFor();
     assert.equal(await page.locator('.route-gone:visible').count(), 1);
 
     const text = 'retired-model: no longer offered by the provider, so it is left out (closed).';

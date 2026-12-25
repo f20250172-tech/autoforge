@@ -454,6 +454,54 @@ test('cap install says which workflows stay switched off', TIMEOUT, async (t) =>
   assert.match(refused.err, /has no secret[\s\S]*forge secrets set/);
 });
 
+test('cap rollback brings back which workflows were on, and names what stays off', TIMEOUT, async (t) => {
+  const cli = useCli(t);
+  /** @param {string} folder @param {string} version @param {string[]} ids */
+  const write = (folder, version, ids) => {
+    const dir = path.join(cli.cwd, folder);
+    writeFile(path.join(dir, 'capability.json'), {
+      name: 'jobs', version, kind: 'workflow', description: 'x', workflows: ids.map((id) => `${id}.json`),
+    });
+    for (const id of ids) {
+      writeFile(path.join(dir, `${id}.json`), {
+        id, name: id, triggers: [{ type: 'schedule', cron: '0 3 * * *' }], steps: [{ id: 's', type: 'shell', cmd: 'node' }],
+      });
+    }
+  };
+  write('old', '1.0.0', ['nightly', 'weekly']);
+  write('new', '1.1.0', ['nightly', 'weekly']);
+  const states = () => cli.withApp(({ services }) => services.workflows.list().filter((w) => w.origin.capability === 'jobs')
+    .map((w) => [w.id, w.enabled]).sort());
+  await cli.forge(['cap', 'install', 'old']);
+  for (const id of ['nightly', 'weekly']) assert.equal((await cli.forge(['workflow', 'enable', id])).code, 0);
+  await cli.forge(['cap', 'install', 'new']);
+  await cli.forge(['workflow', 'disable', 'nightly']);
+  const back = await cli.forge(['cap', 'rollback', 'jobs']);
+  assert.match(back.out, /back at version 1\.0\.0/);
+  assert.match(back.err + back.out, /"nightly" was on when this version was last in use\. It stays off/);
+  assert.deepEqual(await states(), [['nightly', false], ['weekly', true]]);
+});
+
+test('doctor says which capability was repaired after an interrupted installation', TIMEOUT, async (t) => {
+  const cli = useCli(t);
+  const dir = path.join(cli.cwd, 'flows');
+  const manifest = { name: 'flows', version: '1.0.0', kind: 'workflow', description: 'own', workflows: ['w.json'] };
+  writeFile(path.join(dir, 'capability.json'), manifest);
+  writeFile(path.join(dir, 'w.json'), { id: 'work', name: 'Work', steps: [{ id: 's', type: 'shell', cmd: 'node' }] });
+  const added = await cli.forge(['cap', 'install', 'flows']);
+  assert.equal(added.code, 0, added.err);
+  assert.doesNotMatch((await cli.forge(['doctor'])).out, /repaired/);
+  const installed = path.join(cli.home, 'capabilities', 'flows', '1.0.0');
+  fs.renameSync(installed, `${installed}+1`);
+  fs.cpSync(dir, installed, { recursive: true });
+  writeFile(path.join(installed, 'capability.json'), { ...manifest, description: 'foreign' });
+  for (let i = 0; i < 2; i++) {
+    const { out } = await cli.forge(['doctor']);
+    assert.match(out, /\[ ok \] Capabilities: repaired after an interrupted installation.*flows 1\.0\.0/);
+  }
+  assert.equal((await cli.forgeJson(['cap', 'list'])).json.capabilities[0].dir, `${installed}+1`);
+});
+
 test('secrets: stored without showing them, and never those of providers', async (t) => {
   const cli = useCli(t, { env: { HOOK: 'open-sesame-1234' } });
   assert.match((await cli.forge(['secrets', 'list'])).out + (await cli.forge(['secrets', 'list'])).err, /No secret is stored/);

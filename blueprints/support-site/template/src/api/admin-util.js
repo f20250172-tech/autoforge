@@ -184,8 +184,25 @@ export function preview(text, max = 140) {
 export function customerCard(app, customer) {
   const { id, name, phone, email } = customer;
   return { id, name, phone, email, hasWhatsappAccount: customer.wa_user_id !== null,
-    unconfirmed: app.services.customers.unconfirmed(customer) };
+    unconfirmed: app.services.customers.unconfirmed(customer), ...addressFacts(app, customer) };
 }
+
+/**
+ * Where the addresses on a record came from. The id of a WhatsApp account says nothing to a person and stays here.
+ * @param {App} app @param {import('../customers.js').Customer} customer
+ */
+export function addressFacts(app, customer) {
+  const { addresses, mixed } = app.services.customers.addressesOf(customer);
+  return { mixed, addresses: addresses.map((/** @type {import('../customers.js').KnownAddress} */ one) => (
+    one.kind === 'account' ? { ...one, value: '' } : one)) };
+}
+
+/**
+ * A question to the owner instead of a change. Nothing was stored; the page asks and sends the same again with the
+ * answer.
+ * @param {string} code @param {string} message @param {any} details
+ */
+export const askBack = (code, message, details) => Object.assign(new HttpError(409, message, { code }), { details });
 
 /** @param {App} app @param {string} status @returns {string} name of an order status for people */
 export function statusLabel(app, status) {

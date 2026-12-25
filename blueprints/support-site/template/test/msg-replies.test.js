@@ -7,8 +7,9 @@ import {
 } from '../src/chat/limits.js';
 import { detectIntent } from '../src/chat/rules.js';
 import { createApp } from '../src/app.js';
+import { ALERTS_PER_DAY } from '../src/notify/alerts.js';
 import { OWNER, SHOP_CONFIG, startShop } from './fake-graph-api.js';
-import { ADMIN, createCollectingLogger, createFakeClock, FAST_COST, removeDir, tempDir } from './helpers.js';
+import { ADMIN, createCollectingLogger, createFakeClock, FAST_COST, removeDir, tempDir, waitUntil } from './helpers.js';
 
 const ANN = '15550100200';
 const MINUTE = 60_000;
@@ -179,13 +180,16 @@ test('after a stop because of repeated text anything else is answered at once', 
   assert.equal(replies(s).length, SAME_TEXTS);
   const { conversationId: id } = await s.write(ANN, 'Do you deliver?');
   assert.equal(replies(s).at(-1), 'Yes, within 50 miles.');
-  assert.deepEqual([s.chat.getConversation(id).mode, s.chat.getConversation(id).status], ['ai', 'open']);
+  assert.deepEqual([s.chat.getConversation(id).mode, s.chat.getConversation(id).status], ['ai', 'pending_human'],
+    'the assistant is back, and the person who was promised is still to come');
+  s.chat.markRead(id);
+  assert.equal(s.chat.getConversation(id).status, 'open', 'somebody of the team has opened the chat');
   assert.ok(!s.alerts().some((line) => /waiting for you/.test(line)), 'the assistant answered, so nobody is called');
 
-  // The same text again counts from the start, and ends by itself after three hours.
+  // The same text again counts from the start, and ends by itself after six hours.
   for (let i = 0; i < 4; i++) await s.write(ANN, 'hello');
   const before = replies(s).length;
-  s.clock.advance(STOP_ENDS_MS - 1);
+  s.clock.advance(STOP_ENDS_MS.same_text - 1);
   await s.write(ANN, 'hello');
   assert.equal(replies(s).length, before);
   s.clock.advance(1);
@@ -225,7 +229,7 @@ test('a chat that somebody of the team took over does not go back to the assista
   await s.write(OWNER, `ai off ${id}`);
   const before = replies(s).length;
   await s.write(ANN, 'Do you deliver?');
-  s.clock.advance(STOP_ENDS_MS);
+  s.clock.advance(STOP_ENDS_MS.limit_day);
   await s.write(ANN, 'Do you deliver at all?');
   assert.equal(replies(s).length, before);
   assert.equal(s.chat.getConversation(id).mode, 'human');
@@ -285,13 +289,13 @@ test('plain sentences that ask for no more messages are an opt-out', () => {
 test('whoever asks to be left alone gets no more updates; unclear wording is told how', async (t) => {
   const s = await startShop(t);
   const { orderCode } = (await s.visitor().form({ kind: 'order' })).json;
-  const consent = () => s.customers.getByPhone(`+${ANN}`).wa_opt_in;
+  const stopped = () => s.customers.getByPhone(`+${ANN}`).wa_opt_out_at !== null;
   await s.write(ANN, 'How can I stop these messages?');
   assert.match(replies(s).at(-1), /^Send STOP to end all updates\./);
-  assert.equal(consent(), 1);
+  assert.equal(stopped(), false);
   await s.write(ANN, 'Please remove me from your list');
   assert.match(replies(s).at(-1), /^Done: Oak & Co will not send you any more updates/);
-  assert.equal(consent(), 0);
+  assert.equal(stopped(), true);
   const before = s.outbox({ purpose: 'customer_update' }).length;
   s.orders.setStatus(s.orders.getOrderByCode(orderCode).id, 'ready');
   assert.equal(s.outbox({ purpose: 'customer_update' }).length, before);
@@ -327,7 +331,195 @@ test('a question next to a doubtful "stop" is answered, and the updates go on', 
   assert.match(replies(s).at(-1), /^Yes, within 50 miles\.\n\nSend STOP to end all updates\.$/);
   await s.write(ANN, 'No more updates? When will my order arrive?');
   assert.match(replies(s).at(-1), /tracking code[^]*\n\nSend STOP to end all updates\.$/);
-  assert.equal(s.customers.getByPhone(`+${ANN}`).wa_opt_in, 1);
+  assert.equal(s.customers.getByPhone(`+${ANN}`).wa_opt_out_at, null);
   s.orders.setStatus(s.orders.getOrderByCode(orderCode).id, 'ready');
   assert.match(s.outbox({ purpose: 'customer_update' }).at(-1).body, /is ready/);
+});
+
+/* --------------------------------------------------------------- everybody who writes has somebody */
+
+/** Moves the clock on, with the jobs that run meanwhile. @param {Awaited<ReturnType<typeof startShop>>} s @param {number} ms */
+async function pass(s, ms, step = MINUTE) {
+  for (let t = 0; t < ms; t += step) {
+    s.clock.advance(step);
+    await s.app.jobs.runNow('notify.bundles');
+  }
+}
+/** @param {Awaited<ReturnType<typeof startShop>>} s */
+const ownerTexts = (s) => s.db.all("SELECT body FROM wa_messages WHERE purpose = 'owner_alert' ORDER BY id")
+  .map((row) => String(row.body));
+/** @param {Awaited<ReturnType<typeof startShop>>} s */
+const waitingIds = (s) => s.chat.listConversations({ status: 'pending_human' }).items.map((c) => c.id);
+
+test('somebody unknown who gets no automatic answer waits for the owner, also while many web chats run', async (t) => {
+  const s = await startShop(t);
+  for (let i = 0; i < 30; i++) await s.visitor().post('hello');
+  const { conversationId: id } = await s.write(ANN, 'I need 20 oak tables, can somebody call me today?');
+  assert.deepEqual(replies(s), []);
+  assert.deepEqual(waitingIds(s), [id], 'on the list, and nobody whom the assistant answers');
+  const named = () => ownerTexts(s).filter((text) => text.includes(`/inbox/${id}`)).length;
+  await pass(s, 11 * MINUTE);
+  assert.equal(named(), 1);
+  await s.write(ANN, 'Hello, did you see my message?');
+  await s.write(ANN, 'Hello??');
+  assert.equal(named(), 2, 'reminds like a chat somebody took over: at most once in ten minutes');
+
+  s.chat.markRead(Number(id));
+  assert.deepEqual(waitingIds(s), [], 'the owner has opened it');
+  await pass(s, 11 * MINUTE);
+  await s.write(ANN, 'And?');
+  assert.deepEqual([waitingIds(s), named()], [[id], 3], 'and the next message waits again');
+  await s.chat.sendAdminMessage(Number(id), 'Yes, at two.');
+  assert.deepEqual(waitingIds(s), []);
+});
+
+test('every way to stay without an answer leads to the list: automatic replies off, a second picture, a chat in the team’s hands', async (t) => {
+  const s = await startShop(t);
+  s.app.settings.set('whatsapp.autoReply', 'all');
+  const picture = (/** @type {string} */ id) => s.whatsapp.handleInbound({ from: ANN, text: '', kind: 'image', providerId: id });
+  const { conversationId: id } = await picture('p1');
+  assert.equal(replies(s).length, 1, 'only text can be read');
+  assert.deepEqual(waitingIds(s), []);
+  await picture('p2');
+  assert.deepEqual([replies(s).length, waitingIds(s)], [1, [id]], 'that was said already');
+  await s.chat.sendAdminMessage(Number(id), 'Nice picture');
+  await s.write(ANN, 'Thank you, when can you start?');
+  assert.deepEqual(waitingIds(s), [id]);
+  s.app.settings.set('whatsapp.autoReply', 'off');
+  const other = await s.write('15550100999', 'Hello?');
+  assert.deepEqual(waitingIds(s).sort(), [id, other.conversationId].sort());
+  await s.write('15550100998', 'stop');
+  assert.equal(waitingIds(s).length, 2, 'who only wants no messages waits for nobody');
+});
+
+test('an answer on the owner’s own phone ends the reminders about somebody unknown, and nothing of it is stored', async (t) => {
+  const s = await startShop(t);
+  const { conversationId: id } = await s.write(ANN, 'Hi, how are you?');
+  assert.deepEqual(waitingIds(s), [id]);
+  await s.whatsapp.handleInbound({ from: ANN, text: 'Fine, thanks!', fromOwnerDevice: true, providerId: 'phone1' });
+  assert.deepEqual(waitingIds(s), []);
+  assert.equal(s.count("messages WHERE body LIKE 'Fine%'") + s.count("wa_messages WHERE body LIKE 'Fine%'"), 0);
+});
+
+test('a message that a crash left without an answer is announced at the next start', async (t) => {
+  const dataDir = tempDir();
+  t.after(() => removeDir(dataDir));
+  const clock = createFakeClock();
+  const run = async (/** @type {(app: import('../src/app.js').App) => void | Promise<void>} */ use) => {
+    const app = await createApp({
+      dataDir, config: SHOP_CONFIG, clock, port: 0, host: '127.0.0.1', passwordCost: FAST_COST,
+      logger: createCollectingLogger([]), env: { ADMIN_PASSWORD: ADMIN.password, OWNER_WHATSAPP: `+${OWNER}` },
+    });
+    await app.start();
+    try {
+      await use(app);
+    } finally {
+      await app.stop();
+    }
+  };
+  await run(async (app) => {
+    const { chat } = app.services;
+    const { id } = chat.getOrCreateWhatsappConversation({ phone: ANN });
+    await chat.handleInbound({ conversationId: id, text: 'Do you deliver?' });
+    app.db.run("DELETE FROM messages WHERE direction = 'out'");
+  });
+  clock.advance(MINUTE);
+  await run(async (app) => {
+    await waitUntil(() => app.services.chat.getConversation(1)?.status === 'pending_human');
+    const { body } = /** @type {any} */ (app.db.get("SELECT body FROM wa_messages WHERE purpose = 'owner_alert' ORDER BY id DESC"));
+    assert.match(body, /^New message in chat #1 on WhatsApp, waiting for you/);
+  });
+});
+
+test('"ok thank you" after "a colleague is coming" ends nothing: the owner hears of the person all the same', async (t) => {
+  const s = await startShop(t);
+  await s.visitor().form();
+  // The day's alerts are used up, so the hand-off can only come with a bundle.
+  const now = s.clock.now();
+  s.app.settings.set('internal.notify.flood', {
+    singles: Array.from({ length: ALERTS_PER_DAY }, (_, i) => [now, 'order', 9000 + i, 0]), bundleAt: now,
+  });
+  let id = 0;
+  for (let i = 0; i < SAME_TEXTS; i++) id = Number((await s.write(ANN, 'My table arrived broken')).conversationId);
+  assert.equal(replies(s).at(-1), 'A colleague is coming.');
+  const told = replies(s).length;
+  for (const text of ['ok thank you', 'Thanks!', 'ok', 'bye']) await s.write(ANN, text);
+  assert.deepEqual([replies(s).length, s.chat.getConversation(id).mode, waitingIds(s)], [told, 'human', [id]]);
+  await s.write(ANN, 'Do you deliver?');
+  assert.equal(replies(s).at(-1), 'Yes, within 50 miles.', 'a question is answered');
+  assert.deepEqual(waitingIds(s), [id]);
+  assert.ok(!ownerTexts(s).some((text) => text.includes(`/inbox/${id}`)));
+  await pass(s, 11 * MINUTE);
+  assert.ok(ownerTexts(s).some((text) => text.includes(`Chat #${id} on WhatsApp`)), 'listed once in any case');
+});
+
+/* ------------------------------------------------------------------------- how long a stop lasts */
+
+test('the daily stop ends after 24 hours, and the text that caused it is a new message then', async (t) => {
+  const s = await startShop(t);
+  await s.visitor().form();
+  let i = 0;
+  while (s.db.get("SELECT 1 AS yes FROM conversations WHERE mode = 'human'") === undefined) {
+    await s.write(ANN, question(i++));
+    s.clock.advance(6 * MINUTE);
+  }
+  const cause = question(i - 1);
+  const stopped = s.clock.now();
+  const seen = () => ownerTexts(s).filter((text) => text.includes(`"${cause}"`)).length;
+  const answers = () => replies(s).length;
+  let before = [seen(), answers()];
+  s.clock.advance(HOUR);
+  await s.write(ANN, cause);
+  assert.deepEqual([seen(), answers()], before, 'the same text soon after says nothing new');
+  s.clock.advance(12 * HOUR);
+  await s.write(ANN, cause);
+  assert.deepEqual([seen(), answers()], [before[0] + 1, before[1]], 'half a day later the owner hears of it');
+  for (const days of [1, 4, 11]) {
+    before = [seen(), answers()];
+    s.clock.set(stopped + days * 24 * HOUR);
+    await s.write(ANN, cause);
+    assert.equal(answers(), before[1] + 1, `${days} days later it is answered`);
+  }
+});
+
+test('a program that goes on all day long stays stopped, whatever the limit was', async (t) => {
+  const s = await startShop(t);
+  await s.visitor().form();
+  for (let i = 0; i <= REPLIES_PER_DAY; i++) {
+    await s.write(ANN, question(i));
+    s.clock.advance(6 * MINUTE);
+  }
+  const before = replies(s).length;
+  const alerts = ownerTexts(s).length;
+  for (let i = 0; i < 30 * 6; i++) {
+    await s.write(ANN, 'I am out of the office.');
+    s.clock.advance(10 * MINUTE);
+  }
+  assert.equal(replies(s).length, before, '30 hours without an answer');
+  assert.ok(ownerTexts(s).length - alerts <= 2, 'the same text again and again is no news');
+});
+
+/* ------------------------------------------------------------------------------ the end of what? */
+
+test('the end of a warranty, an insurance or a waiting list is not the end of the updates: the team gets it', async (t) => {
+  for (const text of ['please opt me out of the extended warranty', 'opt out of delivery insurance',
+    'Unsubscribe me from the waiting list for tables', 'Stop sending me messages. My new number is +44 7911 123457',
+    'Please remove my number, my new number is 604 555 0100']) {
+    const s = await startShop(t);
+    const { orderCode } = (await s.visitor().form({ kind: 'order' })).json;
+    const { conversationId: id } = await s.write(ANN, text);
+    assert.equal(replies(s).at(-1), 'A colleague is coming.\n\nSend STOP to end all updates.', text);
+    assert.deepEqual(waitingIds(s), [id]);
+    s.orders.setStatus(s.orders.getOrderByCode(orderCode).id, 'ready');
+    assert.match(s.outbox({ purpose: 'customer_update' }).at(-1).body, /is ready/, 'the updates go on');
+  }
+});
+
+test('opting out of the messages, the list, WhatsApp, the business or everything ends the updates', () => {
+  for (const text of ['opt out of these messages', 'Unsubscribe from Oak & Co', 'please opt me out of marketing',
+    'unsubscribe me from your mailing list', 'opt out of WhatsApp', 'opt me out of everything', 'unsubscribe from this',
+    'opt out of all', 'unsubscribe from updates please', 'please remove my number']) {
+    const context = { channel: /** @type {const} */ ('whatsapp'), business: 'Oak & Co', ownPhone: ANN };
+    assert.equal(detectIntent(text, context).intent, 'opt_out', text);
+  }
 });

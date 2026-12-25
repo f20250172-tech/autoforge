@@ -3,6 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { parseDays, parseHours } from '../../../src/cli/setup.js';
+import { LlmModelGoneError } from '../../../src/core/errors.js';
+import { createRouteStates } from '../../../src/llm/route-state.js';
 import { startFakeLlmServer } from '../../helpers/fake-llm-server.js';
 import { useCli } from './helpers.js';
 
@@ -227,30 +229,65 @@ test('providers: list, test, routes, remove', async (t) => {
   await cli.withApp(({ services }) => assert.deepEqual(services.secrets.list(), []));
 });
 
-test('models are tried when a provider is added; retired ones are left out and marked wherever models are listed', async (t) => {
+test('models are tried when a provider is added; those that are not used now are named wherever models are listed', async (t) => {
   const server = await useServer(t); // lists gemini-test and llama-test
   server.setHandler((body) => (body.model === 'gemini-test'
     ? { status: 404, json: { error: { message: 'This model models/gemini-test is no longer available to new users.' } } } : { text: 'OK' }));
   const cli = useCli(t, { llm: null });
   const added = await cli.forge(['setup'], { input: `3\n${server.baseUrl}\nn\n1\n` });
   assert.equal(added.code, 0, added.out + added.err);
-  assert.match(added.out, /gemini-test: no longer offered by the provider, so it is left out \(This model/);
+  assert.match(added.out, /gemini-test: not installed on the server; asking again from \d\d:\d\d \(This model/);
   assert.match(added.out, /llama-test: answers\./);
   const { json } = await cli.forgeJson(['providers', 'routes']);
   assert.ok(json.routes.code.length > 0 && !JSON.stringify(json.routes).includes('gemini-test'));
   assert.deepEqual(json.gone, []);
 
-  // A model that a person has entered and that was retired later.
+  // A model that a person has entered stays, whatever a test finds.
   await cli.forge(['providers', 'set-route', 'code', 'lmstudio', 'gemini-test']);
-  await cli.withApp(({ services }) => services.llm.complete({ role: 'code', messages: [{ role: 'user', content: 'x' }], cache: false }));
+  const listed = async () => (await cli.forgeJson(['providers', 'routes'])).json;
+  const first = async () => (await listed()).routes.code[0].model;
   const routes = await cli.forge(['providers', 'routes']);
-  assert.match(routes.out, /lmstudio \/ gemini-test: no longer offered by the provider: remove it \(.*no longer available to new users/);
-  assert.match(routes.out, /providers test/);
-  assert.match((await cli.forge(['doctor'])).out, /\[note\] Retired models: lmstudio \/ gemini-test: no longer offered by the provider: remove it/);
-  assert.match((await cli.forge(['providers', 'test'])).out, /gemini-test: no longer offered/);
-  const after = await cli.forgeJson(['providers', 'routes']);
-  assert.ok(!JSON.stringify(after.json).includes('gemini-test'));
-  assert.doesNotMatch((await cli.forge(['doctor'])).out, /Retired models/);
+  assert.match(routes.out, /lmstudio \/ gemini-test: not installed on the server; asking again from .*no longer available to new users/);
+  assert.match(routes.out, /They stay in the list and are used again as soon as they answer\. Ask them now: .*providers test/);
+  assert.match((await cli.forge(['doctor'])).out, /\[note\] Models that are not used now: lmstudio \/ gemini-test: not installed/);
+  assert.match((await cli.forge(['providers', 'test'])).out, /gemini-test: not installed/);
+  assert.equal(await first(), 'gemini-test');
+
+  // The same for a remote provider that said twice that it does not offer the model.
+  await cli.withApp(({ services: { db, clock } }) => {
+    let now = clock.now() - 10 * 60_000;
+    const states = createRouteStates({ db, clock: { ...clock, now: () => now } });
+    states.clear('lmstudio', 'gemini-test');
+    const gone = new LlmModelGoneError('LM Studio: it was retired', { status: 404 });
+    for (now of [now, now + 10 * 60_000]) states.failed('lmstudio|gemini-test', gone, () => 0);
+  });
+  assert.match((await cli.forge(['doctor'])).out, /gemini-test: the provider does not offer this model; it rests until \d{4}.*it was retired/);
+  assert.deepEqual((await listed()).gone, [{ provider: 'lmstudio', model: 'gemini-test' }]);
+
+  server.setHandler(() => ({ text: 'OK' }));
+  assert.match((await cli.forge(['providers', 'test'])).out, /gemini-test: answers/);
+  assert.deepEqual([(await listed()).resting, await first()], [[], 'gemini-test']);
+  assert.doesNotMatch((await cli.forge(['doctor'])).out, /not used now/);
+});
+
+test('a gateway with one paid model passes the test, and what was found is stored', async (t) => {
+  const server = await useServer(t);
+  server.setHandler((body) => (body.model === 'gemini-test'
+    ? { status: 401, json: { error: { message: 'Not for you' } } } : { text: 'OK' }));
+  const cli = useCli(t, { llm: null });
+  const added = await cli.forge(['providers', 'add', '--preset', 'custom', '--id', 'gw', '--url', server.baseUrl]);
+  assert.equal(added.code, 0, added.out + added.err);
+  assert.match(added.out, /gemini-test: this key may not use it, although it works for other models/);
+  assert.doesNotMatch(added.out, /rejected the key/);
+  await cli.withApp(({ providers }) => providers.setModels('gw', []));
+  assert.equal((await cli.forge(['providers', 'test'])).code, 0);
+  // Also when the key is refused for everything: the list of models is known, the chosen chain stays.
+  const before = (await cli.forgeJson(['providers', 'routes'])).json.routes;
+  await cli.withApp(({ providers }) => providers.setModels('gw', []));
+  server.setHandler(() => ({ status: 401, json: { error: { message: 'Invalid key' } } }));
+  assert.equal((await cli.forge(['providers', 'test'])).code, 1);
+  await cli.withApp(({ providers }) => assert.ok((providers.get('gw')?.options.models?.length ?? 0) > 0));
+  assert.deepEqual((await cli.forgeJson(['providers', 'routes'])).json.routes, before);
 });
 
 test('a provider whose models do not answer is saved, and this is said plainly', async (t) => {

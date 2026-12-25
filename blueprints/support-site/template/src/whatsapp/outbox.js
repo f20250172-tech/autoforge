@@ -400,7 +400,9 @@ export function createOutbox({ db, clock, log, bus, getDriver, defaultCountry, m
 
   /**
    * The message that may go out now: of messages that belong together only the oldest waiting one counts, or a customer
-   * would read "delivered" before "confirmed" and the end of a long text before its beginning. Others do not wait: an
+   * would read "delivered" before "confirmed" and the end of a long text before its beginning. The oldest is the one
+   * that was written first: parts that are cut off just before sending keep the time of their text and so stay with it,
+   * although their numbers are higher than that of a later reply. Others do not wait: an
    * alert about a new order must not stand behind a less important one that WhatsApp refuses for the moment.
    * @param {boolean} paced
    * @returns {Row | null}
@@ -410,7 +412,7 @@ export function createOutbox({ db, clock, log, bus, getDriver, defaultCountry, m
     // A row in `sending` was left behind by a crash, or belongs to another process: it is older all the same.
     const first = db.all(
       'SELECT * FROM (SELECT id, phone, wa_user_id, status, attempts, next_attempt_at, '
-        + `ROW_NUMBER() OVER (PARTITION BY ${GROUP} ORDER BY id) AS place FROM wa_messages `
+        + `ROW_NUMBER() OVER (PARTITION BY ${GROUP} ORDER BY created_at, id) AS place FROM wa_messages `
         + "WHERE direction = 'out' AND status IN ('queued', 'sending')) "
         + "WHERE place = 1 AND status = 'queued' ORDER BY id",
     );

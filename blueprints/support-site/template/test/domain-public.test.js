@@ -50,12 +50,13 @@ test('a quote request creates customer and lead, links the visitor and fires one
   const { site, events, send, count } = await setUp(t);
   const res = await send();
   assert.equal(res.status, 200);
-  assert.deepEqual(Object.keys(res.json), ['ok', 'interestId', 'whatsappLink']);
+  assert.deepEqual(Object.keys(res.json), ['ok', 'interestId', 'whatsappLink', 'whatsappNote']);
   const { orders, customers, visitors } = site.app.services;
   const interest = orders.getInterest(res.json.interestId);
   const customer = customers.get(interest.customer_id);
   assert.deepEqual([customer.name, customer.phone, customer.email, customer.wa_opt_in, customer.source],
-    ['Ann Lee', '15550100200', 'ann@x.example', 1, 'web_form']);
+    ['Ann Lee', '15550100200', 'ann@x.example', 0, 'web_form']);
+  assert.deepEqual([interest.contact_consent, interest.contact_wa], [1, 'agreed'], 'the consent is with the request');
   assert.deepEqual([interest.kind, interest.offering_name, interest.message, interest.quantity,
     interest.source_channel],
     ['quote', 'Tables', 'Oak, please', 2, 'web_form']);
@@ -108,7 +109,7 @@ test('the same form sent again is answered like the first time and stored once',
   assert.deepEqual([count('interests'), count('orders')], [5, 4]);
 });
 
-test('contact by e-mail only gives no WhatsApp consent and does not withdraw an earlier one', async (t) => {
+test('contact by e-mail only gives no WhatsApp consent and does not touch that of an earlier request', async (t) => {
   const { site, send } = await setUp(t, { config: minimalConfig() });
   const first = await send({ phone: '', offeringKey: null, quantity: '', message: undefined, kind: 'order' });
   assert.equal(first.status, 200);
@@ -117,9 +118,9 @@ test('contact by e-mail only gives no WhatsApp consent and does not withdraw an 
   const { customer_id: id, order_id: orderId } = orders.getInterest(first.json.interestId);
   assert.equal(customers.get(id).wa_opt_in, 0);
   assert.equal(orders.getOrder(orderId).title, 'Custom order');
-  await send();
+  const withPhone = await send();
   await send({ phone: null });
-  assert.deepEqual([customers.find().total, customers.get(id).wa_opt_in], [1, 1]);
+  assert.deepEqual([customers.find().total, orders.getInterest(withPhone.json.interestId).contact_wa], [1, 'agreed']);
 });
 
 test('every invalid field is named and nothing is stored', async (t) => {
@@ -246,5 +247,25 @@ test('the stored fingerprint of an address is the same for one IPv6 network and 
   assert.equal(await visit('2001:db8:1:2:aaaa:bbbb:cccc:dddd'), first, 'one customer owns the whole /64');
   assert.notEqual(await visit('2001:db8:1:3::10'), first);
   assert.notEqual(await visit('203.0.113.9'), await visit('203.0.113.10'));
+});
+
+test('when the confirmation of an order has to wait, the answer with the code says so', async (t) => {
+  let waiting = false;
+  const { site, send } = await setUp(t);
+  const real = site.app.services.notify.isConfirmationWaiting;
+  site.app.services.notify.isConfirmationWaiting = (/** @type {number} */ id) => waiting && Number.isInteger(id);
+  t.after(() => { site.app.services.notify.isConfirmationWaiting = real; });
+
+  const sent = (await send({ kind: 'order', message: 'first' })).json;
+  assert.match(sent.orderCode, /^[0-9A-Z]{4}-[0-9A-Z]{4}$/);
+  assert.equal('confirmationNote' in sent, false, 'nothing is said while the confirmation goes out at once');
+
+  waiting = true;
+  const held = (await send({ kind: 'order', message: 'second' })).json;
+  assert.equal(held.confirmationNote, 'Keep this code; the confirmation message may arrive later.');
+  // The same form again within ten minutes is the same order: the note is still true.
+  assert.equal((await send({ kind: 'order', message: 'second' })).json.confirmationNote, held.confirmationNote);
+  // An enquiry has no code to keep.
+  assert.equal('confirmationNote' in (await send({ kind: 'inquiry', message: 'a question' })).json, false);
 });
 

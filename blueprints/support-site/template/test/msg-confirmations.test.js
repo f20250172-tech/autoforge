@@ -3,13 +3,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  CONFIRMATIONS_KEY, ENQUIRIES_PER_DAY, ENQUIRIES_PER_HOUR, ORDERS_PER_DAY, PER_RECIPIENT_PER_DAY,
-  PER_REQUESTER_PER_DAY, PER_REQUESTER_PER_HOUR, QUEUE_KEEP_MS,
+  CONFIRMATIONS_KEY, ENQUIRIES_PER_DAY, ENQUIRIES_PER_HOUR, FIRST_ORDERS, MORE_ORDERS_PER_DAY, ORDER_SOURCES_PER_DAY,
+  PER_RECIPIENT_FROM_ONE, PER_RECIPIENT_PER_DAY, PER_REQUESTER_PER_DAY, PER_REQUESTER_PER_HOUR, QUEUE_KEEP_MS,
 } from '../src/notify/confirmations.js';
 import { startShop } from './fake-graph-api.js';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
+
+/** As if this many different sources had got one confirmation of an order each. @param {number} at @param {number} [count] */
+const sentToOthers = (at, count = ORDER_SOURCES_PER_DAY) => Array.from({ length: count }, (_, i) => [at, 'order', 9000 + i]);
 
 /** The shop behind a proxy, so that visitors have different addresses. @param {import('node:test').TestContext} t */
 async function shop(t) {
@@ -61,9 +64,9 @@ test('one address: five in an hour', async (t) => {
   assert.equal(s.sent().length, PER_REQUESTER_PER_HOUR + 1);
 });
 
-test('nobody gets more than three in a day, whoever typed the address and however it is spelled', async (t) => {
+test('nobody gets more than five in a day, whoever typed the address and however it is spelled', async (t) => {
   const s = await shop(t);
-  for (let i = 1; i <= 6; i++) {
+  for (let i = 1; i <= 8; i++) {
     await s.form(`203.0.113.${i}`, { phone: i % 2 ? '+1 555 010 0200' : '+15550100200', message: `No ${i}` });
   }
   assert.equal(s.sent().length, PER_RECIPIENT_PER_DAY);
@@ -102,7 +105,7 @@ test('orders beyond the share of an address wait, the owner reads which, and the
 test('a waiting confirmation is not sent any more after an update, a switch-off or three days', async (t) => {
   const s = await shop(t);
   s.app.settings.set(CONFIRMATIONS_KEY, {
-    sent: Array.from({ length: ORDERS_PER_DAY }, () => [s.clock.now(), 'order', 9999]),
+    sent: sentToOthers(s.clock.now()),
   });
   const { orderCode } = await s.form('203.0.113.1', { kind: 'order' });
   await s.form('203.0.113.2', { kind: 'order' });
@@ -138,8 +141,11 @@ test('orders have a reserve of their own; both ceilings of the site hold for a c
   });
   await crowd('quote', 1, 10);
   assert.equal(s.sent().length, ENQUIRIES_PER_HOUR, 'the ceiling of the day');
-  await crowd('order', ORDERS_PER_DAY + 3, 20);
-  assert.equal(s.sent().length, ENQUIRIES_PER_HOUR + ORDERS_PER_DAY, 'orders have room all the same');
+  s.app.settings.set(CONFIRMATIONS_KEY, {
+    ...s.app.settings.get(CONFIRMATIONS_KEY, null), sent: sentToOthers(s.clock.now(), ORDER_SOURCES_PER_DAY - 4), held: 6,
+  });
+  await crowd('order', 7, 20);
+  assert.equal(s.sent().length, ENQUIRIES_PER_HOUR + 4, 'orders have room all the same');
   assert.equal(s.app.settings.get(CONFIRMATIONS_KEY, null).queue.length, 3);
   const report = await s.summary();
   assert.match(report, /Confirmations to customers held back, because there were too many: 6/);
@@ -147,11 +153,90 @@ test('orders have a reserve of their own; both ceilings of the site hold for a c
   assert.doesNotMatch(await s.summary(), /held back|wait until/, 'reported once');
 });
 
+test('600 orders from 600 networks of one /48: a real customer gets the confirmation at once', async (t) => {
+  const s = await shop(t);
+  for (let net = 0; net < 600; net++) {
+    await s.form(`2001:db8:77:${(net + 1).toString(16)}::1`, { kind: 'order' });
+    s.clock.advance(1000);
+  }
+  assert.equal(s.sent().length, PER_REQUESTER_PER_HOUR, 'one connection, whatever its addresses are');
+  const { orderCode } = await s.form('203.0.113.9', { kind: 'order', phone: '+15557770000' });
+  assert.ok(s.outbox({ purpose: 'customer_update', phone: '15557770000' })[0].body.includes(orderCode));
+});
+
+test('the first three orders of a connection have room although others used up what goes beyond', async (t) => {
+  const s = await shop(t);
+  const now = s.clock.now();
+  await s.form('198.51.100.7', { kind: 'order' });
+  s.app.settings.set(CONFIRMATIONS_KEY, {
+    // One other source with everything that exists for the fourth and later orders.
+    sent: [[now, 'order', 1], ...Array.from({ length: FIRST_ORDERS + MORE_ORDERS_PER_DAY }, () => [now, 'order', 9999])],
+  });
+  for (let i = 0; i < FIRST_ORDERS; i++) await s.form('198.51.100.7', { kind: 'order' });
+  assert.equal(s.sent().length, FIRST_ORDERS, 'the first ones go out, the fourth waits');
+  const [[waiting]] = s.app.settings.get(CONFIRMATIONS_KEY, null).queue;
+  assert.equal(s.app.services.notify.isConfirmationWaiting(waiting), true, 'the page can say so');
+  assert.equal(s.app.services.notify.isConfirmationWaiting(1), false);
+});
+
+test('enquiries from the same office do not hold back its first orders', async (t) => {
+  const s = await shop(t);
+  for (let i = 0; i < 2 * PER_REQUESTER_PER_DAY; i++) {
+    await s.form('198.51.100.7');
+    s.clock.advance(11 * MINUTE);
+  }
+  assert.equal(s.sent().length, PER_REQUESTER_PER_DAY);
+  for (let i = 0; i <= FIRST_ORDERS; i++) await s.form('198.51.100.7', { kind: 'order' });
+  assert.equal(s.sent().length, PER_REQUESTER_PER_DAY + FIRST_ORDERS);
+});
+
+test('a stranger who types somebody’s number cannot use up the confirmations of this person', async (t) => {
+  const s = await shop(t);
+  for (let i = 0; i < 5; i++) await s.form('198.51.100.7', { phone: '+15550100200', message: `No ${i}` });
+  assert.equal(s.sent().length, PER_RECIPIENT_FROM_ONE);
+  await s.form('203.0.113.9', { kind: 'order', phone: '+15550100200' });
+  assert.equal(s.sent().length, PER_RECIPIENT_FROM_ONE + 1, 'the own order is confirmed');
+});
+
+test('waiting confirmations go out one per connection in turn, customers with earlier orders first', async (t) => {
+  const s = await shop(t);
+  await s.form('203.0.113.1', { kind: 'order', phone: '+15557770001' });
+  s.clock.advance(25 * HOUR);
+  s.app.settings.set(CONFIRMATIONS_KEY, { sent: sentToOthers(s.clock.now()) });
+  /** @type {string[]} */
+  const codes = [];
+  const order = async (/** @type {string} */ ip, phone = `+1555666${1000 + codes.length}`) => {
+    codes.push((await s.form(ip, { kind: 'order', phone })).orderCode);
+  };
+  await order('198.51.100.7');
+  await order('198.51.100.7');
+  await order('203.0.113.2');
+  await order('203.0.113.3', '+15557770001');
+  const before = s.sent().length;
+  s.app.settings.set(CONFIRMATIONS_KEY, { ...s.app.settings.get(CONFIRMATIONS_KEY, null), sent: [] });
+  await s.tick();
+  const texts = s.outbox({ purpose: 'customer_update' }).slice(before).map((m) => m.body);
+  assert.deepEqual(texts.map((text) => codes.findIndex((code) => text.includes(code))), [3, 0, 2, 1]);
+});
+
+test('the summary does not name an order whose customer has had an update in the meantime', async (t) => {
+  for (const withTick of [false, true]) {
+    const s = await shop(t);
+    s.app.settings.set(CONFIRMATIONS_KEY, { sent: sentToOthers(s.clock.now()) });
+    const updated = (await s.form('203.0.113.1', { kind: 'order' })).orderCode;
+    const waiting = (await s.form('203.0.113.2', { kind: 'order' })).orderCode;
+    s.orders.setStatus(s.orders.getOrderByCode(updated).id, 'ready');
+    if (withTick) await s.tick();
+    const report = await s.summary();
+    assert.ok(report.includes(waiting) && !report.includes(updated), report);
+  }
+});
+
 test('what the team enters needs no room, and summaries that are off still report what was held back', async (t) => {
   const s = await shop(t);
   s.app.settings.set('notifications.owner.newVisitor', 'off');
   s.app.settings.set(CONFIRMATIONS_KEY, {
-    sent: Array.from({ length: ORDERS_PER_DAY }, () => [s.clock.now(), 'order', 9999]), held: 3,
+    sent: sentToOthers(s.clock.now()), held: 3,
   });
   const { id } = s.customers.upsertByContact({ phone: '+15550209999', waOptIn: true, source: 'admin' });
   s.orders.createOrder({ customerId: id, title: 'Oak table', by: 'admin' });

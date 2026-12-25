@@ -5,37 +5,83 @@
  */
 
 /**
- * Lengths of national numbers (without trunk 0) in countries where a number typed without "+" is easily mistaken for
- * one with a country code, or the other way round. Calling codes are prefix-free, so a number matches at most one.
+ * Digits of national numbers (without trunk 0) where the numbering plan is settled. A country that is not listed here is
+ * simply not checked. Calling codes are prefix-free, so a number matches at most one.
+ * Source: possible lengths of landline and mobile numbers in Google's libphonenumber (PhoneNumberMetadata.xml, read in
+ * December 2026), which follows the numbering plans published by the ITU (E.164).
  * @type {Readonly<Record<string, readonly number[]>>}
  */
 const NATIONAL_LENGTHS = Object.freeze({
   1: [10],
   7: [10],
+  20: [8, 9, 10],
   27: [9],
+  30: [10],
+  31: [9],
+  32: [8, 9],
   33: [9],
   34: [9],
-  39: [9, 10, 11],
+  36: [8, 9],
+  39: [9, 10, 11], // landlines, which begin with a zero, may be shorter
+  40: [9],
+  41: [9],
   44: [9, 10],
+  45: [8],
+  46: [7, 8, 9],
+  47: [8],
+  48: [9],
+  51: [8, 9],
   52: [10, 11], // 11: with the mobile digit 1 that WhatsApp still uses
   54: [10, 11], // 11: with the mobile digit 9
   55: [10, 11],
+  56: [9],
+  57: [10],
+  60: [8, 9, 10],
   61: [9],
+  63: [8, 9, 10],
+  64: [8, 9, 10],
   65: [8],
+  66: [8, 9],
+  81: [9, 10],
+  84: [9, 10],
+  90: [10],
   91: [10],
-  92: [10],
+  92: [9, 10],
+  94: [9],
+  212: [9],
+  213: [8, 9],
+  216: [8],
+  221: [9],
+  225: [10],
+  233: [9],
   234: [10],
-  254: [9],
+  251: [9],
+  254: [7, 8, 9],
+  255: [9],
+  256: [9],
+  351: [9],
+  353: [7, 8, 9],
+  380: [9],
+  420: [9],
+  852: [8],
+  966: [9],
   971: [8, 9],
+  972: [8, 9],
 });
 
 /**
- * Countries whose national numbers are dialled with a leading zero that is dropped after the country code: "+44 07911"
- * is a mistake for "+44 7911 …". Only countries where no international number begins with that zero. Italy (39) and
- * Ivory Coast (225) must never be here: there the zero belongs to the number.
+ * Countries whose numbers may begin with a zero that belongs to the number, also after the country code. Everywhere else
+ * such a zero is only dialled inside the country: "+44 07911 …" is a mistake for "+44 7911 …".
+ * Italy (39) with the Vatican, San Marino (378), Ivory Coast (225), Burkina Faso (226), Benin (229), Gabon (241),
+ * Republic of the Congo (242), Tajikistan (992), satellite phones (881).
+ * Source: patterns of landline and mobile numbers in libphonenumber, as above.
  */
-const TRUNK_ZERO = new Set(['44', '49', '33', '31', '32', '41', '43', '61', '64', '27', '91', '81', '82', '90', '20',
-  '234', '254', '62', '60', '66', '63', '92', '880', '94', '46', '358', '353', '972', '971', '966']);
+const ZERO_BELONGS = new Set(['39', '378', '225', '226', '229', '241', '242', '992', '881']);
+
+/** Calling codes of two digits (ITU E.164); 1 and 7 stand alone, all others have three. */
+const TWO_DIGIT_CODES = new Set(['20', '27', '30', '31', '32', '33', '34', '36', '39', '40', '41', '43', '44', '45', '46',
+  '47', '48', '49', '51', '52', '53', '54', '55', '56', '57', '58', '60', '61', '62', '63', '64', '65', '66', '81', '82',
+  '84', '86', '90', '91', '92', '93', '94', '95', '98']);
 
 const MIN_DIGITS = 8;
 const MAX_DIGITS = 15;
@@ -44,6 +90,8 @@ const MAX_DIGITS = 15;
  * and other national numbers begin with 011 as well ("0113 496 0000"), but have fewer digits left. */
 const MIN_AFTER_011 = 10;
 
+/** Shortest and longest national numbers in common use, for countries that are not in the list. */
+const MIN_NATIONAL = 7;
 /** Longest national number in common use; more digits than this must include a country code. */
 const MAX_NATIONAL = 11;
 
@@ -66,8 +114,8 @@ export function normalizePhone(input, defaultCountry = '') {
   if (!international && digits.startsWith('00')) {
     international = true;
     digits = digits.slice(2);
-  } else if (!international && digits.startsWith('011') && (country === '1' || (!country
-    && digits.length >= 3 + MIN_AFTER_011 && plausible(digits.slice(3))))) {
+  } else if (!international && digits.startsWith('011')
+    && (country === '1' || (!country && digits.length >= 3 + MIN_AFTER_011))) {
     international = true; // how North Americans dial abroad
     digits = digits.slice(3);
   }
@@ -78,12 +126,14 @@ export function normalizePhone(input, defaultCountry = '') {
       const code = trunk[0].slice(0, trunk[0].lastIndexOf('(')).replace(/\D/g, '');
       digits = code + digits.slice(code.length + 1);
     }
-    return checked(withoutTrunkZero(digits));
+    return plausible(withoutTrunkZero(digits));
   }
   if (!country) return null;
   if (digits.startsWith('0')) {
-    // Italy is the one large country where the leading zero belongs to the number itself.
-    return checked(country + (country === '39' ? digits : digits.replace(/^0/, '')));
+    // In North America no number begins with a zero, so this one was typed the way it is dialled somewhere else.
+    if (country === '1') return null;
+    const national = ZERO_BELONGS.has(country) ? digits : digits.slice(1);
+    return fitsCountry(national, country) ? checked(country + national) : null;
   }
   return checked(withCountry(digits, country));
 }
@@ -99,35 +149,29 @@ function plainText(input) {
     .trim();
 }
 
-/** Without the zero that is only dialled inside the country. @param {string} digits with country code */
-function withoutTrunkZero(digits) {
-  for (let length = 2; length <= 3; length++) {
-    if (digits[length] === '0' && TRUNK_ZERO.has(digits.slice(0, length))) {
-      return digits.slice(0, length) + digits.slice(length + 1);
-    }
-  }
-  return digits;
-}
+/** @param {string} digits with country code @returns {string} the calling code */
+const callingCode = (digits) => (/^[17]/.test(digits) ? digits[0]
+  : digits.slice(0, TWO_DIGIT_CODES.has(digits.slice(0, 2)) ? 2 : 3));
 
 /**
- * A local number of the default country, for texts in which nothing else says that the digits are a phone number: the
- * length must be right, and where numbers are dialled with a leading zero it must be there, or the digits be grouped
- * like a phone number.
- * @param {string} input
- * @param {string} defaultCountry calling code; '' = there are no local numbers
- * @returns {string | null} digits with country code
+ * Whether a national number of this length can exist. Landlines that keep their zero have many lengths, and countries
+ * that are not in the list get the usual range.
+ * @param {string} national @param {string} country
  */
-export function nationalPhone(input, defaultCountry) {
-  const text = plainText(input);
-  const digits = text.replace(/\D/g, '');
-  const phone = defaultCountry && !text.includes('+') ? normalizePhone(text, defaultCountry) : null;
-  if (!phone?.startsWith(defaultCountry)) return null;
-  const national = phone.length - defaultCountry.length;
-  const lengths = NATIONAL_LENGTHS[defaultCountry];
-  const fits = lengths ? lengths.includes(national) : national >= 7 && national <= MAX_NATIONAL;
-  const isDialled = !TRUNK_ZERO.has(defaultCountry) || digits.startsWith('0') || /\d\D+\d/.test(text);
-  return fits && isDialled ? phone : null;
+const fitsCountry = (national, country) => (
+  NATIONAL_LENGTHS[country]?.includes(national.length) || ((!NATIONAL_LENGTHS[country] || national.startsWith('0'))
+    && national.length >= MIN_NATIONAL && national.length <= MAX_NATIONAL));
+
+/** Without the zero that is only dialled inside the country. Numbers in North America never have one, so there it is
+ * another mistake, which nobody can correct for the person. @param {string} digits with country code */
+function withoutTrunkZero(digits) {
+  const code = callingCode(digits);
+  return digits[code.length] === '0' && code !== '1' && !ZERO_BELONGS.has(code)
+    ? code + digits.slice(code.length + 1) : digits;
 }
+
+/** Whether a number begins with "+" or "00", so that nothing about it has to be guessed. @param {string} input */
+export const saysCountry = (input) => /^\(?\s*(?:\+|00)/.test(plainText(input));
 
 /**
  * What to tell somebody whose number was refused.
@@ -149,29 +193,35 @@ function checked(digits) {
 }
 
 /**
- * Decide whether digits without "+" already include the country code.
+ * Decide whether digits without "+" already include the country code; null when both can be meant.
  * @param {string} digits @param {string} country
  */
 function withCountry(digits, country) {
   const lengths = NATIONAL_LENGTHS[country];
   if (digits.startsWith(country)) {
-    const rest = digits.length - country.length;
-    if (lengths ? lengths.includes(rest) : rest >= 7) return withoutTrunkZero(digits);
-    const without = withoutTrunkZero(digits);
-    if (lengths?.includes(without.length - country.length) && without !== digits) return without;
+    const complete = withoutTrunkZero(digits);
+    const rest = complete.length - country.length;
+    if (lengths ? lengths.includes(rest) : rest >= MIN_NATIONAL) {
+      // "20 1234 5678" may be a whole number in Egypt, or one without its country code: nobody can know.
+      return lengths?.includes(digits.length) ? null : complete;
+    }
   }
-  if (lengths ? lengths.includes(digits.length) : digits.length <= MAX_NATIONAL) return country + digits;
+  if (fitsCountry(digits, country)) return country + digits;
   // Too long or too short for a number of this country.
   return digits.length >= MAX_NATIONAL ? plausible(digits) : null;
 }
 
-/** Digits that can be a complete number: the length fits the country they begin with. @param {string} digits */
+/**
+ * Digits that can be a complete number: the length fits the country they begin with, and nothing is left that is dialled
+ * only inside a country. @param {string} digits @returns {string | null}
+ */
 function plausible(digits) {
-  for (let length = 1; length <= 3; length++) {
-    const lengths = NATIONAL_LENGTHS[digits.slice(0, length)];
-    if (lengths) return lengths.includes(digits.length - length) ? digits : null;
-  }
-  return digits;
+  const code = callingCode(digits);
+  const national = digits.slice(code.length);
+  if (code === '1' && national.startsWith('0')) return null;
+  const mayExist = !NATIONAL_LENGTHS[code] || national.startsWith('0')
+    || NATIONAL_LENGTHS[code].includes(national.length);
+  return mayExist ? checked(digits) : null;
 }
 
 /**

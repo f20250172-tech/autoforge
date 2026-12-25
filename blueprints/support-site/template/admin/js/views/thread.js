@@ -189,10 +189,13 @@ export function createThread({ id, focus, onChange }) {
         status === 'closed' ? button('Reopen', { small: true, onClick: (b) => change('status', { status: 'open' }, b) })
           : button('Close chat', { small: true, onClick: (b) => change('status', { status: 'closed' }, b) }));
     }
+    const isPromised = status === 'pending_human';
     hint.textContent = status === 'closed' ? 'This chat is closed. A reply opens it again.'
-      : mode === 'ai' ? 'The assistant is answering. When you reply, you take over.'
-        : status === 'pending_human' ? 'This person asked for you. The assistant stays silent.'
-          : 'You are answering. The assistant stays silent until you hand back.';
+      : mode === 'human' ? (isPromised ? 'This person asked for you. The assistant stays silent.'
+        : 'You are answering. The assistant stays silent until you hand back.')
+        : !isPromised ? 'The assistant is answering. When you reply, you take over.'
+          : data.messages.at(-1)?.direction === 'in' ? 'The assistant did not answer the last message. This person waits for you.'
+            : 'This person was promised somebody of your team. Meanwhile the assistant goes on answering.';
   };
 
   /** @param {boolean} stay scroll to the end whatever was visible before */
