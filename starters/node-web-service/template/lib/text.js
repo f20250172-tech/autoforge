@@ -18,11 +18,18 @@ const FORMULA_START = /^[=+\-@\t\r\n\uff1d\uff0b\uff0d\uff20]/;
 /** A phone number or an amount does no harm and must stay usable. */
 const PLAIN_NUMBER = /^[+-]?\d+(?:[.,]\d+)?$/;
 
+/**
+ * The same directly after a character at which some program begins a new cell or line, whatever the file says: with a
+ * semicolon as separator, as in most of Europe, `hi;=1+1` is two cells. A plain number stays one here as well.
+ */
+const FORMULA_INSIDE = /([;,\t\r\n]"*)(?=[=+\-@\uff1d\uff0b\uff0d\uff20])(?![+-]?\d+(?:[.,]\d+)?(?:[;,\t\r\n]|$))/g;
+
 /** @param {unknown} value @returns {string} */
 function csvCell(value) {
   if (value === null || value === undefined) return '';
   const text = value instanceof Date ? value.toISOString() : String(value);
-  const safe = FORMULA_START.test(text) && !PLAIN_NUMBER.test(text) ? `'${text}` : text;
+  const start = FORMULA_START.test(text) && !PLAIN_NUMBER.test(text) ? `'${text}` : text;
+  const safe = start.replace(FORMULA_INSIDE, "$1'");
   return /[",;\r\n]|^\s|\s$/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 }
 

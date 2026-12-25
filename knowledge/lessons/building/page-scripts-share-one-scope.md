@@ -1,7 +1,7 @@
 ---
 id: page-scripts-share-one-scope
 title: Classic page scripts share one scope, so two files with the same constant break each other
-applies: [ui, testing]
+applies: [ui]
 kinds: [web]
 severity: medium
 source: building AutoForge
@@ -10,7 +10,7 @@ source: building AutoForge
 Two scripts on one page each declared a constant of the same name at the top level. Each file was valid and passed its own syntax check. In the browser classic scripts share one global scope, so the second file stopped with "Identifier has already been declared" and none of its code ran. Files written separately by a model easily choose the same names, such as `form` or `API`.
 
 ## Rule
-- Load page scripts with `<script type="module">`, where every file has its own scope, and share code through import and export.
+- Give every script tag of a page the attribute `type="module"`, so that every file has its own scope, and share code through import and export.
 - If a classic script is needed, wrap the whole file in a function or block and put at most one named object on `window`.
 - Check all scripts of a page together in one page, not only each file alone.
 - In the page test, fail on any script error reported by the browser.

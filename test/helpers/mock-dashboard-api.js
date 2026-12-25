@@ -12,6 +12,7 @@ import { DEFAULT_SETTINGS } from '../../src/core/settings.js';
 import { ValidationError } from '../../src/core/errors.js';
 import { parseLesson, renderLesson } from '../../src/lessons/format.js';
 import { matchLessons } from '../../src/lessons/match.js';
+import { lessonHash } from '../../src/lessons/store.js';
 import { PROVIDER_PRESETS } from '../../src/llm/providers.js';
 
 const UI_DIR = fileURLToPath(new URL('../../ui/', import.meta.url));
@@ -49,7 +50,7 @@ export function makeLesson(id, patch = {}) {
   return {
     id, title: `Lesson ${id}`, applies: ['forms'], kinds: ['web'], severity: 'medium', source: 'a review', mistake: 'Something went wrong.',
     rule: ['Do it right.'], counterCase: 'Somebody honest.', check: ['Given a form, when it is sent, then it is stored.'],
-    status: 'active', origin: { type: 'builtin' }, ...patch,
+    status: 'active', origin: { type: 'builtin' }, accepted: patch.status !== 'proposed', ...patch,
   };
 }
 
@@ -195,9 +196,14 @@ export async function startMockDashboard({ configured = true } = {}) {
     if (errors.length > 0) throw new HttpError(400, 'E_VALIDATION', 'The workflow is not valid.', { errors });
   };
   /** @param {any} l */
-  const lessonOf = ({ status: _status, origin: _origin, ...lesson }) => lesson;
+  const lessonOf = ({ status: _status, origin: _origin, accepted: _accepted, ...lesson }) => lesson;
+  /** The dashboard says what it showed; the server refuses when that is no longer so. @param {any} l @param {any} shown */
+  const assertShown = (l, { shownHash, shownStatus }) => {
+    if (shownHash === lessonHash(lessonOf(l)) && shownStatus === l.status) return;
+    throw new HttpError(409, 'E_CONFLICT', `Nothing was changed: the lesson "${l.id}" is not what was shown any more. Look at it again.`);
+  };
   /** @param {any} l */
-  const wholeLesson = (l) => ({ lesson: { ...l, markdown: renderLesson(lessonOf(l)) } });
+  const wholeLesson = (l) => ({ lesson: { ...l, hash: lessonHash(lessonOf(l)), markdown: renderLesson(lessonOf(l)) } });
   /** @param {any} p */
   const withRunning = (p) => ({ ...p, running: state.running[p.id] ?? null });
   const childOf = (/** @type {string} */ id) => state.runs.filter((r) => r.parentRunId === id);
@@ -285,11 +291,11 @@ export async function startMockDashboard({ configured = true } = {}) {
         && (list('tag').length === 0 || list('tag').some((t) => l.applies.includes(t)))
         && (list('kind').length === 0 || l.kinds.includes('any') || list('kind').some((k) => l.kinds.includes(k)))
         && JSON.stringify(l).toLowerCase().includes((q.get('q') ?? '').toLowerCase()));
-      return { lessons: found, counts: { proposed: count('proposed'), active: count('active'), off: count('off') }, skipped: state.skippedLessons, settings: state.settings['lessons.defaults'] };
+      return { lessons: found.map((l) => ({ ...l, hash: lessonHash(lessonOf(l)) })), counts: { proposed: count('proposed'), active: count('active'), off: count('off') }, skipped: state.skippedLessons, settings: state.settings['lessons.defaults'] };
     }],
     ['GET', '/api/lessons/:id', ([id]) => wholeLesson(find(state.lessons, id, 'lesson'))],
     ['POST', '/api/lessons', (_p, body) => {
-      const lesson = { ...parseLesson(body.markdown), status: 'active', origin: { type: 'person' } };
+      const lesson = { ...parseLesson(body.markdown), status: 'active', origin: { type: 'person' }, accepted: true };
       state.lessons.push(lesson);
       return wholeLesson(lesson);
     }],
@@ -299,9 +305,14 @@ export async function startMockDashboard({ configured = true } = {}) {
         .map(({ lesson, score, why }) => ({ id: lesson.id, title: lesson.title, severity: lesson.severity, tags: lesson.applies, score, why })),
     })],
     ['PUT', '/api/lessons/settings', (_p, body) => ({ key: 'lessons.defaults', value: Object.assign(state.settings['lessons.defaults'], body.value) })],
-    ['POST', '/api/lessons/:id/status', ([id], body) => wholeLesson(Object.assign(find(state.lessons, id, 'lesson'), { status: body.status }))],
-    ['DELETE', '/api/lessons/:id', ([id]) => {
+    ['POST', '/api/lessons/:id/status', ([id], body) => {
       const lesson = find(state.lessons, id, 'lesson');
+      assertShown(lesson, body);
+      return wholeLesson(Object.assign(lesson, { status: body.status, accepted: lesson.accepted || body.status === 'active' }));
+    }],
+    ['DELETE', '/api/lessons/:id', ([id], _b, q) => {
+      const lesson = find(state.lessons, id, 'lesson');
+      assertShown(lesson, { shownHash: q.get('shownHash'), shownStatus: q.get('shownStatus') });
       if (lesson.origin.type === 'builtin') throw new HttpError(409, 'E_CONFLICT', `"${id}" is a built-in lesson and cannot be removed; switch it off instead.`);
       state.lessons.splice(state.lessons.indexOf(lesson), 1);
       return { ok: true };
@@ -342,7 +353,13 @@ export async function startMockDashboard({ configured = true } = {}) {
     }],
     ['DELETE', '/api/capabilities/:name', ([name]) => ({ ok: Boolean((state.capabilities = state.capabilities.filter((c) => c.name !== name))) })],
     ['GET', '/api/research/search', (_p, _b, q) => ({ hits: /model/i.test(q.get('q') ?? '') ? [{ chunkId: 1, sourceId: 'src_1', title: 'Model comparison', uri: 'https://example.com/models', collection: 'default', snippet: `…the best free [models] for code ${XSS.image} are…`, text: 'the best free models for code are…', score: 3 }] : [] })],
-    ['GET', '/api/research/sources', () => ({ sources: state.sources, stats: { sources: state.sources.length, chunks: 9, notes: state.notes.length, collections: ['default'] } })],
+    ['GET', '/api/research/sources', (_p, _b, q) => {
+      const offset = Number(q.get('offset') ?? 0);
+      return {
+        sources: state.sources.slice(offset, offset + Number(q.get('limit') ?? 100)),
+        stats: { sources: state.sources.length, chunks: 9, notes: state.notes.length, collections: ['default'], lessons: state.lessons.filter((l) => l.status === 'active').length },
+      };
+    }],
     ['POST', '/api/research/sources', (_p, body) => {
       const source = { id: `src_${nextId++}`, kind: body.url ? 'url' : 'text', uri: body.url ?? 'text:1', title: body.title ?? body.url, collection: 'default', bytes: 900, createdAt: Date.now() };
       state.sources.unshift(source);

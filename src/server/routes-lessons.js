@@ -3,10 +3,11 @@
  * Lessons from earlier software: reading, adding, deciding about proposals, and trying out what a build would get.
  */
 import { ConflictError, NotFoundError, PolicyError } from '../core/errors.js';
+import { assertValid } from '../core/schema-validate.js';
 import { getSetting } from '../core/settings.js';
 import { LESSON_KINDS, LESSON_TAGS, parseLesson, renderLesson } from '../lessons/format.js';
 import { MAX_PER_BUILD, lessonStoreOf, previewLessons } from '../lessons/service.js';
-import { LESSON_STATUSES } from '../lessons/store.js';
+import { LESSON_STATUSES, lessonHash } from '../lessons/store.js';
 import { listParam, requireText, strictObject } from './http.js';
 
 /** @typedef {import('./server.js').RouteDeps} RouteDeps */
@@ -15,7 +16,14 @@ import { listParam, requireText, strictObject } from './http.js';
 
 const SETTING = 'lessons.defaults';
 const MARKDOWN_SCHEMA = strictObject({ markdown: { type: 'string', maxLength: 20_000 } }, ['markdown']);
-const STATUS_SCHEMA = strictObject({ status: { type: 'string', enum: ['active', 'off'] } }, ['status']);
+/** What the person saw when they decided. The dashboard always sends it; the server compares it with what is stored.
+ * @type {Record<string, import('../types.js').JsonSchema>} */
+const SHOWN = {
+  shownHash: { type: 'string', pattern: '^[0-9a-f]{64}$' },
+  shownStatus: { type: 'string', enum: [...LESSON_STATUSES] },
+};
+const STATUS_SCHEMA = strictObject({ status: { type: 'string', enum: ['active', 'off'] }, ...SHOWN }, ['status']);
+const SHOWN_SCHEMA = strictObject(SHOWN);
 const MATCH_SCHEMA = strictObject({
   text: { type: 'string', maxLength: 20_000 },
   kind: { type: 'string', enum: [...LESSON_KINDS] },
@@ -56,16 +64,33 @@ export function registerLessonRoutes(router, { app }) {
     return { ...origin, runTitle: run?.title ?? null, projectName: project?.name ?? null };
   }
 
+  /** What the list and the page of one lesson both say about it. @param {LessonRecord} record */
+  const about = ({ lesson, status, origin, accepted }) =>
+    ({ status, origin: describeOrigin(origin), accepted, hash: lessonHash(lesson) });
+
   /** A proposal is listed whole: nobody should have to decide about something they have not read.
    * @param {LessonRecord} record */
-  function summary({ lesson, status, origin }) {
+  function summary(record) {
+    const { lesson } = record;
     const { id, title, applies, kinds, severity } = lesson;
-    const shown = status === 'proposed' ? lesson : { id, title, applies, kinds, severity };
-    return { ...shown, status, origin: describeOrigin(origin) };
+    const shown = record.status === 'proposed' ? lesson : { id, title, applies, kinds, severity };
+    return { ...shown, ...about(record) };
   }
   /** @param {LessonRecord} record */
-  const whole = ({ lesson, status, origin }) =>
-    ({ lesson: { ...lesson, status, origin: describeOrigin(origin), markdown: renderLesson(lesson) } });
+  const whole = (record) =>
+    ({ lesson: { ...record.lesson, ...about(record), markdown: renderLesson(record.lesson) } });
+
+  /**
+   * A page can be older than what is stored. A person decides about what they see, so a browser has to say what that is.
+   * @param {import('node:http').IncomingMessage} req @param {string} id
+   * @param {{ shownHash?: string, shownStatus?: import('../lessons/store.js').LessonStatus }} body
+   */
+  function shownBy(req, id, { shownHash: hash, shownStatus: status }) {
+    if (isBrowser(req) && store().get(id) && (hash === undefined || status === undefined)) {
+      throw new ConflictError('This page is older than AutoForge itself. Reload it and decide again.', { id });
+    }
+    return { hash, status };
+  }
 
   router.add('GET', '/api/lessons', ({ query }) => {
     const statuses = listParam(query, 'status', LESSON_STATUSES);
@@ -88,10 +113,13 @@ export function registerLessonRoutes(router, { app }) {
 
   router.add('GET', '/api/lessons/:id', ({ params }) => whole(need(params.id)));
 
-  router.add('POST', '/api/lessons', async ({ json }) => {
+  router.add('POST', '/api/lessons', async ({ req, json }) => {
     const { markdown } = await json(MARKDOWN_SCHEMA, 'lesson');
     const lesson = parseLesson(requireText(markdown, 'markdown', 'Write the lesson first.'));
-    return whole(store().add(lesson, { origin: { type: 'person' }, status: 'active' }));
+    // Builds follow a lesson, so one that a program sends waits for a person, whoever wrote it.
+    return whole(isBrowser(req)
+      ? store().add(lesson, { origin: { type: 'person' }, status: 'active' })
+      : store().add(lesson, { origin: { type: 'program' }, status: 'proposed' }));
   });
 
   router.add('POST', '/api/lessons/match', async ({ json }) => {
@@ -101,21 +129,28 @@ export function registerLessonRoutes(router, { app }) {
   });
 
   router.add('POST', '/api/lessons/:id/status', async ({ req, params, json }) => {
-    const { status } = await json(STATUS_SCHEMA, 'status');
-    const { lesson, origin } = need(params.id);
-    // Later builds follow a lesson, and the model that proposed it may have read text from the web. So its approval,
-    // and switching it on again, needs a person.
-    if (status === 'active' && origin.type === 'build' && !isBrowser(req)) {
+    const { status, ...body } = await json(STATUS_SCHEMA, 'status');
+    const { lesson, accepted } = need(params.id);
+    const person = isBrowser(req);
+    // Later builds follow a lesson, and what proposed it may have read text from the web. So its approval, and
+    // switching it on again when nobody has accepted it yet, needs a person.
+    if (status === 'active' && !accepted && !person) {
       throw new PolicyError(
-        'Only a person can decide that a lesson proposed by a build is used. Open "Lessons" in the dashboard, or run '
-          + `"forge lessons approve ${lesson.id}".`,
+        'Only a person can decide that a lesson nobody has accepted yet is used. Open "Lessons" in the dashboard, or '
+          + `run "forge lessons approve ${lesson.id}".`,
       );
     }
-    return whole(store().setStatus(lesson.id, status));
+    const shown = shownBy(req, lesson.id, body);
+    return whole(store().setStatus(lesson.id, status, { ...(person ? { by: 'person' } : {}), shown }));
   });
 
-  router.add('DELETE', '/api/lessons/:id', ({ params }) => {
-    store().remove(params.id); // refuses built-in lessons
+  router.add('DELETE', '/api/lessons/:id', ({ req, params, query }) => {
+    const body = Object.fromEntries(['shownHash', 'shownStatus'].flatMap((key) => {
+      const value = query.get(key);
+      return value === null ? [] : [[key, value]];
+    }));
+    assertValid(SHOWN_SCHEMA, body, 'request');
+    store().remove(params.id, { shown: shownBy(req, params.id, body) }); // refuses built-in lessons
     return { ok: true };
   });
 

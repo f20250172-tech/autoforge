@@ -1,7 +1,7 @@
 ---
 id: archives-leave-secrets-behind
 title: One rule decides which files leave a project: no databases or secrets, but all the source
-applies: [files, secrets, deployment, privacy]
+applies: [deployment, secrets, files]
 kinds: [any]
 severity: high
 source: review 2026-12-25, forge-security 2, forge-correctness 6; verification forge-builder 6

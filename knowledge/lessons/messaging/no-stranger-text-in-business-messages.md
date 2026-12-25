@@ -1,7 +1,7 @@
 ---
 id: no-stranger-text-in-business-messages
 title: Text typed by a stranger must not travel in messages sent in the business's name
-applies: [forms, email, whatsapp, messaging, notifications, rate-limits]
+applies: [forms, email, whatsapp, messaging, notifications]
 kinds: [web]
 severity: high
 source: review 2026-12-25, site-security 5; fix site-messaging

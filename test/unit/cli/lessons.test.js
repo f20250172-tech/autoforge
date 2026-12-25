@@ -138,7 +138,36 @@ test('a damaged lesson is named in the list and can be deleted', async (t) => {
   assert.equal((await forge(['lessons'])).err, '');
 });
 
-test('research search finds lessons', async (t) => {
+test('research search finds lessons only when their collection is named, and its help says so', async (t) => {
   const { forge } = useLessons(t);
-  assert.match((await forge(['research', 'search', 'claims typed by a visitor'])).out, /lesson:contact-details-are-claims/);
+  const query = 'claims typed by a visitor';
+  assert.match((await forge(['research', 'search', query])).out, /Nothing found/);
+  assert.match((await forge(['research', 'search', query, '--collection', 'lessons'])).out, /lesson:contact-details-are-claims/);
+  assert.match((await forge(['research', 'search', '--help'])).out, /searched only with\s+--collection lessons/);
+});
+
+test('a lesson that a program sent waits like the proposal of a build, and approving it is remembered', async (t) => {
+  const { forge, store } = useLessons(t);
+  await store((lessons) => lessons.add(sampleLesson(), { origin: { type: 'program' } }));
+  assert.match((await forge(['lessons', '--proposed'])).out, /sample-lesson .*WAITING FOR YOU +a program/);
+  await store((lessons) => lessons.setStatus('sample-lesson', 'off'));
+  assert.equal((await forge(['lessons', 'approve', 'sample-lesson'])).code, 0, 'switched off, and never accepted before');
+  assert.equal(await store((lessons) => lessons.get('sample-lesson')?.accepted), true);
+});
+
+test('characters that nobody can see are refused in a file and never printed', async (t) => {
+  const { forge, cwd, withApp } = useLessons(t);
+  const tag = String.fromCodePoint(0xe0041);
+  writeFile(path.join(cwd, 'hidden.md'), renderLesson(sampleLesson()).replace('random', `random${tag}`));
+  const added = await forge(['lessons', 'add', 'hidden.md']);
+  assert.equal(added.code, 1);
+  assert.match(added.err, /## Rule bullet 1 contains characters that nobody can see: U\+E0041/);
+  // Stored by an earlier version: it is left out, and the message shows the character as text.
+  const lesson = { ...sampleLesson(), title: `Fine${tag}`, extra: 1, [`x${tag}`]: 1 };
+  await withApp((app) => app.services.db.run("INSERT INTO lessons VALUES ('sample-lesson', ?, 'active', '{\"type\":\"person\"}', 1, 1)", [JSON.stringify(lesson)]));
+  for (const args of [['lessons'], ['lessons', 'show', 'sample-lesson'], ['lessons', '--all', '--json'], ['lessons', 'match', 'uploads']]) {
+    const { out, err } = await forge(args);
+    assert.ok(!`${out}${err}`.includes(tag), args.join(' '));
+  }
+  assert.equal((await forge(['lessons', 'remove', 'sample-lesson'])).code, 0);
 });

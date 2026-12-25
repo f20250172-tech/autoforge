@@ -19,7 +19,7 @@ test('every answer carries the security headers, errors included', async (t) => 
   for (const path of ['/healthz', '/api/bad', '/api/nothing', '/%zz']) {
     const { headers } = await site.request('GET', path);
     const policy = String(headers['content-security-policy']);
-    assert.match(policy, /default-src 'self'.*script-src 'self';.*frame-ancestors 'none'/);
+    assert.match(policy, /default-src 'self'.*script-src 'self';.*frame-ancestors 'none'; require-trusted-types-for '/);
     assert.doesNotMatch(policy, /unsafe|\*/);
     assert.deepEqual([headers['x-content-type-options'], headers['referrer-policy'], headers['cache-control']],
       ['nosniff', 'strict-origin-when-cross-origin', 'no-store'], path);
@@ -31,6 +31,7 @@ test('browsers are told to stay with https only when they use it', async (t) => 
   assert.equal((await site.request('GET', '/healthz')).headers['strict-transport-security'], undefined);
   const res = await site.request('GET', '/healthz', { headers: { 'x-forwarded-proto': 'https' } });
   assert.match(String(res.headers['strict-transport-security']), /max-age=\d+/);
+  assert.equal(res.headers['cross-origin-opener-policy'], 'same-origin');
 });
 
 /* ------------------------------------------------------------------------------------ foreign websites */
@@ -145,6 +146,48 @@ test('a route in the owner\'s area cannot be opened to everybody by mistake', as
   }, { admin: false });
 });
 
+test('a link or a picture on another website does nothing in the name of the owner', async (t) => {
+  let ran = 0;
+  const site = await start(t, ({ router }) => {
+    router.admin('GET', '/api/admin/people.csv', () => { ran++; });
+    router.get('/api/list', () => 'public');
+  });
+  const { cookieJar } = await site.signInAsAdmin();
+  /** @param {string} method @param {string | undefined} from @param {string} [path] */
+  const get = async (method, from, path = '/api/admin/people.csv') => (
+    await site.request(method, path, { cookieJar, headers: { 'sec-fetch-site': from } })).status;
+  for (const from of ['cross-site', 'same-site']) {
+    assert.deepEqual([await get('GET', from), await get('HEAD', from), await get('GET', from, '/api/admin/me')],
+      [403, 403, 403], from);
+  }
+  assert.equal(ran, 0);
+  for (const from of ['same-origin', 'none', undefined]) assert.equal(await get('GET', from), 204, `${from}`);
+  assert.equal(await get('GET', 'cross-site', '/api/list'), 200, 'public pages can be linked');
+});
+
+test('a GET of the owner cannot change the data, one of a visitor can count', async (t) => {
+  const site = await start(t, ({ router, db }) => {
+    const remove = (/** @type {any} */ { params }) => db.run('DELETE FROM n WHERE id = ?', params.id);
+    router.admin('GET', '/api/admin/n/:id/delete', remove);
+    router.admin('GET', '/api/admin/late/:id', async (context) => {
+      await new Promise((resolve) => setImmediate(resolve));
+      return remove(context);
+    });
+    router.admin('DELETE', '/api/admin/n/:id', remove);
+    router.admin('GET', '/api/admin/n', () => db.all('SELECT id FROM n ORDER BY id'));
+    router.get('/go', () => db.run('INSERT INTO n VALUES (NULL)').changes);
+  }, { migrations: ['CREATE TABLE n (id INTEGER PRIMARY KEY) STRICT;'] });
+  assert.equal((await site.request('GET', '/go')).json, 1);
+  const owner = await site.signInAsAdmin();
+  for (const path of ['/api/admin/n/1/delete', '/api/admin/late/1']) {
+    for (const method of ['GET', 'HEAD']) assert.equal((await site.request(method, path, owner)).status, 500);
+  }
+  assert.match(site.logs.join(''), /A GET must not change anything: use POST, PUT, PATCH or DELETE/);
+  site.clock.advance(2 * 60 * MINUTE); // now the foundation writes down that the session is in use
+  assert.deepEqual((await site.request('GET', '/api/admin/n', owner)).json, [{ id: 1 }]);
+  assert.equal((await site.request('DELETE', '/api/admin/n/1', owner)).json.changes, 1);
+});
+
 test('a public handler can see whether the owner is signed in', async (t) => {
   const site = await start(t, ({ router }) => router.get('/api/who', ({ admin }) => ({ owner: admin !== null })));
   assert.equal((await site.request('GET', '/api/who')).json.owner, false);
@@ -178,6 +221,16 @@ test('refused attempts do not make the wait longer', () => {
   for (now = 1; now < 100; now++) assert.equal(counter.hit('a', rule), 100 - now);
   now = 100;
   assert.equal(counter.hit('a', rule), 0);
+});
+
+test('after the clock was set back nobody waits longer than the window', () => {
+  let now = 3 * 24 * 60 * MINUTE;
+  const counter = new Counter(() => now);
+  const rule = { max: 2, windowMs: 10 * MINUTE };
+  for (let i = 0; i < 3; i++) counter.hit('a', rule);
+  now = 0;
+  assert.deepEqual([counter.hit('a', rule), counter.hit('a', rule)], [0, 0]);
+  assert.equal(counter.hit('a', rule), 10 * MINUTE, 'and the limit works on');
 });
 
 test('all addresses of one IPv6 customer share a limit, other customers have their own', async (t) => {
@@ -238,6 +291,59 @@ test('two routes with the same limiter share one count; other numbers under the 
   assert.equal((await site.request('POST', '/api/chat')).status, 429);
 });
 
+/** Two routes without a limiter of their own. @param {import('../../lib/service.js').Service} service */
+const unlimited = ({ router }) => {
+  router.post('/api/a', () => {});
+  router.delete('/api/b/:id', () => {});
+  router.get('/api/a', () => {});
+};
+
+test('a public route that changes something is limited although nobody thought of it', async (t) => {
+  const site = await start(t, unlimited);
+  const accepted = async (/** @type {(i: number) => string} */ ipOfRequest) => {
+    let count = 0;
+    for (let i = 0; i < 400; i++) {
+      const [method, path] = i % 2 ? ['POST', '/api/a'] : ['DELETE', '/api/b/5'];
+      if ((await site.request(method, path, { ip: ipOfRequest(i) })).status === 204) count++;
+    }
+    return count;
+  };
+  assert.equal(await accepted(() => '203.0.113.7'), 100, 'all routes together');
+  assert.equal(await accepted((i) => `2001:db8:1:2::${i.toString(16)}`), 100);
+  assert.equal(await accepted((i) => `2001:db8:5:${i.toString(16)}::1`), 300, 'a large network');
+  assert.equal((await site.request('POST', '/api/a', { ip: '203.0.113.8' })).status, 204, 'somebody else');
+  assert.equal((await site.request('GET', '/api/a', { ip: '203.0.113.7' })).status, 204, 'reading goes on');
+  site.clock.advance(10 * MINUTE + 1);
+  assert.equal((await site.request('POST', '/api/a', { ip: '203.0.113.7' })).status, 204);
+});
+
+test('the general limit stops neither the owner nor a sign-in nor the ordinary use of a test', async (t) => {
+  const site = await start(t, unlimited);
+  const ip = '203.0.113.7';
+  const cookieJar = new CookieJar();
+  await signIn(site, undefined, { ip, cookieJar });
+  for (let i = 0; i < 101; i++) await site.request('POST', '/api/a', { ip });
+  assert.equal((await site.request('POST', '/api/a', { ip })).status, 429);
+  const { status, json } = await signIn(site, undefined, { ip, cookieJar });
+  assert.equal(status, 200);
+  const headers = { 'x-csrf-token': json.csrf };
+  assert.equal((await site.request('POST', '/api/a', { ip, cookieJar, headers })).status, 204);
+  for (let i = 0; i < 150; i++) assert.equal((await site.request('POST', '/api/a')).status, 204);
+});
+
+test('a webhook can get another number, and does not use up that of the visitors', async (t) => {
+  const site = await start(t, (service) => {
+    unlimited(service);
+    service.router.post('/hooks/pay', () => {}, { limit: 250 });
+    assert.throws(() => service.router.post('/hooks/x', () => {}, { limit: 0 }), /needs a whole number max/);
+  });
+  const ip = '203.0.113.7';
+  let count = 0;
+  for (let i = 0; i < 300; i++) if ((await site.request('POST', '/hooks/pay', { ip })).status === 204) count++;
+  assert.equal(count, 250);
+  assert.equal((await site.request('POST', '/api/a', { ip })).status, 204);
+});
+
 /* ------------------------------------------------------------------------------- address of the visitor */
 
 /** @type {(peer: string, headers: Record<string, string>, trust: false | number | string) => string} */
@@ -251,7 +357,9 @@ test('forwarding headers are ignored without TRUST_PROXY', () => {
 test('behind proxies the address the visitor invented is never used', () => {
   const forged = (/** @type {string} */ rest) => ({ 'x-forwarded-for': `1.1.1.1, ${rest}` });
   assert.equal(ipOf('127.0.0.1', forged('203.0.113.7'), 1), '203.0.113.7');
-  assert.equal(ipOf('127.0.0.1', forged('203.0.113.7, 10.0.0.2'), 1), '203.0.113.7', 'an internal proxy of ours');
+  assert.equal(ipOf('127.0.0.1', forged('192.168.1.23'), 1), '192.168.1.23', 'a visitor in the same office');
+  assert.equal(ipOf('127.0.0.1', forged('unknown'), 1), '127.0.0.1', 'what the proxy added is no address');
+  assert.equal(ipOf('127.0.0.1', forged('203.0.113.7, 10.0.0.2'), 2), '203.0.113.7', 'two proxies, one internal');
   assert.equal(ipOf('127.0.0.1', forged('203.0.113.7, 198.51.100.1'), 2), '203.0.113.7');
   assert.equal(ipOf('127.0.0.1', { 'fly-client-ip': '203.0.113.7', ...forged('9.9.9.9') }, 'fly-client-ip'),
     '203.0.113.7');

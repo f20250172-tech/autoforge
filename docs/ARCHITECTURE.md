@@ -64,7 +64,7 @@ src/types.d.ts            shared types (contract)
 src/app.js                composition root: createApp() builds the Services container
 src/core/                 db, schema, settings, secrets, paths, log, errors, util, clock, events,
                           schema-validate, template, cron, fsx, proc
-src/llm/                  client, providers, probe, model-gone, router, text, freellmapi, mock
+src/llm/                  client, providers, probe, model-gone, route-state, router, text, freellmapi, mock
 src/engine/               engine, context, human tasks
 src/tools/                registry, policy, builtin tools
 src/agent/                protocol (file/edit blocks), loop (JSON actions), context packing
@@ -140,7 +140,9 @@ Files and responsibilities:
   spends no quota), and default routes per provider kind.
 - `probe.js` — finds out which models really answer (section 18): `testWithModels` asks up to six models one tiny
   question each, `applyProbe` brings the routes in line with the result.
-- `model-gone.js` — recognises answers that say that the provider does not offer a model, as opposed to "not now".
+- `model-gone.js` — judges what an answer says about a model: retired, not installed on a local server, closed to this
+  account, or only absent for the moment (section 18).
+- `route-state.js` — how long a route rests and why (table `llm_route_state`), and the sentence a person reads about it.
 - `router.js` — `createLlmRouter(deps) → LlmRouter`. For each request: resolve the role's routes → skip routes
   that are disabled, cooling down or out of budget → acquire the provider's concurrency slot and pacing slot →
   attempt → record in the ledger → on success reset the route state; on failure classify:
@@ -148,10 +150,12 @@ Files and responsibilities:
   - `rate_limited` / `quota` / `server_error` / `timeout` / `network` / `empty` → cool the route down
     (`Retry-After` when given, else exponential back-off that starts at 5 s, for `rate_limited` at 20 s and for
     `timeout` at 2 min, up to 15 min; `empty` 2 s, `quota` 1 h) and try the next route;
-  - `model_gone` (the provider does not offer the model) → the route rests for 24 hours; try the next route;
+  - `model_gone` (a remote provider does not offer the model) → the route rests for 10 minutes, and for 24 hours when a
+    second request then gets the same answer; try the next route;
   - `context` / `bad_request` → do not cool down; try the next route. When no route is left and none is worth waiting
     for, `context` is rethrown (the prompt must shrink), else `bad_request`.
-  When no route is left it throws `LlmUnavailableError` with the earliest `retryAt`. It never waits
+  When every route rests, the one that has rested longest is asked all the same, once at the start of a run and once
+  per wake-up (section 18). When no route is left it throws `LlmUnavailableError` with the earliest `retryAt`. It never waits
   longer than 15 seconds at a time itself; long waits are the engine's job.
   The router also does the following:
   - *Pacing and budgets*: a concurrency limit per provider and minimum spacing (60 000 / rpm), plus daily budgets
@@ -288,10 +292,10 @@ A **capability** is a directory with a `capability.json` (`CapabilityManifest`).
 - `workflow` — workflow definition files saved into the `WorkflowStore`.
 
 Install pipeline (`installFromDir`): manifest schema → entry exists and parses (`node --check`) → `test` command
-passes → every `selfcheck` invocation succeeds → copy to `<home>/capabilities/<name>/<version>/` → mark `active`,
-previous version `superseded` → register. Any failure leaves the active version untouched and returns the report.
+passes → every `selfcheck` invocation succeeds → copy to a new folder `<home>/capabilities/<name>/<version>/` (`<version>_2`
+and so on when that exists; installed files are never moved) → mark `active`, previous version `superseded` → register. Any failure leaves the active version untouched and returns the report.
 `rollback` re-activates the previous version (after a replacement by another origin: the version that was in use,
-section 18). Built-in capabilities in `<root>/capabilities` are installed on
+section 18), with its workflows on or off as they were. Built-in capabilities in `<root>/capabilities` are installed on
 first start and when their version increases. Built-in blueprints in `<root>/blueprints/*/blueprint.json` are
 registered directly.
 
@@ -336,9 +340,9 @@ Run kind `build`, input `BuildInput`, output `BuildOutput`. `pipeline.js` orches
    then the file itself with the `code` role. Every file is one model call that returns the whole file in a fixed
    shape (path line, fenced block, end marker; never inside JSON). Each result passes gates at once: right path,
    complete (one continuation when the model was cut off), no placeholders, syntax check, import audit (no
-   packages that are not installed), import test, no answers written into the code for the inputs of its tests. A file
-   that fails is asked for again, up to three attempts. Rules of thumb (number of assertions, skip/todo, more lines than
-   a file should have) are advice: they cost at most one more request and never fail a file.
+   packages that are not installed), import test. A file that fails is asked for again, up to three attempts. Rules of
+   thumb (number of assertions, skip/todo, more lines than a file should have) and an answer that looks written into the
+   code for a test are advice: they cost at most one more request and never fail a file.
    Then the unit's tests run. If they fail while other planned files are still missing (a page the server will
    serve, a module loaded at run time) the unit is only re-checked after generation; a first live build showed
    that repairing at once "fixes" code that was right. A unit that really fails is settled: up to three repairs, each
@@ -348,14 +352,17 @@ Run kind `build`, input `BuildInput`, output `BuildOutput`. `pipeline.js` orches
 7. **Verify** (`verify.js`, `gates.js`, `test-run.js`) — the final checks are `syntax` (every file), `files` (every
    planned file exists, is not empty and has no placeholder), `tests` (the whole suite; a run with no tests, with
    skipped tests or cut off by a time limit is not a pass), `no answers fitted to tests`, `smoke` (servers are started
-   on a free port and probed, command-line tools are run with their help flag) and `secrets`.
+   on a free port, with a data folder of their own that is removed afterwards, and probed; command-line tools are run
+   with their help flag), `secrets`, and once all of these pass `tests-notice` (do the tests fail when a source file is
+   switched off?). Only what is certain fails a check; what rests on a guess is a note in the report (section 18).
 8. **Repair with regression control** — while checks fail and budget remains: failures are mapped to files, the
    `code` role writes up to two of them again, and everything is verified again. A safe point is taken before each
-   round and restored when the result is worse.
-9. **Review** — the `review` role reads the code against the specification and a fixed checklist. Its findings go
-   through the repair path, and a fix is kept only when it changes the code and the checks do not get worse. A serious
-   finding about code that really exists blocks `verified` until it is resolved. A reviewer that gives no usable answer
-   counts as "no opinion", never as approval.
+   round and restored when the result is worse. Files that no test notices get tests of their own (`cover.js`).
+9. **Review** (`review.js`, `findings.js`) — the `review` role reads the code against the specification and a fixed
+   checklist. Its findings go through the repair path, and a fix is kept only when the checks do not get worse and the
+   reviewer confirms that it removes a defect. A serious finding about code that really exists blocks `verified` until it
+   is resolved or dismissed by an independent verdict (section 18). A reviewer that gives no usable answer counts as "no
+   opinion", never as approval.
 10. **Package** (`report.js`) — README with run instructions and the build report `FORGE_REPORT.md`: what was
     built, each check with its real result, which models wrote it and how many calls failed over, known issues,
     and what the person must still do. Optional gate `gates.release`. Status becomes `verified` only if every
@@ -377,8 +384,10 @@ with its sample; `test/integration/blueprint-configs.test.js` guards this for `s
 Supporting files: `stacks.js` (stack templates `node-web`, `node-cli`, `static-site`, `forge-capability`: guidance
 text, scaffold, conventions, run spec), `prompts.js` (messages and schemas of every phase), `gates.js` (syntax check,
 source audit, advice about files, smoke run), `test-run.js` with `test-guard.js` and `test-reporter.js` (test runner
-and its guards), `commands.js` (test runs behind blueprint commands), `fitted.js` (code fitted to tests), `repair.js`
-(repair loop and review), `adjudicate.js` (decision about a doubted test), `secrets.js` (secret scan),
+and its guards), `tests-notice.js` and `cover.js` (whether tests notice broken code, and tests for files where they do
+not), `commands.js` (blueprint commands taken apart), `fitted.js` with `js-structure.js`, `test-cases.js` and
+`fitted-opinion.js` (code fitted to tests), `repair.js` (repair loop), `review.js` and `findings.js` (review and the life
+of a finding), `adjudicate.js` (decision about a doubted test), `secrets.js` (secret scan),
 `checkpoints.js`, `projects.js` (`ProjectStore`), `processes.js` (`ProcessManager`: starts and stops built projects on
 a free port and waits for health; they are given the address `http://localhost:<port>`, see section 15), `report.js`,
 `pipeline.js` (the run handlers).
@@ -455,9 +464,9 @@ Stored in the `settings` table; defaults live in `core/settings.js` (`DEFAULT_SE
   is evaluated in the main process, and capability tools run in child processes.
 - API keys are encrypted at rest, masked everywhere, sent only to their provider, and never placed in a child
   process environment or a prompt.
-- Generated projects are scanned for hard-coded secrets before packaging. In program files every likely credential is a
-  finding and makes the project unverified; in tests and fixtures only values that identify themselves or come from the
-  request are, and others are a note in the report (section 18).
+- Generated projects are scanned for hard-coded secrets before packaging. Values that identify themselves and credentials
+  from the request make the project unverified wherever they stand; everything that only looks like one is a note in the
+  report (section 18).
 - What a provider repeats of a key is masked before it is stored or shown, however it is encoded.
 - This is not a hostile-code sandbox: generated code runs with the user's OS permissions inside its project
   directory. Treat requests to AutoForge like running a script you asked someone to write.
@@ -555,28 +564,43 @@ The fixes were checked by reviewers again, and three defects were found by letti
 Again, where an earlier sentence says otherwise, this part applies.
 
 **When a project counts as verified**
-- *Review findings.* The reviewer has to quote the code a finding is about. A finding is confirmed only when that quote
-  is found in the file the reviewer was shown (`quotesRealCode` in `builder/repair.js`); others are listed as remarks
-  and block nothing. A confirmed finding of high severity that no fix resolved makes a from-scratch project unverified,
-  whatever the checks say, and a capability is then not installed automatically. The report and the README name it. The
-  fix must change the code, not only comments or layout, and must not make the checks worse. The price: a wrong finding
-  that quotes real code blocks an honest build. The person can read the report and still add the capability by hand.
+- *Review findings* (`builder/findings.js`). The reviewer has to quote the code a finding is about. A finding is confirmed
+  only when that quote is found in the file the reviewer was shown (`quotesRealCode`); others are listed as remarks and
+  block nothing. A confirmed finding of high severity keeps a from-scratch project from being verified, and a capability
+  from being installed, until it is settled. It keeps its identity over review rounds (same file and the same title,
+  largely the same words, or the same quoted code with a similar description; when in doubt they are two) and ends in one
+  of four ways. *Resolved*: the reviewing model has seen it with the old and the new code and says that the defect is
+  gone. *Dismissed*: the model that should fix it answers `FINDING_IS_WRONG`, or returns the same code, and an
+  independent verdict names no input that shows the defect. *Upheld*: the verdict names one. *Open*: nobody has settled
+  it. The last two block. A fix that resolves nothing is undone. There are at most 2 verdicts for a finding and 6 for a
+  build. The report lists each finding with its end and the reason. The price: up to one verdict and one question more per
+  file and round, and a verdict that comes from the same model as the finding when only one model is configured.
 - *No reviewer.* When no model can be reached for the review, the build waits once until one may answer and asks again;
   then it goes on without a review, and the report says so.
 - *Code fitted to its own tests* (`builder/fitted.js`). In the first live builds a model made a wrong test pass with
-  `text === "<the text of the test>" ? 10 : count(text)`. Such code is now found without a model: a text that the tests
-  use as an input, that the program itself uses for nothing but recognising it, and that the specification does not
-  mention (when it does, only a count that is written into the code is reported). It is refused at generation, counts
-  as a failure in the unit repair, and is the final check `no answers fitted to tests`. What cannot be told apart from
-  honest code (`n === 17`, single short words, regular expressions, texts joined from pieces) is not reported, so the
-  check does not prove that there is none.
+  `text === "<the text of the test>" ? 10 : count(text)`. What counts is the shape of such code: an answer that is written
+  into the code for some inputs, while the same function computes it for all others from the same input. It can block only
+  when one test passes in the text that is recognised and expects the answer that is given, the text is more than one word
+  and the specification does not name it. Dictionaries, routes and commands have no such computation and are never
+  reported. Even then an independent model is asked first (`fitted-opinion.js`, at most 3 requests in a build), because an
+  irregular plural is a special case too. Everything weaker (single words, a recognised beginning, length, pattern or
+  digest) is a question to the reviewer and a note. A cleared suspicion costs 2 requests, a confirmed one at most 20.
 - *Certain checks only.* The final checks hold what is certain; rules of thumb about files and tests are advice at
   generation time.
-- *Tests that check nothing.* The guard counts executed assertions. A test file whose tests ran none fails the check
-  `tests`, unless it may check something in a way that cannot be counted (a direct `assert(x)`, an own `throw`, a
-  worker, a snapshot). A test file at fault is written again instead of the program. `test-reporter.js` compares
-  registered with reported tests, and `process.reallyExit()` is refused like `process.exit()`.
-- *Blueprints* need at least one counted, passing test run (section 10).
+- *Tests that check nothing* are found by one measurement, the check `tests-notice` (`builder/tests-notice.js`): in a copy
+  of the project each source file that the models wrote is replaced by a module whose functions and classes throw, and at
+  least one test has to fail. A file that nobody notices gets a test file of its own (`test/<file>.functions.test.js`,
+  `cover.js`), which is kept only when it passes with the real code and fails without it: at most 2 rounds for a file and
+  12 for a build, with 2 requests each. Entry files, files for the browser, foundation files and modules that export no
+  function are not measured. After 15 files or 4 minutes the rest is a note. Blueprint builds and static sites skip the
+  check. The guard still counts assertions, but a file without a visible one, or one that hides a failed assertion, is only
+  named in a note. `test-reporter.js` compares registered with reported tests, and `process.reallyExit()` is refused like
+  `process.exit()`. The price: every build runs its tests once more for each source file, and modules that only the smoke
+  run reaches need tests.
+- *Blueprints* need at least one counted, passing test run (section 10). `commands.js` takes a script of `package.json`
+  apart, with its `pre…` and `post…` scripts, and the commands run in their order, with the guard only around those that
+  run tests. A script that needs a shell runs as it is written; then its exit code and the totals that its runner prints
+  count, and the report says "ran as written".
 - *Cut-off files.* A continuation that starts the file again replaces the first part, and one that begins with a
   sentence to the reader is refused and asked for once more. An HTML page with two doctypes or two `<html>` elements
   fails the syntax check.
@@ -584,7 +608,9 @@ Again, where an earlier sentence says otherwise, this part applies.
 **A doubted test.** A model that is asked to repair or rewrite a file may answer `TEST_CONTRADICTS_SPEC: <reason>`
 instead of code; the prompt forbids it to special-case the inputs of a test. The objection goes to an independent
 decision by the `review` role (`builder/adjudicate.js`), in the unit repair, the project repair and the review fix.
-Only a test found at fault is written again. An objection that is rejected, or that nobody could decide, leaves the
+Only a test found at fault is written again, and the new file must hold every test that the verdict did not name, under
+the same name; otherwise it is asked for once more and then the old file stays (`rewriteKeepingTests`). The report names
+each test that was changed, why, and who decided. An objection that is rejected, or that nobody could decide, leaves the
 test as it is, and the file has to be repaired. The price: one more request per objection.
 
 **Answers inside a run.** Rejected answers stay in the cache of their run (`keepRejected`), and every further attempt
@@ -593,31 +619,53 @@ quota therefore does not pay again for the attempts it had already made. Callers
 answers, but only after all attempts have failed.
 
 **Models that are no longer offered**
-- `LlmModelGoneError` (`E_LLM_MODEL_GONE`): `llm/model-gone.js` decides from status, code and text, and in doubt says
-  no, because the model then rests for 24 hours. The ledger status is `model_gone`, `status()` reports
-  `modelGone: true`, and the dashboard, `forge providers routes` and `forge doctor` say so. When every model is gone, a
-  waiting run looks for new routes every hour. The price: when a provider answers this by mistake, the model is not
-  asked for a day; a provider test in which it answers ends the rest at once.
+- *"No longer offered" is a conclusion.* `LlmModelGoneError` (`E_LLM_MODEL_GONE`) needs a remote provider, HTTP 404 or
+  410 with a sentence about the model, or 400 with a sentence that it was retired (`llm/model-gone.js`). The first such
+  answer rests the route for 10 minutes; a second one at least 10 minutes after the first rests it for 24 hours, and so
+  does each later one. The price: a model that was really retired gets one request more.
+- *Everything else has its own name.* `auto` and the other routing names, and every model of FreeLLMAPI, get the short
+  cool-down of a server error, because the next request goes to another model. A model that a local server (Ollama, this
+  computer, the network around it) does not have is "not installed": one minute of rest and the advice
+  `ollama pull <model>`. What the owner of the account can change (payment, plan, region, verification, enabled
+  providers) rests for an hour as `quota`, with the provider's sentence. Maintenance is a server error. A wrong model
+  name answered with 400 is a `bad_request`: nothing rests, and a run without another model fails with the sentence.
+- *Work never stops because of a rest alone.* When every route of a role rests, the one that has rested longest is asked
+  once at the start of a run and once per wake-up. A run that waits for retired models wakes up every 20 minutes. A
+  provider that retired everything gets at most 3 such requests an hour from one waiting run and 12 from any number of
+  runs, because 5 minutes lie between two of them (per provider and process). In return a provider that is back is
+  noticed at the next wake-up; when only one of several models is back, it can take one wake-up per model. Daily limits
+  set by a person are never exceeded for this.
+- *Only a person removes a model from a chain of their own.* A test marks it and the router skips it while it rests. A
+  chain that AutoForge chose itself is chosen again at every successful test: models that answer come first, models that
+  are not there are left out. The price: a model that is wrongly called retired during a test is missing in that chain
+  until the next test. `status()` gives every resting route a `note` (`route-state.js`); `modelGone: true` marks a
+  confirmed one. The provider's card in the dashboard, `forge providers routes`, `forge providers test` and
+  `forge doctor` show it, and that a test asks again now.
 - Saving or testing a provider sends one tiny request to each of up to six models that would be used, one after another
-  (`llm/probe.js`; FreeLLMAPI gets one for `auto`). Models that are gone leave the routes. In a chain that AutoForge
-  chose itself, models that answer come first; an order chosen by a person is kept. The requests count against the
-  allowance of the provider and can take two minutes.
+  (`llm/probe.js`; FreeLLMAPI gets one for `auto`, and when it answers, the rests of all its routes end). The requests
+  count against the allowance of the provider and can take two minutes. A model that answers does not rest any longer. A
+  401 is blamed on the key only when a second model is refused as well, or there is no other, and none has answered. The
+  price: a wrong key costs two requests, and a key that may not use the two models tried first is called wrong.
 
 **What leaves a project.** `isProjectFile` and the filter in `builder/projects.js` leave out: `node_modules` and `.git`
 at any depth, the top-level `data` folder, databases (`*.db`, `*.db3`, `*.sqlite`, `*.sqlite3` with their `-wal`,
-`-shm` and `-journal` files, and every file with the SQLite header, whatever its name), and settings files (every name
-that begins with `.env`, and `.npmrc`). Templates such as `.env.example`, `.env.sample` and `.env.template` stay.
-`forge export` names the databases and settings files it left out; the dashboard download does not.
+`-shm` and `-journal` files, and every file with the SQLite header, whatever its name, with the same companions), and
+settings files (`.env`, names that go on after it with `.`, `_`, `~` or `-`, every `*.env`, `.envrc` and `.npmrc`).
+Templates such as `.env.example`, `.env.sample` and `.env.template` stay, and so does documentation (`.env.example.md`).
+`forge export` and the project page of the dashboard name what is left out.
 
 **The secret scan** (`capabilities/secret-scan/detect.js`, `builder/secrets.js`)
-- A *finding* makes the project unverified: provider key formats, private keys, JSON Web Tokens, literal `Bearer` and
-  `Basic` values, passwords in addresses, and random-looking values behind a name such as `apiKey`, `secret` or
-  anything that ends in `_KEY` or `Key`. Every random-looking value of the person's request that turns up in the
-  project is a finding as well.
-- A *note* in the report blocks nothing: in tests and fixtures only provider key formats, private keys and values from
-  the request are findings, everything else there is a note.
+- A *certain* hit makes the project unverified, in every file, templates such as `.env.example` included: provider key
+  formats, private keys, web tokens that decode, have a signature of the right size and were not signed with a word from a
+  tutorial (outside of documentation), and values that the person has written directly beside "key", "token", "password" or
+  "secret" in the request, when they have 20 characters or more and look random. The report shows them masked and asks the
+  person to put them into the settings file by hand.
+- Everything else is a *note* and blocks nothing: random-looking values behind names such as `apiKey` or `_KEY`, literal
+  `Bearer` values, passwords in addresses, public keys and addresses, and values of the request that were introduced as an
+  example ("such as", "gives") or not called a credential. The price: a key that the model made up or that has no telling
+  format is only noted.
 - Placeholders, references to environment variables, UUIDs, hashes under a name that says so, and public, site and
-  cache keys are neither. Example files (`.env.example`) are not scanned.
+  cache keys are neither. In example files only certain hits count.
 - Credentials from the request are masked in the report, the README and `forge.spec.json`, and blanked in the
   configuration of a blueprint, with an open point for the person.
 
@@ -634,7 +682,23 @@ compression is an empty text, not an error. When an answer really cannot be read
 
 **Rollback after a replacement.** `origin.replacedVersion` names the version of another origin that was in use before.
 The first rollback returns to it and clears the mark; later ones walk down the version numbers. The copy it leads to is
-not tidied away.
+not tidied away. `rollbackVersion(name)` says beforehand where a rollback leads, and the dashboard shows that.
+
+**Workflows and versions.** A version that goes out of use keeps the list of its workflows that were on
+(`origin.startAgain`, as when it is switched off). When it comes back, the last word of the person counts: what they
+switched on or off in a later version of the same origin stays that way, everything else is as it was. Whatever stays off
+or was changed by hand and is not kept is named in the check `automatic workflows`, which the command line and the
+dashboard show. Agreeing to a workflow of one origin is not agreeing to one of the same name from another: after a
+replacement it is off until a person switches it on. The price: somebody who replaces a capability by their own copy from
+another project has to switch its automatic workflows on again. Changes a person made to a workflow are lost when another
+version takes its place.
+
+**Interrupted installations.** New files go into a folder of their own, and the database row is the only switch, so a
+computer that stops in between goes on with the old version. The price: an unused folder can stay behind. Earlier
+versions moved the old files aside first. `repairFolders` (at every start and in `forge doctor`) points a record at its
+own files again when its folder holds another manifest and a folder without a record next to it (`x.y.z+n`,
+`.replaced-…`) holds the recorded one. The log and `forge doctor` say what was repaired. When both manifests are the same
+nothing is certain and nothing is changed; install the capability again in that case.
 
 **Also changed**
 - `core/safe-pattern.js` refuses a repetition with a minimum of 2 or more whose part can be empty (`(a?){30}`; write
@@ -642,5 +706,6 @@ not tidied away.
 - `research/visibility.js` also counts closed dialogs, popovers, `content-visibility: hidden`, `datalist`, and the
   content of `canvas`, `video`, `audio` and `object` (with `data`) as hidden.
 - Deleting a project says what happened to its files: they are deleted only below the projects folder, or in the former
-  default folder `<root>/projects` when the folder carries the project's own name.
+  default folder `<root>/projects` when the folder carries the project's own name. When the folder is a link, only the
+  link is removed and the real folder is named. While a run works on the project the answer is 409 with the run's id.
 

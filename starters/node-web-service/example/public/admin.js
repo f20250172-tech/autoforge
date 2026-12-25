@@ -1,6 +1,7 @@
 import { api, el, showFieldErrors } from './lib/api.js';
 
 const login = document.querySelector('#login');
+const choose = document.querySelector('#choose');
 const area = document.querySelector('#area');
 const list = document.querySelector('#list');
 const message = document.querySelector('#message');
@@ -8,9 +9,11 @@ const previous = document.querySelector('#previous');
 const next = document.querySelector('#next');
 let page = 1;
 
-function show(signedIn) {
+/** @param generated whether the password that the program printed is still in use */
+function show(signedIn, generated = false) {
   login.hidden = signedIn;
   area.hidden = !signedIn;
+  choose.hidden = !generated;
 }
 
 /** Run an action of the owner and say what went wrong. */
@@ -42,12 +45,17 @@ function item(request) {
 
 async function load() {
   const { appointments, total, pages } = await api('GET', `/api/admin/appointments?page=${page}`);
-  show(true);
   list.replaceChildren(...appointments.map(item));
   if (total === 0) list.append(el('li', 'Nobody has asked for an appointment yet.'));
   document.querySelector('#position').textContent = `Page ${page} of ${pages}`;
   previous.disabled = page <= 1;
   next.disabled = page >= pages;
+}
+
+async function open() {
+  const { generated } = await api('GET', '/api/admin/me');
+  show(true, generated);
+  await load();
 }
 
 function turn(step) {
@@ -58,18 +66,31 @@ function turn(step) {
 previous.addEventListener('click', () => turn(-1));
 next.addEventListener('click', () => turn(1));
 
-login.addEventListener('submit', async (event) => {
-  event.preventDefault();
-  message.textContent = '';
-  try {
-    showFieldErrors(login, {});
-    await api('POST', '/api/admin/login', { password: login.elements.password.value });
-    login.reset();
-    await load();
-  } catch (error) {
-    showFieldErrors(login, error.fields ?? {});
-    message.textContent = error.message;
-  }
+/** Send a form, and show what is wrong next to its fields. */
+function onSubmit(form, send) {
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    message.textContent = '';
+    try {
+      showFieldErrors(form, {});
+      await send(Object.fromEntries(new FormData(form)));
+      form.reset();
+    } catch (error) {
+      showFieldErrors(form, error.fields ?? {});
+      message.textContent = error.message;
+    }
+  });
+}
+
+onSubmit(login, async (values) => {
+  await api('POST', '/api/admin/login', values);
+  await open();
+});
+
+onSubmit(choose, async (values) => {
+  await api('POST', '/api/admin/password', values);
+  choose.hidden = true;
+  message.textContent = 'Your new password is saved.';
 });
 
 document.querySelector('#logout').addEventListener('click', () => attempt(async () => {
@@ -79,4 +100,4 @@ document.querySelector('#logout').addEventListener('click', () => attempt(async 
 }));
 
 // Without a session this is answered with 401, and the sign-in form appears.
-attempt(load);
+attempt(open);

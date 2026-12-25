@@ -22,7 +22,7 @@ test('topics are found by whole words, plurals and spelling variants', () => {
   const cases = [
     [
       'Customers get a WhatsApp or SMS when their orders are ready',
-      ['customer-data', 'messaging', 'whatsapp', 'phone-numbers'],
+      ['customer-data', 'orders', 'messaging', 'whatsapp', 'phone-numbers'],
     ],
     ['NOTIFY the owner by E-Mail', ['notifications', 'email']],
     ['Sign-in with a password', ['auth', 'sessions']],
@@ -30,8 +30,8 @@ test('topics are found by whole words, plurals and spelling variants', () => {
     ['Export bookings as CSV', ['customer-data', 'forms', 'exports']],
     ['"Delete my data" button', ['deletion', 'ui']],
     ['webhooks on a schedule', ['webhooks', 'scheduling']],
-    ['live chat', ['chat']],
-    ['two directories, many dependencies', ['files', 'dependencies']],
+    ['live chat', ['chat', 'http']],
+    ['copies two directories, many dependencies', ['files', 'dependencies']],
   ];
   for (const [text, tags] of cases) assert.deepEqual(inferTags(text), tags, text);
 });
@@ -46,17 +46,47 @@ test('tricky sentences do not give a false topic', () => {
   ]) {
     assert.deepEqual(inferTags(text), [], text);
   }
-  assert.deepEqual(inferTags('Take an order in order to bake'), ['customer-data']);
+  assert.deepEqual(inferTags('Take an order from a customer in order to bake'), ['customer-data', 'orders']);
+});
+
+test('an everyday word names a technical topic only with a second sign in the same sentence', () => {
+  /** @type {Array<[string, string, string]>} topic, without a second sign, with one */
+  const cases = [
+    ['files', 'A business directory for our town', 'Renames everything in a directory'],
+    ['sessions', 'The training sessions of our team', 'A session that expires on the server'],
+    ['sessions', 'My cookie recipes', 'A cookie in the browser'],
+    ['deployment', 'A plan of my container garden', 'A container image'],
+    ['cli', 'Departures at the bus terminal', 'A command in the terminal'],
+    ['secrets', 'Grandma’s secret recipe', 'A secret with a token'],
+    ['testing', 'Facts about pregnancy tests', 'It runs the tests'],
+    ['model-output', 'A writing prompt for my class', 'A prompt for an assistant'],
+    ['workflows', 'Our sales pipeline', 'A pipeline with an approval'],
+    ['deletion', 'The owner can remove a row', 'The owner can remove the data of a guest'],
+    ['deletion', 'Delete an item from the list', 'Delete my account'],
+    ['exports', 'An export business for coffee', 'Export the orders'],
+    ['exports', 'A list of birds', 'Download the list'],
+    ['files', 'A file cabinet', 'Copies each file'],
+    ['messaging', 'A message in a bottle', 'Send a message'],
+    ['orders', 'Law and order', 'An online order'],
+  ];
+  for (const [topic, without, withOne] of cases) {
+    assert.ok(!inferTags(without).includes(topic), `${topic}: ${without}`);
+    assert.ok(inferTags(withOne).includes(topic), `${topic}: ${withOne}`);
+  }
+  assert.ok(!inferTags('My cookie recipes. The server is fast.').includes('sessions'), 'another sentence is no sign');
+  // In the description of a part of a program these words mean what programmers mean.
+  assert.deepEqual(inferTags('src/session.js keeps the cookie', { technical: true }), ['sessions']);
 });
 
 test('every topic is found by its own name', () => {
-  assert.deepEqual(LESSON_TAGS.filter((tag) => !inferTags(tag).includes(tag)), []);
+  assert.deepEqual(LESSON_TAGS.filter((tag) => !inferTags(tag, { technical: true }).includes(tag)), []);
 });
 
 test('a related build gets the right lessons first, with reasons', () => {
   const matches = matchLessons(all, { text: 'A shop with a chat where visitors leave an address', kind: 'web' });
-  assert.deepEqual(ids(matches), ['contact-details-are-claims', 'limits-count-per-person']);
-  assert.ok(matches[0].score > matches[1].score);
+  assert.deepEqual(ids(matches), ['contact-details-are-claims'], 'nothing is said about a limit');
+  const more = matchLessons(all, { text: 'A chat with a rate limit', kind: 'web' });
+  assert.deepEqual(ids(more), ['limits-count-per-person']);
   assert.match(matches[0].why.join('\n'), /same topics: customer-data, chat\n.*same words: .*visitor/);
 });
 
@@ -71,10 +101,10 @@ test('an unrelated build gets none', () => {
 });
 
 test('the kind of software filters, "any" always fits, an unknown kind is refused', () => {
-  const text = 'chat with tests';
+  const text = 'a quality gate, uploads, a chat with customers and a rate limit';
   assert.deepEqual(ids(matchLessons(all, { text, kind: 'cli' })), ['skipped-is-not-passed']);
-  assert.equal(matchLessons(all, { text }).length, 3);
-  assert.equal(matchLessons(all, { text, kind: 'any' }).length, 3);
+  assert.equal(matchLessons(all, { text }).length, 4);
+  assert.equal(matchLessons(all, { text, kind: 'any' }).length, 4);
   assert.throws(() => matchLessons(all, { text, kind: 'app' }), ValidationError);
 });
 
@@ -98,7 +128,7 @@ test('topics outweigh words, and severity breaks ties', () => {
 
 test('the limit holds and the result does not depend on the order of the lessons', () => {
   const many = Array.from({ length: 12 }, (_, i) => ({ ...limits, id: `lesson-${String(i).padStart(2, '0')}` }));
-  const options = { text: 'support chat' };
+  const options = { text: 'support chat', tags: ['rate-limits'] };
   const matches = matchLessons(many, options);
   assert.equal(matches.length, 8);
   assert.deepEqual(matchLessons([...many].reverse(), options), matches);

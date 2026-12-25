@@ -1,7 +1,7 @@
 ---
 id: limit-live-connections-per-address
 title: Count open connections per network address, because a cookie or conversation can be renewed at will
-applies: [rate-limits, http, chat, admin]
+applies: [http, chat, rate-limits]
 kinds: [web]
 severity: low
 source: review 2026-12-25, site-security 7; verification site-identity, confirmed 7

@@ -3,7 +3,8 @@
  * Research base: a searchable store of web pages, files, texts and research notes (ARCHITECTURE.md §9).
  *
  * Every source is cut into overlapping chunks. A chunk exists twice, in `kb_chunks` and in the full-text index
- * `kb_fts` (rowid = chunk id); SQLite does not link the two, so both are always changed in one transaction.
+ * `kb_fts` (rowid = chunk id); SQLite does not link the two, so both are always changed in one transaction. The copies
+ * of AutoForge's lessons have an index of their own, `kb_lesson_fts`.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -24,6 +25,30 @@ import { estimateTokens } from '../llm/text.js';
 
 /** Collection used when the caller names none. */
 export const DEFAULT_COLLECTION = 'general';
+
+/**
+ * AutoForge keeps copies of its lessons here (src/lessons/service.js). They are texts about customers, messages and
+ * pages, so they fit almost every question and would take the places of what a person saved. That is why every query
+ * leaves them out unless it names the collection. Leaving them out of the result is not enough: the rank of a passage
+ * depends on how rare its words are in the whole index, so they are in another one. Sources that people put into this
+ * collection are no copies.
+ */
+export const LESSONS_COLLECTION = 'lessons';
+/** How a lesson's copy is named: `lesson:<id>`. */
+export const LESSON_URI_PREFIX = 'lesson:';
+/** For rows `s` of kb_sources. */
+const IS_LESSON_COPY = `(s.collection = '${LESSONS_COLLECTION}'
+  AND substr(s.uri, 1, ${LESSON_URI_PREFIX.length}) = '${LESSON_URI_PREFIX}')`;
+/** Only the named collection, or everything but the copies of lessons. */
+const IN_SCOPE = `(CASE WHEN :collection IS NULL THEN NOT ${IS_LESSON_COPY} ELSE s.collection = :collection END)`;
+
+/**
+ * Created here and not by a migration, because nothing else reads it and it can be filled again from the chunks. Same
+ * columns and words as `kb_fts` in src/core/schema.js.
+ */
+const LESSON_INDEX_SQL = `CREATE VIRTUAL TABLE IF NOT EXISTS kb_lesson_fts USING fts5 (
+  title, text, source_id UNINDEXED, collection UNINDEXED, tokenize = 'porter unicode61')`;
+const LESSON_CHUNKS = `SELECT c.id FROM kb_chunks c JOIN kb_sources s ON s.id = c.source_id WHERE ${IS_LESSON_COPY}`;
 
 const CHUNK_CHARS = 1200;
 const OVERLAP_CHARS = 150;
@@ -48,6 +73,8 @@ const SOURCE_COLUMNS = `s.id, s.kind, s.uri, s.title, s.collection, s.content_ha
  * @returns {ResearchBase}
  */
 export function createResearchBase({ db, clock, web }) {
+  separateLessons(db);
+
   /** @type {ResearchBase['addText']} */
   function addText(input) {
     if (!isPlainObject(input) || typeof input.text !== 'string') {
@@ -77,6 +104,7 @@ export function createResearchBase({ db, clock, web }) {
       meta[OVERLAPS_KEY] = spans.map((span, i) => (i === 0 ? 0 : spans[i - 1].end - span.start));
     }
     const metaJson = toJson(meta);
+    const index = collection === LESSONS_COLLECTION && uri.startsWith(LESSON_URI_PREFIX) ? 'kb_lesson_fts' : 'kb_fts';
 
     const id = db.tx(() => {
       const existing = db.get('SELECT id FROM kb_sources WHERE collection = ? AND content_hash = ?', [
@@ -99,7 +127,7 @@ export function createResearchBase({ db, clock, web }) {
           chunk,
           estimateTokens(chunk),
         ]);
-        db.run('INSERT INTO kb_fts (rowid, title, text, source_id, collection) VALUES (?, ?, ?, ?, ?)', [
+        db.run(`INSERT INTO ${index} (rowid, title, text, source_id, collection) VALUES (?, ?, ?, ?, ?)`, [
           lastInsertRowid,
           title,
           chunk,
@@ -154,15 +182,20 @@ export function createResearchBase({ db, clock, web }) {
       const match = toFtsQuery(query);
       if (match === '') return [];
       const limit = toLimit(options.limit, DEFAULT_HITS, MAX_HITS);
+      const collection = options.collection || null;
       // bm25() is negative, and lower is better.
-      const rows = db.all(
+      const find = (/** @type {'kb_fts' | 'kb_lesson_fts'} */ index) => db.all(
         `SELECT f.rowid AS chunk_id, f.source_id, s.title, s.uri, s.collection, f.text,
-                snippet(kb_fts, 1, '[', ']', '…', 32) AS snippet, bm25(kb_fts, 3.0, 1.0) AS rank
-         FROM kb_fts f JOIN kb_sources s ON s.id = f.source_id
-         WHERE kb_fts MATCH :match AND (:collection IS NULL OR s.collection = :collection)
+                snippet(${index}, 1, '[', ']', '…', 32) AS snippet, bm25(${index}, 3.0, 1.0) AS rank
+         FROM ${index} f JOIN kb_sources s ON s.id = f.source_id
+         WHERE ${index} MATCH :match AND ${IN_SCOPE}
          ORDER BY rank, f.rowid LIMIT :limit`,
-        { match, collection: options.collection || null, limit },
+        { match, collection, limit },
       );
+      const rows = collection === LESSONS_COLLECTION
+        ? [...find('kb_fts'), ...find('kb_lesson_fts')]
+          .sort((a, b) => Number(a.rank) - Number(b.rank) || Number(a.chunk_id) - Number(b.chunk_id)).slice(0, limit)
+        : find('kb_fts');
       return rows.map((/** @type {any} */ row) => ({
         chunkId: row.chunk_id,
         sourceId: row.source_id,
@@ -189,7 +222,7 @@ export function createResearchBase({ db, clock, web }) {
     listSources(options = {}) {
       return db
         .all(
-          `SELECT ${SOURCE_COLUMNS} FROM kb_sources s WHERE (:collection IS NULL OR s.collection = :collection)
+          `SELECT ${SOURCE_COLUMNS} FROM kb_sources s WHERE ${IN_SCOPE}
            ORDER BY s.created_at DESC, s.id DESC LIMIT :limit OFFSET :offset`,
           {
             collection: options.collection || null,
@@ -202,7 +235,9 @@ export function createResearchBase({ db, clock, web }) {
 
     removeSource(id) {
       return db.tx(() => {
-        db.run('DELETE FROM kb_fts WHERE rowid IN (SELECT id FROM kb_chunks WHERE source_id = ?)', [id]);
+        for (const index of ['kb_fts', 'kb_lesson_fts']) {
+          db.run(`DELETE FROM ${index} WHERE rowid IN (SELECT id FROM kb_chunks WHERE source_id = ?)`, [id]);
+        }
         db.run('DELETE FROM kb_chunks WHERE source_id = ?', [id]);
         return db.run('DELETE FROM kb_sources WHERE id = ?', [id]).changes > 0;
       });
@@ -258,9 +293,13 @@ export function createResearchBase({ db, clock, web }) {
     },
 
     stats() {
-      const row = /** @type {{ sources: number, chunks: number, notes: number }} */ (
-        db.get(`SELECT (SELECT COUNT(*) FROM kb_sources) AS sources, (SELECT COUNT(*) FROM kb_chunks) AS chunks,
-                       (SELECT COUNT(*) FROM kb_notes) AS notes`)
+      // What people see is what they saved; the copies of lessons are counted apart.
+      const row = /** @type {{ sources: number, chunks: number, notes: number, lessons: number }} */ (
+        db.get(`SELECT (SELECT COUNT(*) FROM kb_sources s WHERE NOT ${IS_LESSON_COPY}) AS sources,
+                       (SELECT COUNT(*) FROM kb_chunks c JOIN kb_sources s ON s.id = c.source_id
+                        WHERE NOT ${IS_LESSON_COPY}) AS chunks,
+                       (SELECT COUNT(*) FROM kb_notes) AS notes,
+                       (SELECT COUNT(*) FROM kb_sources s WHERE ${IS_LESSON_COPY}) AS lessons`)
       );
       const collections = db
         .all('SELECT collection FROM kb_sources UNION SELECT collection FROM kb_notes ORDER BY collection')
@@ -268,6 +307,23 @@ export function createResearchBase({ db, clock, web }) {
       return { ...row, collections };
     },
   };
+}
+
+/**
+ * Give the copies of lessons their own index. A version of AutoForge before this one put them into the common index, and
+ * may do so again when somebody goes back to it for a while.
+ * @param {Db} db
+ */
+function separateLessons(db) {
+  db.exec(LESSON_INDEX_SQL);
+  const isMixed = db.get(`SELECT 1 FROM kb_fts WHERE rowid IN (${LESSON_CHUNKS}) LIMIT 1`);
+  if (!isMixed) return;
+  db.tx(() => {
+    db.run(`DELETE FROM kb_fts WHERE rowid IN (${LESSON_CHUNKS})`);
+    db.run(`INSERT INTO kb_lesson_fts (rowid, title, text, source_id, collection)
+            SELECT c.id, s.title, c.text, s.id, s.collection FROM kb_chunks c JOIN kb_sources s ON s.id = c.source_id
+            WHERE ${IS_LESSON_COPY} AND c.id NOT IN (SELECT rowid FROM kb_lesson_fts)`);
+  });
 }
 
 /**

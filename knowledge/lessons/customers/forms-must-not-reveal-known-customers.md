@@ -1,7 +1,7 @@
 ---
 id: forms-must-not-reveal-known-customers
 title: A public form must not show whether an address belongs to a known customer
-applies: [forms, auth, privacy, customer-data]
+applies: [forms, auth, customer-data]
 kinds: [web]
 severity: medium
 source: review 2026-12-25, site-security 1; fix site-messaging, contract request 2

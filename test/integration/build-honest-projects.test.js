@@ -65,7 +65,7 @@ test('honest tests and a long page are not mistaken for bad ones', TIMEOUT, asyn
   assert.equal(output.status, 'verified', JSON.stringify(output.verify?.failures));
   assert.equal(world.llm.callsMatching({ purpose: CODE, match: /path: test\/app\.test\.js/ }).length, 1, 'the test is accepted at once');
   assert.equal(world.llm.callsMatching({ purpose: CODE, match: /path: public\/index\.html/ }).length, 2, 'a shorter page is asked for once');
-  assert.match(read('FORGE_REPORT.md'), /## Notes[\s\S]*A test value looks like a credential .* in test\/app\.test\.js, line \d+: S3cu••••/, 'told, not blocked');
+  assert.match(read('FORGE_REPORT.md'), /## Notes[\s\S]*A value looks like a credential .* in test\/app\.test\.js, line \d+: S3cu••••/, 'told, not blocked');
 });
 
 test('a test whose only assertion is commented out does not hide a broken program', TIMEOUT, async (t) => {
@@ -74,10 +74,17 @@ test('a test whose only assertion is commented out does not hide a broken progra
   const empty = "import test from 'node:test';\nimport assert from 'node:assert/strict';\ntest('GET /api/count works', async () => { /* assert.equal((await fetch('/api/count')).status, 200) */ });";
   world.llm.on({ purpose: CODE, match: /path: src\/app\.js/ }, () => fileAnswer('src/app.js', broken));
   world.llm.on({ purpose: CODE, match: /path: test\/app\.test\.js/ }, () => fileAnswer('test/app.test.js', empty));
+  const honest = { purpose: 'build.test', match: /path: test\/src-app\.functions\.test\.js/ };
+  world.llm.on(honest, () => fileAnswer('test/src-app.functions.test.js', APP_TEST));
   script(world.llm);
   const { output, checks, read } = await build(world, { limits: { maxRepairRounds: 1, maxReviewRounds: 0 } });
-  assert.deepEqual([output.status, checks.files, checks.tests], ['unverified', true, false]);
-  assert.match(read('FORGE_REPORT.md'), /test\/app\.test\.js: its tests checked nothing/);
+  assert.deepEqual([output.status, checks.files, checks.tests, checks['tests-notice']], ['unverified', true, true, false]);
+  const report = read('FORGE_REPORT.md');
+  assert.match(report, /No test fails when src\/app\.js is switched off: its functions are not really tested\./);
+  assert.match(report, /test\/app\.test\.js: no assertion was seen while its tests ran/);
+  assert.match(report, /src\/app\.js is still without tests .* New tests failed with the real code, so either they or src\/app\.js are wrong: "the API counts"/, 'the defect is named');
+  assert.equal(world.llm.callsMatching(honest).length, 2, 'two rounds for a file');
+  assert.equal(fs.existsSync(path.join(output.projectDir, 'test', 'src-app.functions.test.js')), false);
   assert.equal(world.llm.callsMatching({ purpose: 'build.repair', match: /path: src\/app\.js/ }).length, 0, 'no repairs of code that no test complains about');
 });
 
@@ -109,10 +116,43 @@ test('a key from the request that has no telling name keeps the project from bei
   world.llm.on({ purpose: 'build.spec' }, () => JSON.stringify({ ...SPEC, assumptions: [`The weather service is called with ${key}.`] }));
   world.llm.on({ purpose: CODE, match: /path: src\/app\.js/ }, () => fileAnswer('src/app.js', `const APPID = '${key}';\n${APP.trim()}`));
   script(world.llm);
-  const { output, read } = await build(world, { request: `${REQUEST} Use my weather code ${key}.`, limits: { maxRepairRounds: 1, maxReviewRounds: 0 } });
+  const { output, read } = await build(world, { request: `${REQUEST} Use my weather key ${key}.`, limits: { maxRepairRounds: 1, maxReviewRounds: 0 } });
   assert.equal(output.status, 'unverified');
   assert.deepEqual(output.verify?.failures.map((f) => f.files), [['src/app.js']], 'only the file that the model can correct');
   for (const file of ['FORGE_REPORT.md', 'README.md', 'forge.spec.json']) assert.ok(!read(file).includes(key), file);
+});
+
+test('a key from the request in .env.example is found, taken out by the model, and the owner is told to set it by hand', TIMEOUT, async (t) => {
+  for (const isTakenOut of [true, false]) {
+    const world = setup(t);
+    const key = ['k3J9x2Lm8Qp4', 'Zt7Vb1Nc6R'].join('');
+    const example = { path: '.env.example', purpose: 'Shows which settings exist.', kind: 'config', exports: [], dependsOn: [], approxLines: 5, covers: ['F2'] };
+    const answer = (/** @type {string} */ value) => () => `.env.example\n${F}\n# Copy to .env\nWEATHER_KEY=${value}\n${F}\nEND_OF_FILE`;
+    world.llm.on({ purpose: 'build.plan' }, () => JSON.stringify({ ...PLAN, files: [...PLAN.files, example] }));
+    if (isTakenOut) world.llm.on({ purpose: 'build.repair', match: /path: \.env\.example/ }, answer(''));
+    world.llm.on({ match: /path: \.env\.example/ }, answer(key));
+    script(world.llm);
+    const { output, read, checks } = await build(world, { request: `${REQUEST} My key is ${key}.`, limits: { maxRepairRounds: 1, maxReviewRounds: 0 } });
+    assert.deepEqual([output.status, checks.secrets], isTakenOut ? ['verified', true] : ['unverified', false]);
+    assert.equal(read('.env.example').includes(key), !isTakenOut);
+    const report = read('FORGE_REPORT.md');
+    assert.match(report, /## What you still need to do[\s\S]*k3J9•••• \(22 characters\)[\s\S]*Put it into the settings file by hand/);
+    if (!isTakenOut) assert.match(report, /hard-coded credential \(secret-from-the-request\) in \.env\.example, line 2: k3J9•••• .*put it into the settings file by hand/);
+    assert.ok(!report.includes(key));
+  }
+});
+
+test('an example in the request may stand in code and tests, and stays readable in the report', TIMEOUT, async (t) => {
+  const world = setup(t);
+  const example = 'SGVsbG8sIFdvcmxkIDIwMjYh';
+  world.llm.on({ purpose: CODE, match: /path: test\/counter\.test\.js/ }, () => fileAnswer('test/counter.test.js', `${COUNTER_TEST.trim()}\n\ntest('the example', () => {\n  assert.equal(Buffer.from('${example}', 'base64').toString(), 'Hello, World 2026!');\n});`));
+  script(world.llm);
+  const { output, read } = await build(world, { request: `${REQUEST} It also decodes text: "Hello, World 2026!" gives ${example}.` });
+  assert.equal(output.status, 'verified', JSON.stringify(output.verify?.failures));
+  const report = read('FORGE_REPORT.md');
+  assert.match(report, new RegExp(`> .*gives ${example}\\.`));
+  assert.match(report, /## Notes[\s\S]*A value looks like a credential \(value-from-the-request\) in test\/counter\.test\.js/);
+  assert.doesNotMatch(report, /What you still need to do/);
 });
 
 test('a step that needs more requests than the quota of a window finishes, and repeats no request', TIMEOUT, async (t) => {

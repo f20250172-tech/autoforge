@@ -328,6 +328,12 @@ export interface RouteStatus {
   disabledReason: string | null;
   /** The provider said that it does not offer this model (any more); `lastError` holds its words. */
   modelGone?: boolean;
+  /**
+   * Why the route is not used right now, in words for a person; absent when it may be used. `gone_once`: the provider
+   * answered once that it does not offer the model and is asked again; `gone`: confirmed, rests a day; `missing`:
+   * not installed on a local server; `resting`: an ordinary pause; `disabled`: refused until a test succeeds.
+   */
+  note?: { state: 'gone_once' | 'gone' | 'missing' | 'resting' | 'disabled'; until: number | null; text: string };
 }
 
 export interface RouterStatus {
@@ -773,9 +779,12 @@ export interface CapabilityRecord {
   dir: string;
   manifest: CapabilityManifest;
   status: 'active' | 'disabled' | 'superseded' | 'failed';
-  /** `startAgain`: ids of its workflows that were on when it was switched off; switching it on brings them back. */
+  /**
+   * `startAgain`: ids of its workflows that were on when it was switched off or replaced by another version;
+   * switching it on, or going back to it, brings them back. `editedWorkflows`: workflows of it that a person changed.
+   */
   origin: {
-    builtIn?: boolean; projectId?: string; runId?: string; startAgain?: string[];
+    builtIn?: boolean; projectId?: string; runId?: string; startAgain?: string[]; editedWorkflows?: string[];
     /** The version of another origin that was in use before this one; the first rollback returns to it. */
     replacedVersion?: string;
   };
@@ -786,6 +795,10 @@ export interface CapabilityRecord {
 export interface CapabilityRegistry {
   /** Install built-in capabilities that are missing or outdated and register every active capability's tools, blueprints and workflows. */
   loadAll(): Promise<void>;
+  /** The version a rollback of this capability would return to, or null when there is none. */
+  rollbackVersion(name: string): string | null;
+  /** Point records at their own files again after a crash during an installation; returns what was repaired. */
+  repairFolders(): Array<{ name: string; version: string; dir: string; at: number }>;
   list(): CapabilityRecord[];
   get(name: string): CapabilityRecord | undefined;
   /**
@@ -987,8 +1000,16 @@ export interface ReviewIssue {
   quote?: string;
   /** Whether that code was really found in the file; other findings are notes and block nothing. */
   confirmed?: boolean;
-  /** Whether a fix was applied that passed every check. */
+  /** Whether the reviewer has confirmed, with the old and the new code in view, that the defect is gone. */
   resolved?: boolean;
+  /** How it ended (builder/findings.js). `upheld` and `open` keep a project from being verified. */
+  end?: 'resolved' | 'dismissed' | 'upheld' | 'open';
+  /** Why it ended that way, in one sentence. */
+  why?: string;
+  /** Independent verdicts asked for so far. */
+  verdicts?: number;
+  /** The code a dismissal was about: with other code the same finding is open again. */
+  judgedCode?: string;
   /** Id of the lesson from earlier projects that the finding rests on. Only ids that the reviewer was given. */
   lesson?: string;
 }

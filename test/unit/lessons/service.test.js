@@ -104,19 +104,21 @@ function service(t) {
 
 test('research finds the active lessons, and follows every change', (t) => {
   const { lessons, research, clock, open } = service(t);
-  const [hit] = research.search('typed by a visitor claims', { limit: 1 });
+  const inLessons = { collection: 'lessons' };
+  assert.deepEqual(research.search('typed by a visitor claims'), [], 'only by the name of the collection');
+  const [hit] = research.search('typed by a visitor claims', { ...inLessons, limit: 1 });
   assert.equal(hit.uri, `lesson:${BUILTIN}`);
   assert.equal(hit.title, lessons.get(BUILTIN)?.lesson.title);
 
   lessons.add(sampleLesson(), BUILD);
   assert.deepEqual(research.search('gallery', { collection: 'lessons' }), [], 'nobody has approved it yet');
   lessons.setStatus('sample-lesson', 'active');
-  assert.equal(research.search('gallery').length, 1);
+  assert.equal(research.search('gallery', inLessons).length, 1);
   lessons.setStatus('sample-lesson', 'off');
-  assert.deepEqual(research.search('gallery'), []);
+  assert.deepEqual(research.search('gallery', inLessons), []);
   lessons.setStatus('sample-lesson', 'active');
   lessons.remove('sample-lesson');
-  assert.deepEqual(research.search('gallery'), []);
+  assert.deepEqual(research.search('gallery', inLessons), []);
 
   const before = research.listSources({ collection: 'lessons' });
   clock.advance(1000);
@@ -151,4 +153,28 @@ test('a research base that fails does not break the lessons', (t) => {
   assert.equal(lessons.add(sampleLesson(), PERSON).status, 'active');
   assert.equal(lessons.get('sample-lesson')?.status, 'active');
   assert.match(warnings[0], /could not be copied into the research base.*index is damaged/);
+});
+
+test('a build is given the notes that its owner saved, however many lessons there are', async (t) => {
+  const { dir, root, home } = setup(t, { withLessons: false });
+  const llm = createMockLlm({ fallback: () => 'no answer' });
+  const app = await createApp({ root, home, llm, loadCapabilities: false, logToConsole: false, env: { FORGE_PROJECTS: path.join(dir, 'p') } });
+  try {
+    const { engine, research } = app.services;
+    const own = ['Our salon', 'House style', 'Opening hours'];
+    for (const title of own) research.addText({ title, text: `${title}: what customers of the salon should find on the website.` });
+    const many = Array.from({ length: 300 }, (_, i) => sampleLesson({
+      id: `lesson-${i}`, title: `Customers of a salon book on a website ${i}`, mistake: 'Customers of the salon found nothing on the website.',
+    }));
+    syncResearch(many, research);
+    assert.equal(copied(research).length, 300);
+    const request = 'A booking website for my salon where customers find our opening hours';
+    const run = engine.createRun({ kind: 'build', title: 'Salon', input: { request } });
+    await engine.runToCompletion(run.id, { waitForTimers: false });
+    const [spec] = llm.callsMatching({ purpose: 'build.spec' });
+    const prompt = spec.messages.map((message) => message.content).join('\n');
+    for (const title of own) assert.ok(prompt.includes(`[${title}]`), title);
+  } finally {
+    await app.close();
+  }
 });

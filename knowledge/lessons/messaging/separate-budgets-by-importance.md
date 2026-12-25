@@ -1,7 +1,7 @@
 ---
 id: separate-budgets-by-importance
 title: Give important events their own allowance so that cheap events cannot use it up
-applies: [notifications, rate-limits, chat, forms]
+applies: [forms, notifications, chat, rate-limits]
 kinds: [web]
 severity: high
 source: review 2026-12-25, site-messaging 3, 6; verification site-messaging 6

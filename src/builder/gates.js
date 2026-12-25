@@ -6,14 +6,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
+import os from 'node:os';
 import { findFreePort, runCommand, startProcess, waitForPort } from '../core/proc.js';
-import { resolveInside } from '../core/fsx.js';
+import { removeDir, resolveInside } from '../core/fsx.js';
 import { isCancelled } from '../core/errors.js';
 import { auditImports, findPlaceholders, relativeImports } from '../agent/protocol.js';
 import { trimLog } from '../llm/text.js';
 import { codeOnly, lineAt } from './js-text.js';
 
-export { redactSecrets, requestSecrets, scanSecrets } from './secrets.js';
+export { maskedSecrets, readRequestSecrets, redactSecrets, requestSecrets, scanSecrets } from './secrets.js';
 export { parseTap, runNodeTests, runTestCommand } from './test-run.js';
 
 /** @typedef {import('./test-run.js').TestRun} TestRun */
@@ -254,7 +255,9 @@ export function httpProbe(url, options = {}) {
 }
 
 /**
- * Start a server project on a free port, wait until it listens, run HTTP probes, stop it.
+ * Start a server project on a free port, wait until it listens, run HTTP probes, stop it. Its data goes into a folder
+ * that is removed afterwards (`DATA_DIR`, unless `env` names one): a database left behind by an earlier version of the
+ * project would make the next version fail, or be handed over as if it were the owner's.
  * @param {string} projectDir
  * @param {{ cmd: string, args: string[], env?: Record<string, string>, portEnv: string,
  *   probes: Array<{ path: string, expectStatus?: number, expectText?: string }>, startTimeoutMs?: number, signal?: AbortSignal }} spec
@@ -262,13 +265,16 @@ export function httpProbe(url, options = {}) {
  */
 export async function smokeServer(projectDir, spec) {
   const port = await findFreePort();
-  const proc = startProcess({
-    cmd: spec.cmd,
-    args: spec.args,
-    cwd: projectDir,
-    env: { ...(spec.env ?? {}), [spec.portEnv]: String(port), HOST: '127.0.0.1', NODE_ENV: 'test' },
-  });
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-smoke-'));
+  /** @type {ReturnType<typeof startProcess> | undefined} */
+  let started;
   try {
+    const proc = started = startProcess({
+      cmd: spec.cmd,
+      args: spec.args,
+      cwd: projectDir,
+      env: { DATA_DIR: dataDir, ...(spec.env ?? {}), [spec.portEnv]: String(port), HOST: '127.0.0.1', NODE_ENV: 'test' },
+    });
     const exitedEarly = proc.exited.then(() => 'exited');
     const listening = waitForPort(port, { timeoutMs: spec.startTimeoutMs ?? 20_000, signal: spec.signal }).then(
       () => 'listening',
@@ -290,6 +296,7 @@ export async function smokeServer(projectDir, spec) {
     }
     return { ok: failures.length === 0, detail: failures.join('; '), output: trimLog(proc.recentOutput(), 3000), port };
   } finally {
-    await proc.stop();
+    await started?.stop();
+    await removeDir(dataDir);
   }
 }

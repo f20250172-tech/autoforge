@@ -1,7 +1,7 @@
 ---
 id: checked-code-must-not-decide-its-result
 title: Code under test must not be able to write, shorten or end its own check
-applies: [testing, verification, cli]
+applies: [testing, verification]
 kinds: [any]
 severity: high
 source: review 2026-12-25, forge-correctness 2 and held notes; verification forge-builder 9

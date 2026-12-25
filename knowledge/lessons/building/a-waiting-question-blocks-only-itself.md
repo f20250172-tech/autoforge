@@ -1,7 +1,7 @@
 ---
 id: a-waiting-question-blocks-only-itself
 title: One job that waits for a person must not hold up the rest of the queue
-applies: [scheduling, workflows, notifications]
+applies: [workflows, scheduling, notifications]
 kinds: [web, workflow]
 severity: medium
 source: review 2026-12-25, forge-correctness 10

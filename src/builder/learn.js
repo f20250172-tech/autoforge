@@ -31,9 +31,11 @@ import { asUntrustedData } from './prompts.js';
 /**
  * Something that went wrong during generation, noted where it happens.
  * @typedef {object} Incident
- * @property {'wrong test' | 'fitted code' | 'rewrite'} kind
+ * @property {'wrong test' | 'fitted code' | 'rewrite' | 'test rewritten'} kind `test rewritten` is for the report only
  * @property {string} file
  * @property {string} text what happened, in the words of the check or the reviewer
+ * @property {string[]} [tests] names of the tests that were changed
+ * @property {string} [decidedBy] who found them wrong
  */
 /** @typedef {{ what: string, file: string, purpose: string, text: string }} Evidence */
 /** @typedef {{ proposed: LessonName[], active: boolean }} Learned `active`: already used, without an approval */
@@ -55,7 +57,7 @@ export const SAME_LESSON = 0.5;
 /** A text of eight words shares half of them with anything about the same topic, so a short one counts as this long. */
 const MIN_WORDS_COMPARED = 12;
 
-/** @type {Record<Incident['kind'], string>} */
+/** @type {Partial<Record<Incident['kind'], string>>} */
 const INCIDENTS = {
   'wrong test': 'a test expected something that the specification does not say',
   'fitted code': 'code was refused because it recognised the input of a test instead of doing the work',
@@ -82,7 +84,10 @@ export function collectEvidence({ incidents = [], issues = [], verify, files = [
       file: issue.file,
       text: `${issue.title}: ${issue.detail}\nFix: ${issue.suggestion}`,
     })),
-    ...incidents.map(({ kind, file, text }) => ({ what: INCIDENTS[kind], file, text })),
+    ...incidents.flatMap(({ kind, file, text }) => {
+      const what = INCIDENTS[kind];
+      return what ? [{ what, file, text }] : [];
+    }),
   ];
   /** @type {Set<string>} */
   const seen = new Set();

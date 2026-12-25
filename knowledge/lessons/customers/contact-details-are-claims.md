@@ -1,7 +1,7 @@
 ---
 id: contact-details-are-claims
 title: Contact details typed by a visitor are claims, not proof of who they are
-applies: [customer-data, forms, chat, notifications, messaging, privacy]
+applies: [customer-data, forms, chat]
 kinds: [web]
 severity: high
 source: review 2026-12-25, site-security 1; fix site-identity 1

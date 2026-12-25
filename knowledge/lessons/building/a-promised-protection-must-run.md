@@ -1,7 +1,7 @@
 ---
 id: a-promised-protection-must-run
 title: A protection exists only if the running program calls it, not because a document or a module promises it
-applies: [verification, testing, secrets]
+applies: [verification, testing]
 kinds: [any]
 severity: high
 source: review 2026-12-25, forge-security 2, 5

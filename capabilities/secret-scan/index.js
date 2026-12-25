@@ -6,14 +6,14 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { findSecrets } from './detect.js';
 
-/** @typedef {{ file: string, line: number, kind: string, preview: string }} Finding */
+/** @typedef {{ file: string, line: number, kind: string, preview: string, certain: boolean }} Finding `certain`: the format identifies it */
 /** @typedef {{ workspace: string | null, log?: (message: string, data?: unknown) => void }} ToolContext */
 
 const DEFAULT_MAX_FILES = 5_000;
 const MAX_FILE_BYTES = 1024 * 1024;
 const MAX_FINDINGS = 500;
 const SKIPPED_DIRS = new Set(['node_modules', '.git', '.hg', '.svn', '.venv', '__pycache__', 'coverage']);
-/** Templates that show which settings exist; their values are examples. */
+/** Templates that show which settings exist: random-looking values are examples there, real keys are not. */
 const EXAMPLE_FILE = /\.(?:example|sample|template|dist)(?:\.\w+)?$|^(?:example|sample)\.env$/i;
 
 /**
@@ -45,9 +45,11 @@ async function scan(input, ctx) {
     const name = path.relative(root, file).split(path.sep).join('/');
     let line = 1;
     let position = 0;
-    for (const { index, kind, preview } of findSecrets(text, name)) {
+    const isExample = EXAMPLE_FILE.test(path.basename(file));
+    for (const { index, kind, preview, certain } of findSecrets(text, name)) {
+      if (isExample && !certain) continue;
       for (; position < index; position++) if (text[position] === '\n') line++;
-      if (findings.length < MAX_FINDINGS) findings.push({ file: name, line, kind, preview });
+      if (findings.length < MAX_FINDINGS) findings.push({ file: name, line, kind, preview, certain });
     }
   }
   return { filesScanned, filesSkipped, complete: findings.length < MAX_FINDINGS, findings };
@@ -75,7 +77,7 @@ async function* walk(dir) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       if (!SKIPPED_DIRS.has(entry.name)) yield* walk(full);
-    } else if (entry.isFile() && !EXAMPLE_FILE.test(entry.name)) {
+    } else if (entry.isFile()) {
       yield full;
     }
   }

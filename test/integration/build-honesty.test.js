@@ -67,7 +67,8 @@ test('a stub and a test without assertions keep the project from being verified'
   assert.equal(output.status, 'unverified');
   const report = read('FORGE_REPORT.md');
   assert.match(report, /src\/app\.js is not complete: line \d+ looks like a placeholder/);
-  assert.match(report, /test\/app\.test\.js: its tests checked nothing/);
+  assert.match(report, /test\/app\.test\.js: no assertion was seen while its tests ran/);
+  assert.match(report, /tests-notice \| skipped \(it is measured once every other check passes\)/);
 });
 
 test('the repair loop writes a missing test, and repairs the defect that it reveals', TIMEOUT, async (t) => {
@@ -109,13 +110,13 @@ for (const withGit of [true, false]) {
     reviewerObjectsTo(world, 'src/app.js');
     let calls = 0;
     world.llm.on({ purpose: 'build.review-fix' }, () => {
-      if (++calls === 2) throw new LlmUnavailableError('quota used up', { retryAt: Date.now() + 30 });
+      if (++calls === 2) throw new LlmUnavailableError('quota used up', { retryAt: Date.now() + 400 });
       return fileAnswer('src/app.js', APP.replace('export function createApp', 'export function createApp('));
     });
     script(world.llm);
     const run = start(world);
     assert.equal((await world.engine.runToCompletion(run.id, { waitForTimers: false })).status, 'waiting_quota');
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 450));
     const { output, read } = await run.finish();
     assert.equal(output.status, 'verified');
     assert.equal(read('src/app.js').trim(), APP.trim());
@@ -133,13 +134,13 @@ test('an interrupted repair starts again from the state before it, and a rejecte
   world.llm.on(APP_FILE, () => fileAnswer('src/app.js', marked));
   let calls = 0;
   world.llm.on({ purpose: 'build.repair' }, () => {
-    if (++calls === 2) throw new LlmUnavailableError('quota used up', { retryAt: Date.now() + 30 });
+    if (++calls === 2) throw new LlmUnavailableError('quota used up', { retryAt: Date.now() + 400 });
     return fileAnswer('src/app.js', 'export function createApp( {');
   });
   script(world.llm);
   const run = start(world, { limits: { maxRepairRounds: 1, maxReviewRounds: 0 } });
   assert.equal((await world.engine.runToCompletion(run.id, { waitForTimers: false })).status, 'waiting_quota');
-  await new Promise((r) => setTimeout(r, 50));
+  await new Promise((r) => setTimeout(r, 450));
   const { output, checks, read } = await run.finish();
   assert.equal(output.status, 'unverified');
   assert.deepEqual([checks.syntax, checks.files, checks.tests, checks.smoke], [true, false, true, true], 'no worse than before');

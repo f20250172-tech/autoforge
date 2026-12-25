@@ -22,8 +22,9 @@ export function projectView(ctx) {
   const report = h('div', { class: 'card min-text' });
   const reportSection = section('Build report', {}, report);
   const browser = fileBrowser(ctx, id);
+  const leftOutNote = h('div');
   const rest = h('div', { class: 'stack' });
-  const content = h('div', { class: 'stack-large', hidden: true }, status, reportSection, section('Files', {}, browser.element), rest);
+  const content = h('div', { class: 'stack-large', hidden: true }, status, reportSection, section('Files', {}, browser.element, leftOutNote), rest);
   let reportShown = '';
   /** @type {any} */
   let previous = {};
@@ -39,7 +40,7 @@ export function projectView(ctx) {
   });
 
   /** @param {any} data */
-  function draw({ project, files, process, runs }) {
+  function draw({ project, files, leftOut = [], process, runs }) {
     ctx.setTitle(project.name);
     content.hidden = false;
     /** @param {string} name @param {unknown} value */
@@ -57,6 +58,7 @@ export function projectView(ctx) {
     }
     if (changed('status', [project, process])) replace(status, running(process), warnings(project));
     if (changed('files', files)) browser.setFiles(files);
+    if (changed('leftOut', leftOut)) replace(leftOutNote, leftOut.length > 0 ? h('p', { class: 'hint' }, leftOutText(leftOut)) : null);
     if (changed('rest', [project, runs])) replace(rest, runsOf(runs), about(project));
     const version = `${project.updatedAt}|${files.includes(REPORT)}`;
     if (version !== reportShown) {
@@ -181,6 +183,14 @@ export function deletionOutcome(wanted, answer) {
   const message = answer.message ?? '';
   const filesLeft = wanted && answer.filesDeleted !== true;
   return { text: filesLeft && message !== '' ? message : ['The project was removed from the list.', message].filter(Boolean).join(' '), filesLeft };
+}
+
+/** @param {string[]} leftOut what a download does not contain @returns {string} '' when there is nothing to say */
+export function leftOutText(leftOut) {
+  if (leftOut.length === 0) return '';
+  const needsSettings = leftOut.some((name) => name.endsWith('.env'));
+  return `Not in this list and not in the ZIP, because they may hold data of customers, passwords or keys: ${leftOut.join(', ')}.`
+    + (needsSettings ? ' The project needs its own settings file wherever you unpack it.' : '');
 }
 
 /** @param {any} project */

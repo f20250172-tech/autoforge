@@ -54,6 +54,16 @@ test('elements are built from text, attributes and lists', async () => {
   assert.deepEqual(el('p', 'no attributes').children, ['no attributes']);
 });
 
+test('the names of properties that people know from scripts mean what they expect', async () => {
+  const { el } = await load();
+  const label = el('label', { htmlFor: 'name', className: 'wide' }, 'Name');
+  assert.deepEqual(label.attributes, { for: 'name', class: 'wide' });
+  const node = el('p', { textContent: '<b>5 < 6</b>' }, el('b', 'x'));
+  assert.deepEqual([node.attributes, node.children[0], node.children[1].tag], [{}, '<b>5 < 6</b>', 'b']);
+  assert.deepEqual(el('p', { innerText: 0 }).children, ['0']);
+  assert.deepEqual(el('p', { textContent: null }).children, []);
+});
+
 test('typed text never becomes HTML, a script or a dangerous link', async () => {
   const { el } = await load();
   assert.deepEqual(el('p', {}, '<img src=x onerror=alert(1)>').children, ['<img src=x onerror=alert(1)>']);

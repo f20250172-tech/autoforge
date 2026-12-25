@@ -1,7 +1,7 @@
 ---
 id: scan-for-secrets-before-shipping
 title: Scan software for secrets before it is handed over, and test the scan on real keys and on look-alikes
-applies: [secrets, verification, model-output]
+applies: [verification, secrets, model-output]
 kinds: [any]
 severity: high
 source: review 2026-12-25, forge-security 5; verification forge-builder 7, 8

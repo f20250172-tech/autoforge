@@ -1,7 +1,7 @@
 ---
 id: private-files-get-private-modes
 title: Data folders, databases, logs and tokens need private file modes from the first write
-applies: [files, secrets, privacy, deployment]
+applies: [secrets, files, deployment]
 kinds: [any]
 severity: medium
 source: review 2026-12-25, forge-security 1, 9; fix results forge-security 9

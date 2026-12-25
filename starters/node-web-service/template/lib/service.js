@@ -13,7 +13,7 @@ import path from 'node:path';
 import { createAuth } from './auth.js';
 import { openDatabase } from './database.js';
 import { createLog } from './log.js';
-import { createRouter } from './router.js';
+import { createRouter, LOGIN, LOGIN_LINK } from './router.js';
 import { createLimit, sha256 } from './security.js';
 import { readSettings } from './settings.js';
 import { TEST_HOOKS } from './test-hooks.js';
@@ -55,7 +55,7 @@ export function createService({ dataDir, migrations = [], admin = false, publicD
   const db = openDatabase(dataDir, migrations, now());
   const cookieSuffix = sha256(path.resolve(dataDir)).slice(0, 8);
   const auth = admin ? createAuth({ db, now, cookieSuffix, cost: hooks.passwordCost }) : null;
-  const router = createRouter({ log, settings, publicDir, auth });
+  const router = createRouter({ log, now, settings, publicDir, auth, uncountedIp: hooks.uncountedIp });
 
   /** @type {Map<string, { rule: string, limit: ReturnType<typeof createLimit> }>} */
   const limits = new Map();
@@ -127,16 +127,19 @@ export function createService({ dataDir, migrations = [], admin = false, publicD
   try {
     router.get('/healthz', () => ({ ok: db.get('SELECT 1 AS yes')?.yes === 1 }));
     if (auth) {
-      const generated = auth.prepareAccount(settings.adminPassword);
-      if (generated) {
-        (hooks.write ?? console.log)('\n  Password for the owner\'s sign-in (shown until somebody has signed in once): '
-          + `${generated}\n  Lost it? Run: npm run reset-password\n`);
-      }
-      router.login(auth.login);
+      // Not before the service listens: a start that fails, because another copy is running, must not print a password.
+      server.once('listening', () => {
+        const generated = auth.prepareAccount(settings.adminPassword);
+        if (!generated) return;
+        (hooks.write ?? console.log)(`\n  Password for the owner's sign-in: ${generated}\n`
+          + '  It is shown only this once. Choose your own after signing in; this one stays in the log.\n'
+          + '  Lost it? Run: npm run reset-password\n');
+      });
+      router.signIn(LOGIN, auth.login);
+      router.signIn(LOGIN_LINK, auth.loginWithLink);
       router.admin('POST', '/api/admin/logout', auth.logout);
       router.admin('POST', '/api/admin/password', auth.changePassword);
-      router.admin('GET', '/api/admin/me', ({ session }) => (
-        { signedIn: true, csrf: session.csrf, expiresAt: session.expiresAt }));
+      router.admin('GET', '/api/admin/me', auth.me);
     }
   } catch (err) {
     db.close();

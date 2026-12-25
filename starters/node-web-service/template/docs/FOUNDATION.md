@@ -1,6 +1,6 @@
 # The foundation of this project
 
-This project was not written from nothing. The files in `lib/`, `server.js`, `public/lib/api.js` and `test/foundation/`
+This project was not written from nothing. The files in `lib/`, `server.js`, `public/lib/` and `test/foundation/`
 are a finished foundation: the parts of a web application that are dangerous to get wrong. They come from a website that
 was attacked by reviewers on purpose, and each protection here has a test that fails without it.
 
@@ -13,7 +13,7 @@ its tests running: `npm test`.
 | --- | --- |
 | `server.js` | Reads the settings, starts the service, stops it cleanly |
 | `lib/service.js` | `createService()`: puts the parts together. The project imports everything from here |
-| `lib/router.js` | Finds the handler for a request. Checks origin, sign-in and token before any handler runs |
+| `lib/router.js` | Finds the handler for a request. Checks origin, sign-in, token and the general limit before any handler runs |
 | `lib/body.js` | Reads JSON and form data, at most 100 kB |
 | `lib/files.js` | Serves `public/` and nothing outside of it |
 | `lib/security.js` | Headers, cookies, address of the visitor, limits, requests from other websites |
@@ -25,24 +25,42 @@ its tests running: `npm test`.
 | `lib/testing.js`, `lib/test-hooks.js` | Starts the real service for a test, with a movable clock |
 | `lib/reset-password.js` | `npm run reset-password` |
 | `public/lib/api.js` | For the pages: `api()`, `el()`, `showFieldErrors()` |
+| `public/lib/sign-in.html`, `sign-in.js` | Uses the one-time link of `npm run reset-password`, then opens `/admin.html` |
+| `test/foundation/project-pages.test.js` | Checks the pages of the project: nothing that the browser would block, no file or address that does not exist |
 
 ## Lessons that are built in
 
 | Lesson | How |
 | --- | --- |
-| `csrf-check-on-every-changing-route` | The router refuses changes from other websites and, once the owner is signed in, changes without the token. No route has to remember it |
-| `login-limits-need-both-sides` | 5 guesses a minute per address, 15 per large IPv6 network, 40 in total. A browser in which the owner signed in before has its own allowance, and the password from `npm run reset-password` needs none, so nobody can lock the owner out |
+| `csrf-check-on-every-changing-route` | The router refuses changes from other websites and, once the owner is signed in, changes without the token. A GET of the owner changes nothing: the database refuses it, and links from other websites to these addresses are refused as well. No route has to remember it |
+| `login-limits-need-both-sides` | 5 guesses a minute per address, 15 per large IPv6 network, 40 in total. A browser in which the owner signed in before has only its own limit of 10, and the link from `npm run reset-password` has none, so nobody can lock the owner out |
 | `recheck-password-before-session` | A sign-in that overlaps a password change opens no session |
 | `cookies-reach-every-port` | The cookie holds only a random session id, the database only its hash. Its name differs per project. Signing out ends it on the server |
 | `private-files-get-private-modes` | The data folder has mode 0700 and the database files 0600. On Windows file modes have no effect: keep the folder inside your user folder |
-| `encode-for-the-place-of-output` | `el()` for pages, `escapeHtml()` for HTML from the server, `csvFile()` without formulas, log lines without line breaks, and a content security policy behind it |
+| `encode-for-the-place-of-output` | `el()` for pages, `escapeHtml()` for HTML from the server, `csvFile()` without formulas (see below), log lines without line breaks, and a content security policy behind it |
 | `typed-numbers-need-a-country-code` | A local phone number is completed when `DEFAULT_COUNTRY` is set, otherwise refused with advice |
 | `drop-the-trunk-zero` | `+44 07911 …` becomes `+447911…`; Italian numbers keep their zero |
 
+## Limits for visitors
+
+All public routes that change something share a general limit: 100 requests in 10 minutes from one address, or 300 from
+a large IPv6 network, so at most 600 (1800) an hour. Reading is not limited, and the signed-in owner is not counted. It
+only keeps a forgotten route from being filled within minutes; a `limiter` of the project is stricter and comes on top.
+If many people send through one sender, such as a payment provider that calls a webhook, give that route a number of its
+own: `router.post('/hooks/pay', handler, { limit: 5000 })`. In tests, requests without `ip` are not counted.
+
+## Downloads for spreadsheets
+
+`csvFile()` puts an apostrophe before text that a spreadsheet would run as a formula: at the start of a cell, and after
+a semicolon, comma, tab or line break inside of it. So typed text stays text also in a program that splits the file at
+semicolons or tabs instead of commas, as many spreadsheets in Europe do. This was checked with LibreOffice; Excel and
+Google Sheets begin a formula with the same signs. Numbers, also negative ones, and phone numbers without spaces stay as
+they are. In a typed list with hyphens, each line gets an apostrophe.
+
 ## What the project must still take care of
 
-- A limit on every public route that stores something, sends something or costs money. A `limiter` counts per address;
-  a large IPv6 network gets three allowances.
+- A stricter limit on every public route that stores something, sends something or costs money. A `limiter` counts per
+  address; a large IPv6 network gets three allowances.
 - Who may see what. Data about people belongs behind `router.admin`. A code or link opens one record only.
 - Typed contact details are claims: never add them to an existing record, and do not reveal which addresses are known.
 - SQL with placeholders; typed text shown with `el()` or `textContent`.
@@ -55,8 +73,8 @@ Limits are kept in memory: they start afresh after a restart and are not shared 
 
 ## Putting it on the internet
 
-1. Copy `.env.example` to `.env` and set `ADMIN_PASSWORD`. Without it, the start prints a generated password until
-   somebody has signed in once.
+1. Copy `.env.example` to `.env` and set `ADMIN_PASSWORD`. Without it, the first start generates a password and prints
+   it once. It stays in the log, so choose your own after signing in; until then, sign-in answers `generated: true`.
 2. Put a proxy with https in front of the service and leave `HOST` at `127.0.0.1` when both run on one computer. With
    Caddy the whole configuration is:
 
@@ -67,20 +85,39 @@ Limits are kept in memory: they start afresh after a restart and are not shared 
    ```
 
 3. Set `TRUST_PROXY=1`. Without it all visitors look like one address and share one limit; the log says so. Do not set
-   it when the service can also be reached without the proxy: then visitors can invent addresses. If the proxy itself
-   stands behind another one, such as a content network, set `2`, or name the header that carries the visitor's address.
+   it when the service can also be reached without the proxy: then visitors can invent addresses. The number says how
+   many proxies a request passes, internal ones included: behind a content network and Caddy set `2`, or name the header
+   that carries the visitor's address. With a number that is too small, visitors share one limit; with one that is too
+   large, they can invent addresses.
 4. If the proxy changes the `Host` header and forms are refused with "did not come from a page of this site", set
    `PUBLIC_URL` to the address people use.
 5. The data folder must survive updates. In a container, put it on a volume and set `DATA_DIR`.
 
 ## The password is lost, or strangers use up all sign-in attempts
 
-Run `npm run reset-password` in the project folder on the server, with the same settings as the service. It prints a new
-password and signs everybody out. The service can keep running. This password works even during an attack; sign in and
-choose your own afterwards.
+Run `npm run reset-password` in the project folder on the server, with the same settings as the service. The service can
+keep running. The command sets a new password, signs everybody out and prints a link. The link signs in once, within 15
+minutes, and works even while strangers use up all attempts, because no limit stands before it. Then choose your own
+password. A browser in which you signed in before is not affected by the attempts of others.
 
 ## Changing the data
 
-`migrations` in `src/app.js` is a list of SQL texts. Each runs once. To change a table, add a new text at the end, and
-never edit one that has run on real data: the service then refuses to start and says so. While the database holds nothing
-yet, an edited migration simply starts a new database, and the old file stays as `app.db.unused-…`.
+`migrations` in `src/app.js` is a list of SQL texts. Each runs once, completely or not at all. To change a table, add a
+new text at the end. Never edit one that has run: the service then does not start and says which one it is.
+
+- While you are developing, stop the program and delete the data folder.
+- With real data, put back the old text and add the change as a new text at the end.
+
+The foundation never renames, moves or deletes a database by itself.
+
+SQLite can add a column with `ALTER TABLE … ADD COLUMN …`. For other changes rebuild the table in one migration:
+
+```sql
+CREATE TABLE notes_new (id INTEGER PRIMARY KEY, text TEXT NOT NULL, mood TEXT, created_at INTEGER NOT NULL) STRICT;
+INSERT INTO notes_new SELECT id, text, NULL, created_at FROM notes;
+DROP TABLE notes;
+ALTER TABLE notes_new RENAME TO notes;
+```
+
+Rows of other tables that refer to it stay. A migration after which a row refers to nothing is undone, and the message
+names the table. Write no `BEGIN` or `COMMIT`: every migration is a transaction already.

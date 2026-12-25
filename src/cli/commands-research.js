@@ -59,9 +59,11 @@ export const researchCommands = [
   {
     name: 'research search',
     summary: 'Search the research base',
+    details: 'Finds what you and your research saved. The lessons of AutoForge are searched only with '
+      + '--collection lessons.',
     positionals: [{ name: 'query', required: true, rest: true }],
     flags: {
-      collection: { ...COLLECTION, help: 'search only this collection' },
+      collection: { ...COLLECTION, help: 'search only this collection; "lessons" searches the lessons' },
       limit: { type: 'integer', min: 1, max: 50, value: 'n', help: 'how many results (default 8)' },
     },
     examples: ['research search "opening hours"'],

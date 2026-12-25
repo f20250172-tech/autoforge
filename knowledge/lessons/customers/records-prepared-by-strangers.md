@@ -1,7 +1,7 @@
 ---
 id: records-prepared-by-strangers
 title: A stranger may have created the customer record before the real customer arrives
-applies: [customer-data, admin, notifications, messaging, privacy]
+applies: [customer-data, admin, orders]
 kinds: [web]
 severity: high
 source: review 2026-12-25, fix notes site-identity; verification site-identity 3

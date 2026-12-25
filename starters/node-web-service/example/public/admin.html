@@ -18,6 +18,15 @@
       <input id="password" name="password" type="password" autocomplete="current-password" required>
       <button type="submit">Sign in</button>
     </form>
+    <form id="choose" hidden>
+      <h2>Choose your own password</h2>
+      <p>The password in use was made by the program and stands in its log.</p>
+      <label for="currentPassword">Password that was printed</label>
+      <input id="currentPassword" name="currentPassword" type="password" autocomplete="current-password" required>
+      <label for="newPassword">New password, at least 8 characters</label>
+      <input id="newPassword" name="newPassword" type="password" autocomplete="new-password" required>
+      <button type="submit">Save password</button>
+    </form>
     <section id="area" hidden>
       <p class="actions">
         <a href="/api/admin/appointments.csv" download>Download as CSV</a>

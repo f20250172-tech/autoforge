@@ -1,7 +1,7 @@
 ---
 id: deletion-must-not-blank-ordinary-words
 title: A name typed by a stranger is free text, so do not erase it blindly in other records
-applies: [customer-data, deletion, admin, privacy]
+applies: [customer-data, deletion]
 kinds: [web]
 severity: high
 source: review 2026-12-25, verification site-identity 2

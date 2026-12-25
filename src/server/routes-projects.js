@@ -8,9 +8,10 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { StringDecoder } from 'node:string_decoder';
-import { listProjectFiles, packProject } from '../builder/projects.js';
-import { NotFoundError, PolicyError, ValidationError } from '../core/errors.js';
+import { describeProjectFiles, packProject } from '../builder/projects.js';
+import { ConflictError, NotFoundError, PolicyError, ValidationError } from '../core/errors.js';
 import { isProbablyBinary, removeDir, resolveInside } from '../core/fsx.js';
+import { RUN_STATUSES, TERMINAL_RUN_STATUSES } from '../core/schema.js';
 import { slugify } from '../core/util.js';
 import { HANDLED, reportFailuresAs, requireText, strictObject } from './http.js';
 import { toRunView } from './routes-runs.js';
@@ -21,6 +22,7 @@ import { toRunView } from './routes-runs.js';
 
 const INCORPORATE_SCHEMA = strictObject({ replace: { type: 'boolean' } });
 
+const LIVE = RUN_STATUSES.filter((s) => !(/** @type {readonly string[]} */ (TERMINAL_RUN_STATUSES).includes(s)));
 const MAX_FILES = 2_000;
 const MAX_FILE_BYTES = 400_000;
 
@@ -46,7 +48,7 @@ export function registerProjectRoutes(router, { app }) {
     const project = need(params.id);
     return {
       project,
-      files: await projectFiles(project.dir),
+      ...(await projectFiles(project.dir)), // `leftOut`: what a download does not contain
       process: processes.status(project.id),
       runs: engine.listRuns({ projectId: project.id }).map(toRunView),
     };
@@ -109,6 +111,9 @@ export function registerProjectRoutes(router, { app }) {
 
   router.add('DELETE', '/api/projects/:id', async ({ params, query }) => {
     const project = need(params.id);
+    // A run that goes on would create the folder again.
+    const [live] = engine.listRuns({ projectId: project.id, status: LIVE, limit: 1 });
+    if (live) throw new ConflictError(`"${project.name}" is still being worked on. Cancel its run first.`, { runId: live.id });
     await processes.stop(project.id); // Windows cannot delete the files of a running program
     // `message` says what happened to the files and where they are, so that nobody believes passwords to be gone.
     const { filesDeleted, dir, message } = projects.archive(project.id, { deleteFiles: query.get('files') === '1' });
@@ -121,12 +126,12 @@ function filesAreGone(project) {
   return new NotFoundError(`the files of "${project.name}". They were deleted or moved`, { projectId: project.id });
 }
 
-/** @param {string} dir @returns {Promise<string[]>} empty when the directory is gone */
+/** @param {string} dir @returns {Promise<{ files: string[], leftOut: string[] }>} empty when the directory is gone */
 async function projectFiles(dir) {
   try {
-    return await listProjectFiles(dir, { maxFiles: MAX_FILES });
+    return await describeProjectFiles(dir, { maxFiles: MAX_FILES });
   } catch (err) {
-    if (err instanceof NotFoundError) return [];
+    if (err instanceof NotFoundError) return { files: [], leftOut: [] };
     throw err;
   }
 }

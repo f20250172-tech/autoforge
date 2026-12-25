@@ -4,13 +4,14 @@
  *
  * A row without a lesson body is an override: it remembers that a built-in lesson was switched off. A row with a body
  * takes the place of a built-in lesson of the same id, which can only happen when an update of AutoForge brings one
- * that was stored here before.
+ * that was stored here before. A row whose body says only `removed` keeps the name of a deleted lesson, so that the
+ * report of an earlier build can still say what it was given; it is no lesson for anything else.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { ConflictError, NotFoundError, ValidationError, errorMessage } from '../core/errors.js';
 import { toPosix } from '../core/fsx.js';
-import { isPlainObject, safeJsonParse } from '../core/util.js';
+import { isPlainObject, safeJsonParse, sha256 } from '../core/util.js';
 import { parseLesson, renderLesson, validateLesson } from './format.js';
 import { matchLessons } from './match.js';
 
@@ -22,9 +23,13 @@ import { matchLessons } from './match.js';
  * @typedef {import('./match.js').LessonMatch} LessonMatch
  * @typedef {import('./match.js').MatchOptions} MatchOptions
  * @typedef {'proposed' | 'active' | 'off'} LessonStatus
- * @typedef {{ type: 'builtin' | 'person' | 'build', runId?: string, projectId?: string }} LessonOrigin
- * @typedef {{ lesson: Lesson, status: LessonStatus, origin: LessonOrigin, file?: string }} LessonRecord
- *   `file` is the path of a built-in lesson inside the folder of built-in lessons, POSIX style
+ * @typedef {{ type: 'builtin' | 'person' | 'build' | 'program', runId?: string, projectId?: string }} LessonOrigin
+ *   `program`: something that used the token of the dashboard, not a person at a screen
+ * @typedef {{ lesson: Lesson, status: LessonStatus, origin: LessonOrigin, accepted: boolean, file?: string }} LessonRecord
+ *   `accepted`: a person has decided that builds may use it, or it came with AutoForge; stays true when it is switched
+ *   off. `file` is the path of a built-in lesson inside the folder of built-in lessons, POSIX style
+ * @typedef {{ hash?: string, status?: LessonStatus }} Shown what a person saw when they decided: `lessonHash` of the
+ *   text, and the status. A change is refused when either is no longer true
  * @typedef {{ where: string, message: string, id?: string }} SkippedLesson something that was left out because it is
  *   damaged or cannot be read; with `id` when it is a stored lesson, which can be removed
  * @typedef {{ id: string, lesson: string | null, status: LessonStatus, origin: string }} Row
@@ -32,8 +37,9 @@ import { matchLessons } from './match.js';
  *   list(options?: { status?: LessonStatus }): LessonRecord[],
  *   get(id: string): LessonRecord | null,
  *   add(lesson: Lesson, options: { origin: LessonOrigin, status?: LessonStatus }): LessonRecord,
- *   setStatus(id: string, status: LessonStatus): LessonRecord,
- *   remove(id: string): void,
+ *   setStatus(id: string, status: LessonStatus, options?: { by?: 'person', shown?: Shown }): LessonRecord,
+ *   remove(id: string, options?: { shown?: Shown }): void,
+ *   nameOf(id: string): { id: string, title: string, status: LessonStatus | 'removed' } | null,
  *   active(): Lesson[],
  *   match(options: MatchOptions): LessonMatch[],
  *   reload(): void,
@@ -55,6 +61,16 @@ CREATE TABLE lessons (
 `;
 
 export const LESSON_STATUSES = Object.freeze(['proposed', 'active', 'off']);
+/** Stored lessons come from these; the others are files. */
+const STORED_ORIGINS = ['person', 'build', 'program'];
+/** How the body of a row begins that is only the name of a deleted lesson. */
+const REMOVED = '{"removed":';
+const IS_LESSON = `(lesson IS NULL OR substr(lesson, 1, ${REMOVED.length}) <> '${REMOVED}')`;
+
+/** Changes with every change of the text. @param {Lesson} lesson valid @returns {string} */
+export function lessonHash(lesson) {
+  return sha256(renderLesson(lesson));
+}
 
 /**
  * @param {{ db: Db, builtinDir: string, clock: Clock, logger: Pick<Logger, 'warn'>, onChange?: () => void }} deps
@@ -108,13 +124,39 @@ export function createLessonStore({ db, builtinDir, clock, logger, onChange }) {
 
   /** @param {string} id @returns {Row | undefined} */
   function findRow(id) {
-    return db.get('SELECT id, lesson, status, origin FROM lessons WHERE id = ?', [id]);
+    return db.get(`SELECT id, lesson, status, origin FROM lessons WHERE id = ? AND ${IS_LESSON}`, [id]);
+  }
+
+  /** @param {string} id @returns {{ title: string, hash: string, origin: LessonOrigin } | null} a deleted lesson */
+  function findRemoved(id) {
+    const row = /** @type {Row | undefined} */ (db.get(`SELECT lesson, origin FROM lessons WHERE id = ? AND NOT ${IS_LESSON}`, [id]));
+    const { removed } = safeJsonParse(row?.lesson, /** @type {any} */ ({})) ?? {};
+    const origin = /** @type {unknown} */ (safeJsonParse(row?.origin, null));
+    if (typeof removed?.title !== 'string' || !isOrigin(origin)) return null;
+    return { title: removed.title, hash: String(removed.hash), origin: originOnly(origin) };
+  }
+
+  /** @param {string} id @param {Shown} [shown] @throws {ConflictError} when the lesson is not what somebody saw */
+  function assertAsShown(id, shown) {
+    if (shown?.hash === undefined && shown?.status === undefined) return;
+    const record = get(id);
+    // A damaged lesson has no text that could have been shown.
+    if (!record) return;
+    if (shown.status !== undefined && shown.status !== record.status) {
+      const now = { proposed: 'waits for a decision', active: 'is in use', off: 'is switched off' }[record.status];
+      throw new ConflictError(`Nothing was changed: the lesson "${id}" ${now} by now. Look at it again.`, { id });
+    }
+    if (shown.hash !== undefined && shown.hash !== lessonHash(record.lesson)) {
+      throw new ConflictError(
+        `Nothing was changed: the lesson "${id}" has another text now than the one that was shown. Read it again.`, { id },
+      );
+    }
   }
 
   /** @param {Row} row with a lesson body @returns {LessonRecord | null} null when it is unreadable */
   function storedRecord(row) {
     const lesson = safeJsonParse(row.lesson, null);
-    const origin = safeJsonParse(row.origin, null);
+    const origin = /** @type {unknown} */ (safeJsonParse(row.origin, null));
     const { ok, errors } = validateLesson(lesson);
     if (!ok || !isOrigin(origin)) {
       const reason = errors.join('; ') || 'its origin is unreadable';
@@ -126,7 +168,12 @@ export function createLessonStore({ db, builtinDir, clock, logger, onChange }) {
       return null;
     }
     skippedRows.delete(row.id);
-    return { lesson: /** @type {Lesson} */ (/** @type {unknown} */ (lesson)), status: row.status, origin };
+    return {
+      lesson: /** @type {Lesson} */ (/** @type {unknown} */ (lesson)),
+      status: row.status,
+      origin: originOnly(origin),
+      accepted: origin.type === 'person' || /** @type {{ accepted?: unknown }} */ (origin).accepted === true,
+    };
   }
 
   /** Copies, so that no caller can change a lesson for the others. @param {string} id @param {Row} [row] override */
@@ -138,6 +185,7 @@ export function createLessonStore({ db, builtinDir, clock, logger, onChange }) {
       lesson: structuredClone(builtin.lesson),
       status: row?.lesson === null && row.status === 'off' ? 'off' : 'active',
       origin: { type: 'builtin' },
+      accepted: true,
       file: builtin.file,
     };
     return record;
@@ -152,7 +200,7 @@ export function createLessonStore({ db, builtinDir, clock, logger, onChange }) {
   /** @returns {{ rows: Map<string, Row>, records: LessonRecord[] }} */
   function readAll() {
     /** @type {Row[]} */
-    const all = db.all('SELECT id, lesson, status, origin FROM lessons');
+    const all = db.all(`SELECT id, lesson, status, origin FROM lessons WHERE ${IS_LESSON}`);
     const rows = new Map(all.map((row) => [row.id, row]));
     const records = [...new Set([...builtins.keys(), ...rows.keys()])].sort().flatMap((id) => {
       const row = rows.get(id);
@@ -200,44 +248,52 @@ export function createLessonStore({ db, builtinDir, clock, logger, onChange }) {
     },
 
     add(lesson, { origin, status }) {
-      if (!isOrigin(origin) || origin.type === 'builtin') {
-        throw new ValidationError('A stored lesson comes from a person or a build: origin.type must be one of these.');
+      if (!isOrigin(origin) || !STORED_ORIGINS.includes(origin.type)) {
+        throw new ValidationError(
+          `A stored lesson comes from a person, a build or a program: origin.type must be ${STORED_ORIGINS.join(', ')}.`,
+        );
       }
-      const initial = status ?? (origin.type === 'build' ? 'proposed' : 'active');
+      const isPerson = origin.type === 'person';
+      const initial = status ?? (isPerson ? 'active' : 'proposed');
       assertStatus(initial);
-      if (origin.type === 'build' && initial !== 'proposed') {
-        throw new ValidationError('A lesson from a build starts as "proposed"; a person activates it with setStatus.');
+      if (!isPerson && initial !== 'proposed') {
+        throw new ValidationError('Only a person\'s lesson is used at once; others start as "proposed" and wait for one.');
       }
       // Through the file format and back: the same checks and the same white space as for a built-in lesson.
       const clean = parseLesson(renderLesson(lesson));
-      const cleanOrigin = {
-        type: origin.type,
-        ...(origin.runId === undefined ? {} : { runId: origin.runId }),
-        ...(origin.projectId === undefined ? {} : { projectId: origin.projectId }),
-      };
       const now = clock.now();
-      db.tx(() => {
+      const added = db.tx(() => {
         if (builtins.has(clean.id) || (findRow(clean.id)?.lesson ?? null) !== null) {
           throw new ConflictError(`There already is a lesson "${clean.id}". Choose another id.`, { id: clean.id });
         }
-        // REPLACE: an override can be left over from a built-in lesson that no longer exists.
+        const before = findRemoved(clean.id);
+        // A discarded proposal that is sent again is the same proposal, and keeps saying which build it came from.
+        const isSame = !isPerson && before?.hash === lessonHash(clean) && before.origin.type !== 'person';
+        const cleanOrigin = isSame ? before.origin : originOnly(origin);
+        // REPLACE: an override can be left over from a built-in lesson that no longer exists, or a deleted lesson.
         db.run(
           `INSERT OR REPLACE INTO lessons (id, lesson, status, origin, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, ?)`,
           [clean.id, JSON.stringify(clean), initial, JSON.stringify(cleanOrigin), now, now],
         );
+        return { lesson: clean, status: initial, origin: cleanOrigin, accepted: isPerson };
       });
       changed();
-      return { lesson: clean, status: initial, origin: cleanOrigin };
+      return added;
     },
 
-    setStatus(id, status) {
+    setStatus(id, status, { by, shown } = {}) {
       assertStatus(status);
       const now = clock.now();
       const updated = db.tx(() => {
+        assertAsShown(id, shown);
         const row = findRow(id);
         if (row && row.lesson !== null) {
           db.run('UPDATE lessons SET status = ?, updated_at = ? WHERE id = ?', [status, now, id]);
+          const origin = /** @type {unknown} */ (safeJsonParse(row.origin, null));
+          if (by === 'person' && status === 'active' && isOrigin(origin) && origin.type !== 'person') {
+            db.run('UPDATE lessons SET origin = ? WHERE id = ?', [JSON.stringify({ ...origin, accepted: true }), id]);
+          }
         } else if (!builtins.has(id)) {
           throw new NotFoundError(`lesson ${id}`);
         } else if (status === 'proposed') {
@@ -245,7 +301,8 @@ export function createLessonStore({ db, builtinDir, clock, logger, onChange }) {
         } else {
           db.run(
             `INSERT INTO lessons (id, lesson, status, origin, created_at, updated_at) VALUES (?, NULL, ?, ?, ?, ?)
-             ON CONFLICT (id) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at`,
+             ON CONFLICT (id) DO UPDATE
+             SET lesson = NULL, status = excluded.status, origin = excluded.origin, updated_at = excluded.updated_at`,
             [id, status, JSON.stringify({ type: 'builtin' }), now, now],
           );
         }
@@ -257,16 +314,33 @@ export function createLessonStore({ db, builtinDir, clock, logger, onChange }) {
       return updated;
     },
 
-    remove(id) {
-      if (db.run('DELETE FROM lessons WHERE id = ? AND lesson IS NOT NULL', [id]).changes > 0) {
-        skippedRows.delete(id);
-        changed();
-        return;
-      }
-      if (builtins.has(id)) {
-        throw new ConflictError(`"${id}" is a built-in lesson and cannot be removed; switch it off instead.`, { id });
-      }
-      throw new NotFoundError(`lesson ${id}`);
+    remove(id, { shown } = {}) {
+      db.tx(() => {
+        assertAsShown(id, shown);
+        const row = findRow(id);
+        if (!row || row.lesson === null) {
+          if (!builtins.has(id)) throw new NotFoundError(`lesson ${id}`);
+          throw new ConflictError(`"${id}" is a built-in lesson and cannot be removed; switch it off instead.`, { id });
+        }
+        const record = storedRecord(row);
+        if (record) {
+          const { lesson, origin } = record;
+          const body = JSON.stringify({ removed: { title: lesson.title, hash: lessonHash(lesson) } });
+          db.run("UPDATE lessons SET lesson = ?, status = 'off', origin = ?, updated_at = ? WHERE id = ?",
+            [body, JSON.stringify(origin), clock.now(), id]);
+        } else {
+          db.run('DELETE FROM lessons WHERE id = ?', [id]); // damaged: there is no name to keep
+        }
+      });
+      skippedRows.delete(id);
+      changed();
+    },
+
+    nameOf(id) {
+      const record = get(id);
+      if (record) return { id, title: record.lesson.title, status: record.status };
+      const removed = findRemoved(id);
+      return removed && { id, title: removed.title, status: 'removed' };
     },
 
     match(options) {
@@ -307,8 +381,13 @@ function assertStatus(status) {
   }
 }
 
+/** @param {LessonOrigin} origin @returns {LessonOrigin} without what the row remembers beside it */
+function originOnly({ type, runId, projectId }) {
+  return { type, ...(runId === undefined ? {} : { runId }), ...(projectId === undefined ? {} : { projectId }) };
+}
+
 /** @param {unknown} value @returns {value is LessonOrigin} */
 function isOrigin(value) {
-  if (!isPlainObject(value) || !['builtin', 'person', 'build'].includes(String(value.type))) return false;
+  if (!isPlainObject(value) || !['builtin', ...STORED_ORIGINS].includes(String(value.type))) return false;
   return [value.runId, value.projectId].every((id) => id === undefined || typeof id === 'string');
 }

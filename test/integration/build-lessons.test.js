@@ -55,6 +55,7 @@ test('fitting lessons reach specification, files, tests and review, and a findin
     { severity: 'low', file: 'src/app.js', quote, title: 'other', detail: 'nothing', suggestion: 'nothing', lesson: 'made-up' },
   ] }));
   world.llm.on({ purpose: 'build.review-fix' }, () => fileAnswer('src/app.js', APP.replace("error: 'not found'", 'error: `no page at ${url.pathname}`')));
+  world.llm.on({ purpose: 'build.review-check' }, () => JSON.stringify({ findings: [{ number: 1, resolved: true, reason: 'The path is named.' }] }));
   world.llm.on({ purpose: 'build.learn' }, () => '{"lessons": []}');
   world.llm.on({ purpose: 'build.plan' }, () => JSON.stringify({ ...PLAN, files: PLAN.files.map((f) => (f.path === 'src/app.js' ? { ...f, purpose: `HTTP routes: ${f.purpose}` } : f)) }));
   script(world.llm);

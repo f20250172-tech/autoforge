@@ -1,7 +1,7 @@
 ---
 id: deletion-says-what-really-happened
 title: A deletion reports what really happened to the files
-applies: [deletion, files, ui]
+applies: [files, deletion]
 kinds: [any]
 severity: medium
 source: verification forge-security 4

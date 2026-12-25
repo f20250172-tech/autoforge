@@ -1,7 +1,7 @@
 ---
 id: privacy-requests-cover-duplicates
 title: Export and deletion must point out other records of the same person
-applies: [customer-data, deletion, exports, admin, privacy]
+applies: [customer-data, deletion]
 kinds: [web]
 severity: medium
 source: review 2026-12-25, verification site-identity 4

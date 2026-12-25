@@ -3,9 +3,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { createAuth, hashPasswordNow } from '../../lib/auth.js';
+import { createAuth, hashPasswordNow, LINK_MS } from '../../lib/auth.js';
 import { openDatabase } from '../../lib/database.js';
+import { createService } from '../../lib/service.js';
+import { TEST_HOOKS } from '../../lib/test-hooks.js';
 import { resetPassword } from '../../lib/reset-password.js';
+import { sha256 } from '../../lib/security.js';
 import { CookieJar } from '../../lib/testing.js';
 import { signIn, start, tempDir } from './helper.js';
 
@@ -14,6 +17,20 @@ const DAY = 24 * 60 * MINUTE;
 
 /** @param {Awaited<ReturnType<typeof start>>} site @param {any} [options] */
 const me = async (site, options) => (await site.request('GET', '/api/admin/me', options)).status;
+
+/** @param {Awaited<ReturnType<typeof start>>} site @param {unknown} token @param {any} [options] */
+const useLink = (site, token, options) => (
+  site.request('POST', '/api/admin/login-link', { body: { token }, ...options }));
+
+/** Without the time that a strong password hash takes. @param {string} dataDir */
+const reset = (dataDir) => resetPassword(dataDir, { N: 1024, r: 8, p: 1 });
+
+/** As many wrong passwords as fit, each from another network. @param {Awaited<ReturnType<typeof start>>} site */
+async function attack(site) {
+  let checked = 0;
+  for (let i = 0; i < 60; i++) if ((await signIn(site, 'wrong', { ip: `203.0.${i}.1` })).status === 401) checked++;
+  return checked;
+}
 
 test('the owner signs in, stays signed in, and signs out', async (t) => {
   const site = await start(t);
@@ -95,15 +112,18 @@ test('even a session in daily use ends after a month', async (t) => {
   assert.equal(await me(site, owner), 401);
 });
 
-test('signing out everywhere ends all sessions and forgets all other browsers', async (t) => {
+test('signing out everywhere ends all sessions and links and forgets all other browsers', async (t) => {
   /** @type {any} */
   let db;
   const site = await start(t, (service) => { db = service.db; });
   const [here, there] = [await site.signInAsAdmin(), await site.signInAsAdmin()];
+  db.run('INSERT INTO lib_links VALUES (?, 1, ?, NULL)', sha256('a link'), Date.now() + LINK_MS);
+  db.run('DELETE FROM lib_browsers'); // a browser whose mark was lost becomes known by what it does
   assert.equal((await site.request('POST', '/api/admin/logout', { ...here, body: { everywhere: true } })).status, 200);
   assert.deepEqual([await me(site, here), await me(site, there)], [401, 401]);
   assert.equal(db.get('SELECT COUNT(*) AS n FROM lib_browsers').n, 1);
-  for (let i = 0; i < 60; i++) await signIn(site, 'wrong', { ip: `203.0.${i}.1` });
+  assert.match((await useLink(site, 'a link')).json.error.message, /has expired/);
+  await attack(site);
   assert.equal((await signIn(site, undefined, { cookieJar: there.cookieJar, ip: '198.51.100.2' })).status, 429);
   assert.equal((await signIn(site, undefined, { cookieJar: here.cookieJar })).status, 200, 'this one has a way in');
 });
@@ -217,12 +237,23 @@ test('the cookie of a known browser opens nothing and allows no endless guessing
     const res = await signIn(site, 'wrong', { ip: `203.0.113.${i}`, headers: { cookie } });
     if (res.status === 401) checked++;
   }
-  assert.equal(checked, 10 + 40);
+  assert.equal(checked, 10);
+});
+
+test('the owner\'s browser is not turned away because of its address', async (t) => {
+  const site = await start(t);
+  const cookieJar = new CookieJar();
+  await signIn(site, undefined, { cookieJar });
+  for (let i = 0; i < 8; i++) await signIn(site, 'wrong');
+  const stranger = await signIn(site);
+  assert.deepEqual([stranger.status, /from your internet connection/.test(stranger.text)], [429, true]);
+  for (let i = 0; i < 9; i++) assert.equal((await signIn(site, 'mistyped', { cookieJar })).status, 401);
+  assert.equal((await signIn(site, undefined, { cookieJar })).status, 200);
 });
 
 test('whoever is turned away during an attack has not used up a guess', async (t) => {
   const site = await start(t);
-  for (let i = 0; i < 60; i++) await signIn(site, 'wrong', { ip: `203.0.${i}.1` });
+  await attack(site);
   site.clock.advance(MINUTE / 2);
   for (let i = 0; i < 6; i++) assert.equal((await signIn(site, undefined, { ip: '198.51.100.1' })).status, 429);
   site.clock.advance(MINUTE / 2 + 1);
@@ -232,7 +263,7 @@ test('whoever is turned away during an attack has not used up a guess', async (t
 test('at most four passwords are checked at once, one of them for a known browser', async (t) => {
   const db = openDatabase(tempDir(t));
   t.after(() => db.close());
-  db.run('INSERT INTO lib_account VALUES (1, ?, NULL, 5)', hashPasswordNow('right password', { N: 1024, r: 8, p: 1 }));
+  db.run('INSERT INTO lib_account VALUES (1, ?, 0)', hashPasswordNow('right password', { N: 1024, r: 8, p: 1 }));
   const auth = createAuth({ db, now: Date.now, cookieSuffix: 'x' });
   const login = (/** @type {number} */ i, /** @type {string} */ password, /** @type {any} */ cookies = {}) => (
     auth.login({ body: { password }, ip: `203.0.113.${i}`, secure: false, cookies })
@@ -257,66 +288,182 @@ test('a flood of guesses at the same moment leaves a place for the owner', async
 
 /* ----------------------------------------------------------------------------------------- the first password */
 
-test('without ADMIN_PASSWORD a password is printed at every start until somebody has signed in', async (t) => {
+/** @param {{ logs: string[] }} site @returns {string | undefined} */
+const printed = (site) => /sign-in: (\w{5}(?:-\w{5}){3})\n/.exec(site.logs.join(''))?.[1];
+
+test('without ADMIN_PASSWORD a password is made and printed once, and later starts leave it alone', async (t) => {
   const dataDir = tempDir(t);
   const open = () => start(t, undefined, { dataDir, env: { ADMIN_PASSWORD: '' } });
-  const printed = (/** @type {{ logs: string[] }} */ site) => /: (\w{5}(?:-\w{5}){3})\n/.exec(site.logs.join(''))?.[1];
   const first = await open();
-  const lost = printed(first);
-  assert.ok(lost);
+  const password = printed(first);
+  assert.ok(password);
+  assert.match(first.logs.join(''), /only this once\. Choose your own after signing in; this one stays in the log/);
   await first.close();
-  const second = await open();
-  const seen = printed(second);
-  assert.ok(seen && seen !== lost);
-  assert.equal((await signIn(second, lost)).status, 401);
-  assert.equal((await signIn(second, seen)).status, 200);
-  await second.close();
-  const third = await open();
-  assert.equal(printed(third), undefined, 'the owner has it now');
-  assert.equal((await signIn(third, seen)).status, 200);
+  const second = await open(); // nobody has signed in so far
+  assert.equal(printed(second), undefined);
+  assert.equal((await signIn(second, password)).status, 200);
 });
 
-test('ADMIN_PASSWORD never replaces a password that is in use', async (t) => {
+test('a second copy on the same data, started or failed, does not change the password of the first', async (t) => {
+  const dataDir = tempDir(t);
+  const running = await start(t, undefined, { dataDir, env: { ADMIN_PASSWORD: '' } });
+  /** @type {string[]} */
+  const lines = [];
+  const env = /** @type {any} */ ({ [TEST_HOOKS]: { write: (/** @type {string} */ line) => lines.push(line) } });
+  const failed = createService({ dataDir, env, admin: true });
+  const error = await new Promise((resolve) => {
+    failed.server.once('error', resolve).listen(Number(new URL(running.url).port), '127.0.0.1');
+  });
+  assert.equal(/** @type {any} */ (error).code, 'EADDRINUSE');
+  await failed.close();
+  const second = await start(t, undefined, { dataDir, env: { ADMIN_PASSWORD: 'other password' } });
+  assert.deepEqual([lines.join(''), printed(second)], ['', undefined]);
+  assert.equal((await signIn(running, printed(running))).status, 200);
+});
+
+test('a start that fails on an empty folder makes no password; the next one prints it', async (t) => {
+  const dataDir = tempDir(t);
+  await createService({ dataDir, env: {}, admin: true }).close(); // never listened
+  const site = await start(t, undefined, { dataDir, env: { ADMIN_PASSWORD: '' } });
+  assert.equal((await signIn(site, printed(site))).status, 200);
+});
+
+test('ADMIN_PASSWORD never replaces a password, also when nobody has signed in yet', async (t) => {
   const dataDir = tempDir(t);
   const first = await start(t, undefined, { dataDir, env: { ADMIN_PASSWORD: 'first password' } });
-  assert.equal((await signIn(first, 'first password')).status, 200);
+  assert.equal(printed(first), undefined, 'the owner knows it');
   await first.close();
   const second = await start(t, undefined, { dataDir, env: { ADMIN_PASSWORD: 'other password' } });
   assert.deepEqual([(await signIn(second, 'other password')).status, (await signIn(second, 'first password')).status],
     [401, 200]);
 });
 
-test('a lost password can be replaced on the server while the service runs', async (t) => {
-  const dataDir = tempDir(t);
-  assert.throws(() => resetPassword(dataDir), /Start the service once first/);
-  const site = await start(t, undefined, { dataDir });
-  const owner = await site.signInAsAdmin();
-  const fresh = resetPassword(dataDir);
-  assert.equal(await me(site, owner), 401, 'everybody is signed out');
-  assert.deepEqual([(await signIn(site)).status, (await signIn(site, fresh)).status], [401, 200]);
-});
-
-test('during an attack the owner gets in from a new browser with a password reset on the server', async (t) => {
-  const dataDir = tempDir(t);
-  const site = await start(t, undefined, { dataDir });
-  const attack = async () => {
-    for (let i = 0; i < 60; i++) await signIn(site, 'wrong', { ip: `203.0.${i}.1` });
-  };
-  await attack();
-  const refused = await signIn(site);
-  assert.equal(refused.status, 429);
-  assert.match(refused.json.error.message, /npm run reset-password/);
-  const fresh = resetPassword(dataDir);
-  await attack();
-  const owner = await signIn(site, ` ${fresh} `);
-  assert.equal(owner.status, 200, 'copied with spaces');
-  // A password of the owner's own choice can be guessed, so it is limited again.
+test('a page is told that the generated password is still in use, until the owner has chosen one', async (t) => {
+  const site = await start(t, undefined, { env: { ADMIN_PASSWORD: '' } });
   const cookieJar = new CookieJar();
-  const { json } = await signIn(site, fresh, { cookieJar });
-  const body = { currentPassword: fresh, newPassword: 'my own password' };
+  const { json } = await signIn(site, printed(site), { cookieJar });
+  const generated = async () => (await site.request('GET', '/api/admin/me', { cookieJar })).json.generated;
+  assert.deepEqual([json.generated, await generated()], [true, true]);
+  const body = { currentPassword: printed(site), newPassword: 'my own password' };
   const headers = { 'x-csrf-token': json.csrf };
   assert.equal((await site.request('POST', '/api/admin/password', { cookieJar, headers, body })).status, 200);
-  assert.deepEqual([(await signIn(site, 'my own password')).status, (await signIn(site, fresh)).status], [429, 429]);
+  assert.equal(await generated(), false);
+  assert.equal((await signIn(site, 'my own password')).json.generated, false);
+  const chosen = await start(t);
+  assert.equal((await signIn(chosen)).json.generated, false, 'ADMIN_PASSWORD was chosen by the owner');
+});
+
+test('the generated password may be copied with spaces around it; those of a chosen one count', async (t) => {
+  const site = await start(t, undefined, { env: { ADMIN_PASSWORD: '' } });
+  assert.equal((await signIn(site, ` ${printed(site)}\n`)).status, 200);
+  const chosen = await start(t, undefined, { env: { ADMIN_PASSWORD: ' with spaces ' } });
+  assert.deepEqual([(await signIn(chosen, 'with spaces')).status, (await signIn(chosen, ' with spaces ')).status],
+    [401, 200]);
+});
+
+test('the generated password is limited like every other one', async (t) => {
+  const site = await start(t, undefined, { env: { ADMIN_PASSWORD: '' } });
+  assert.equal(await attack(site), 40);
+  assert.equal((await signIn(site, printed(site), { ip: '198.51.100.1' })).status, 429);
+});
+
+/* ------------------------------------------------------------------------------- the reset on the server */
+
+test('a lost password can be replaced on the server while the service runs', async (t) => {
+  const dataDir = tempDir(t);
+  assert.throws(() => reset(dataDir), /Start the service once first/);
+  const site = await start(t, undefined, { dataDir });
+  const owner = await site.signInAsAdmin();
+  const { password, token } = reset(dataDir);
+  assert.equal(await me(site, owner), 401, 'everybody is signed out');
+  assert.deepEqual([(await signIn(site)).status, (await signIn(site, password)).status], [401, 200]);
+  const linked = await useLink(site, token);
+  assert.deepEqual([linked.status, linked.json.signedIn, linked.json.generated], [200, true, true]);
+});
+
+test('the link lets the owner in from a new browser during an attack; the attacker keeps 40 guesses', async (t) => {
+  const dataDir = tempDir(t);
+  const site = await start(t, undefined, { dataDir });
+  for (let minute = 0; minute < 3; minute++) {
+    const { password, token } = reset(dataDir);
+    assert.equal(await attack(site), 40);
+    const cookieJar = new CookieJar();
+    const refused = await signIn(site, password, { cookieJar, ip: '198.51.100.9' });
+    assert.equal(refused.status, 429);
+    assert.match(refused.json.error.message, /run "npm run reset-password" and open the link it prints/);
+    assert.equal((await useLink(site, token, { cookieJar, ip: '203.0.1.1' })).status, 200, 'even from their address');
+    assert.equal(await me(site, { cookieJar }), 200);
+    assert.equal((await signIn(site, password, { cookieJar })).status, 200, 'and the browser is known from now on');
+    site.clock.advance(MINUTE + 1);
+  }
+});
+
+test('a link works once, for 15 minutes, only the newest, and is stored as a hash', async (t) => {
+  const dataDir = tempDir(t);
+  /** @type {any} */
+  let db;
+  const site = await start(t, (service) => { db = service.db; }, { dataDir });
+  const first = reset(dataDir).token;
+  const { token } = reset(dataDir);
+  assert.equal(JSON.stringify(db.all('SELECT * FROM lib_links')).includes(token), false);
+  assert.match((await useLink(site, first, { ip: '198.51.1.1' })).json.error.message, /has expired/);
+  const both = await Promise.all(['198.51.1.2', '198.51.1.3'].map((ip) => useLink(site, token, { ip })));
+  assert.deepEqual(both.map((res) => res.status).sort(), [200, 400]);
+  const used = await useLink(site, token, { ip: '198.51.1.4' });
+  assert.deepEqual([used.status, used.json.error.code, used.headers['set-cookie']], [400, 'bad_link', undefined]);
+  assert.match(used.json.error.message, /was used already.*npm run reset-password/);
+  const late = reset(dataDir).token;
+  site.clock.advance(LINK_MS);
+  assert.match((await useLink(site, late, { ip: '198.51.1.5' })).json.error.message, /has expired/);
+  for (const wrong of ['x', '', null, 5, 'a'.repeat(500)]) {
+    assert.match((await useLink(site, wrong, { ip: '198.51.1.6' })).json.error.message, /is not valid/);
+  }
+  const headers = { origin: 'https://evil.example' };
+  assert.equal((await useLink(site, reset(dataDir).token, { headers })).status, 403);
+});
+
+test('wrong links count like wrong passwords and never stand in the way of the right one', async (t) => {
+  const dataDir = tempDir(t);
+  const site = await start(t, undefined, { dataDir });
+  const { token } = reset(dataDir);
+  const statuses = [];
+  for (let i = 0; i < 6; i++) statuses.push((await useLink(site, `wrong ${i}`)).status);
+  assert.deepEqual(statuses, [400, 400, 400, 400, 400, 429]);
+  assert.equal((await signIn(site, 'wrong')).status, 429, 'one limit for both');
+  let checked = 5;
+  for (let i = 0; i < 60; i++) if ((await useLink(site, 'wrong', { ip: `203.0.${i}.1` })).status === 400) checked++;
+  assert.equal(checked, 40);
+  assert.equal((await useLink(site, token)).status, 200);
+});
+
+test('a new password ends a link that was not used', async (t) => {
+  const dataDir = tempDir(t);
+  const site = await start(t, undefined, { dataDir });
+  const { password, token } = reset(dataDir);
+  const cookieJar = new CookieJar();
+  const { json } = await signIn(site, password, { cookieJar });
+  await site.request('POST', '/api/admin/password', { cookieJar, headers: { 'x-csrf-token': json.csrf },
+    body: { currentPassword: password, newPassword: 'my own password' } });
+  assert.match((await useLink(site, token)).json.error.message, /has expired/);
+});
+
+test('an account of the first version of the foundation keeps its password and its sessions', async (t) => {
+  const dataDir = tempDir(t);
+  const site = await start(t, undefined, { dataDir });
+  const owner = await site.signInAsAdmin();
+  await site.close();
+  const old = openDatabase(dataDir);
+  old.run('DROP TABLE lib_links');
+  old.run('ALTER TABLE lib_account DROP COLUMN generated');
+  old.run('ALTER TABLE lib_account ADD COLUMN generated_digest TEXT');
+  old.run('ALTER TABLE lib_account ADD COLUMN first_login_at INTEGER');
+  old.run("UPDATE lib_account SET generated_digest = 'x', first_login_at = 5");
+  old.run("DELETE FROM lib_migrations WHERE owner = 'foundation' AND number = 2");
+  old.close();
+  const next = await start(t, undefined, { dataDir, env: { ADMIN_PASSWORD: '' } });
+  assert.equal(await me(next, owner), 200);
+  const { status, json } = await signIn(next, site.adminPassword);
+  assert.deepEqual([status, json.generated, printed(next)], [200, true, undefined]);
 });
 
 test('sessions survive a restart', async (t) => {
@@ -338,5 +485,6 @@ test('two projects on one computer do not sign each other out', async (t) => {
 test('a service without sign-in has none of these routes', async (t) => {
   const site = await start(t, undefined, { admin: false });
   assert.equal((await signIn(site)).status, 404);
+  assert.equal((await useLink(site, 'x')).status, 404);
   assert.equal(await me(site), 404);
 });

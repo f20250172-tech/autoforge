@@ -8,7 +8,9 @@
   "entryFiles": ["server.js"],
   "requiredFiles": [
     { "path": "src/app.js", "purpose": "createApp({ dataDir, env }) → http.Server: calls createService with the migrations and adds the routes of every feature" },
-    { "path": "public/index.html", "purpose": "main page" }
+    { "path": "public/index.html", "purpose": "main page: only HTML, it loads /main.js as a module and /style.css" },
+    { "path": "public/main.js", "purpose": "script of the main page: loads and sends its data with api() and builds elements with el()" },
+    { "path": "public/style.css", "purpose": "styles of all pages" }
   ],
   "run": { "cmd": "node", "args": ["server.js"], "portEnv": "PORT", "defaultPort": 3000, "healthPath": "/healthz" },
   "probes": [

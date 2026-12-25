@@ -1,10 +1,11 @@
 // @ts-check
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { findSecrets, looksRandom, randomValuesIn } from '../detect.js';
+import { findSecrets, looksRandom, randomValuesIn, valuesInRequest } from '../detect.js';
 import { tools } from '../index.js';
 
 // Every sample is put together at run time: complete ones in this file would be findings of this and other scanners.
@@ -62,12 +63,12 @@ test('recognises well-known key formats and never shows a whole secret', () => {
 test('finds private keys, passwords in URLs and unquoted values in settings files', () => {
   const header = `-----BEGIN RSA ${'PRIVATE'} KEY-----`;
   const pem = findSecrets(`${header}\nMII${r(60)}\n`, 'key.pem');
-  assert.deepEqual(pem, [{ index: 0, kind: 'private-key', preview: header }]);
+  assert.deepEqual(pem, [{ index: 0, kind: 'private-key', preview: header, certain: true }]);
   assert.equal(findSecrets(`{"private_key": "${header}\\nMII${r(60)}\\n"}`, 'account.json')[0].kind, 'private-key');
   assert.deepEqual(findSecrets(`if (text.startsWith('${header}')) return;`, 'a.js'), []);
 
   const [url] = findSecrets(`postgres://app:${r(12)}@db.internal/x`, 'a.js');
-  assert.deepEqual(url, { index: 0, kind: 'password-in-url', preview: 'postgres://app:••••@' });
+  assert.deepEqual(url, { index: 0, kind: 'password-in-url', preview: 'postgres://app:••••@', certain: false });
 
   assert.equal(findSecrets(`SMTP_PASSWORD=${r(20)}`, '.env').length, 1);
   assert.equal(findSecrets(`x:\n  auth-token: ${r(20)} # note`, 'ci/deploy.yml').length, 1);
@@ -138,6 +139,43 @@ test('random values in a request are credentials, unless they are links or named
   ]) assert.deepEqual(randomValuesIn(text), [], text);
 });
 
+test('only a format that identifies itself makes a finding certain', () => {
+  const certain = (/** @type {string} */ line, file = 'a.js') => findSecrets(line, file).map((h) => h.certain);
+  const token = (/** @type {object} */ head, /** @type {string} */ signature) => [base64url(head), base64url({ sub: 'u-77', role: 'admin' }), signature].join('.');
+  const signed = token({ alg: 'HS256' }, r(43));
+  assert.deepEqual(certain(`const a = 'sk_live_${r(24)}';`), [true]);
+  assert.deepEqual(certain(`const jwt = '${signed}';`), [true]);
+  assert.deepEqual(certain(`Send ${signed} with each call.`, 'docs/api.md'), [false], 'documentation shows tokens');
+  assert.deepEqual(certain(`const jwt = '${token({ alg: 'HS256' }, r(20))}';`), [false], 'no signature of this algorithm is that short');
+  assert.deepEqual(certain(`const jwt = '${token({ alg: 'none' }, r(43))}';`), [false]);
+  const [head, body] = [base64url({ alg: 'HS256' }), base64url({ sub: 'u-77' })];
+  const tutorial = `${head}.${body}.${createHmac('sha256', 'your-256-bit-secret').update(`${head}.${body}`).digest('base64url')}`;
+  assert.deepEqual(certain(`const jwt = '${tutorial}';`), [false], 'signed with the word of a tutorial');
+  for (const line of [
+    `const publishableKey = 'pk_test_${r(30)}';`, `const applicationServerKey = 'B${r(48)}${r(38)}';`, `const VAPID_PUBLIC_KEY = 'B${r(48)}${r(38)}';`,
+    `const usdc = { tokenAddress: '0x${'A0b86991c6218b36c1d1'}${'9D4a2e9Eb0cE3606eB48'}' };`, `const apiKey = '${HEX}';`, `Authorization: 'Bearer ${r(32)}'`,
+  ]) assert.ok(certain(line).every((c) => !c), line);
+});
+
+test('a value of a request is a credential only directly beside a word that says so', () => {
+  const key = r(24);
+  for (const text of [
+    `My key is ${key}.`, `my OpenAI key: ${key}`, `WEATHER_KEY=${key}`, `mapsKey: "${key}"`, `"token":"${key}"`, `The key for the weather service is ${key}`, `password\n${key}`,
+    `${key} is my maps key`, `log in with ${key} (password)`, `https://api.test/v1?api_key=${key}&page=2`, `It returns prices. My API key: ${key}`, `I would like to use my key ${key}`,
+  ]) assert.deepEqual(valuesInRequest(text), { credentials: [key], doubtful: [], examples: [] }, text);
+  for (const text of [`Use my weather code ${key}.`, `my public key is ${key}`, `the monkey ${key}`, `my key is ${r(15)}`]) {
+    const { credentials, doubtful } = valuesInRequest(text);
+    assert.deepEqual([credentials.length, doubtful.length], [0, 1], text);
+  }
+  for (const text of [
+    '"Hello, World 2026!" gives SGVsbG8sIFdvcmxkIDIwMjYh', 'a duration such as "1d2h30m15s500ms"', 'licence keys in the form AB12C-DE34F-GH56I-JK78L', `a token like ${key} is refused`,
+    'vehicle numbers, for example 1HGCM82633A004352', `For example, the token ${key} is refused`,
+  ]) {
+    const { credentials, doubtful, examples } = valuesInRequest(text);
+    assert.deepEqual([credentials.length, doubtful.length, examples.length], [0, 0, 1], text);
+  }
+});
+
 test('scans a workspace: locations, skipped files and folders', async (t) => {
   const key = `ghp_${r(36)}`;
   const dir = workspace(t, {
@@ -145,7 +183,7 @@ test('scans a workspace: locations, skipped files and folders', async (t) => {
     'utf16.txt': Buffer.from(`\uFEFFtoken ${key}`, 'utf16le'),
     'node_modules/x/index.js': key,
     '.git/config': key,
-    '.env.example': `KEY=${key}`,
+    '.env.example': `API_KEY=${r(24)}`,
     'config.example.json': `{"token":"${key}"}`,
     '.env': `API_KEY=${key}\n`,
     'image.png': Buffer.concat([Buffer.from([0x89, 0x50, 0, 0]), Buffer.from(key)]),
@@ -153,8 +191,9 @@ test('scans a workspace: locations, skipped files and folders', async (t) => {
   });
   const result = await tools.scan({}, { workspace: dir });
   const places = result.findings.map((f) => `${f.file}:${f.line}`);
-  assert.deepEqual(places, ['.env:1', 'src/a.js:3', 'src/a.js:6', 'utf16.txt:1']);
-  assert.equal(result.filesScanned, 3);
+  assert.deepEqual(places, ['.env:1', 'config.example.json:1', 'src/a.js:3', 'src/a.js:6', 'utf16.txt:1'], 'a made-up value in a template is an example, a real key is not');
+  assert.ok(result.findings.every((f) => f.certain));
+  assert.equal(result.filesScanned, 5);
   assert.equal(result.filesSkipped, 2);
   assert.equal(result.complete, true);
   assert.ok(!JSON.stringify(result).includes(key));

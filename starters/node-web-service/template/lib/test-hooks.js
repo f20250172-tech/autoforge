@@ -10,6 +10,7 @@
  * @property {(line: string) => unknown} [write]              gets the log
  * @property {import('./auth.js').Cost} [passwordCost]
  * @property {number} [requestMs]                             time to send a request
+ * @property {string} [uncountedIp]                           the general limit for visitors leaves this address alone
  */
 
 /** @type {any} */

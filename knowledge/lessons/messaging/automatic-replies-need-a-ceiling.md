@@ -1,7 +1,7 @@
 ---
 id: automatic-replies-need-a-ceiling
 title: An automatic reply needs a ceiling per person and must notice that it is talking to a machine
-applies: [chat, messaging, whatsapp, rate-limits]
+applies: [chat, model-output, messaging, whatsapp]
 kinds: [web]
 severity: high
 source: review 2026-12-25, site-messaging 1; verification site-messaging 1

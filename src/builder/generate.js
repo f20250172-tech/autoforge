@@ -2,8 +2,9 @@
 /**
  * File generation with gates: one model call per file, parsed tolerantly and verified strictly.
  * A file is accepted only when it parses, passes the syntax check, the import audit, the placeholder scan and —
- * for modules — loads in a child process and exports what the plan promised. Files of a tested foundation are never
- * written here, whoever asks for it.
+ * for modules — loads in a child process and exports what the plan promised. Rules of thumb, and code that looks fitted
+ * to a test, cost one more request and never a file. Files of a tested foundation are never written here, whoever asks
+ * for it.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,7 +12,8 @@ import { resolveInside } from '../core/fsx.js';
 import {
   END_SENTINEL, TEST_DISPUTE, cutToLastCompleteLine, exportSurface, parseDispute, parseSingleFile, stitchContinuation,
 } from '../agent/protocol.js';
-import { describeFitted, findFittedCode } from './fitted.js';
+import { parseObjections } from './findings.js';
+import { describeFitted, findSpecialCases } from './fitted.js';
 import { isFoundationFile } from './foundation.js';
 import { auditSource, checkSyntax, fileAdvice, importSmoke } from './gates.js';
 import { listProjectFiles } from './projects.js';
@@ -38,9 +40,14 @@ import { listProjectFiles } from './projects.js';
  * @property {Set<string>} known project-relative paths that exist or are planned
  * @property {(level: 'debug' | 'info' | 'warn' | 'error', message: string, data?: Record<string, unknown>) => void} log
  * @property {string[]} [secrets] credentials that the person wrote into the request
+ * @property {string[]} [doubtful] values in the request that look generated, without being called a credential
  * @property {import('./foundation.js').Foundation} [foundation] files of a starter, which no model may change
  * @property {import('../lessons/match.js').LessonMatch[]} [lessons] lessons from earlier projects for this build
  * @property {import('./learn.js').Incident[]} [incidents] set by the steps that write files (`noteIncidents`)
+ * @property {Record<string, string>} [cleared] special cases that an independent model holds to be honest, with its
+ *   reason (`fitted-opinion.js`)
+ * @property {import('./tests-notice.js').NoticeMemory} [notice] what `tests-notice` has measured in this process
+ * @property {boolean} [mayWait] the caller waits once for a reviewing model that is away (`findings.js`)
  */
 
 /**
@@ -51,6 +58,8 @@ import { listProjectFiles } from './projects.js';
  * @property {string | null} model model that wrote the accepted (or last) version
  * @property {string} [dispute] the model did not write the file, because it holds that a test contradicts the
  *   specification; this is its reason
+ * @property {Array<{ number: number, claim: string }>} [objections] nor here: it holds that findings of the review are
+ *   wrong, by their number in the prompt
  */
 
 const JS_EXT = new Set(['.js', '.mjs']);
@@ -126,31 +135,31 @@ export function dependencyContext(env, paths, options = {}) {
   return out;
 }
 
+/** What identifies a special case, also after lines were moved. @param {import('./fitted.js').SpecialCase} hit */
+export const specialCaseKey = ({ file, text, answer }) => JSON.stringify([file, text, answer]);
+
 /**
- * Source code of the project that recognises the inputs of its tests, see `fitted.js`.
+ * Places in the source code of the project that answer some inputs with a value that a test expects, see `fitted.js`.
  * @param {Pick<BuildEnv, 'projectDir' | 'spec' | 'plan' | 'foundation'>} env
  * @param {string[]} [files] all files of the project, when they are already listed
- * @returns {Promise<import('./fitted.js').Fitted[]>}
+ * @returns {Promise<import('./fitted.js').SpecialCase[]>} strong and weak ones
  */
-export async function findFittedFiles(env, files) {
-  const all = files ?? await listProjectFiles(env.projectDir);
+export async function findSuspicions(env, files) {
+  // The foundation was not written for these tests.
+  const own = (files ?? await listProjectFiles(env.projectDir)).filter((file) => /\.(?:js|mjs|cjs)$/.test(file) && !isFoundationFile(env, file));
   const read = (/** @type {string[]} */ names) => names.map((file) => ({ file, content: readProjectFile(env.projectDir, file) ?? '' }));
   const isTest = (/** @type {string} */ file) => file.startsWith('test/');
-  const isJs = (/** @type {string} */ file) => /\.(?:js|mjs|cjs)$/.test(file);
-  // The foundation was not written for these tests. Its texts are part of the project's vocabulary like those of a page.
-  const [foundation, own] = [true, false].map((wanted) => all.filter((f) => isFoundationFile(env, f) === wanted));
-  const tests = read(own.filter((f) => isTest(f) && isJs(f)));
-  if (tests.length === 0) return [];
-  return findFittedCode({
-    tests,
-    sources: read(own.filter((f) => !isTest(f) && isJs(f))),
-    // The saved specification is weighed on its own below, and the manifest of a capability holds sample inputs.
-    others: read([
-      ...all.filter((f) => !isTest(f) && /\.(?:html?|json|css|svg)$/.test(f) && !['forge.spec.json', 'capability.json'].includes(f)),
-      ...foundation.filter((f) => !isTest(f) && isJs(f)),
-    ]).map((f) => f.content),
-    specification: { spec: env.spec, plan: env.plan },
+  return findSpecialCases({
+    sources: read(own.filter((file) => !isTest(file))), tests: read(own.filter(isTest)), specification: { spec: env.spec, plan: env.plan },
   });
+}
+
+/**
+ * The special cases that may keep the project from being verified: strong ones that nobody has cleared.
+ * @param {Pick<BuildEnv, 'projectDir' | 'spec' | 'plan' | 'foundation' | 'cleared'>} env @param {string[]} [files]
+ */
+export async function findFittedFiles(env, files) {
+  return (await findSuspicions(env, files)).filter((hit) => hit.strong && !Object.hasOwn(env.cleared ?? {}, specialCaseKey(hit)));
 }
 
 /**
@@ -170,10 +179,12 @@ export async function gateFile(env, file, content) {
   problems.push(...audit.problems);
   const syntax = await checkSyntax(env.projectDir, file.path, { signal: env.signal });
   if (!syntax.ok) problems.push(`syntax error:\n${syntax.detail}`);
+  const advice = fileAdvice(file.kind, content);
   if (file.kind !== 'test' && JS_EXT.has(ext)) {
+    // Asked again once. Whether it blocks the project is decided at the end, with a second opinion.
     const fitted = (await findFittedFiles(env)).filter((hit) => hit.file === file.path);
     for (const hit of fitted) env.incidents?.push({ kind: 'fitted code', file: file.path, text: describeFitted(hit) });
-    problems.push(...fitted.map((hit) => `${describeFitted(hit)}. If the test expects something wrong, follow the specification; a failing test is examined`));
+    advice.push(...fitted.map((hit) => `${describeFitted(hit)}. If the test expects something wrong, follow the specification; a failing test is examined`));
   }
   const isModule = JS_EXT.has(ext) && file.kind === 'source' && !env.stack.entryFiles.includes(file.path) && !file.path.startsWith('public/');
   if (isModule && syntax.ok && audit.ok) {
@@ -184,7 +195,7 @@ export async function gateFile(env, file, content) {
       if (missing.length) problems.push(`missing export(s): ${missing.join(', ')} (the file exports: ${smoke.exports.join(', ') || 'nothing'})`);
     }
   }
-  return { problems, advice: fileAdvice(file.kind, content) };
+  return { problems, advice };
 }
 
 /** How often the rest of a cut-off file is asked for before the file is requested again. */
@@ -238,8 +249,9 @@ async function finishFile(env, file, messages, answer, partial, options) {
  * @param {BuildEnv} env
  * @param {PlanFile} file
  * @param {(feedback: string | undefined) => ChatMessage[]} buildMessages
- * @param {{ salt?: string, purpose?: string, maxAttempts?: number, mayDispute?: boolean }} [options]
- *   `mayDispute`: the prompt allowed the model to object to a test instead of writing the file
+ * @param {{ salt?: string, purpose?: string, maxAttempts?: number, mayDispute?: boolean, mayContest?: number }} [options]
+ *   `mayDispute`: the prompt allowed the model to object to a test instead of writing the file; `mayContest`: how many
+ *   findings of the review the prompt allowed it to call wrong
  * @returns {Promise<GenerateResult>}
  */
 export async function generateFile(env, file, buildMessages, options = {}) {
@@ -279,6 +291,13 @@ export async function generateFile(env, file, buildMessages, options = {}) {
       return { ok: false, attempts: attempt, problems: [`a test contradicts the specification: ${dispute}`], model, dispute };
     }
     let parsed = parseSingleFile(result.text, { expectedPath: file.path, finishReason: result.finishReason });
+    // Next to a complete file the words are a remark; the file is what counts.
+    const objections = options.mayContest && !parsed.ok ? parseObjections(result.text, options.mayContest) : null;
+    if (objections) {
+      env.log('info', `the model holds that ${objections.length} finding(s) about ${file.path} are wrong`, { model });
+      if (best) writeProjectFile(env.projectDir, file.path, best.content);
+      return { ok: false, attempts: attempt, problems: ['findings of the review were contested'], model, objections };
+    }
 
     if (!parsed.ok && parsed.reason === 'truncated' && parsed.partial && parsed.partial.trim() !== '') {
       const content = await finishFile(env, file, messages, result.text, parsed.partial, { purpose, salt });

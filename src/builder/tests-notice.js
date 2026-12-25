@@ -1,0 +1,209 @@
+// @ts-check
+/**
+ * The final check `tests-notice`: do the tests notice when the code is broken?
+ *
+ * Whether a test is worth something cannot be read from its text. It can be measured: each source file that the models
+ * wrote is replaced, in a copy of the project, by a module whose functions and classes throw. Then at least one test has
+ * to fail. When all of them still pass, nobody has tested that file, whatever its tests look like.
+ *
+ * The project itself is never touched. Entry files, files for the browser, foundation and scaffolded files are not
+ * measured, and neither is a module that exports no function. What could not be measured (time, a module that cannot be
+ * loaded on its own) is a note and no failure.
+ */
+import fsp from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { copyDir, removeDir, resolveInside } from '../core/fsx.js';
+import { runCommand } from '../core/proc.js';
+import { safeJsonParse, sha256 } from '../core/util.js';
+import { isFoundationFile } from './foundation.js';
+import { readProjectFile, writeProjectFile } from './generate.js';
+import { isProjectFile } from './projects.js';
+import { runNodeTests } from './test-run.js';
+
+/**
+ * @typedef {import('./generate.js').BuildEnv} BuildEnv
+ * @typedef {import('../types.js').Failure} Failure
+ * @typedef {import('../types.js').CheckResult} CheckResult
+ */
+
+/**
+ * What was measured so far. Kept with the build environment, so that the last check of a build does not measure again
+ * what has not changed.
+ * @typedef {object} NoticeMemory
+ * @property {Map<string, Measurement>} results by the digest of file and project
+ * @property {Set<string>} untested files whose last measurement failed
+ * @property {number} spentMs
+ */
+/** @typedef {{ state: 'noticed' | 'unnoticed' | 'not measured', reason?: string }} Measurement */
+
+export const NOTICE_CHECK = 'tests-notice';
+export const NOTICE_LIMITS = Object.freeze({ files: 15, totalMs: 240_000 });
+const RUN_TIMEOUT_MS = 90_000;
+/** Broken code often waits for something that never comes. */
+const TEST_TIMEOUT_MS = 10_000;
+/** Name of the real module next to its replacement. */
+const REAL = '.switched-on';
+
+/** @returns {NoticeMemory} */
+export const newNoticeMemory = () => ({ results: new Map(), untested: new Set(), spentMs: 0 });
+
+/** The files to measure. @param {BuildEnv} env @returns {string[]} */
+export function measuredFiles(env) {
+  return env.plan.files.filter((file) => file.kind !== 'test' && file.kind !== 'doc' && /\.m?js$/.test(file.path)
+    && !file.path.startsWith('public/') && !file.path.startsWith('test/') && !env.stack.entryFiles.includes(file.path)
+    && !env.stack.scaffolded.includes(file.path) && !isFoundationFile(env, file.path)
+    && readProjectFile(env.projectDir, file.path) !== null).map((file) => file.path);
+}
+
+/**
+ * @param {BuildEnv} env @param {string[]} all files of the project
+ * @returns {Promise<{ check: CheckResult, failures: Failure[], notes: string[] }>}
+ */
+export async function checkTestsNotice(env, all) {
+  const started = Date.now();
+  const memory = env.notice ??= newNoticeMemory();
+  const digest = digestOf(env.projectDir, all);
+  /** @type {string[]} */
+  const notes = [];
+  /** @type {string[]} */
+  const noticed = [];
+  let measured = 0;
+  /** Tests that do not even pass in a copy prove nothing about the code. @type {string | null | undefined} */
+  let obstacle;
+  // Those that failed before come first, so that they are not the ones for which no time is left.
+  const files = measuredFiles(env).sort((a, b) => Number(memory.untested.has(b)) - Number(memory.untested.has(a)));
+  for (const file of files) {
+    const key = `${digest}:${file}`;
+    let result = memory.results.get(key);
+    if (!result) {
+      const left = NOTICE_LIMITS.totalMs - memory.spentMs;
+      if (measured >= NOTICE_LIMITS.files || left < 1_000) {
+        notes.push(`${file}: not measured whether its tests notice broken code, because the limit of ${NOTICE_LIMITS.files} files or ${NOTICE_LIMITS.totalMs / 60_000} minutes was reached.`);
+        continue;
+      }
+      const from = Date.now();
+      if (obstacle === undefined) obstacle = await whyNotMeasurable(env, all, left);
+      result = obstacle ? { state: 'not measured', reason: obstacle } : await measure(env, file, all, left);
+      memory.spentMs += Date.now() - from;
+      if (result.state !== 'not measured' || result.reason !== '') measured++;
+      memory.results.set(key, result);
+    }
+    if (result.state === 'noticed') {
+      memory.untested.delete(file);
+      noticed.push(file);
+    } else if (result.state === 'unnoticed') memory.untested.add(file);
+    else {
+      if (result.reason === '') memory.untested.delete(file); // it exports no function any more
+      else notes.push(`${file}: not measured whether its tests notice broken code: ${result.reason}.`);
+    }
+  }
+  /** @type {Failure[]} */
+  const failures = files.filter((file) => memory.untested.has(file)).map((file) => ({
+    check: NOTICE_CHECK, title: `No test fails when ${file} is switched off: its functions are not really tested.`, files: [file],
+    detail: `In a copy of the project every exported function and class of ${file} was replaced by one that throws, and all tests still passed.`,
+  }));
+  const ok = failures.length === 0;
+  return {
+    failures,
+    notes,
+    check: {
+      name: NOTICE_CHECK, ok, skipped: false, exitCode: ok ? 0 : 1, timedOut: false, durationMs: Date.now() - started,
+      output: ok
+        ? noticed.length > 0 ? `the tests fail when one of these files is switched off: ${noticed.join(', ')}` : 'no file with functions to switch off'
+        : failures.map((f) => f.title).join('\n'),
+    },
+  };
+}
+
+/** Tests of the project itself; those of a foundation do not know its files. @param {BuildEnv} env @param {string[]} all */
+const ownTests = (env, all) => all.filter((file) => /^test\/[^/]+\.test\.js$/.test(file) && !isFoundationFile(env, file));
+
+/** @param {string} projectDir @param {string[]} files */
+function digestOf(projectDir, files) {
+  return sha256(files.filter((file) => !file.endsWith('.md')).map((file) => `${file}\0${sha256(readProjectFile(projectDir, file) ?? '')}`).join('\n'));
+}
+
+/**
+ * Do something with a copy of the project that is thrown away afterwards.
+ * @template T @param {BuildEnv} env @param {(dir: string) => Promise<T>} work @returns {Promise<T>}
+ */
+async function inCopy(env, work) {
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'forge-notice-'));
+  try {
+    await copyDir(env.projectDir, dir, { filter: isProjectFile });
+    return await work(dir);
+  } finally {
+    await removeDir(dir);
+  }
+}
+
+/** @param {BuildEnv} env @param {string[]} all @param {number} left @returns {Promise<string | null>} */
+async function whyNotMeasurable(env, all, left) {
+  const tests = ownTests(env, all);
+  if (tests.length === 0) return null; // then nothing tests the files of the project, and that is what comes out
+  const run = await inCopy(env, (dir) => runNodeTests(dir, tests, { signal: env.signal, timeoutMs: Math.min(RUN_TIMEOUT_MS, left) }));
+  return run.ok ? null : `the tests do not pass in a copy of the project (${run.problems.slice(0, 2).join('; ').slice(0, 300)})`;
+}
+
+/**
+ * Switch one file off and run the tests: first those that name the file, and only when they notice nothing all others.
+ * @param {BuildEnv} env @param {string} file @param {string[]} all @param {number} left ms
+ * @returns {Promise<Measurement>} `not measured` with an empty reason when there is nothing to switch off
+ */
+export async function measure(env, file, all, left) {
+  return inCopy(env, async (dir) => {
+    const exported = await exportsOf(dir, file, env.signal);
+    if (!exported) return { state: 'not measured', reason: 'the module cannot be loaded on its own' };
+    if (!exported.some(([, isFunction]) => isFunction)) return { state: 'not measured', reason: '' };
+    await switchOff(dir, file, exported);
+    const end = Date.now() + left;
+    const own = ownTests(env, all);
+    const near = own.filter((test) => env.plan.files.some((planned) => planned.path === test && planned.dependsOn.includes(file)));
+    const foundation = all.filter((test) => /^test\/.+\.test\.js$/.test(test) && isFoundationFile(env, test));
+    for (const tests of [near, own.filter((test) => !near.includes(test)), foundation]) {
+      if (tests.length === 0) continue;
+      const time = end - Date.now();
+      if (time < 1_000) return { state: 'not measured', reason: 'there was no time left' };
+      const run = await runNodeTests(dir, tests, { signal: env.signal, timeoutMs: Math.min(RUN_TIMEOUT_MS, time), testTimeoutMs: TEST_TIMEOUT_MS });
+      if (run.timedOut && time < RUN_TIMEOUT_MS) return { state: 'not measured', reason: 'there was no time left' };
+      if (run.spawnFailed) return { state: 'not measured', reason: 'the tests could not be started' };
+      if (!run.ok) return { state: 'noticed' }; // the same tests pass with the real module
+    }
+    return { state: 'unnoticed' };
+  });
+}
+
+/** @param {string} dir @param {string} file @param {AbortSignal} signal @returns {Promise<Array<[name: string, isFunction: boolean]> | null>} */
+async function exportsOf(dir, file, signal) {
+  const script = `import(${JSON.stringify(`./${file}`)}).then((m) => { console.log('@@EXPORTS@@' + JSON.stringify(Object.keys(m).map((name) => [name, typeof m[name] === 'function']))); process.exit(0); }, () => process.exit(1));`;
+  const res = await runCommand({
+    // The last argument is what a module finds in `process.argv[1]` when it asks whether it was started directly.
+    cmd: process.execPath, args: ['--disable-warning=ExperimentalWarning', '--input-type=module', '-e', script, 'measure.js'], cwd: dir, timeoutMs: 10_000, signal,
+  });
+  const match = /@@EXPORTS@@(.*)/.exec(res.stdout);
+  return res.code === 0 && match ? safeJsonParse(match[1], null) : null;
+}
+
+/**
+ * Put a module in the place of a file whose functions and classes throw. Everything else that the file exports is passed
+ * on from the real one, which stays next to it, so that its own imports still work.
+ * @param {string} dir @param {string} file @param {Array<[name: string, isFunction: boolean]>} exported
+ */
+async function switchOff(dir, file, exported) {
+  const { name, ext } = path.posix.parse(file);
+  const real = `${name}${REAL}${ext}`;
+  const target = resolveInside(dir, file);
+  await fsp.rename(target, path.join(path.dirname(target), real));
+  const quoted = (/** @type {string} */ exportName) => (/^[A-Za-z_$][\w$]*$/.test(exportName) ? exportName : JSON.stringify(exportName));
+  const functions = exported.filter(([, isFunction]) => isFunction).map(([exportName]) => exportName);
+  const values = exported.filter(([, isFunction]) => !isFunction).map(([exportName]) => quoted(exportName));
+  writeProjectFile(dir, file, [
+    `import ${JSON.stringify(`./${real}`)};`,
+    // Declarations, because they exist from the start: modules that import each other may need them early.
+    ...functions.map((exportName, i) => `function off${i}() { throw new Error(${JSON.stringify(`${exportName}: switched off for a check`)}); }`),
+    `export { ${functions.map((exportName, i) => `off${i} as ${quoted(exportName)}`).join(', ')} };`,
+    ...(values.length > 0 ? [`export { ${values.join(', ')} } from ${JSON.stringify(`./${real}`)};`] : []),
+    '',
+  ].join('\n'));
+}

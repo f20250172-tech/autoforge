@@ -75,7 +75,7 @@ test('a project is built on the starter: its files arrive unchanged, its tests c
   script(world.llm);
   const { output, read, checks } = await build(world);
   assert.equal(output.status, 'verified', JSON.stringify(output.verify?.failures));
-  assert.deepEqual(checks, { syntax: true, files: true, tests: true, 'no answers fitted to tests': true, smoke: true, secrets: true });
+  assert.deepEqual(checks, { syntax: true, files: true, tests: true, 'no answers fitted to tests': true, smoke: true, secrets: true, 'tests-notice': true });
   assert.equal(output.verify?.testsPassed, 3, 'one test of the project and two of the foundation');
   for (const rel of await listFiles(TEMPLATE)) {
     if (rel !== 'package.json') assert.equal(read(rel), fs.readFileSync(path.join(TEMPLATE, rel), 'utf8'), rel);

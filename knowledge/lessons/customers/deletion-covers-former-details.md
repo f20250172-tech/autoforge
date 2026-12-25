@@ -1,7 +1,7 @@
 ---
 id: deletion-covers-former-details
 title: Deleting a person must also find their earlier and additional details
-applies: [customer-data, deletion, admin, privacy]
+applies: [customer-data, deletion]
 kinds: [web]
 severity: medium
 source: review 2026-12-25, site-security 3, 4; fix site-identity 4

@@ -1,7 +1,7 @@
 ---
 id: check-address-at-connect-time
 title: Checking an address and then connecting to it are two lookups
-applies: [http, web-content, workflows]
+applies: [web-content, http]
 kinds: [any]
 severity: medium
 source: review 2026-12-25, forge-security 6; verification forge-security, confirmed 6

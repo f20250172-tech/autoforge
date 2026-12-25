@@ -29,19 +29,29 @@ const PER_ADDRESS = { max: 5, windowMs: MINUTE };
 const PER_WIDE_NETWORK = { max: PER_ADDRESS.max * WIDE_SHARE, windowMs: MINUTE };
 /**
  * From all unknown browsers together. Above it the password is under attack, and they share UNDER_ATTACK. So at most 40
- * passwords a minute are tried however many addresses take part, while a browser that is known goes on as usual:
- * nobody can keep the owner out by sending wrong passwords all the time. In a new browser during an attack the owner
- * has a way in as well: the password that `npm run reset-password` prints needs no limit (see `isGenerated`).
+ * passwords a minute are tried however many addresses take part. The owner has a way in all the same: a known browser
+ * has only its own limit, and the link that `npm run reset-password` prints has none. An owner in a new browser without
+ * that link shares the 10 attempts with the attacker, and may never get one.
  */
 const IN_TOTAL = { max: 30, windowMs: MINUTE };
 const UNDER_ATTACK = { max: 10, windowMs: MINUTE };
-/** From one known browser. Beyond it the browser counts like any other: a stolen cookie allows no endless guessing. */
+/** The only limit of a known browser, whatever address it uses. A copied cookie allows no endless guessing either. */
 const PER_BROWSER = { max: 10, windowMs: MINUTE };
 /** Each check keeps a processor busy. One place is reserved for known browsers. */
 const MAX_CHECKS = 4;
 const BUSY_MS = 2000;
-const TOO_MANY = 'Too many sign-in attempts. Use a browser in which you signed in before, or run '
-  + '"npm run reset-password" on the computer of this service and sign in with the password it prints.';
+/** A one-time sign-in link is valid this long. */
+export const LINK_MS = 15 * MINUTE;
+/** Used and expired links are remembered this long, to tell the owner what is wrong with one. */
+const LINK_KEEP_MS = 7 * 24 * HOUR;
+
+const COMMAND = 'on the computer of this service run "npm run reset-password" and open the link it prints.';
+const KNOWN = 'use a browser in which you signed in before';
+const REFUSED = {
+  unknown: `Too many sign-in attempts from browsers this site does not know. You can ${KNOWN}, or ${COMMAND}`,
+  address: `Too many sign-in attempts from your internet connection. You can also ${KNOWN}, or ${COMMAND}`,
+  browser: `Too many wrong passwords in this browser. You can also ${COMMAND}`,
+};
 
 /** Accents can be typed as one or two code points; NFKC makes them equal. @param {string} password */
 const normal = (password) => password.normalize('NFKC');
@@ -63,13 +73,17 @@ export function hashPasswordNow(password, cost = COST) {
   return stored(salt, scryptSync(normal(password), salt, 32, limits(cost)), cost);
 }
 
-/** @param {string} password @param {string} hash @returns {Promise<boolean>} */
+/** @param {string} password @param {string} hash @returns {Promise<boolean>} false for a damaged hash as well */
 async function isPassword(password, hash) {
-  const [, N, r, p, salt, key] = hash.split('$');
-  const expected = Buffer.from(key ?? '', 'base64url');
-  if (expected.length !== 32) return false;
-  const actual = await derive(password.slice(0, 1000), Buffer.from(salt, 'base64url'), { N: +N, r: +r, p: +p });
-  return timingSafeEqual(actual, expected);
+  const parts = /^scrypt\$(\d{1,8})\$(\d{1,2})\$(\d{1,2})\$([\w-]{16,128})\$([\w-]{43})$/.exec(hash);
+  if (!parts) return false;
+  const [N, r, p] = parts.slice(1, 4).map(Number);
+  try {
+    const actual = await derive(password.slice(0, 1000), Buffer.from(parts[4], 'base64url'), { N, r, p });
+    return timingSafeEqual(actual, Buffer.from(parts[5], 'base64url'));
+  } catch {
+    return false; // impossible numbers
+  }
 }
 
 /** @returns {string} 20 characters without look-alikes, more than 100 bits */
@@ -80,16 +94,23 @@ export function generatePassword() {
 }
 
 /**
- * Set a generated password without knowing the old one, and sign everybody out.
- * @param {Database} db @param {string} password from `generatePassword` @param {number} now
+ * For the command line: a new password without knowing the old one, everybody signed out, no browser known any more,
+ * and a link that signs in once.
+ * @param {Database} db @param {number} now @param {Cost} [cost] @returns {{ password: string, token: string }}
  */
-export function replacePassword(db, password, now) {
-  const hash = hashPasswordNow(password);
+export function resetAccount(db, now, cost) {
+  const [password, token] = [generatePassword(), randomBytes(32).toString('base64url')];
+  const hash = hashPasswordNow(password, cost);
   db.tx(() => {
-    db.run('INSERT OR REPLACE INTO lib_account VALUES (1, ?, ?, ?)', hash, sha256(password), now);
+    db.run('INSERT OR REPLACE INTO lib_account (id, password_hash, generated) VALUES (1, ?, 1)', hash);
     db.run('DELETE FROM lib_sessions');
     db.run('DELETE FROM lib_browsers');
+    db.run('DELETE FROM lib_links WHERE expires_at <= ?', now - LINK_KEEP_MS);
+    db.run('UPDATE lib_links SET expires_at = min(expires_at, ?)', now);
+    db.run('INSERT INTO lib_links (token_hash, created_at, expires_at) VALUES (?, ?, ?)', sha256(token), now,
+      now + LINK_MS);
   });
+  return { password, token };
 }
 
 /**
@@ -107,17 +128,14 @@ export function createAuth({ db, now, cookieSuffix, cost = COST }) {
 
   const passwordHash = () => String(db.get('SELECT password_hash FROM lib_account')?.password_hash);
 
-  /**
-   * Whether this is the current password and was generated here. Such a password has more than 100 bits: nobody can
-   * guess it, so its plain digest may be stored and compared at once, and no limit that strangers use up stands before
-   * it.
-   * @param {string} password
-   */
-  const isGenerated = (password) => (
-    sameSecret(sha256(password.trim()), db.get('SELECT generated_digest FROM lib_account')?.generated_digest ?? ''));
+  /** The password that this program made is still in use: it is in a log, so the owner should choose another one. */
+  const isGenerated = () => db.get('SELECT generated FROM lib_account')?.generated === 1;
+
+  /** The generated password is copied from a console, often with a space or line break. @param {string} password */
+  const asCopied = (password) => (isGenerated() ? password.trim() : password);
 
   /** @param {string | undefined} token */
-  const isKnownBrowser = (token) => Boolean(token) && db.get(
+  const isKnownBrowser = (token) => Boolean(token) && String(token).length <= 100 && db.get(
     'SELECT 1 AS yes FROM lib_browsers WHERE token_hash = ? AND last_used_at > ?',
     sha256(String(token)), now() - BROWSER_MS,
   ) !== undefined;
@@ -135,9 +153,18 @@ export function createAuth({ db, now, cookieSuffix, cost = COST }) {
     return fresh;
   };
 
-  /** @param {Record<string, string>} cookies of the browser that stays known */
-  const forgetOtherBrowsers = (cookies) => (
-    db.run('DELETE FROM lib_browsers WHERE token_hash <> ?', sha256(cookies[BROWSER] ?? '')));
+  /** All but the one in which the owner is doing this. @param {Record<string, string>} cookies @returns {string} */
+  const forgetOtherBrowsers = (cookies) => {
+    const kept = rememberBrowser(cookies[BROWSER]);
+    db.run('DELETE FROM lib_browsers WHERE token_hash <> ?', sha256(kept));
+    return kept;
+  };
+
+  /** @param {string} token @param {boolean} secure */
+  const browserCookie = (token, secure) => cookie(BROWSER, token, { secure, maxAgeSec: BROWSER_MS / 1000 });
+
+  /** Whoever changes the password or signs out everywhere wants no other way in to stay open. */
+  const endLinks = () => db.run('UPDATE lib_links SET expires_at = min(expires_at, ?)', now());
 
   /** Not stored, so that nobody can take it from the database. @param {string} token */
   const csrfOf = (token) => createHmac('sha256', token).update('csrf').digest('base64url');
@@ -166,96 +193,119 @@ export function createAuth({ db, now, cookieSuffix, cost = COST }) {
     cookie(SESSION, token, { secure, maxAgeSec: (expiresAt - now()) / 1000 }));
 
   /**
-   * Count an attempt before the password is looked at.
-   * @param {string} ip @param {string | undefined} browser
-   * @returns {{ known: boolean, forgive: () => void }} `forgive` takes the attempt back
+   * Count one attempt of an unknown browser.
+   * @param {string} ip @returns {() => void} takes the attempt back @throws {HttpError} 429
    */
-  const admit = (ip, browser) => {
-    const browserKey = `browser:${sha256(browser ?? '')}`;
-    const known = isKnownBrowser(browser) && counter.hit(browserKey, PER_BROWSER) === 0;
-    // Whoever is turned away here did not get to try a password, so nothing may stay counted.
-    if (running.known + running.others >= MAX_CHECKS || (!known && running.others >= MAX_CHECKS - 1)) {
-      if (known) counter.undo(browserKey);
-      throw tooManyRequests(BUSY_MS, 'Several sign-ins are being checked at the moment.');
-    }
-    if (known) return { known, forgive: () => counter.reset(browserKey) };
-
-    const address = `address:${networkOf(ip)}`;
-    const network = `network:${networkOf(ip, 48)}`;
-    const wait = counter.hit(address, PER_ADDRESS);
-    if (wait > 0) throw tooManyRequests(wait, TOO_MANY);
+  const countUnknown = (ip) => {
     /** @type {string[]} */
-    const counted = [address];
+    const counted = [];
     /** @param {string} key @param {import('./security.js').Rule} rule */
     const count = (key, rule) => {
       const waitMs = counter.hit(key, rule);
       if (waitMs === 0) counted.push(key);
       return waitMs;
     };
-    let waitMs = count(network, PER_WIDE_NETWORK);
-    if (waitMs === 0 && count('total', IN_TOTAL) > 0) waitMs = count('attack', UNDER_ATTACK);
     // The attempts of others stay counted: a sign-in of the owner must not give an attacker a fresh start.
     const forgive = () => counted.forEach((key) => counter.undo(key));
-    if (waitMs > 0) {
-      forgive();
-      throw tooManyRequests(waitMs, TOO_MANY);
+    let message = REFUSED.address;
+    let waitMs = count(`address:${networkOf(ip)}`, PER_ADDRESS)
+      || count(`network:${networkOf(ip, 48)}`, PER_WIDE_NETWORK);
+    if (waitMs === 0 && count('total', IN_TOTAL) > 0) {
+      message = REFUSED.unknown;
+      waitMs = count('attack', UNDER_ATTACK);
     }
-    return { known, forgive };
+    if (waitMs === 0) return forgive;
+    forgive(); // nothing was tried, and there may be room in a moment
+    throw tooManyRequests(waitMs, message);
   };
 
-  /** @param {{ body: Record<string, any>, ip: string, secure: boolean, cookies: Record<string, string> }} request */
+  /**
+   * After the proof, whichever it was. Call it inside a transaction.
+   * @param {Record<string, string>} cookies @param {boolean} secure
+   */
+  const openSession = (cookies, secure) => {
+    const token = randomBytes(32).toString('base64url');
+    const expiresAt = now() + SESSION_IDLE_MS;
+    db.run('DELETE FROM lib_sessions WHERE expires_at <= ? OR token_hash = ?', now(), sha256(cookies[SESSION] ?? ''));
+    db.run('INSERT INTO lib_sessions VALUES (?, ?, ?, ?)', sha256(token), now(), now(), expiresAt);
+    const browser = rememberBrowser(cookies[BROWSER]);
+    return reply(200, { signedIn: true, csrf: csrfOf(token), expiresAt, generated: isGenerated() }, {
+      'Set-Cookie': [sessionCookie(token, expiresAt, secure), browserCookie(browser, secure)],
+    });
+  };
+
+  /** @typedef {{ body: Record<string, any>, ip: string, secure: boolean, cookies: Record<string, string> }} Attempt */
+
+  /** @param {Attempt} request */
   const login = async ({ body, ip, secure, cookies }) => {
     const { password } = body;
     if (typeof password !== 'string' || password === '') {
       throw validationError({ password: 'Please enter your password.' });
     }
     const hash = passwordHash();
-    let correct = isGenerated(password);
-    let forgive = () => {};
-    if (!correct) {
-      const attempt = admit(ip, cookies[BROWSER]);
-      const group = attempt.known ? 'known' : 'others';
-      forgive = attempt.forgive;
-      running[group]++;
-      try {
-        correct = await isPassword(password, hash);
-      } finally {
-        running[group]--;
-      }
+    const known = isKnownBrowser(cookies[BROWSER]);
+    // Before anything is counted: whoever is turned away here did not get to try a password.
+    if (running.known + running.others >= MAX_CHECKS || (!known && running.others >= MAX_CHECKS - 1)) {
+      throw tooManyRequests(BUSY_MS, 'Several sign-ins are being checked at the moment.');
     }
-    const token = randomBytes(32).toString('base64url');
-    const expiresAt = now() + SESSION_IDLE_MS;
-    const browser = correct ? db.tx(() => {
-      // The check took a moment. A password that was replaced meanwhile must not open a session any more.
-      if (passwordHash() !== hash) return null;
-      db.run('DELETE FROM lib_sessions WHERE expires_at <= ? OR token_hash = ?', now(), sha256(cookies[SESSION] ?? ''));
-      db.run('INSERT INTO lib_sessions VALUES (?, ?, ?, ?)', sha256(token), now(), now(), expiresAt);
-      db.run('UPDATE lib_account SET first_login_at = ? WHERE first_login_at IS NULL', now());
-      return rememberBrowser(cookies[BROWSER]);
-    }) : null;
-    if (browser === null) throw new HttpError(401, 'This password is not correct.');
+    let forgive = () => {};
+    if (known) {
+      // Its own limit and no other: an attacker behind the same address must not turn the owner away.
+      const key = `browser:${sha256(cookies[BROWSER])}`;
+      const waitMs = counter.hit(key, PER_BROWSER);
+      if (waitMs > 0) throw tooManyRequests(waitMs, REFUSED.browser);
+      forgive = () => counter.reset(key);
+    } else forgive = countUnknown(ip);
+
+    const group = known ? 'known' : 'others';
+    running[group]++;
+    let correct = false;
+    try {
+      correct = await isPassword(asCopied(password), hash);
+    } finally {
+      running[group]--;
+    }
+    // The check took a moment. A password that was replaced meanwhile must not open a session any more.
+    const answer = correct ? db.tx(() => (passwordHash() === hash ? openSession(cookies, secure) : null)) : null;
+    if (!answer) throw new HttpError(401, 'This password is not correct.');
     forgive();
-    return reply(200, { signedIn: true, csrf: csrfOf(token), expiresAt }, {
-      'Set-Cookie': [
-        sessionCookie(token, expiresAt, secure),
-        cookie(BROWSER, browser, { secure, maxAgeSec: BROWSER_MS / 1000 }),
-      ],
+    return answer;
+  };
+
+  /** The one-time link of `npm run reset-password`. @param {Attempt} request */
+  const loginWithLink = ({ body, ip, secure, cookies }) => {
+    const { token } = body;
+    const id = typeof token === 'string' && token !== '' && token.length <= 100 ? sha256(token) : '';
+    const link = db.get('SELECT used_at FROM lib_links WHERE token_hash = ?', id);
+    // The right link comes first: no limit that strangers can use up may stand before it.
+    const answer = link && db.tx(() => {
+      const taken = db.run('UPDATE lib_links SET used_at = ? WHERE token_hash = ? AND used_at IS NULL '
+        + 'AND expires_at > ?', now(), id, now());
+      return taken.changes === 0 ? null : openSession(cookies, secure);
     });
+    if (answer) return answer;
+    countUnknown(ip);
+    const what = link?.used_at ? 'was used already' : link ? 'has expired' : 'is not valid';
+    throw new HttpError(400, `This sign-in link ${what}. Sign in with your password, or run "npm run reset-password" `
+      + 'again: it prints a new link.', { code: 'bad_link' });
   };
 
   /** @param {{ body: any, secure: boolean, cookies: Record<string, string>, session: Session }} request */
   const logout = ({ body, secure, cookies, session }) => {
     const everywhere = body.everywhere === true;
-    db.tx(() => {
+    const ended = cookie(SESSION, '', { secure, maxAgeSec: 0 });
+    const set = db.tx(() => {
       db.run('DELETE FROM lib_sessions WHERE token_hash = ? OR ?', session.tokenHash, everywhere);
+      if (!everywhere) return [ended];
+      endLinks();
       // This browser stays known, or the owner could lose the way in while strangers use up all attempts.
-      if (everywhere) forgetOtherBrowsers(cookies);
+      return [ended, browserCookie(forgetOtherBrowsers(cookies), secure)];
     });
-    return reply(200, { signedIn: false }, { 'Set-Cookie': cookie(SESSION, '', { secure, maxAgeSec: 0 }) });
+    return reply(200, { signedIn: false }, { 'Set-Cookie': set });
   };
 
-  /** @param {{ body: Record<string, any>, cookies: Record<string, string>, session: Session }} request */
-  const changePassword = async ({ body, cookies, session }) => {
+  /** @param {Omit<Attempt, 'ip'> & { session: Session }} request */
+  const changePassword = async ({ body, secure, cookies, session }) => {
     const { currentPassword, newPassword } = body;
     const length = typeof newPassword === 'string' && newPassword.trim() !== '' ? [...newPassword].length : 0;
     if (length < PASSWORD_MIN || length > PASSWORD_MAX) {
@@ -265,25 +315,31 @@ export function createAuth({ db, now, cookieSuffix, cost = COST }) {
     if (wait > 0) throw tooManyRequests(wait);
     const wrong = () => validationError({ currentPassword: 'The current password is not correct.' });
     const hash = passwordHash();
-    if (typeof currentPassword !== 'string' || !(await isPassword(currentPassword, hash))) throw wrong();
+    if (typeof currentPassword !== 'string' || !(await isPassword(asCopied(currentPassword), hash))) throw wrong();
     const salt = randomBytes(16);
     const next = stored(salt, await derive(newPassword, salt, cost), cost);
-    db.tx(() => {
+    const browser = db.tx(() => {
       // Changed by somebody else during the slow steps: the later request does not know the new password.
       if (passwordHash() !== hash) throw wrong();
-      db.run('UPDATE lib_account SET password_hash = ?, generated_digest = NULL', next);
+      db.run('UPDATE lib_account SET password_hash = ?, generated = 0', next);
       db.run('DELETE FROM lib_sessions WHERE token_hash <> ?', session.tokenHash);
-      forgetOtherBrowsers(cookies);
+      endLinks();
+      return forgetOtherBrowsers(cookies);
     });
     counter.reset('password');
-    return { changed: true };
+    return reply(200, { changed: true }, { 'Set-Cookie': browserCookie(browser, secure) });
   };
 
   return {
     readSession,
     login,
+    loginWithLink,
     logout,
     changePassword,
+
+    /** @param {{ session: Session }} request */
+    me: ({ session }) => (
+      { signedIn: true, csrf: session.csrf, expiresAt: session.expiresAt, generated: isGenerated() }),
 
     /**
      * The cookie of a session that was extended.
@@ -299,17 +355,17 @@ export function createAuth({ db, now, cookieSuffix, cost = COST }) {
     },
 
     /**
-     * The password of a new installation. It is set again at every start until somebody has signed in: a password that
-     * was printed once, for example during an automatic check, may never have been seen by a person.
+     * The first password of a data folder. It is made once: a later start, also one of a second copy, never changes it.
      * @param {string} chosen ADMIN_PASSWORD, or ''
-     * @returns {string | null} a generated password that has to be shown to the owner
+     * @returns {string | null} a generated password that has to be shown to the owner now
      */
     prepareAccount(chosen) {
-      if (db.get('SELECT 1 AS yes FROM lib_account WHERE first_login_at IS NOT NULL')) return null;
+      if (db.get('SELECT 1 AS yes FROM lib_account')) return null;
       const password = chosen || generatePassword();
-      const hash = hashPasswordNow(password, cost);
-      db.run('INSERT OR REPLACE INTO lib_account VALUES (1, ?, ?, NULL)', hash, chosen ? null : sha256(password));
-      return chosen ? null : password;
+      // Another process may be faster while the hash is computed.
+      const { changes } = db.run('INSERT INTO lib_account (id, password_hash, generated) VALUES (1, ?, ?) '
+        + 'ON CONFLICT DO NOTHING', hashPasswordNow(password, cost), !chosen);
+      return chosen || changes === 0 ? null : password;
     },
   };
 }

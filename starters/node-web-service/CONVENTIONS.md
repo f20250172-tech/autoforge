@@ -1,10 +1,9 @@
 The project starts with a finished, tested foundation. Use it; never rebuild it.
-ALREADY THERE - do not plan, write or change: server.js, package.json, .gitignore, .env.example, everything in lib/,
-public/lib/api.js, test/foundation/, docs/FOUNDATION.md. They do: start and stop, request bodies, routing, public
-files, security headers, protection against other websites, limits, the database file, sign-in, reading of fields.
-YOU WRITE: src/app.js, further src/*.js (one per feature), public/index.html with scripts and styles in public/,
-test/<feature>.test.js. Nothing goes to data/: it is made at run time.
-
+ALREADY THERE - do not plan, write or change: server.js, package.json, .gitignore, .env.example, everything in lib/
+and public/lib/, test/foundation/, docs/FOUNDATION.md. They do: start and stop, request bodies, routing, public files,
+security headers, protection against other websites, limits, the database file, sign-in, reading of fields.
+YOU WRITE: src/app.js, one src/<feature>.js per feature (it exports its SQL and a function that adds its routes),
+public/index.html, public/main.js, public/style.css, further pages, test/<feature>.test.js. Never write to data/.
 SERVER - import only from '../lib/service.js' (in src/) and node: built-ins; there are no packages.
 - src/app.js exports createApp({ dataDir, env }): it calls createService, adds the routes, returns service.server and
   does not listen. Pass env on unchanged. admin: true when anything may be seen or changed by the owner only.
@@ -23,68 +22,84 @@ SERVER - import only from '../lib/service.js' (in src/) and node: built-ins; the
 - db.run(sql, ...values) returns { changes, lastInsertRowid }; db.get() one row or undefined; db.all() all rows;
   db.tx(() => { }) keeps all changes or none, never async. isUniqueViolation(err) recognises a UNIQUE clash.
 - csvFile('name.csv', rows) is a download; escapeHtml(text) for HTML made on the server; now() for the time.
-
-PAGES - public/index.html is '/', other files have their path. Only <script type="module" src="/x.js">: scripts and
-styles inside the HTML, onclick attributes and other sites are blocked. No frameworks.
-- Scripts are directly in public/ and import { api, el, showFieldErrors } from './lib/api.js' (with the leading dot).
-  await api('POST', '/api/notes', { text }) returns the answer or throws an error with message, status and fields;
-  showFieldErrors(form, error.fields) marks the inputs.
-- el('li', { class: 'note', onclick: fn }, note.text, el('b', 'x')) builds an element. Values of a form:
-  Object.fromEntries(new FormData(form)). Every input has a label and the name of its field.
-- Owner's page: call an admin route; on error.status 401 show a password form for POST /api/admin/login { password }.
-  Also there: POST /api/admin/logout, GET /api/admin/me, POST /api/admin/password { currentPassword, newPassword }.
-
+PAGES - code and styles never go inside the HTML (<script> with code, <style>, style="", onclick=""): the site blocks
+them and the page stays empty. One script file and one style file per page. No frameworks, nothing of other websites.
+- public/index.html is '/', other files have their path. Scripts import from './lib/api.js' (with the leading dot).
+  await api('POST', '/api/notes', { text }) returns the answer or throws an error with message, status and fields.
+- el('li', { class: 'note', onclick: fn }, note.text, el('b', 'x')) builds an element; text goes in as a child.
+  Every input has a label and the name of its field; showFieldErrors(form, error.fields) marks them.
+- Owner's page: public/admin.html. Call an admin route; on error.status 401 show a password form for
+  POST /api/admin/login { password }. Also there: POST /api/admin/logout, GET /api/admin/me and
+  POST /api/admin/password { currentPassword, newPassword }; offer that while login or me answers generated: true.
 TESTS - site.request(method, path, { body, ip, headers }) returns { status, headers, text, json }. Spread
 await site.signInAsAdmin() into the options for the owner. site.clock.advance(ms) moves the time.
-
+- Give each request of a test its own address ({ ip: '203.0.113.' + n }) unless the test is about the limit.
+- A stranger gets 401 on an owner's route before any field is checked. Test that each feature works and refuses.
 RULES THAT STAY YOUR JOB
-- Every public route that stores something calls a limit after readFields, or one visitor can fill the list.
-- Contact details typed by a visitor are claims, not proof: store them with this request, never add them to an
-  existing record, and never tell whether an address is known already.
+- Every public route that stores something calls a limit after readFields. Without one a network is stopped only after
+  100 changes in 10 minutes (in a test: only with ip). Messages say what the person can do.
+- Contact details typed by a visitor are claims, not proof: store them with this request, never add them to another
+  record, and never tell whether an address is known. Data about people is read through router.admin only.
 - A code or link opens only the one record it was made for; make it with randomBytes(16) from node:crypto.
-- Data about people is read through router.admin only. Every list has a LIMIT, and pages when it can grow.
-- SQL values only through ? placeholders, never inside the SQL text.
-- Every table is STRICT and has created_at INTEGER NOT NULL (milliseconds). No table name begins with lib_.
-- Show typed text with el() or textContent, never innerHTML, or it can run as a script.
-- Never log or return passwords, keys or personal data that was not asked for. Keys come from env.
-- Money is a whole number of cents. Messages say what the person can do.
-- Named exports only; a module does nothing when it is imported; no process.exit(). Files under 200 lines.
-- Test each feature: it works, wrong input is 400, a stranger gets 401 on owner routes, a full limit is 429.
+- Never edit a migration that exists; append a new SQL text. Every table is STRICT and has created_at INTEGER NOT NULL
+  (milliseconds). No table name begins with lib_. SQL values only through ?. Every list has a LIMIT, and pages.
+- A GET never changes anything. Never use innerHTML. Never log passwords, keys or personal data; keys come from env.
+- Money is a whole number of cents. Named exports only; nothing runs at import; no process.exit(). Files < 200 lines.
 COMPLETE EXAMPLE
-```js
-// src/app.js
-import { createService } from '../lib/service.js';
-import { addGuestbook, GUESTBOOK_SQL } from './guestbook.js';
+```
+FILE src/app.js
+import { createService, field, readFields, reply } from '../lib/service.js';
+const SQL = `CREATE TABLE entries (id INTEGER PRIMARY KEY, text TEXT NOT NULL, created_at INTEGER NOT NULL) STRICT;`;
 export function createApp({ dataDir, env }) {
-  const service = createService({ dataDir, env, admin: true, migrations: [GUESTBOOK_SQL] });
-  addGuestbook(service);
-  return service.server;
-}
-// src/guestbook.js
-import { field, readFields, reply } from '../lib/service.js';
-export const GUESTBOOK_SQL = `CREATE TABLE entries (id INTEGER PRIMARY KEY, text TEXT NOT NULL,
-  created_at INTEGER NOT NULL) STRICT;`;
-export function addGuestbook({ router, db, limiter, now }) {
+  const { server, router, db, limiter, now } = createService({ dataDir, env, admin: true, migrations: [SQL] });
   const limit = limiter('entries', { max: 1, windowMs: 60_000 });
+  router.get('/api/entries', () => db.all('SELECT id, text FROM entries ORDER BY id DESC LIMIT 200'));
   router.post('/api/entries', ({ body, ip }) => {
     const { text } = readFields(body, { text: field.text({ max: 1000, multiline: true }) });
     limit(ip);
     db.run('INSERT INTO entries (text, created_at) VALUES (?, ?)', text, now());
     return reply(201, { saved: true });
   });
-  router.admin('GET', '/api/admin/entries', () => db.all('SELECT * FROM entries ORDER BY id DESC LIMIT 200'));
+  router.admin('DELETE', '/api/admin/entries/:id', ({ params }) => {
+    db.run('DELETE FROM entries WHERE id = ?', readFields(params, { id: field.integer({ min: 1 }) }).id);
+  });
+  return server;
 }
-// test/guestbook.test.js
+FILE public/index.html
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Guestbook</title>
+<link rel="stylesheet" href="/style.css"><script type="module" src="/main.js"></script></head><body><h1>Guestbook</h1>
+<form><label for="text">Your entry</label><textarea id="text" name="text"></textarea><button>Send</button></form>
+<p id="message" role="status"></p><ul id="list"></ul></body></html>
+FILE public/style.css
+body { max-width: 40rem; margin: 2rem auto; padding: 0 1rem; font: 1rem/1.5 system-ui, sans-serif; }
+FILE public/main.js
+import { api, el, showFieldErrors } from './lib/api.js';
+const [form, list, message] = ['form', '#list', '#message'].map((name) => document.querySelector(name));
+const tell = (text, fields = {}) => { message.textContent = text; showFieldErrors(form, fields); };
+const show = async () => list.replaceChildren(...(await api('GET', '/api/entries')).map((e) => el('li', e.text)));
+form.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  try {
+    await api('POST', '/api/entries', Object.fromEntries(new FormData(form)));
+    form.reset();
+    tell('Thank you.');
+    await show();
+  } catch (error) { tell(error.message, error.fields); }
+});
+show().catch((error) => tell(error.message));
+FILE test/guestbook.test.js
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { startTestService } from '../lib/testing.js';
 import { createApp } from '../src/app.js';
-test('a visitor writes, only the owner reads', async (t) => {
+test('a visitor writes, everybody reads, only the owner deletes', async (t) => {
   const site = await startTestService(createApp);
   t.after(site.close);
-  const send = (text) => site.request('POST', '/api/entries', { body: { text } });
-  assert.deepEqual([(await send('')).status, (await send('Hi')).status, (await send('Hi')).status], [400, 201, 429]);
-  assert.equal((await site.request('GET', '/api/admin/entries')).status, 401);
-  assert.equal((await site.request('GET', '/api/admin/entries', await site.signInAsAdmin())).json[0].text, 'Hi');
+  const send = (text, n) => site.request('POST', '/api/entries', { body: { text }, ip: '203.0.113.' + n });
+  const answers = [await send('', 1), await send('Hi', 1), await send('Hi', 1), await send('Ho', 2)];
+  assert.deepEqual(answers.map((answer) => answer.status), [400, 201, 429, 201]);
+  assert.equal((await site.request('DELETE', '/api/admin/entries/1')).status, 401);
+  await site.request('DELETE', '/api/admin/entries/1', await site.signInAsAdmin());
+  assert.deepEqual((await site.request('GET', '/api/entries')).json, [{ id: 2, text: 'Ho' }]);
 });
 ```

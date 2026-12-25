@@ -1,7 +1,7 @@
 ---
 id: alert-limits-bundle-never-drop
 title: A limit on alerts must bundle what it holds back, never drop it
-applies: [notifications, messaging, email, rate-limits]
+applies: [notifications, rate-limits]
 kinds: [web]
 severity: high
 source: review 2026-12-25, site-messaging 3, 6; verification site-messaging 2, 6

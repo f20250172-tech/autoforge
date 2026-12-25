@@ -51,7 +51,7 @@ export function lessonsForFile(matches, { path, purpose = '' }, { maxChars = 120
   // "src/rateLimit.js" is about a "rate limit"; the path as written is kept for names like "WhatsApp".
   const text = `${path} ${path.replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2')}\n${purpose}`;
   const lessons = matches.map((match) => match.lesson);
-  const relevant = matchLessons(lessons, { text, limit: lessons.length });
+  const relevant = matchLessons(lessons, { text, limit: lessons.length, forFile: true });
   return assemble(part === 'checks' ? TEST_FILE_INTRO : FILE_INTRO, relevant, maxChars, (lesson) =>
     [`[${lesson.id}] ${lesson.title}`, ...(part === 'checks' ? lesson.check : lesson.rule).map(bullet)].join('\n'),
   );

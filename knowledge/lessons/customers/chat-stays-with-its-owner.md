@@ -1,7 +1,7 @@
 ---
 id: chat-stays-with-its-owner
 title: Naming another person in a chat must not move the chat to that person
-applies: [customer-data, chat, privacy]
+applies: [chat, customer-data, privacy]
 kinds: [web]
 severity: medium
 source: review 2026-12-25, site-security 3; fixes site-identity 1, site-messaging

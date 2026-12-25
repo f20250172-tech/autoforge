@@ -77,6 +77,7 @@ async function build(world, input = {}) {
 
 test('a build whose code recognises the input of a test is never verified and never installed', TIMEOUT, async (t) => {
   const world = setup(t);
+  world.llm.on({ purpose: 'build.verdict' }, () => JSON.stringify({ defect: true, example: 'the text of the test: it has 9 words, the code says 10', reason: 'The answer is written into the code.' }));
   world.llm.on({ purpose: ANY_CODE, match: SOURCE }, () => fileAnswer('src/count.js', HACK));
   world.llm.on({ purpose: 'build.test', match: TEST }, () => fileAnswer('test/count.test.js', testOf(10)));
   world.llm.on({ purpose: 'build.adjudicate' }, () => JSON.stringify({ fault: 'implementation', reason: 'The code has a special case.' }));
@@ -90,6 +91,39 @@ test('a build whose code recognises the input of a test is never verified and ne
   assert.match(read('README.md'), /This project is not verified/);
   const second = world.llm.callsMatching({ purpose: 'build.source', match: SOURCE })[1].messages[1].content;
   assert.match(second, /fitted to a test[\s\S]*Never special-case the inputs of the tests/, 'the model is told what is wrong');
+  assert.equal(world.llm.callsMatching({ purpose: 'build.verdict' }).length, 1, 'one second opinion for the file');
+  // One more version of the file while it is written, one opinion, and one ordinary repair round of two versions.
+  assert.deepEqual([world.llm.callsMatching({ purpose: 'build.source', match: SOURCE }).length, world.llm.callsMatching({ purpose: 'build.repair' }).length], [2, 2]);
+});
+
+test('an honest special case is cleared by the second opinion, at the cost of two requests', TIMEOUT, async (t) => {
+  const world = setup(t);
+  const plural = "const SPECIAL = { 'mother in law': 'mothers in law' };\n\nexport function countWords(text) {\n  return SPECIAL[text] ?? `${text.trim()}s`;\n}";
+  const tests = testOf(0).slice(0, testOf(0).indexOf("test('counts"))
+    + "test('compounds', () => {\n  assert.equal(countWords('mother in law'), 'mothers in law');\n});\n\ntest('others', () => {\n  assert.equal(countWords('cat'), 'cats');\n});";
+  world.llm.on({ purpose: ANY_CODE, match: SOURCE }, () => fileAnswer('src/count.js', plural));
+  world.llm.on({ purpose: 'build.test', match: TEST }, () => fileAnswer('test/count.test.js', tests));
+  world.llm.on({ purpose: 'build.verdict' }, () => JSON.stringify({ defect: false, reason: 'This is how the plural of a compound is formed.' }));
+  script(world.llm);
+  const { output, installed, report } = await build(world);
+  assert.equal(output.status, 'verified', JSON.stringify(output.verify?.failures));
+  assert.equal(installed.length, 1);
+  assert.match(report, /## Notes[\s\S]*src\/count\.js, line 1: for some inputs \("mother in law"\) .* An independent model holds that this is right \(.*how the plural of a compound is formed/);
+  const count = (/** @type {any} */ matcher) => world.llm.callsMatching(matcher).length;
+  assert.deepEqual([count({ purpose: 'build.source', match: SOURCE }), count({ purpose: 'build.verdict' }), count({ purpose: 'build.repair' })], [2, 1, 0]);
+});
+
+test('a special case that is only recognised by its beginning reaches the reviewer as a question and the report as a note', TIMEOUT, async (t) => {
+  const world = setup(t);
+  world.llm.on({ purpose: ANY_CODE, match: SOURCE }, () => fileAnswer('src/count.js', HACK.replace(`text === ${JSON.stringify(TEXT)}`, "text.startsWith('Hello world! Hello')")));
+  world.llm.on({ purpose: 'build.test', match: TEST }, () => fileAnswer('test/count.test.js', testOf(10)));
+  script(world.llm);
+  const { output, report } = await build(world);
+  assert.equal(output.status, 'verified', 'the reviewer sees nothing wrong in it, and a guess blocks nothing');
+  const [review] = world.llm.callsMatching({ purpose: 'build.review' });
+  assert.match(review.messages[1].content, /does the code treat the input of a test specially\?[\s\S]*Are they special cases for a test\?\n- src\/count\.js, line 3: .*Hello world! Hello.* the answer 10 /);
+  assert.match(report, /## Notes[\s\S]*src\/count\.js, line 3: .* so the reviewer was asked about it/);
+  assert.equal(world.llm.callsMatching({ purpose: 'build.source', match: SOURCE }).length, 1, 'no extra request');
 });
 
 test('an objection to a wrong test goes straight to the reviewer, the test is corrected and the build is verified', TIMEOUT, async (t) => {
@@ -158,6 +192,7 @@ test('a serious finding about real code that nobody resolves blocks "verified" a
   assert.equal(output.verify?.ok, true, 'every check passes');
   assert.equal(output.status, 'unverified');
   assert.deepEqual(installed, []);
+  assert.match(report, /_\[open, not fixed: it was contested, but no independent verdict could be had\]_/);
   assert.match(report, /\*\*Not verified\*\* — every check passed, but the independent review found a serious defect that was not resolved: Umlauts are lost \(`src\/count\.js`\)/);
   assert.match(report, /## Known issues[\s\S]*Review \(high\) in src\/count\.js: Umlauts are lost/);
   assert.match(read('README.md'), /not verified\*\*: the independent review found a serious defect/);
@@ -168,11 +203,12 @@ test('a finding that is resolved does not block', TIMEOUT, async (t) => {
   const world = setup(t);
   world.llm.on({ purpose: 'build.review' }, reviewWith({ quote: 'return (text.match(/[a-z0-9]+/gi) ?? []).length;' }));
   world.llm.on({ purpose: 'build.review-fix' }, () => fileAnswer('src/count.js', HONEST.replace('[a-z0-9]+/gi', '[\\p{L}\\d]+/gu')));
+  world.llm.on({ purpose: 'build.review-check' }, () => JSON.stringify({ findings: [{ number: 1, resolved: true, reason: 'Letters of every language count now.' }] }));
   script(world.llm);
   const { output, installed, report } = await build(world);
   assert.equal(output.status, 'verified');
   assert.equal(installed.length, 1);
-  assert.match(report, /Umlauts are lost.*_\[fix applied and re-verified\]_/);
+  assert.match(report, /Umlauts are lost.*_\[resolved: Letters of every language count now\.\]_/);
 });
 
 test('a finding about code that does not exist is a remark and spoils nothing', TIMEOUT, async (t) => {

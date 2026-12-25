@@ -1,7 +1,7 @@
 ---
 id: names-belong-to-the-request
 title: Keep the typed name with the request; never answer with the name on file
-applies: [customer-data, forms, notifications, privacy]
+applies: [customer-data, forms]
 kinds: [web]
 severity: medium
 source: review 2026-12-25, site-security 1; verification site-identity 5, 6

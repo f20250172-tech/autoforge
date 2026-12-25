@@ -7,8 +7,9 @@
  * error, and a file counts as finished only when its process has ended by itself, which Node.js does when nothing is
  * left to run. The runner compares both kinds of note files: every process that started must also have finished.
  *
- * It also counts the assertions that were executed, so that a file whose tests check nothing is noticed. The count is
- * a lower bound: `assert(x)` as a plain call cannot be seen (see `mayAssertUnseen` in `test-run.js`).
+ * It also counts the assertions that were executed, and those that failed, so that the report can name a file whose
+ * tests check nothing or hide a failure. Both are lower bounds: `assert(x)` as a plain call cannot be seen (see
+ * `mayAssertUnseen` in `test-run.js`), and neither can the failure of `assert.ok(x)`.
  *
  * This module has to act when it is imported: that is what a preload is for.
  */
@@ -63,42 +64,75 @@ function guard(dir) {
     ranDry = true;
   });
   process.on('exit', () => {
-    if (ranDry && exitCalls.length === 0) write(`${file}.finished`, JSON.stringify({ assertions: assertions() }));
+    if (ranDry && exitCalls.length === 0) write(`${file}.finished`, JSON.stringify(assertions()));
   });
 }
 
+/** These call code that is meant to fail, also with an assertion error. */
+const EXPECTS_FAILURE = new Set(['throws', 'rejects', 'doesNotThrow', 'doesNotReject']);
+
 /**
  * Count the calls of node:assert functions, also through `assert.strict` and `t.assert`.
- * @returns {() => number}
+ * @returns {() => { assertions: number, failed: number }} `failed`: how many of them threw outside of `assert.throws`
  */
 function countAssertions() {
-  let count = 0;
+  let assertions = 0;
+  let failed = 0;
+  let expecting = 0;
   const assert = createRequire(import.meta.url)('node:assert');
+  /** @param {any} err @param {Function} below frames above this function are left out of the stack */
+  const note = (err, below) => {
+    if (!(err instanceof assert.AssertionError)) return;
+    if (expecting === 0) failed++;
+    Error.captureStackTrace(err, below); // starts at the test again
+  };
+  /** @param {string} name @param {Function} call */
+  const count = (name, call) => Object.defineProperty(/** @this {unknown} @param {unknown[]} args */ function counted(...args) {
+    assertions++;
+    const expects = EXPECTS_FAILURE.has(name);
+    let isPending = false;
+    if (expects) expecting++;
+    const done = () => {
+      if (expects) expecting--;
+    };
+    try {
+      const result = Reflect.apply(call, this, args);
+      if (!expects || typeof result?.then !== 'function') return result;
+      isPending = true;
+      // A new promise is handed out: a handler on the first one would hide that nobody waits for it.
+      return result.then((/** @type {unknown} */ value) => {
+        done();
+        return value;
+      }, (/** @type {unknown} */ err) => {
+        done();
+        if (err instanceof assert.AssertionError && expecting === 0) failed++;
+        throw err;
+      });
+    } catch (err) {
+      if (expects) expecting--;
+      note(err, counted);
+      if (expects) expecting++;
+      throw err;
+    } finally {
+      if (!isPending) done();
+    }
+  }, 'name', { value: name });
+
   const original = [...new Set([assert, assert.strict])].flatMap((target) => Object.keys(target)
     .filter((name) => typeof target[name] === 'function' && name !== 'strict' && !/^[A-Z]/.test(name))
     .map((name) => ({ target, name, call: target[name] })));
-  // Imports by name (`import { equal } from …`) are bound to the value of this moment. `ok` is left alone: the message
-  // of a failed `ok(x === 1)` quotes the calling line, which would then be a line of this file.
-  for (const { target, name, call } of original) {
-    if (name === 'ok') continue;
-    target[name] = Object.defineProperty(/** @this {unknown} @param {unknown[]} args */ function counted(...args) {
-      count++;
-      try {
-        return Reflect.apply(call, this, args);
-      } catch (err) {
-        if (err instanceof assert.AssertionError) Error.captureStackTrace(err, counted); // starts at the test again
-        throw err;
-      }
-    }, 'name', { value: name });
-  }
+  // `ok` is left alone: the message of a failed `ok(x === 1)` quotes the calling line, which would then be a line of
+  // this file. That somebody asks for it is counted instead.
+  const wrapped = original.map(({ target, name, call }) => ({ target, name, call: name === 'ok' ? call : count(name, call) }));
+  // Imports by name (`import { equal } from …`) are bound to the value of this moment.
+  for (const { target, name, call } of wrapped) target[name] = call;
   syncBuiltinESMExports();
-  // `assert.equal` hands out the real function, and asking for it counts.
-  for (const { target, name, call } of original) {
+  for (const { target, name, call } of wrapped.filter((entry) => entry.name === 'ok')) {
     Object.defineProperty(target, name, {
       configurable: true,
       enumerable: true,
       get() {
-        count++;
+        assertions++;
         return call;
       },
       set(value) {
@@ -106,5 +140,5 @@ function countAssertions() {
       },
     });
   }
-  return () => count;
+  return () => ({ assertions, failed });
 }

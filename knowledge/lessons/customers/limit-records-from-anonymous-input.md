@@ -1,7 +1,7 @@
 ---
 id: limit-records-from-anonymous-input
 title: Limit how many records anonymous input can create, not only how many messages it sends
-applies: [rate-limits, chat, forms, customer-data]
+applies: [forms, customer-data, chat, rate-limits]
 kinds: [web]
 severity: medium
 source: review 2026-12-25, verification site-identity 8

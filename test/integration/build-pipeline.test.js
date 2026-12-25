@@ -22,7 +22,7 @@ test('from scratch: a failing unit is repaired and the project ends verified', {
   const out = /** @type {import('../../src/types.js').BuildOutput} */ (done.output);
   assert.equal(out.status, 'verified');
   assert.equal(out.mode, 'scratch');
-  assert.deepEqual(out.verify?.checks.map((c) => [c.name, c.ok]), [['syntax', true], ['files', true], ['tests', true], ['no answers fitted to tests', true], ['smoke', true], ['secrets', true]]);
+  assert.deepEqual(out.verify?.checks.map((c) => [c.name, c.ok]), [['syntax', true], ['files', true], ['tests', true], ['no answers fitted to tests', true], ['smoke', true], ['secrets', true], ['tests-notice', true]]);
   assert.equal(out.verify?.testsPassed, 3);
   for (const rel of ['package.json', 'server.js', 'src/app.js', 'src/counter.js', 'test/counter.test.js', 'public/index.html', 'README.md', 'FORGE_REPORT.md', 'forge.spec.json']) {
     assert.ok(fs.existsSync(path.join(out.projectDir, rel)), `${rel} exists`);

@@ -1,7 +1,7 @@
 ---
 id: shared-ceilings-can-be-used-up
 title: A ceiling that one stranger can use up denies the service to everybody else
-applies: [rate-limits, forms, email, messaging, whatsapp, notifications]
+applies: [forms, email, messaging, whatsapp, notifications, rate-limits]
 kinds: [web]
 severity: high
 source: verification 2026-12-25, site-messaging 3

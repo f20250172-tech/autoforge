@@ -3,10 +3,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ConfigError, ConflictError, NotFoundError, ValidationError, errorMessage } from '../core/errors.js';
+import { showInvisible } from '../lessons/characters.js';
 import { LESSON_KINDS, LESSON_TAGS, parseLesson, renderLesson } from '../lessons/format.js';
 import { lessonStoreOf, previewLessons } from '../lessons/service.js';
 import { UsageError, didYouMean } from './args.js';
-import { oneLine } from './output.js';
+import { oneLine as cleanLine } from './output.js';
 
 /** @typedef {import('../app.js').App} App */
 /** @typedef {import('../lessons/store.js').LessonRecord} LessonRecord */
@@ -20,6 +21,10 @@ const EXAMPLE = 'recheck-password-before-session';
 const BUILD_KINDS = LESSON_KINDS.filter((kind) => kind !== 'any');
 const STATUS_WORDS = { proposed: 'WAITING FOR YOU', active: 'in use', off: 'off' };
 const FORMAT_HINT = 'The format is explained, with an example, in knowledge/lessons/README.md.';
+
+/** One line without a character that a person cannot see: what is approved here must be all there is.
+ * @param {unknown} value */
+const oneLine = (value) => cleanLine(showInvisible(String(value ?? '')));
 
 /** @param {CommandContext} ctx @returns {Promise<{ app: App, lessons: LessonStore }>} */
 async function openLessons(ctx) {
@@ -47,17 +52,18 @@ function requireLesson(ctx, lessons) {
 /** @param {LessonRecord} record */
 function describeOrigin({ origin }) {
   if (origin.type === 'builtin') return 'AutoForge';
+  if (origin.type === 'program') return 'a program';
   return origin.type === 'person' ? 'you' : `build ${origin.runId ?? ''}`.trim();
 }
 
 /** For machines: the lesson with what this installation knows about it. @param {LessonRecord} record */
-const toJson = ({ lesson, status, origin }) => ({ ...lesson, status, origin });
+const toJson = ({ lesson, status, origin, accepted }) => ({ ...lesson, status, origin, accepted });
 
 /** Damaged lessons are missing from the list; without a word about it nobody would know why.
  * @param {CommandContext} ctx @param {LessonStore} lessons */
 function warnSkipped(ctx, lessons) {
   for (const { message, id } of lessons.skipped()) {
-    ctx.out.warn(`${message}${id === undefined ? '' : ` Delete it with: ${ctx.cmd(`lessons remove ${id}`)}`}`);
+    ctx.out.warn(`${oneLine(message)}${id === undefined ? '' : ` Delete it with: ${ctx.cmd(`lessons remove ${id}`)}`}`);
   }
 }
 
@@ -73,11 +79,11 @@ function switchCommand(word) {
       const { lesson, status } = requireLesson(ctx, lessons);
       if (word === 'on' && status === 'proposed') {
         throw new ConflictError(
-          `"${lesson.id}" was proposed by a build and waits for your decision. Read it with: `
+          `"${lesson.id}" is a proposal and waits for your decision. Read it with: `
             + `${ctx.cmd(`lessons show ${lesson.id}`)} and use it with: ${ctx.cmd(`lessons approve ${lesson.id}`)}`,
         );
       }
-      const record = lessons.setStatus(lesson.id, word === 'on' ? 'active' : 'off');
+      const record = lessons.setStatus(lesson.id, word === 'on' ? 'active' : 'off', { by: 'person' });
       if (ctx.out.json({ lesson: toJson(record) })) return 0;
       ctx.out.print(
         word === 'on' ? `"${lesson.id}" is in use again.` : `"${lesson.id}" is switched off. Builds no longer get it.`,
@@ -95,7 +101,7 @@ export const lessonCommands = [
     details: 'Lessons are short notes about mistakes that were made before. Every build gets the ones that fit it. '
       + 'Without an option, the lessons in use are listed.',
     flags: {
-      proposed: { type: 'boolean', help: 'only lessons that a build proposed and that wait for your decision' },
+      proposed: { type: 'boolean', help: 'only proposals of builds and programs that wait for your decision' },
       off: { type: 'boolean', help: 'only lessons that are switched off' },
       all: { type: 'boolean', help: 'every lesson' },
       tag: { type: 'string', choices: LESSON_TAGS, value: 'tag', help: 'only lessons about this topic' },
@@ -127,7 +133,7 @@ export const lessonCommands = [
           { title: 'TITLE', value: (r) => r.lesson.title },
         ],
         list,
-        proposed ? 'No build has proposed a lesson that waits for you.' : 'No lessons fit this.',
+        proposed ? 'No proposal waits for you.' : 'No lessons fit this.',
       );
       if (counts.proposed > 0 && !proposed) {
         ctx.out.info();
@@ -158,7 +164,7 @@ export const lessonCommands = [
         out.print();
         out.print(String(title), 'bold');
         if (Array.isArray(text)) for (const item of text) out.print(`  - ${oneLine(item)}`);
-        else out.print(text);
+        else for (const paragraph of text.split('\n')) out.print(oneLine(paragraph));
       }
       out.print();
       out.print(`Learned from: ${oneLine(lesson.source)}`, 'dim');
@@ -218,14 +224,15 @@ export const lessonCommands = [
   },
   {
     name: 'lessons approve',
-    summary: 'Use a lesson that a build proposed',
-    details: 'Read it first: later builds follow it, and the model that wrote it may have read text from the web.',
+    summary: 'Use a lesson that was proposed',
+    details: 'Read it first: later builds follow it, and what wrote it may have read text from the web.',
     positionals: ID,
     examples: ['lessons approve my-lesson'],
     async run(ctx) {
       const { lessons } = await openLessons(ctx);
-      const { lesson, status } = requireLesson(ctx, lessons);
-      if (status !== 'proposed') {
+      const { lesson, status, accepted } = requireLesson(ctx, lessons);
+      // Switched off before anybody had accepted it: that is still a decision to make.
+      if (status !== 'proposed' && (status === 'active' || accepted)) {
         throw new ConflictError(
           status === 'active'
             ? `"${lesson.id}" is already in use.`
@@ -233,7 +240,7 @@ export const lessonCommands = [
               + `Switch it on with: ${ctx.cmd(`lessons on ${lesson.id}`)}`,
         );
       }
-      const record = lessons.setStatus(lesson.id, 'active');
+      const record = lessons.setStatus(lesson.id, 'active', { by: 'person' });
       if (!ctx.out.json({ lesson: toJson(record) })) {
         ctx.out.print(`"${lesson.id}" is approved. Builds that it fits get it from now on.`, 'green');
       }
@@ -244,7 +251,7 @@ export const lessonCommands = [
   switchCommand('on'),
   {
     name: 'lessons remove',
-    summary: 'Delete a lesson that you added or that a build proposed',
+    summary: 'Delete a lesson that you added, or a proposal',
     details: 'The lessons that come with AutoForge cannot be deleted, only switched off with "lessons off".',
     positionals: ID,
     examples: ['lessons remove my-lesson'],

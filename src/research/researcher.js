@@ -16,7 +16,8 @@ import {
 } from '../core/errors.js';
 import { assertValid } from '../core/schema-validate.js';
 import { getSetting } from '../core/settings.js';
-import { DEFAULT_COLLECTION, chunkText } from './kb.js';
+import { concernsSoftware } from '../lessons/topics.js';
+import { DEFAULT_COLLECTION, LESSONS_COLLECTION, LESSON_URI_PREFIX, chunkText } from './kb.js';
 
 /**
  * @typedef {import('../types.js').Engine} Engine
@@ -35,6 +36,8 @@ import { DEFAULT_COLLECTION, chunkText } from './kb.js';
 const DEPTHS = { quick: { pages: 3, queries: 2 }, standard: { pages: 6, queries: 4 }, deep: { pages: 10, queries: 5 } };
 const RESULTS_PER_QUERY = 8;
 const KB_HITS = 8;
+/** Lessons are advice about software. A few may stand beside what was found, and never in its place. */
+const MAX_LESSONS = 2;
 /** Longest page text kept: it is stored in a step result and in the research base. */
 const MAX_PAGE_CHARS = 200_000;
 /** Page text shown to the extracting model. */
@@ -124,6 +127,10 @@ async function runResearch(ctx, input) {
   // The fresh copy of a page replaces what an earlier run stored of it.
   const sources = [...fromWeb, ...known.filter((source) => !source.uri || !fetched.has(source.uri))];
   const usedWeb = fromWeb.length > 0;
+  // An answer never rests on lessons alone: they say how to build something, not what is true.
+  if (sources.length > 0 && collection === undefined) {
+    sources.push(...await ctx.step('lessons', () => matchingLessons(ctx, question)));
+  }
 
   ctx.progress({ phase: 'answering', percent: 75 });
   const { answerMd, citations } =
@@ -162,6 +169,32 @@ function lookUp(ctx, question, collection) {
     else bySource.set(hit.sourceId, { title: hit.title, uri: hit.uri, sourceId: hit.sourceId, passages: [hit.text] });
   }
   return [...bySource.values()];
+}
+
+/**
+ * At most two lessons for a question about software, from a query of their own and marked as what they are.
+ * @param {RunContext} ctx
+ * @param {string} question
+ * @returns {Source[]}
+ */
+function matchingLessons(ctx, question) {
+  const { lessons, research, settings } = ctx.services;
+  if (!lessons || !concernsSoftware(question) || !getSetting(settings, 'lessons.defaults').enabled) return [];
+  try {
+    const matches = lessons.match({ text: question, limit: MAX_LESSONS });
+    if (matches.length === 0) return [];
+    const copies = new Map(research.listSources({ collection: LESSONS_COLLECTION, limit: 500 }).map((s) => [s.uri, s.id]));
+    return matches.map(({ lesson }) => ({
+      title: `Lesson from earlier software: ${lesson.title}`,
+      uri: `${LESSON_URI_PREFIX}${lesson.id}`,
+      sourceId: copies.get(`${LESSON_URI_PREFIX}${lesson.id}`),
+      passages: [[lesson.mistake, ...lesson.rule.map((rule) => `- ${rule}`), lesson.counterCase].join('\n')],
+    }));
+  } catch (err) {
+    rethrowIfControl(err);
+    ctx.log('warn', `The lessons could not be read, so the answer goes without them: ${errorMessage(err)}`);
+    return [];
+  }
 }
 
 /**
@@ -331,7 +364,8 @@ function storePages(ctx, pages, collection) {
  */
 async function synthesise(ctx, question, sources, usedWeb) {
   for (const [attempt, budget] of EVIDENCE_CHARS.entries()) {
-    const evidence = fitEvidence(sources, budget);
+    const shown = withRoomForLessons(sources, budget);
+    const evidence = fitEvidence(shown, budget);
     try {
       const { text } = await ctx.services.llm.complete({
         role: 'plan',
@@ -357,7 +391,7 @@ async function synthesise(ctx, question, sources, usedWeb) {
         ],
       });
       if (text.trim() === '') throw new LlmEmptyResponseError('The model returned an empty answer.');
-      return finishAnswer(text, sources, usedWeb);
+      return finishAnswer(text, shown, usedWeb);
     } catch (err) {
       if (!(err instanceof LlmContextError) || attempt === EVIDENCE_CHARS.length - 1) throw err;
       ctx.log('info', 'The sources do not fit the model; trying again with shorter extracts');
@@ -509,6 +543,15 @@ function isQuoteFrom(passage, pageText) {
 /** Mark text as quoted material that cannot end its own quotation. @param {string} text */
 function asData(text) {
   return `<<<DATA\n${text.replace(/<<<|>>>/g, '…')}\nDATA>>>`;
+}
+
+/**
+ * Lessons are the last to come and the first to go: they are shown only when everything else fits in full.
+ * @param {Source[]} sources @param {number} budget
+ */
+function withRoomForLessons(sources, budget) {
+  const size = sources.reduce((sum, source) => sum + source.passages.join('\n\n').length, 0);
+  return size <= budget ? sources : sources.filter((source) => !source.uri.startsWith(LESSON_URI_PREFIX));
 }
 
 /**

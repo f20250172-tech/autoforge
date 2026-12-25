@@ -14,7 +14,7 @@ A model reached its output limit in the middle of a page, and the tool appended 
 - Accept a continuation only if it ends with the marker or closes the code block that was open.
 - If the continuation begins with the first lines of the file, use it alone as the whole file.
 - Reject a continuation that opens with prose, and ask again.
-- Check the shape of formats that have no compiler: one doctype and one closing `</html>`, balanced braces in CSS, JSON that parses.
+- Check the shape of formats that have no compiler: one doctype and one closing html tag, balanced braces in CSS, JSON that parses.
 - Plan smaller files, so that one answer holds a whole file.
 
 ## Counter-case

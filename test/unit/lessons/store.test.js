@@ -7,7 +7,7 @@ import { createFakeClock } from '../../../src/core/clock.js';
 import { openDb } from '../../../src/core/db.js';
 import { ConflictError, NotFoundError, ValidationError } from '../../../src/core/errors.js';
 import { renderLesson } from '../../../src/lessons/format.js';
-import { LESSONS_TABLE_SQL, createLessonStore } from '../../../src/lessons/store.js';
+import { LESSONS_TABLE_SQL, createLessonStore, lessonHash } from '../../../src/lessons/store.js';
 import { useTempDir } from '../../helpers/tmp.js';
 import { sampleLesson } from './sample.js';
 
@@ -43,6 +43,7 @@ test('built-in lessons are read from all folders', (t) => {
   const record = store.get(BUILTIN);
   assert.equal(record?.status, 'active');
   assert.deepEqual(record?.origin, { type: 'builtin' });
+  assert.equal(record?.accepted, true);
   assert.equal(record?.file, `chat/${BUILTIN}.md`);
   assert.equal(store.get('unknown'), null);
   assert.deepEqual(warnings, []);
@@ -220,7 +221,97 @@ test('every change is announced after it is stored, and a failing listener chang
   assert.equal(store.setStatus('sample-lesson', 'active').status, 'active');
   store.remove('sample-lesson');
   store.reload();
-  assert.deepEqual(seen, ['proposed', 'active', 'undefined', 'undefined']);
+  assert.deepEqual(seen, ['proposed', 'active', 'off', 'off'], 'the name of the deleted lesson stays');
   assert.equal(store.get('sample-lesson'), null);
   assert.match(warnings[0], /lessons were changed.*disk full/);
+});
+
+/** @type {{ origin: import('../../../src/lessons/store.js').LessonOrigin }} */
+const PROGRAM = { origin: { type: 'program' } };
+
+test('what a program sends waits for a person, whatever it says about it', (t) => {
+  const { store, open } = setup(t);
+  const added = store.add(sampleLesson(), PROGRAM);
+  assert.deepEqual([added.status, added.origin, added.accepted], ['proposed', { type: 'program' }, false]);
+  assert.throws(() => store.add(sampleLesson({ id: 'eager' }), { ...PROGRAM, status: 'active' }), ValidationError);
+  assert.deepEqual(activeIds(open()), BUILTIN_IDS);
+});
+
+test('acceptance is remembered while a lesson is off; without a person nobody has accepted it', (t) => {
+  const { store, open } = setup(t);
+  store.add(sampleLesson(), BUILD);
+  store.setStatus('sample-lesson', 'off', { by: 'person' });
+  assert.equal(store.get('sample-lesson')?.accepted, false, 'switching off is no approval');
+  store.setStatus('sample-lesson', 'active');
+  assert.equal(store.get('sample-lesson')?.accepted, false, 'an automatic approval is not a person');
+  store.setStatus('sample-lesson', 'active', { by: 'person' });
+  store.setStatus('sample-lesson', 'off');
+  assert.deepEqual([open().get('sample-lesson')?.accepted, open().get('sample-lesson')?.origin], [true, BUILD.origin]);
+  store.add(sampleLesson({ id: 'mine' }), PERSON);
+  assert.equal(store.setStatus('mine', 'off').accepted, true);
+});
+
+test('a discarded proposal that is sent again is the same proposal; another text or a person makes it a new lesson', (t) => {
+  const { store } = setup(t);
+  store.add(sampleLesson(), BUILD);
+  store.setStatus('sample-lesson', 'active', { by: 'person' });
+  store.remove('sample-lesson');
+  const again = store.add(sampleLesson(), PROGRAM);
+  assert.deepEqual([again.status, again.origin, again.accepted], ['proposed', BUILD.origin, false]);
+  assert.equal(store.get('sample-lesson')?.accepted, false, 'the approval went with the lesson');
+
+  store.remove('sample-lesson');
+  assert.deepEqual(store.add(sampleLesson({ mistake: 'Another story.' }), PROGRAM).origin, { type: 'program' });
+  store.remove('sample-lesson');
+  assert.deepEqual([store.add(sampleLesson(), PERSON).status, store.get('sample-lesson')?.accepted], ['active', true]);
+  store.remove('sample-lesson');
+  assert.deepEqual(store.add(sampleLesson(), PROGRAM).origin, { type: 'program' }, 'nothing is passed off as written by the owner');
+});
+
+test('the name of a deleted lesson can still be read, and nothing else of it comes back', (t) => {
+  const { store, open, db, warnings } = setup(t);
+  store.add(sampleLesson(), PERSON);
+  assert.deepEqual(store.nameOf('sample-lesson'), { id: 'sample-lesson', title: sampleLesson().title, status: 'active' });
+  store.setStatus(BUILTIN, 'off');
+  assert.equal(store.nameOf(BUILTIN)?.status, 'off');
+  store.remove('sample-lesson');
+  for (const current of [store, open()]) {
+    assert.deepEqual(current.nameOf('sample-lesson'), { id: 'sample-lesson', title: sampleLesson().title, status: 'removed' });
+    assert.equal(current.get('sample-lesson'), null);
+    assert.ok(!current.list().some((record) => record.lesson.id === 'sample-lesson'));
+    assert.deepEqual(current.counts(), { proposed: 0, active: 2, off: 1 });
+    assert.deepEqual(current.match({ text: 'uploads', kind: 'web' }).filter(({ lesson }) => lesson.id === 'sample-lesson'), []);
+    assert.deepEqual(current.skipped(), []);
+    assert.throws(() => current.setStatus('sample-lesson', 'active'), NotFoundError);
+    assert.throws(() => current.remove('sample-lesson'), NotFoundError);
+    assert.equal(current.nameOf('never-existed'), null);
+  }
+  assert.ok(!JSON.stringify(db.all('SELECT * FROM lessons')).includes(sampleLesson().mistake), 'the text is really deleted');
+  assert.deepEqual(warnings, []);
+});
+
+test('a built-in lesson can use the id of a deleted one', (t) => {
+  const { store, builtinDir } = setup(t);
+  store.add(sampleLesson(), PERSON);
+  store.remove('sample-lesson');
+  fs.writeFileSync(path.join(builtinDir, 'sample-lesson.md'), renderLesson(sampleLesson({ title: 'Built in now' })));
+  store.reload();
+  assert.deepEqual([store.get('sample-lesson')?.status, store.nameOf('sample-lesson')?.title], ['active', 'Built in now']);
+  assert.equal(store.setStatus('sample-lesson', 'off').origin.type, 'builtin');
+  assert.equal(store.get('sample-lesson')?.status, 'off');
+  assert.equal(store.setStatus('sample-lesson', 'active').status, 'active');
+});
+
+test('a decision about something else than what is stored changes nothing; one about the same goes through', (t) => {
+  const { store } = setup(t);
+  const { lesson } = store.add(sampleLesson(), BUILD);
+  const shown = { hash: lessonHash(lesson), status: /** @type {const} */ ('proposed') };
+  store.setStatus('sample-lesson', 'active', { by: 'person', shown });
+  assert.throws(() => store.remove('sample-lesson', { shown }), { code: 'E_CONFLICT', message: /is in use by now/ });
+  assert.equal(store.get('sample-lesson')?.status, 'active');
+
+  store.remove('sample-lesson', { shown: { ...shown, status: 'active' } });
+  store.add(sampleLesson({ mistake: 'Something else.' }), BUILD);
+  assert.throws(() => store.setStatus('sample-lesson', 'active', { by: 'person', shown }), { code: 'E_CONFLICT', message: /another text now/ });
+  assert.deepEqual([store.get('sample-lesson')?.status, store.get('sample-lesson')?.accepted], ['proposed', false]);
 });

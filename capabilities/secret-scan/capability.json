@@ -1,6 +1,6 @@
 {
   "name": "secret-scan",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "kind": "tool",
   "title": "Secret scan",
   "description": "Finds hard-coded credentials (API keys, tokens, private keys, passwords in URLs) in the text files of a project.",
@@ -9,7 +9,7 @@
   "tools": [
     {
       "name": "scan",
-      "description": "Scan the text files of the project for hard-coded credentials. Findings name the file, line and kind of credential with a masked preview; obvious placeholders and files such as .env.example are ignored.",
+      "description": "Scan the text files of the project for hard-coded credentials. Findings name the file, line and kind of credential with a masked preview; `certain` is true when the format identifies it (a provider's key, a private key, a signed token) and false when a value only looks like one. Obvious placeholders are ignored, and in files such as .env.example only certain findings count.",
       "risk": "safe",
       "timeoutMs": 120000,
       "inputSchema": {

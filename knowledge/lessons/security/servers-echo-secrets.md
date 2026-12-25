@@ -7,7 +7,7 @@ severity: high
 source: review 2026-12-25, forge-security 1; verification forge-security 2, 6
 ---
 ## Mistake
-A build tool copied a provider's error text unchanged into its log, database and dashboard. The provider had answered "Cannot POST /v1/t/<token>/..." and so sent the API key back. The first fix missed keys that the server had escaped in JSON ("\/" for "/", "\u002B" for "+").
+A build tool copied a provider's error text unchanged into its log, database and dashboard. The provider had answered "Cannot POST /v1/t/THE-TOKEN/..." and so sent the API key back. The first fix missed keys that the server had escaped in JSON ("\/" for "/", "\u002B" for "+").
 
 ## Rule
 - Mask known secrets in one place, where an answer or error arrives, before any error, log line, database row or event is built from it.

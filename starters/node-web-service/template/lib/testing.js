@@ -16,6 +16,12 @@ import path from 'node:path';
 import { closeServer } from './service.js';
 import { TEST_HOOKS } from './test-hooks.js';
 
+/**
+ * The visitor of a request without `ip`. Limiters of the project count it like every other address. Only the general
+ * limit of the foundation (100 changes in 10 minutes) does not: a test may fill a list from one address.
+ */
+const DEFAULT_IP = '127.0.0.1';
+
 /** Remembers cookies like a browser. */
 export class CookieJar {
   /** @type {Map<string, string>} */
@@ -94,6 +100,7 @@ export async function startTestService(createApp, { env = {}, quiet = false, dat
   const hooks = {
     now: () => Date.now() + ahead,
     requestMs,
+    uncountedIp: DEFAULT_IP,
     passwordCost: { N: 1024, r: 8, p: 1 }, // weak and fast: hashing must not take most of the time of the tests
     write(/** @type {string} */ line) {
       logs.push(line);

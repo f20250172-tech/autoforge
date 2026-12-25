@@ -1,7 +1,7 @@
 ---
 id: pauses-survive-clock-changes
 title: A stored pause must end even when the clock of the computer is changed
-applies: [scheduling, notifications, rate-limits]
+applies: [rate-limits, scheduling, notifications]
 kinds: [any]
 severity: low
 source: verification 2026-12-25, site-messaging 14

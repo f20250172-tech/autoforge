@@ -84,7 +84,7 @@ test('a test run that proves nothing fails, however it is started', async (t) =>
 
 test('without a counted test run a blueprint project is not verified, and the reason is given', async (t) => {
   const { dir, verify } = setup(t, "test('x', () => assert.ok(1));");
-  setScripts(dir, { test: 'node smoke.js --test', shell: 'node --test $(ls test/*.js)' });
+  setScripts(dir, { test: 'node smoke.js --test', shell: 'node smoke.js; true' });
   fs.writeFileSync(path.join(dir, 'smoke.js'), 'console.log("fine");');
   for (const way of [run('npm', 'test'), run('npm', 'run', 'shell'), run('node', 'smoke.js', '--test')]) {
     const result = await verify(way);
@@ -94,12 +94,47 @@ test('without a counted test run a blueprint project is not verified, and the re
   assert.equal((await verify(run('npm', 'test'), tests('test/*.test.js'))).ok, true, 'one counted run is enough');
 });
 
+test('a script that needs a shell runs as written: its exit code and the printed totals count, and the report says so', async (t) => {
+  const { dir, verify } = setup(t, "test('x', () => assert.ok(1));");
+  if (process.platform === 'win32') return; // the scripts are written for a POSIX shell
+  setScripts(dir, { test: 'node --test 2>&1', list: 'node --test $(ls test/*.js)', run: 'node all-tests.js' });
+  fs.writeFileSync(path.join(dir, 'all-tests.js'), "import './test/a.test.js';");
+  for (const way of [run('npm', 'test'), run('npm', 'run', 'list'), run('npm', 'run', 'run')]) {
+    const result = await verify(way);
+    assert.deepEqual([result.ok, result.testsPassed], [true, 1], way.args.join(' '));
+    assert.match(result.notes?.join() ?? '', /"tests" ran as written \(npm /);
+  }
+  for (const content of ["test('x', () => assert.equal(1, 2));", "test('y', () => assert.ok(1)); test('x', { skip: true }, () => {});"]) {
+    fs.writeFileSync(path.join(dir, 'test', 'a.test.js'), HEAD + content);
+    assert.equal((await verify(run('npm', 'test'))).ok, false, content);
+  }
+});
+
+test('a script that builds first is run in its order, with the guard only around the tests', async (t) => {
+  const { dir, verify } = setup(t, "import { x } from '../dist/m.js';\ntest('x', () => assert.equal(x, process.env.npm_lifecycle_event ?? ''));");
+  fs.mkdirSync(path.join(dir, 'scripts'));
+  fs.writeFileSync(path.join(dir, 'scripts', 'build.js'), "import fs from 'node:fs';\nfs.mkdirSync('dist', { recursive: true });\nfs.writeFileSync('dist/m.js', `export const x = 'test';`);");
+  fs.writeFileSync(path.join(dir, 'scripts', 'clean.js'), "import fs from 'node:fs';\nfs.rmSync('dist', { recursive: true });");
+  const scripts = [
+    { pretest: 'node scripts/build.js', test: 'node --test' }, { test: 'node scripts/build.js && node --test test/*.test.js' },
+    { build: 'node scripts/build.js', test: 'npm run build && node --test' },
+  ];
+  for (const each of scripts) {
+    setScripts(dir, { ...each, posttest: 'node scripts/clean.js' });
+    const result = await verify(run('npm', 'test'));
+    assert.deepEqual([result.ok, result.testsPassed, result.notes], [true, 1, []], JSON.stringify(each));
+    assert.equal(fs.existsSync(path.join(dir, 'dist')), false, 'posttest ran afterwards');
+  }
+  setScripts(dir, { test: 'node scripts/build.js && node --test --test-name-pattern=nothing' });
+  assert.equal((await verify(run('npm', 'test'))).ok, false, 'the guard still looks at the tests');
+});
+
 test('a script that does more than testing still runs as a whole', async (t) => {
   const { dir, verify } = setup(t, "test('x', () => assert.ok(1));");
   fs.writeFileSync(path.join(dir, 'lint.js'), 'process.exit(1);');
   setScripts(dir, { test: 'node lint.js && node --test test/a.test.js' });
   const result = await verify(run('npm', 'test'));
-  assert.deepEqual([result.ok, result.testsPassed], [false, 1], 'the tests pass, the other command does not');
+  assert.deepEqual([result.ok, result.testsPassed], [false, null], 'the first command fails, so the tests do not run, as with npm');
   setScripts(dir, { test: 'node --test test/a.test.js', pretest: 'node lint.js' });
   assert.equal((await verify(run('npm', 'test'))).ok, false, 'npm runs pretest');
   assert.equal((await verify(run('node', '--run', 'test'))).ok, true, 'node --run does not');

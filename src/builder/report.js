@@ -4,6 +4,7 @@
  * check results, ledger), not by a model: a report must not be able to claim success that did not happen.
  */
 
+import { MAX_VERDICTS_PER_BUILD, endOfFinding } from './findings.js';
 import { redactSecrets } from './gates.js';
 
 /** @typedef {import('./lessons.js').LessonName} LessonName */
@@ -132,7 +133,10 @@ export function renderReadme({ spec, plan, stack, verified, reason = '' }) {
  * @property {Array<{ path: string, ok: boolean, problems: string[] }>} [files]
  * @property {Array<{ path: string, ok: boolean, detail: string }>} [units]
  * @property {{ rounds: number, reverted: number }} [repair]
- * @property {{ issues: ReviewIssue[], fixed: string[], abstained: boolean }} [review]
+ * @property {{ issues: ReviewIssue[], fixed: string[], abstained: boolean, verdicts?: number }} [review]
+ * @property {import('./learn.js').Incident[]} [changedTests] test files that were written again, because somebody found
+ *   a test in them wrong
+ * @property {Array<{ path: string, purpose: string }>} [addedTests] written because no test noticed a broken file
  * @property {{ models: string[], calls: number, failedCalls: number, tokens: number }} usage
  * @property {string[]} todo things the person still has to do
  * @property {string[]} knownIssues
@@ -153,6 +157,7 @@ function lessonsSection({ given, builtIn, learned }, issues) {
     if (about.length === 0) return '';
     const open = about.filter((issue) => !issue.resolved);
     if (open.length === 0) return ' _[broken according to the review; fixed and checked again]_';
+    if (open.every((issue) => issue.end === 'dismissed')) return ' _[the review named it, but an independent verdict dismissed that]_';
     return open.some((issue) => issue.confirmed)
       ? ' _[broken according to the review; not fixed]_'
       : ' _[the review named it, but the code it talks about was not found]_';
@@ -238,19 +243,24 @@ export function renderReport(r) {
   if (r.repair && (r.repair.rounds > 0 || r.repair.reverted > 0)) {
     out.push('', `Project-level repair: ${r.repair.rounds} round(s), ${r.repair.reverted} undone because they made things worse.`);
   }
+  if (r.changedTests?.length) {
+    out.push('', '## Tests that were changed', '', 'The model that writes the code cannot decide that a test is wrong. These were written again:', '');
+    for (const { file, text, tests = [], decidedBy } of r.changedTests) {
+      const which = tests.length > 0 ? ` (${tests.slice(0, 5).map((name) => `"${name}"`).join(', ')})` : '';
+      out.push(`- \`${file}\`${which}: ${text.replace(/\s+/g, ' ').slice(0, 400)} _[decided by ${decidedBy ?? 'an independent model'}]_`);
+    }
+  }
+  if (r.addedTests?.length) {
+    out.push('', '## Tests that were added', '', 'No test noticed when these files were switched off, so tests were written that do:', '');
+    for (const { path: file, purpose } of r.addedTests) out.push(`- \`${file}\` — ${purpose}`);
+  }
   if (r.review) {
     out.push('', '## Independent review', '');
     if (r.review.abstained) out.push('The reviewing model gave no usable answer, so no review was applied.');
     else if (r.review.issues.length === 0) out.push('The reviewing model reported no defects.');
     else {
-      for (const i of r.review.issues) {
-        const state = i.resolved
-          ? 'fix applied and re-verified'
-          : !i.confirmed
-            ? 'remark only: the code it talks about was not found in that file'
-            : i.severity === 'low' ? 'noted' : 'not fixed';
-        out.push(`- (${i.severity}) \`${i.file}\` — ${i.title}: ${i.detail} _[${state}]_`);
-      }
+      for (const i of r.review.issues) out.push(`- (${i.severity}) \`${i.file}\` — ${`${i.title}: ${i.detail}`.replace(/\s+/g, ' ')} _[${endOfFinding(i)}]_`);
+      if (r.review.verdicts) out.push('', `Independent verdicts about contested findings: ${r.review.verdicts} (at most ${MAX_VERDICTS_PER_BUILD} in a build).`);
     }
   }
   if (r.lessons) out.push(...lessonsSection(r.lessons, r.review?.issues ?? []));

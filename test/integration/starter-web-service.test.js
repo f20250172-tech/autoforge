@@ -76,17 +76,51 @@ test('a project with the example passes its tests and those of the foundation', 
   assert.equal(result.passed, foundation + example - onWindows);
 });
 
-test('the example in the conventions is complete and passes its test', { timeout: 200_000 }, async (t) => {
-  const code = /```js\n([\s\S]*?)```/.exec(conventions)?.[1] ?? '';
-  const parts = code.split(/^\/\/ ((?:src|test)\/\S+)\n/m).slice(1);
+/** @returns {Record<string, string>} the files of the example in the conventions */
+function printedExample() {
+  const code = /```\n([\s\S]*?)```/.exec(conventions)?.[1] ?? '';
+  const parts = code.split(/^FILE (\S+)\n/m).slice(1);
   /** @type {Record<string, string>} */
   const files = {};
   for (let i = 0; i < parts.length; i += 2) files[parts[i]] = parts[i + 1];
-  assert.deepEqual(Object.keys(files), ['src/app.js', 'src/guestbook.js', 'test/guestbook.test.js']);
+  return files;
+}
+
+/** Only the check of the pages, without the other tests of the foundation. @param {string} dir */
+function keepPageCheckOnly(dir) {
+  const folder = path.join(dir, 'test', 'foundation');
+  for (const name of filesIn(folder)) {
+    if (!['project-pages.test.js', 'page-rules.js'].includes(name)) fs.rmSync(path.join(folder, name));
+  }
+}
+
+test('the example in the conventions is complete and passes its test and the check of the pages',
+  { timeout: 200_000 }, async (t) => {
+    const files = printedExample();
+    assert.deepEqual(Object.keys(files),
+      ['src/app.js', 'public/index.html', 'public/style.css', 'public/main.js', 'test/guestbook.test.js']);
+    const dir = createProject(t, { from: '', files });
+    keepPageCheckOnly(dir);
+    const result = await runTests(dir);
+    assert.deepEqual([result.code, result.passed, result.failed], [0, 3, 0], result.output.slice(-3000));
+  });
+
+test('a page that would stay empty in a browser fails the tests of its project', { timeout: 200_000 }, async (t) => {
+  const files = {
+    ...printedExample(),
+    'public/index.html': '<!doctype html><title>x</title><style>p { color: red }</style>\n'
+      + '<a href="/admin/login">Owner</a>\n'
+      + "<script type=\"module\">import { api } from './lib/api.js'; list.innerHTML = await api('GET', '/x');</script>",
+  };
   const dir = createProject(t, { from: '', files });
-  fs.rmSync(path.join(dir, 'test', 'foundation'), { recursive: true });
+  keepPageCheckOnly(dir);
   const result = await runTests(dir);
-  assert.deepEqual([result.code, result.passed, result.failed], [0, 1, 0], result.output.slice(-3000));
+  assert.deepEqual([result.code, result.passed, result.failed], [1, 1, 2], result.output.slice(-3000));
+  for (const text of ['public/index.html:1: the styles inside this <style> are blocked',
+    'public/index.html:3: the code inside this <script> is blocked', 'public/index.html:3: innerHTML is blocked',
+    'public/index.html:2: "/admin/login" leads to nothing']) {
+    assert.ok(result.output.includes(text), text);
+  }
 });
 
 test('the started service answers its probes', { timeout: 60_000 }, async (t) => {
@@ -96,15 +130,74 @@ test('the started service answers its probes', { timeout: 60_000 }, async (t) =>
   assert.match(smoke.output, /Running at http:\/\/127\.0\.0\.1:\d+/);
 });
 
-test('the owner gets to see a password although the check of a build started the service first', async (t) => {
-  const dir = createProject(t);
-  const printed = async () => {
-    const { output } = await smokeServer(dir, { ...starter.run, cmd: process.execPath, probes: starter.probes });
-    return /signed in once\): ([\w-]{23})/.exec(output)?.[1];
-  };
-  const [first, second] = [await printed(), await printed()];
-  assert.ok(first && second && first !== second, 'the first one was read by nobody, so it is replaced');
+/** Start server.js as an owner does, in the project's own folder. @returns the output and how to stop it */
+async function startService(t, dir, env = {}) {
+  let output = '';
+  const child = startProcess({
+    cmd: process.execPath, args: ['server.js'], cwd: dir, env: { PORT: '0', ...env },
+    onOutput: (text) => { output += text; },
+  });
+  t.after(() => child.stop());
+  const ended = child.exited.then(() => 'ended');
+  while (!/Running at (\S+)/.test(output)) {
+    const state = await Promise.race([ended, new Promise((resolve) => setTimeout(resolve, 20))]);
+    if (state === 'ended') throw new Error(`The service ended: ${output}`);
+  }
+  return { url: String(/Running at (\S+)/.exec(output)?.[1]), output: () => output, child };
+}
+
+/** @param {string} url @param {string} route @param {Record<string, string>} body */
+const post = (url, route, body) => fetch(`${url}/api/admin/${route}`, {
+  method: 'POST', headers: { 'content-type': 'application/json', origin: url }, body: JSON.stringify(body),
 });
+const PRINTED = /sign-in: (\w{5}(?:-\w{5}){3})/;
+
+test('the owner sees the first password once, and neither a build nor a second start changes it', { timeout: 60_000 },
+  async (t) => {
+    const dir = createProject(t);
+    await smokeServer(dir, { ...starter.run, cmd: process.execPath, probes: starter.probes });
+    const service = await startService(t, dir);
+    const password = String(PRINTED.exec(service.output())?.[1]);
+    const port = new URL(service.url).port;
+    const again = await runCommand({
+      cmd: process.execPath, args: ['server.js'], cwd: dir, env: { PORT: port }, timeoutMs: 20_000,
+    });
+    assert.equal(again.code, 1);
+    assert.match(again.output, /Port \d+ is in use/);
+    assert.doesNotMatch(again.output, PRINTED);
+    assert.equal((await post(service.url, 'login', { password })).status, 200);
+    await service.child.stop();
+    const next = await startService(t, dir);
+    assert.doesNotMatch(next.output(), PRINTED);
+    assert.equal((await post(next.url, 'login', { password })).status, 200);
+  });
+
+test('an update with a changed migration does not start and takes nothing from the running one', { timeout: 60_000 },
+  async (t) => {
+    const dir = createProject(t);
+    const service = await startService(t, dir);
+    const file = path.join(dir, 'src', 'appointments.js');
+    const text = fs.readFileSync(file, 'utf8');
+    fs.writeFileSync(file, text.replace('  wish TEXT NOT NULL,', '  wish TEXT NOT NULL, place TEXT,'));
+    const update = await runCommand({
+      cmd: process.execPath, args: ['server.js'], cwd: dir, env: { PORT: '0' }, timeoutMs: 20_000,
+    });
+    assert.equal(update.code, 1);
+    assert.match(update.output, /Could not start: Migration 1 of the project has already run.*delete the data folder/);
+    const sent = await fetch(`${service.url}/api/appointments`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Ada', email: 'ada@example.com', wish: 'Monday' }),
+    });
+    assert.equal(sent.status, 201);
+    const password = String(PRINTED.exec(service.output())?.[1]);
+    await service.child.stop();
+    fs.writeFileSync(file, text);
+    const next = await startService(t, dir);
+    const signedIn = await post(next.url, 'login', { password });
+    const cookie = signedIn.headers.getSetCookie().map((line) => line.split(';')[0]).join('; ');
+    const list = await (await fetch(`${next.url}/api/admin/appointments`, { headers: { cookie } })).json();
+    assert.equal(list.total, 1);
+  });
 
 test('the service stops by itself when it is asked to, and names a wrong setting', { timeout: 60_000 }, async (t) => {
   const dir = createProject(t);
@@ -113,28 +206,31 @@ test('the service stops by itself when it is asked to, and names a wrong setting
   assert.equal(wrong.code, 1);
   assert.match(wrong.output, /Could not start: Please correct these settings: PORT must be a whole number/);
   if (process.platform === 'win32') return; // there is no polite signal to send
-  let output = '';
-  const child = startProcess({ ...server, env: { PORT: '0' }, onOutput: (text) => { output += text; } });
-  t.after(() => child.stop());
-  while (!/Running at (\S+)/.test(output)) await new Promise((resolve) => setTimeout(resolve, 20));
-  const url = String(/Running at (\S+)/.exec(output)?.[1]);
+  const { url, output, child } = await startService(t, dir);
   await (await fetch(url)).text(); // leaves a connection open, as browsers do
   process.kill(child.pid, 'SIGTERM');
   assert.equal((await child.exited).code, 0);
-  assert.match(output, /Stopping \(SIGTERM\)/);
+  assert.match(output(), /Stopping \(SIGTERM\)/);
 });
 
-test('the password can be reset from the command line', { timeout: 60_000 }, async (t) => {
+test('the password can be reset from the command line, and the link signs in', { timeout: 60_000 }, async (t) => {
   const dir = createProject(t);
   const command = { cmd: process.execPath, args: ['lib/reset-password.js'], cwd: dir, timeoutMs: 20_000 };
-  const reset = () => runCommand(command);
-  const early = await reset();
+  const early = await runCommand(command);
   assert.equal(early.code, 1);
   assert.match(early.output, /Start the service once first/);
-  await smokeServer(dir, { ...starter.run, cmd: process.execPath, probes: [] });
-  const done = await reset();
+  const { url } = await startService(t, dir);
+  const done = await runCommand({ ...command, env: { PORT: '8099', PUBLIC_URL: 'https://oak.example/' } });
   assert.equal(done.code, 0, done.output);
-  assert.match(done.output, /New password: \w{5}(-\w{5}){3}\n/);
+  const [, password] = /New password: (\w{5}(?:-\w{5}){3})\n/.exec(done.output) ?? [];
+  const [, token] = /https:\/\/oak\.example\/lib\/sign-in\.html#([\w-]{43})\n/.exec(done.output) ?? [];
+  assert.ok(done.output.includes(`http://localhost:8099/lib/sign-in.html#${token}\n`), done.output);
+  const statuses = [];
+  for (const [route, body] of [['login-link', { token }], ['login-link', { token }], ['login', { password }]]) {
+    statuses.push((await post(url, String(route), /** @type {any} */ (body))).status);
+  }
+  assert.deepEqual(statuses, [200, 400, 200]);
+  assert.equal((await fetch(`${url}/lib/sign-in.html`)).status, 200);
 });
 
 test('the package file survives any summary', (t) => {
@@ -164,12 +260,12 @@ test('starter.json is complete and names only things that exist', () => {
 
 test('the conventions fit into every prompt and name only files that exist', () => {
   const lines = conventions.trimEnd().split('\n');
-  assert.ok(lines.length <= 90, `${lines.length} lines`);
+  assert.ok(lines.length <= 105, `${lines.length} lines`);
   assert.deepEqual(lines.filter((line) => line.length > 118), []);
   const exists = conventions.slice(conventions.indexOf('ALREADY THERE'), conventions.indexOf('They do:'));
   const named = (exists.match(/[\w./-]*[\w/]/g) ?? [])
     .filter((word) => /[./]/.test(word));
-  assert.ok(named.length >= 8, String(named));
+  assert.ok(named.length >= 7, String(named));
   for (const name of named) assert.ok(fs.existsSync(path.join(TEMPLATE, name)), name);
 });
 

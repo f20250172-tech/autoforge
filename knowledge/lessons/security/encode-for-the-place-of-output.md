@@ -20,6 +20,6 @@ This one held up and should be repeated. A shop website took names, messages and
 Store what the person typed and encode only on output. Names such as O'Brien, "Smith & Sons" or text like "size < 40" must look the same everywhere; deleting characters or encoding twice (&amp;amp;) spoils honest data. A phone number that starts with + must stay usable in the CSV file.
 
 ## Check
-- Given <script> in every form field, when it is shown on page, admin area and e-mail, then it appears as text and nothing runs.
+- Given a script tag typed into every form field, when it is shown on page, admin area and e-mail, then it appears as text and nothing runs.
 - Given the name "Smith & Sons", when it is shown and exported, then it reads exactly so.
 - Given a message that starts with "=", when the CSV is opened, then no formula runs.

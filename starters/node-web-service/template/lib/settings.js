@@ -19,6 +19,7 @@ import { errorMessage } from './errors.js';
  * @property {TrustProxy} trustProxy
  * @property {string} publicUrl      without a slash at the end; '' when not set
  * @property {string} adminPassword  '' when not set
+ * @property {string} defaultCountry calling code in digits; '' when not set
  */
 
 export const PASSWORD_MIN = 8;
@@ -49,6 +50,13 @@ function readUrl(raw) {
     throw new Error('must be the full address of the site, such as https://example.com');
   }
   return url.href.replace(/\/+$/, '');
+}
+
+/** @param {string} raw @returns {string} */
+function readCallingCode(raw) {
+  const code = /^(?:\+|00)?([1-9]\d{0,2})$/.exec(raw)?.[1];
+  if (!code) throw new Error(`must be a calling code such as 49 or 44, not ${raw}`);
+  return code;
 }
 
 /** @param {string} raw */
@@ -87,6 +95,7 @@ export function readSettings(env) {
     trustProxy: setting('TRUST_PROXY', /** @type {TrustProxy} */ (false), readTrustProxy),
     publicUrl: setting('PUBLIC_URL', '', readUrl),
     adminPassword: setting('ADMIN_PASSWORD', '', readPassword),
+    defaultCountry: setting('DEFAULT_COUNTRY', '', readCallingCode),
   };
   if (problems.length > 0) throw new Error(`Please correct these settings: ${problems.join(' ')}`);
   return settings;

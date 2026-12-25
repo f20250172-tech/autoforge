@@ -129,7 +129,7 @@ test('identical content is stored once per collection', (t) => {
   const again = kb.addText({ title: 'B', text: '  same\ncontent\n', meta: { b: 1 } });
   assert.deepEqual(again, first);
   assert.notEqual(kb.addText({ title: 'A', text: 'same\ncontent', collection: 'other' }).id, first.id);
-  assert.deepEqual(kb.stats(), { sources: 2, chunks: 2, notes: 0, collections: ['general', 'other'] });
+  assert.deepEqual(kb.stats(), { sources: 2, chunks: 2, notes: 0, lessons: 0, collections: ['general', 'other'] });
   assertInSync(db);
 });
 
@@ -163,7 +163,7 @@ test('a failure while indexing leaves nothing behind', (t) => {
     },
   });
   assert.throws(() => failing.addText({ title: 'Broken', text: `${sentences(100)} LAST` }), /disk/);
-  assert.deepEqual(kb.stats(), { sources: 1, chunks: 1, notes: 0, collections: ['general'] });
+  assert.deepEqual(kb.stats(), { sources: 1, chunks: 1, notes: 0, lessons: 0, collections: ['general'] });
   assertInSync(db);
 });
 
@@ -211,6 +211,52 @@ test('addUrl stores the fetched page under its final address', async (t) => {
   assert.deepEqual(source.meta, { contentType: 'text/html' });
   await assert.rejects(kb.addUrl('https://example.com/empty'), ValidationError);
   await assert.rejects(setup(t).kb.addUrl('https://example.com'), ConfigError);
+});
+
+test('copies of lessons never take the place of what a person saved: search, list and count', (t) => {
+  const { kb } = setup(t);
+  const own = ['Opening hours for customers', 'House style for customers', 'Delivery to customers'].map((title) =>
+    kb.addText({ title, text: `${title}: customers read this once.` }));
+  const inSameCollection = kb.addText({ title: 'My own advice', text: 'What customers told me.', collection: 'lessons' });
+  for (let i = 0; i < 300; i++) {
+    kb.addText({ title: `Lesson ${i} customers`, text: `customers customers customers order ${i}`, uri: `lesson:l-${i}`, collection: 'lessons' });
+  }
+  const mine = [...own, inSameCollection].map((source) => source.id).sort();
+  for (const limit of [4, 8, 50]) {
+    assert.deepEqual(kb.search('customers', { limit }).map((hit) => hit.sourceId).sort(), mine, `limit ${limit}`);
+  }
+  assert.deepEqual(kb.listSources().map((source) => source.id).sort(), mine);
+  assert.deepEqual(kb.listSources({ limit: 2, offset: 2 }).length, 2);
+  assert.deepEqual([kb.stats().sources, kb.stats().chunks, kb.stats().lessons], [4, 4, 300]);
+  // Whoever names the collection gets the lessons.
+  assert.equal(kb.search('customers', { collection: 'lessons', limit: 50 }).length, 50);
+  assert.equal(kb.listSources({ collection: 'lessons', limit: 500 }).length, 301);
+  assert.equal(kb.search('customers', { collection: 'general', limit: 50 }).length, 3);
+});
+
+test('the order of the own passages is the same with and without lessons, also after an update from the common index', (t) => {
+  const { kb, db } = setup(t);
+  const query = 'a website where customers choose a number and the salon answers';
+  const texts = ['House style: green buttons on the website', 'Opening hours: the salon is closed on Monday', 'Notes about tulips number one', 'Prices: customers pay the salon in cash'];
+  for (const text of texts) kb.addText({ title: text.split(':')[0], text });
+  const ranked = () => kb.search(query, { limit: 50 }).map(({ title, score }) => [title, score]);
+  const before = ranked();
+  assert.equal(before.length, 4);
+  for (let i = 0; i < 300; i++) {
+    kb.addText({ title: `Customers of a website ${i}`, text: `the website where customers of the salon choose ${i}`, uri: `lesson:l-${i}`, collection: 'lessons' });
+  }
+  assert.deepEqual(ranked(), before);
+
+  // What the version before left behind: every copy in the common index.
+  db.exec('INSERT INTO kb_fts (rowid, title, text, source_id, collection) SELECT rowid, title, text, source_id, collection FROM kb_lesson_fts');
+  db.exec('DROP TABLE kb_lesson_fts');
+  const updated = createResearchBase({ db, clock: createFakeClock() });
+  assert.deepEqual(updated.search(query, { limit: 50 }).map(({ title, score }) => [title, score]), before);
+  assert.equal(updated.search(query, { limit: 50, collection: 'lessons' }).length, 50);
+  const [{ sourceId }] = updated.search('customers', { limit: 1, collection: 'lessons' });
+  updated.removeSource(sourceId);
+  assert.ok(updated.search('customers', { limit: 50, collection: 'lessons' }).every((hit) => hit.sourceId !== sourceId));
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM kb_lesson_fts')?.n, 299);
 });
 
 test('notes are saved and listed newest first', (t) => {

@@ -78,6 +78,9 @@ export async function api(method, path, body) {
 
 /** Set as properties: the attribute of the same name only means the first value. */
 const PROPERTIES = new Set(['value', 'checked', 'disabled', 'selected', 'hidden']);
+/** Names of properties that people write in place of the attribute, or of a child. */
+const OTHER_NAMES = new Map([['classname', 'class'], ['htmlfor', 'for']]);
+const TEXTS = new Set(['textcontent', 'innertext']);
 const ADDRESSES = new Set(['href', 'src', 'action', 'formaction']);
 const SAFE_ADDRESS = new Set(['http:', 'https:', 'mailto:', 'tel:', 'blob:']);
 
@@ -94,11 +97,11 @@ function setAttribute(node, name, value) {
   if (key.startsWith('on')) {
     if (typeof value !== 'function') throw new TypeError(`el(): "${name}" must be a function`);
     node.addEventListener(key.slice(2), value);
-  } else if (key === 'classname') node.className = value;
+  } else if (TEXTS.has(key)) return; // el() has made it a child
   else if (key === 'style') node.style.cssText = value;
   else if (PROPERTIES.has(key)) /** @type {any} */ (node)[key] = value;
   else if (ADDRESSES.has(key)) node.setAttribute(key, safeAddress(String(value)));
-  else if (value !== false) node.setAttribute(name, value === true ? '' : String(value));
+  else if (value !== false) node.setAttribute(OTHER_NAMES.get(key) ?? name, value === true ? '' : String(value));
 }
 
 /**
@@ -113,6 +116,7 @@ export function el(tag, attributes, ...children) {
   const node = document.createElement(tag);
   const isChild = typeof attributes !== 'object' || Array.isArray(attributes) || attributes instanceof Node;
   if (isChild) children.unshift(attributes);
+  else children.unshift(attributes?.textContent, attributes?.innerText);
   for (const child of children.flat(Infinity)) {
     if (child === null || child === undefined || child === false) continue;
     node.append(child instanceof Node ? child : String(child));

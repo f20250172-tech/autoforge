@@ -1,5 +1,5 @@
 // @ts-check
-/** A test file whose tests check nothing is no evidence; one that checks in an unusual way is. Real child processes. */
+/** Tests that check nothing, or hide a failed check, are named in a note and block nothing. Real child processes. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -20,7 +20,7 @@ async function run(t, files) {
   return runNodeTests(dir, Object.keys(files).filter((name) => /\.test\.c?js$/.test(name)));
 }
 
-test('tests that execute no assertion prove nothing', async (t) => {
+test('tests that execute no assertion are named in a note, and block nothing', async (t) => {
   const cases = {
     'commented out': `${HEAD}test('a', () => { /* assert.equal(add(1, 2), 3) */ });\ntest('b', () => { // assert(true)\n});`,
     'in a string': `${HEAD}test('a', () => { console.log('assert(1); throw'); });`,
@@ -30,9 +30,8 @@ test('tests that execute no assertion prove nothing', async (t) => {
   };
   for (const [name, content] of Object.entries(cases)) {
     const result = await run(t, { 'test/x.test.js': content, 'src/y.js': 'export const f = () => { throw new Error("x"); };' });
-    assert.equal(result.ok, false, name);
-    assert.deepEqual(result.problems, ['test/x.test.js: its tests checked nothing: not a single assertion was executed'], name);
-    assert.deepEqual(result.atFault.map((f) => f.file), ['test/x.test.js']);
+    assert.deepEqual([result.ok, result.problems, result.atFault], [true, [], []], name);
+    assert.deepEqual(result.notes, ['test/x.test.js: no assertion was seen while its tests ran.'], name);
   }
 });
 
@@ -53,6 +52,10 @@ test('every honest way to check something is accepted', async (t) => {
       'test/helper.js': "import assert from 'node:assert/strict';\nexport const same = (a, b) => assert(a === b);",
       'test/x.test.js': `${T}import { same } from './helper.js';\ntest('a', () => { same(1, 1); });`,
     },
+    'a program that fails with an error': { 'test/x.test.js': `${T}import { execFileSync } from 'node:child_process';\ntest('a', () => { execFileSync(process.execPath, ['-e', 'process.exit(0)']); });` },
+    'an assertion that is expected to fail': {
+      'test/x.test.js': `${HEAD}test('a', async () => { assert.throws(() => assert.equal(1, 2)); await assert.rejects(async () => { await 1; assert.equal(1, 2); }); assert.doesNotThrow(() => assert.equal(1, 1)); });`,
+    },
     'a worker': {
       'test/w.js': "import assert from 'node:assert/strict';\nassert.equal(1, 1);",
       'test/x.test.js': `${T}import { Worker } from 'node:worker_threads';\ntest('a', () => new Promise((done, fail) => { new Worker(new URL('./w.js', import.meta.url)).on('error', fail).on('exit', done); }));`,
@@ -65,8 +68,26 @@ test('every honest way to check something is accepted', async (t) => {
   };
   for (const [name, files] of Object.entries(cases)) {
     const result = await run(t, files);
-    assert.deepEqual([result.ok, result.problems], [true, []], `${name}\n${result.output}`);
+    assert.deepEqual([result.ok, result.problems, result.notes], [true, [], []], `${name}\n${result.output}`);
   }
+});
+
+test('a failed assertion that the test hides is named in a note', async (t) => {
+  const cases = {
+    'try and catch': `${HEAD}test('a', () => { try { assert.equal(1, 2); } catch { console.log('not equal'); } });`,
+    'a caught promise': `${HEAD}test('a', async () => { await Promise.resolve().then(() => assert.deepEqual([1], [2])).catch(() => {}); });`,
+    'by name': `${T}import { equal } from 'node:assert/strict';\ntest('a', () => { try { equal(1, 2); } catch {} });`,
+    't.assert': `${T}test('a', (t) => { try { t.assert.strictEqual(1, 2); } catch {} });`,
+    'a failed rejects': `${HEAD}test('a', async () => { await assert.rejects(async () => 1).catch(() => {}); });`,
+  };
+  for (const [name, content] of Object.entries(cases)) {
+    const result = await run(t, { 'test/x.test.js': content });
+    assert.deepEqual([result.ok, result.notes], [true, ['test/x.test.js: an assertion failed, but the test caught the error and passed.']], name);
+  }
+  const visible = await run(t, { 'test/x.test.js': `${HEAD}test('a', () => { assert.equal(1, 2); });` });
+  assert.deepEqual([visible.ok, visible.notes], [false, []], 'a failure that is reported needs no note');
+  const forgotten = await run(t, { 'test/x.test.js': `${HEAD}test('a', async () => { assert.rejects(async () => 1); await new Promise((r) => setTimeout(r, 20)); });` });
+  assert.equal(forgotten.ok, false, 'nobody waits for this one: the guard must not swallow it');
 });
 
 test('counting does not change what a failed assertion says', async (t) => {

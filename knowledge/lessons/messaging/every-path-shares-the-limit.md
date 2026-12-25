@@ -1,7 +1,7 @@
 ---
 id: every-path-shares-the-limit
 title: A limit belongs to the action, not to the form, so every other path to the action must count too
-applies: [forms, chat, rate-limits, messaging, whatsapp]
+applies: [forms, chat, rate-limits]
 kinds: [web]
 severity: high
 source: review 2026-12-25, site-messaging 2

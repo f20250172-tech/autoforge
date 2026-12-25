@@ -1,12 +1,13 @@
 // @ts-check
 /**
  * The lesson store as a service of the app: with the built-in lessons of this installation, and with a copy of every
- * active lesson in the research base, so that "research search" and the research steps of workflows find them too.
+ * active lesson in the research base, where a search that names the collection "lessons" finds them.
  */
 import path from 'node:path';
 import { errorMessage } from '../core/errors.js';
 import { DEFAULT_SETTINGS, getSetting } from '../core/settings.js';
 import { clamp, sha256 } from '../core/util.js';
+import { LESSONS_COLLECTION, LESSON_URI_PREFIX as URI_PREFIX } from '../research/kb.js';
 import { renderLesson } from './format.js';
 import { createLessonStore } from './store.js';
 
@@ -18,11 +19,7 @@ import { createLessonStore } from './store.js';
  * @typedef {import('./store.js').LessonStore} LessonStore
  */
 
-/** Collection of the research base that holds the lessons. */
-export const LESSONS_COLLECTION = 'lessons';
-/** Marks the sources that belong to this module; people may put sources of their own into the same collection. */
-/** How a lesson's copy in the research base is named: `lesson:<id>`. */
-export const URI_PREFIX = 'lesson:';
+export { LESSONS_COLLECTION, URI_PREFIX };
 const PAGE = 500;
 /** More lessons than this never fit into a prompt. */
 export const MAX_PER_BUILD = 20;

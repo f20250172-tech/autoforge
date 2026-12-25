@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  auditSource, checkSyntax, fileAdvice, findProcessExit, redactSecrets, requestSecrets, scanSecrets,
+  auditSource, checkSyntax, fileAdvice, findProcessExit, redactSecrets, requestSecrets, scanSecrets, smokeServer,
 } from '../../../src/builder/gates.js';
 import { useTempDir } from '../../helpers/tmp.js';
 
@@ -97,7 +97,7 @@ test('hard-coded credentials are found and only ever shown masked', (t) => {
     fs.writeFileSync(path.join(dir, rel), content);
   }
   const hits = scanSecrets(dir, [...Object.keys(files), 'gone.js']);
-  assert.deepEqual(hits.map((h) => [h.file, h.line, h.kind]), [['src/a.js', 2, 'openai-key'], ['win.txt', 1, 'openai-key']]);
+  assert.deepEqual(hits.map((h) => [h.file, h.line, h.kind, h.certain]), [['src/a.js', 2, 'openai-key', true], ['.env.example', 1, 'openai-key', true], ['win.txt', 1, 'openai-key', true]]);
   assert.ok(!JSON.stringify(hits).includes(KEY.slice(0, 12)));
 });
 
@@ -111,7 +111,7 @@ test('redactSecrets masks credentials and leaves the rest of the text alone', ()
   assert.equal(redactSecrets('nothing to hide'), 'nothing to hide');
 });
 
-test('made-up values in tests are only a note; real keys are findings everywhere', (t) => {
+test('a value that only looks random is a note; a key that identifies itself is a finding everywhere', (t) => {
   const dir = useTempDir(t);
   /** @type {Record<string, string>} */
   const files = {
@@ -125,20 +125,39 @@ test('made-up values in tests are only a note; real keys are findings everywhere
   }
   const hits = scanSecrets(dir, Object.keys(files));
   assert.deepEqual(hits.filter((h) => h.file === 'test/a.test.js').map((h) => h.certain), [false, false, false]);
-  assert.deepEqual(hits.filter((h) => h.certain).map((h) => h.file), ['test/fixtures/keys.js', 'src/a.js']);
+  assert.deepEqual(hits.filter((h) => h.certain).map((h) => h.file), ['test/fixtures/keys.js'], 'who can tell what the other one opens?');
+  assert.deepEqual(hits.at(-1), { file: 'src/a.js', line: 1, kind: 'hard-coded-secret', preview: 'a1b2•••• (20 characters)', certain: false, fromRequest: false });
 });
 
 test('a credential from the request is found wherever it turns up, and masked', (t) => {
   const dir = useTempDir(t);
   const value = ['9f86d081', '884c7d65', '9a2feaa0', 'c55ad015'].join('');
-  const known = requestSecrets(`A weather page. Use my access code ${value}. Our shop: https://example.com/shop/a1B2c3D4e5F6g7H8i9J0`);
+  const known = requestSecrets(`A weather page. Use my access token ${value}. Our shop: https://example.com/shop/a1B2c3D4e5F6g7H8i9J0`);
   assert.deepEqual(known, [value], 'a link is meant to be used');
   fs.writeFileSync(path.join(dir, 'a.js'), `fetch(url + '&appid=${value}');\n`);
   fs.mkdirSync(path.join(dir, 'test'));
   fs.writeFileSync(path.join(dir, 'test', 'a.test.js'), `const x = '${value}';\n`);
   assert.deepEqual(scanSecrets(dir, ['a.js', 'test/a.test.js']), []);
+  fs.writeFileSync(path.join(dir, '.env.example'), `APPID=${value}\nOTHER_KEY=a1b2c3d4e5f6a7b8c9d0\n`);
+  assert.deepEqual(scanSecrets(dir, ['.env.example'], { known }).map((h) => [h.line, h.certain, h.fromRequest]), [[1, true, true]], 'also in a template, where other values are examples');
+  assert.deepEqual(scanSecrets(dir, ['a.js'], { doubtful: known }).map((h) => [h.kind, h.certain]), [['value-from-the-request', false]]);
   const hits = scanSecrets(dir, ['a.js', 'test/a.test.js'], { known });
   assert.deepEqual(hits.map((h) => [h.file, h.kind, h.certain]), [['a.js', 'secret-from-the-request', true], ['test/a.test.js', 'secret-from-the-request', true]]);
   const masked = redactSecrets(`code ${value} and key ${KEY}`, { known });
   assert.match(masked, /^code 9f86•••• \(32 characters\) and key sk-p•••• \(\d+ characters\)$/);
+});
+
+test('the smoke run keeps its data out of the project, unless a folder is named', async (t) => {
+  const dir = useTempDir(t);
+  fs.writeFileSync(path.join(dir, 'server.js'), `const http = require('node:http'); const fs = require('node:fs'); const path = require('node:path');
+const dir = process.env.DATA_DIR ?? 'data'; fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'shop.db'), 'x'); console.log('data in ' + dir);
+http.createServer((q, r) => r.end('ok')).listen(process.env.PORT, '127.0.0.1');`);
+  const spec = { cmd: process.execPath, args: ['server.js'], portEnv: 'PORT', probes: [{ path: '/', expectText: 'ok' }] };
+  const smoke = await smokeServer(dir, spec);
+  assert.equal(smoke.ok, true, smoke.output);
+  assert.deepEqual(fs.readdirSync(dir), ['server.js']);
+  const used = /data in (\S+)/.exec(smoke.output)?.[1] ?? '';
+  assert.ok(path.isAbsolute(used) && !fs.existsSync(used), 'the folder is removed');
+  await smokeServer(dir, { ...spec, env: { DATA_DIR: path.join(dir, 'data') } });
+  assert.equal(fs.existsSync(path.join(dir, 'data', 'shop.db')), true);
 });

@@ -1,7 +1,7 @@
 ---
 id: hours-gate-every-step
 title: Working hours must stop running work too, not only the start of new work
-applies: [scheduling, workflows]
+applies: [workflows, scheduling]
 kinds: [web, workflow]
 severity: medium
 source: review 2026-12-25, forge-correctness 10

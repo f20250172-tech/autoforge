@@ -20,8 +20,9 @@ import { validate } from '../core/schema-validate.js';
 import { deepMerge, getPath, isPlainObject, safeJsonParse } from '../core/util.js';
 import { trimLog } from '../llm/text.js';
 import { checkpoint } from './checkpoints.js';
-import { resolveTestCommands } from './commands.js';
-import { redactSecrets, requestSecrets, runTestCommand } from './gates.js';
+import { readCount, resolveCommand } from './commands.js';
+import { endOfFinding, isBlocking } from './findings.js';
+import { maskedSecrets, readRequestSecrets, redactSecrets, runTestCommand } from './gates.js';
 import { digestsOf } from './foundation.js';
 import { writeProjectFile } from './generate.js';
 import { collectEvidence, learnFromBuild } from './learn.js';
@@ -31,10 +32,12 @@ import {
 import { isProjectFile, listProjectFiles } from './projects.js';
 import { INTAKE_SCHEMA, blueprintConfigMessages, intakeMessages } from './prompts.js';
 import { llmUsageForRun, renderReadme, renderReport } from './report.js';
-import { isBlocking, repairProject, reviewProject } from './repair.js';
+import { repairProject } from './repair.js';
+import { reviewProject } from './review.js';
 import { withRunCache } from './run-cache.js';
 import { applicationStacks, buildUnits, requireStack, starterSource, writePlan, writeSpec } from './scratch.js';
 import { listStacks } from './stacks.js';
+import { newNoticeMemory } from './tests-notice.js';
 import { checkSecrets, verifyProject } from './verify.js';
 import { URI_PREFIX } from '../lessons/service.js';
 
@@ -190,7 +193,7 @@ async function buildFromScratch(ctx, input, name, options, kind) {
   const { services } = ctx;
   const isCapability = kind === 'capability';
   /** Credentials in the person's own words. They must not turn up in the project, whatever they are called there. */
-  const known = requestSecrets(input.request);
+  const { secrets: credentials, doubtful, masked: known } = readRequestSecrets(input.request);
   const request = isCapability
     ? `Build a capability (a tool) for AutoForge, to be called by its workflows, agents and builds.\n\n${input.request}`
     : input.request;
@@ -278,7 +281,9 @@ async function buildFromScratch(ctx, input, name, options, kind) {
     lessons,
     known: new Set([...plan.files.map((f) => f.path), ...stack.scaffolded, ...Object.keys(scaffolded.foundation ?? {})]),
     log: (level, message, data) => ctx.log(level, message, data),
-    secrets: known,
+    secrets: credentials,
+    doubtful,
+    notice: newNoticeMemory(),
   };
 
   const generation = await buildUnits(ctx, env);
@@ -287,10 +292,10 @@ async function buildFromScratch(ctx, input, name, options, kind) {
   ctx.progress({ phase: 'verify', percent: 78, detail: 'running every check' });
   const first = await ctx.step('verify:initial', () => verifyProject(env));
   ctx.log('info', `verification: ${first.ok ? 'all checks pass' : `score ${first.score}, ${first.failures.length} failure(s)`}`);
-  const repaired = first.ok ? { verify: first, rounds: 0, reverted: 0, problems: [], incidents: [] } : await repairProject(ctx, env, first, { maxRounds: options.maxRepairRounds });
+  const repaired = first.ok ? { verify: first, rounds: 0, reverted: 0, problems: [], incidents: [], notes: [] } : await repairProject(ctx, env, first, { maxRounds: options.maxRepairRounds });
 
   ctx.progress({ phase: 'review', percent: 88, detail: 'independent review' });
-  const review = options.maxReviewRounds > 0 ? await reviewProject(ctx, env, repaired.verify, { maxRounds: options.maxReviewRounds }) : { verify: repaired.verify, issues: [], fixed: [], abstained: true, problems: [], incidents: [] };
+  const review = options.maxReviewRounds > 0 ? await reviewProject(ctx, env, repaired.verify, { maxRounds: options.maxReviewRounds }) : { verify: repaired.verify, issues: [], fixed: [], abstained: true, problems: [], incidents: [], verdicts: 0 };
 
   ctx.progress({ phase: 'package', percent: 95, detail: 'running every check once more' });
   const final = await ctx.step('verify:final', () => verifyProject(env));
@@ -307,7 +312,10 @@ async function buildFromScratch(ctx, input, name, options, kind) {
     + openFindings.slice(0, 3).map((i) => `${i.title} (\`${i.file}\`)`).join('; ');
   /** @type {string[]} */
   const notes2 = undoProblems.map((problem) => `A rejected change is still in the project. ${problem}`);
-  notes2.push(...(final.notes ?? []));
+  notes2.push(...repaired.notes, ...(final.notes ?? []));
+  const todo = credentials.length === 0 ? [] : [
+    `Your request contains a password or key (${maskedSecrets(credentials)}). It does not belong into the project, because that is passed on. Put it into the settings file by hand (usually \`.env\`, or an environment variable).`,
+  ];
   /** The README names the outcome, so it is written only when the outcome is known. */
   const writeReadme = () => writeProjectFile(
     project.dir, 'README.md', redactSecrets(renderReadme({ spec, plan, stack, verified: status === 'verified', reason }), { known }),
@@ -372,8 +380,8 @@ async function buildFromScratch(ctx, input, name, options, kind) {
     const knownIssues = [
       ...undoProblems,
       ...final.failures.slice(0, 8).map((f) => `[${f.check}] ${f.title}`),
-      ...review.issues.filter((i) => i.severity !== 'low' && i.confirmed && !i.resolved)
-        .map((i) => `Review (${i.severity}) in ${i.file}: ${i.title}`),
+      ...review.issues.filter((i) => i.severity !== 'low' && i.confirmed && !i.resolved && i.end !== 'dismissed')
+        .map((i) => `Review (${i.severity}) in ${i.file}: ${i.title} (${endOfFinding(i)})`),
     ];
     const howToRun = stack.run
       ? `\`\`\`bash\ncd "${project.dir}"\nnpm start\n\`\`\`\n\nThen open http://localhost:${stack.run.defaultPort} .`
@@ -403,8 +411,10 @@ async function buildFromScratch(ctx, input, name, options, kind) {
         units: generation.units,
         repair: { rounds: repaired.rounds, reverted: repaired.reverted },
         review,
+        changedTests: [...generation.incidents, ...repaired.incidents, ...review.incidents].filter((i) => i.kind === 'test rewritten'),
+        addedTests: plan.files.filter((f) => /\.functions\.test\.js$/.test(f.path)).map((f) => ({ path: f.path, purpose: f.purpose })),
         usage,
-        todo: [],
+        todo,
         knownIssues,
         notes: notes2,
         howToRun,
@@ -422,7 +432,7 @@ async function buildFromScratch(ctx, input, name, options, kind) {
         files: plan.files.length,
         verify: { ok: final.ok, testsPassed: final.testsPassed, testsFailed: final.testsFailed, checks: final.checks.map((c) => ({ name: c.name, ok: c.ok, skipped: c.skipped })) },
         run: stack.run ? { ...stack.run } : null,
-        todo: [],
+        todo,
         knownIssues,
         models: usage.models,
         llmCalls: usage.calls,
@@ -550,46 +560,70 @@ function removeValues(node, values) {
 }
 
 /**
- * Run a blueprint's verification commands. At least one of them has to run tests that can be counted.
+ * Run a blueprint's verification commands. At least one of them has to run tests that can be counted. A script of
+ * package.json is taken apart, and its commands run in their order, so that a build step comes before the tests that
+ * need it; those that run tests go through the guarded runner. A script that needs a shell runs as it is written.
  * @param {BlueprintRecord} blueprint @param {string} projectDir @param {AbortSignal} signal
  * @param {string[]} [knownSecrets] credentials from the request
+ * @param {string[]} [doubtful] other generated-looking values of the request
  * @returns {Promise<VerifyResult>}
  */
-export async function verifyBlueprintProject(blueprint, projectDir, signal, knownSecrets = []) {
+export async function verifyBlueprintProject(blueprint, projectDir, signal, knownSecrets = [], doubtful = []) {
   /** @type {CheckResult[]} */
   const checks = [];
   /** @type {import('../types.js').Failure[]} */
   const failures = [];
+  /** @type {string[]} */
+  const notes = [];
   let testsPassed = null;
   let testsFailed = null;
   for (const spec of blueprint.manifest.verify) {
-    const options = { env: spec.env, timeoutMs: spec.timeoutMs ?? 300_000, signal };
-    // An exit code of 0 proves nothing for a test run: no test may have matched, or all may have been skipped.
-    const resolved = resolveTestCommands(projectDir, spec);
+    const options = { timeoutMs: spec.timeoutMs ?? 300_000, signal };
+    const steps = resolveCommand(projectDir, spec);
     /** @type {CheckResult} */
     const check = { name: spec.name, ok: true, skipped: false, exitCode: 0, timedOut: false, durationMs: 0, output: '' };
-    for (const command of resolved.tests) {
-      const run = await runTestCommand(projectDir, command.args, { ...options, env: command.env });
-      const { summary } = run;
-      testsPassed = (testsPassed ?? 0) + summary.pass;
-      testsFailed = (testsFailed ?? 0) + summary.fail + summary.cancelled;
-      for (const f of summary.failures.slice(0, 10)) failures.push({ check: spec.name, title: f.name, detail: `${f.file}${f.line ? `:${f.line}` : ''}\n${f.error}`, files: f.file ? [f.file] : [] });
-      if (!run.ok && summary.failures.length === 0) {
-        failures.push({ check: spec.name, title: run.problems.join('; '), detail: run.output.slice(-2500), files: [] });
+    let asWritten = steps === null;
+    for (const step of steps ?? [{ kind: /** @type {const} */ ('run'), cmd: spec.cmd, args: spec.args, env: spec.env ?? {} }]) {
+      if (step.kind === 'test') {
+        // An exit code of 0 proves nothing for a test run: no test may have matched, or all may have been skipped.
+        const run = await runTestCommand(projectDir, step.args, { ...options, env: step.env });
+        const { summary } = run;
+        notes.push(...run.notes);
+        testsPassed = (testsPassed ?? 0) + summary.pass;
+        testsFailed = (testsFailed ?? 0) + summary.fail + summary.cancelled;
+        for (const f of summary.failures.slice(0, 10)) failures.push({ check: spec.name, title: f.name, detail: `${f.file}${f.line ? `:${f.line}` : ''}\n${f.error}`, files: f.file ? [f.file] : [] });
+        if (!run.ok && summary.failures.length === 0) {
+          failures.push({ check: spec.name, title: run.problems.join('; '), detail: run.output.slice(-2500), files: [] });
+        }
+        check.durationMs += run.durationMs;
+        if (!run.ok) Object.assign(check, { ok: false, exitCode: run.exitCode, timedOut: run.timedOut, output: trimLog(`${run.problems.join('\n')}\n\n${run.output}`, 3000) });
+      } else {
+        const res = await runCommand({
+          ...options, env: step.env, cmd: step.cmd === 'node' ? process.execPath : step.cmd, args: step.args, cwd: projectDir, maxOutputBytes: 600_000,
+        });
+        // Tests may run here too, without the guard. What their runner prints is all there is to go by.
+        const count = readCount(res.output);
+        const vacuous = count !== null && (count.fail > 0 || count.skipped > 0);
+        if (count) {
+          asWritten = true;
+          testsPassed = (testsPassed ?? 0) + count.pass;
+          testsFailed = (testsFailed ?? 0) + count.fail;
+        }
+        const ok = res.code === 0 && !res.timedOut && !vacuous;
+        const shown = [step.cmd, ...step.args].join(' ').slice(0, 120);
+        if (!ok) {
+          const title = res.spawnFailed ? `could not start "${step.cmd}"` : vacuous && res.code === 0 ? `"${shown}" reports ${count.fail} failed and ${count.skipped} skipped test(s)`
+            : `"${spec.name}" failed`;
+          failures.push({ check: spec.name, title, detail: `${shown}\n${trimLog(res.output, 2500)}`, files: [] });
+        }
+        check.durationMs += res.durationMs;
+        if (!ok) Object.assign(check, { ok, exitCode: res.code, timedOut: res.timedOut, output: trimLog(res.output, 3000) });
       }
-      check.durationMs += run.durationMs;
-      if (!run.ok) Object.assign(check, { ok: false, exitCode: run.exitCode, timedOut: run.timedOut, output: trimLog(`${run.problems.join('\n')}\n\n${run.output}`, 3000) });
-      if (!run.ok) break; // as with `&&`
+      if (!check.ok) break; // as with `&&`
     }
-    if (check.ok && !resolved.complete) {
-      const res = await runCommand({
-        ...options, cmd: spec.cmd === 'node' ? process.execPath : spec.cmd, args: spec.args, cwd: projectDir, maxOutputBytes: 600_000,
-      });
-      const ok = res.code === 0 && !res.timedOut;
-      if (!ok) {
-        failures.push({ check: spec.name, title: res.spawnFailed ? `could not start "${spec.cmd}"` : `"${spec.name}" failed`, detail: trimLog(res.output, 2500), files: [] });
-      }
-      Object.assign(check, { ok, exitCode: res.code, timedOut: res.timedOut, durationMs: check.durationMs + res.durationMs, output: ok ? '' : trimLog(res.output, 3000) });
+    if (asWritten) {
+      notes.push(`The check "${spec.name}" ran as written (${[spec.cmd, ...spec.args].join(' ').slice(0, 120)}): its result is the exit code and what its runner printed, without the guard against tests that never ran.`);
+      if (check.ok) check.output = 'ran as written';
     }
     checks.push(check);
   }
@@ -602,11 +636,12 @@ export async function verifyBlueprintProject(blueprint, projectDir, signal, know
     checks.push({ name: 'counted tests', ok: false, skipped: true, exitCode: null, timedOut: false, durationMs: 0, output: detail, reason: title });
     failures.push({ check: 'counted tests', title, detail, files: [] });
   }
-  const secrets = checkSecrets(projectDir, await listProjectFiles(projectDir), knownSecrets);
+  const secrets = checkSecrets(projectDir, await listProjectFiles(projectDir), knownSecrets, doubtful);
   checks.push(secrets.check);
   failures.push(...secrets.failures);
+  notes.push(...secrets.notes);
   const ok = hasCommands && checks.every((c) => c.ok);
-  return { ok, checks, testsPassed, testsFailed, failures, notes: secrets.notes, score: ok ? 1 : checks.filter((c) => c.ok).length / Math.max(1, checks.length + 1) };
+  return { ok, checks, testsPassed, testsFailed, failures, notes, score: ok ? 1 : checks.filter((c) => c.ok).length / Math.max(1, checks.length + 1) };
 }
 
 /**
@@ -618,7 +653,7 @@ async function buildFromBlueprint(ctx, input, blueprint, name, options) {
   const { services } = ctx;
   const manifest = blueprint.manifest;
   const templateDir = path.resolve(blueprint.dir, manifest.templateDir);
-  const known = requestSecrets(input.request);
+  const { secrets: credentials, doubtful, masked: known } = readRequestSecrets(input.request);
 
   const project = /** @type {Project} */ (
     await ctx.step('project', () => services.projects.create({ name, kind: 'app', request: input.request, blueprint: manifest.name, runId: ctx.runId }))
@@ -683,8 +718,8 @@ async function buildFromBlueprint(ctx, input, blueprint, name, options) {
         }
       }
     }
-    if (removeValues(final, known)) {
-      todo.push(`Your request contains a password or key. It was left out of \`${manifest.configFile}\`, because that file is passed on with the project. Set it where the documentation of the project says (usually \`.env\`).`);
+    if (removeValues(final, credentials)) {
+      todo.push(`Your request contains a password or key (${maskedSecrets(credentials)}). It was left out of \`${manifest.configFile}\`, because that file is passed on with the project. Set it where the documentation of the project says (usually \`.env\`).`);
     }
     const check = validate(manifest.configSchema, final);
     if (!check.ok) {
@@ -697,7 +732,7 @@ async function buildFromBlueprint(ctx, input, blueprint, name, options) {
   fs.writeFileSync(configPath, `${JSON.stringify(generated.config, null, 2)}\n`, 'utf8');
 
   ctx.progress({ phase: 'verify', percent: 55, detail: 'running the blueprint checks' });
-  let verify = await ctx.step('verify:1', () => verifyBlueprintProject(blueprint, project.dir, ctx.signal, known));
+  let verify = await ctx.step('verify:1', () => verifyBlueprintProject(blueprint, project.dir, ctx.signal, credentials, doubtful));
   const notes = [...generated.notes];
   let usedDefaults = generated.usedDefaults;
   if (!verify.ok && !generated.usedDefaults) {
@@ -709,7 +744,7 @@ async function buildFromBlueprint(ctx, input, blueprint, name, options) {
     fs.writeFileSync(resolveInside(project.dir, rejectedFile), redactSecrets(`${JSON.stringify(generated.config, null, 2)}\n`, { known }), 'utf8');
     const fallback = isPlainObject(input.config) ? deepMerge(structuredClone(defaults), input.config) : structuredClone(defaults);
     fs.writeFileSync(configPath, `${JSON.stringify(fallback, null, 2)}\n`, 'utf8');
-    verify = await ctx.step('verify:2', () => verifyBlueprintProject(blueprint, project.dir, ctx.signal, known));
+    verify = await ctx.step('verify:2', () => verifyBlueprintProject(blueprint, project.dir, ctx.signal, credentials, doubtful));
     notes.push(`The generated configuration made a check fail (${failed.join('; ') || 'see the run log'}), so the sample content was restored. `
       + `The generated version is kept in \`${rejectedFile}\`; copy what you like from it into \`${manifest.configFile}\`.`);
     usedDefaults = true;

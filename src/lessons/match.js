@@ -3,21 +3,48 @@
  * Which lessons concern a build. Deterministic and without a model, so that a build can be repeated and a person can
  * see why a lesson was used.
  *
- * The score of a lesson, from the largest part to the smallest: the topics it shares with the request (a rare topic
- * says more than a common one, and each further topic says less than the one before), how much it hurts to ignore the
- * lesson, and the words both use.
+ * Few lessons that fit are worth more than many: a model follows what it is given, also where it does harm. So a lesson
+ * is given only when the request is about its main topic, the first in its list, and
+ *   - that topic says enough by itself (sign-in, WhatsApp, webhooks), or
+ *   - the request is about every topic of the lesson, or
+ *   - a second sign confirms it: another of its topics named by another word, three of its topics, or common words.
+ * How many a build may get at most is a ceiling and never a target.
+ *
+ * Among those that fit, the score decides, from the largest part to the smallest: the topics it shares with the request
+ * (a rare topic says more than a common one, and each further topic says less than the one before), how much it hurts
+ * to ignore the lesson, and the words both use.
  */
 import { ValidationError } from '../core/errors.js';
 import { LESSON_KINDS, LESSON_SEVERITIES } from './format.js';
-import { inferTags, meaningfulWords, takesInput } from './topics.js';
+import { describesWebsite, findTopics, inferTags, isOnlyLookedAt, meaningfulWords } from './topics.js';
 
-export { inferTags };
+export { inferTags, isOnlyLookedAt };
 
 /**
  * @typedef {import('./format.js').Lesson} Lesson
  * @typedef {{ lesson: Lesson, score: number, why: string[] }} LessonMatch
- * @typedef {{ text?: string, kind?: string, tags?: string[], limit?: number }} MatchOptions
+ * @typedef {{ text?: string, kind?: string, tags?: string[], limit?: number, forFile?: boolean }} MatchOptions
+ *   `forFile`: the lessons were already chosen for the build, and `text` describes one of its files: one shared topic is
+ *   enough, and words have their technical meaning
+ * @typedef {{ topics: Map<string, Set<string>>, words: Set<string>, tagPoints: (tag: string) => number,
+ *   baseline: boolean, forFile: boolean }} Request
  */
+
+/**
+ * Topics that most software touches in some way. Alone they say too little about what is built: a page for customers is
+ * not yet a page where customers are deleted, merged or written to.
+ */
+const BROAD_TOPICS = new Set([
+  'customer-data', 'orders', 'forms', 'chat', 'privacy', 'messaging', 'rate-limits', 'admin', 'http', 'ui', 'files',
+  'web-content',
+]);
+/**
+ * Lessons for people who build tools: test runners, plug-in systems, job queues, model routers. Words in common are no
+ * reason to give one to a shop.
+ */
+const TOOL_TOPICS = new Set(['testing', 'verification', 'model-routing', 'capabilities', 'workflows']);
+/** So many shared topics fit together by more than chance, even when one word ("newsletter") names them all. */
+const MANY_TOPICS = 3;
 
 /** A topic that every lesson has; one that a single lesson has counts twice as much. */
 const TAG_POINTS = 10;
@@ -31,17 +58,15 @@ const BASELINE_POINTS = 10;
 const TITLE_WORD_POINTS = 2;
 const BODY_WORD_POINTS = 1;
 const MAX_WORD_POINTS = 6;
-/** Without a shared topic one common word is a coincidence: this many are needed, at least one of them in the title. */
-const MIN_WORDS_WITHOUT_TAG = 3;
+/** One common word is a coincidence: this many are needed, and so many of them in the title. */
+const WORDS_AS_SECOND_SIGN = { all: 2, inTitle: 1 };
+const WORDS_WITHOUT_TOPIC = { all: 3, inTitle: 2 };
+/** The words of a file's purpose are few. */
+const WORDS_FOR_FILE = { all: 3, inTitle: 1 };
 const DEFAULT_LIMIT = 8;
 const MAX_WORDS_SHOWN = 6;
 /** Lessons with the same main topic are often variations of one insight: more of them only follow after the others. */
 const MAX_PER_FAMILY = 3;
-
-/** Software of these kinds is about a topic by its nature, whether its description says so or not. */
-const TOPIC_OF_KIND = /** @type {Record<string, string>} */ ({
-  cli: 'cli', capability: 'capabilities', workflow: 'workflows',
-});
 
 /**
  * @param {readonly Lesson[]} lessons
@@ -50,25 +75,31 @@ const TOPIC_OF_KIND = /** @type {Record<string, string>} */ ({
  * @returns {LessonMatch[]} best first; of one family (same first tag) at most three stand before the other lessons,
  *   so the scores are not always descending
  */
-export function matchLessons(lessons, { text = '', kind, tags = [], limit = DEFAULT_LIMIT }) {
+export function matchLessons(lessons, { text = '', kind, tags = [], limit = DEFAULT_LIMIT, forFile = false }) {
   if (kind !== undefined && !LESSON_KINDS.includes(kind)) {
     // Every lesson for "web" would silently be left out of the build of an "app".
     throw new ValidationError(`Lessons know no software kind "${kind}". Use one of: ${LESSON_KINDS.join(', ')}.`);
   }
   const wanted = Math.max(0, Math.trunc(limit) || 0);
-  const topics = new Set([...tags, ...inferTags(text), ...(kind && TOPIC_OF_KIND[kind] ? [TOPIC_OF_KIND[kind]] : [])]);
+  const topics = findTopics(text, { technical: forFile });
+  // Known from elsewhere, so each one is a sign of its own.
+  for (const tag of tags) topics.set(tag, new Set([...(topics.get(tag) ?? []), `topic ${tag}`]));
   const words = meaningfulWords(text);
-  const isWebWithInput = kind === 'web' && takesInput(text, topics);
+  const isAnyKind = kind === undefined || kind === 'any';
+  const isLookedAt = (kind === 'web' || isAnyKind) && !forFile && isOnlyLookedAt(text);
+  const isWebsite = !forFile && !isLookedAt && (kind === 'web' || (isAnyKind && describesWebsite(text)));
   const candidates = lessons.filter(
-    ({ kinds }) => kind === undefined || kind === 'any' || kinds.includes(kind) || kinds.includes('any'),
+    ({ applies, kinds }) => (isAnyKind || kinds.includes(/** @type {string} */ (kind)) || kinds.includes('any'))
+      // Where nobody types anything, a lesson about what is typed only leads to a form that nobody asked for.
+      && !(isLookedAt && applies.includes('forms')),
   );
   const tagPoints = rarityPoints(candidates);
 
   /** @type {Array<LessonMatch & { baseline: boolean }>} */
   const matches = [];
   for (const lesson of candidates) {
-    const baseline = isWebWithInput && isBaseline(lesson);
-    const match = scoreLesson(lesson, { topics, words, tagPoints, baseline });
+    const baseline = isWebsite && isBaseline(lesson);
+    const match = scoreLesson(lesson, { topics, words, tagPoints, baseline, forFile });
     if (match) matches.push({ ...match, baseline });
   }
   matches.sort(
@@ -81,7 +112,8 @@ export function matchLessons(lessons, { text = '', kind, tags = [], limit = DEFA
 }
 
 /**
- * The lessons that every website with input needs: how a form is received (http) or how what was typed is shown (ui).
+ * The lessons that every website needs where people do something: how a form is received (http), or how what was typed
+ * is shown (ui).
  * @param {Lesson} lesson
  */
 function isBaseline({ applies }) {
@@ -133,23 +165,43 @@ function rarityPoints(lessons) {
 }
 
 /**
+ * Whether a lesson fits the request; see the top of this file.
+ * @param {Lesson} lesson @param {string[]} sharedTags @param {{ all: number, inTitle: number }} sharedWords
+ * @param {Request} request
+ */
+function fits({ applies }, sharedTags, sharedWords, { topics, forFile }) {
+  const enough = (/** @type {{ all: number, inTitle: number }} */ { all, inTitle }) =>
+    sharedWords.all >= all && sharedWords.inTitle >= inTitle;
+  if (forFile) return sharedTags.length > 0 || enough(WORDS_FOR_FILE);
+  const [main] = applies;
+  if (!topics.has(main)) return !TOOL_TOPICS.has(main) && enough(WORDS_WITHOUT_TOPIC);
+  if (!BROAD_TOPICS.has(main) || sharedTags.length === applies.length || sharedTags.length >= MANY_TOPICS) return true;
+  const signs = new Set(sharedTags.flatMap((tag) => [...(topics.get(tag) ?? [])]));
+  return (sharedTags.length > 1 && signs.size > 1) || enough(WORDS_AS_SECOND_SIGN);
+}
+
+/**
  * @param {Lesson} lesson
- * @param {{ topics: Set<string>, words: Set<string>, tagPoints: (tag: string) => number, baseline: boolean }} request
+ * @param {Request} request
  * @returns {LessonMatch | null} null when the lesson has nothing to do with the build
  */
-function scoreLesson(lesson, { topics, words, tagPoints, baseline }) {
+function scoreLesson(lesson, request) {
+  const { topics, words, tagPoints, baseline } = request;
   const sharedTags = lesson.applies.filter((tag) => topics.has(tag));
   const titleWords = meaningfulWords(lesson.title);
   const bodyWords = meaningfulWords([lesson.mistake, ...lesson.rule].join(' '));
   const inTitle = [...titleWords].filter((word) => words.has(word));
   const inBody = [...bodyWords].filter((word) => words.has(word) && !titleWords.has(word));
   const sharedWords = [...inTitle, ...inBody];
-  const isCoincidence = inTitle.length === 0 || sharedWords.length < MIN_WORDS_WITHOUT_TAG;
-  if (sharedTags.length === 0 && !baseline && isCoincidence) return null;
+  // A word that already named a topic is not a second sign.
+  const naming = [...topics.values()].flatMap((names) => [...names]).join(' ');
+  const isNew = (/** @type {string} */ word) => !naming.includes(word);
+  const count = { all: sharedWords.filter(isNew).length, inTitle: inTitle.filter(isNew).length };
+  if (!baseline && !fits(lesson, sharedTags, count, request)) return null;
 
   const why = [];
   if (sharedTags.length > 0) why.push(`is about the same topics: ${sharedTags.join(', ')}`);
-  if (baseline) why.push('concerns every website that people type something into');
+  if (baseline) why.push('concerns every website where people do more than look');
   if (sharedWords.length > 0) {
     const more = sharedWords.length - MAX_WORDS_SHOWN;
     why.push(

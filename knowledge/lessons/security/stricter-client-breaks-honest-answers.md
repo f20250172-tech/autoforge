@@ -1,7 +1,7 @@
 ---
 id: stricter-client-breaks-honest-answers
 title: Replacing the HTTP client means inheriting every odd answer the old one forgave
-applies: [http, workflows]
+applies: [http, dependencies]
 kinds: [any]
 severity: medium
 source: verification forge-security 3

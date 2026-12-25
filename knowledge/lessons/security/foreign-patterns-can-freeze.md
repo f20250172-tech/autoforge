@@ -1,7 +1,7 @@
 ---
 id: foreign-patterns-can-freeze
 title: One regular expression from a model can freeze a single-threaded program
-applies: [model-output, capabilities]
+applies: [capabilities, model-output]
 kinds: [any]
 severity: medium
 source: review 2026-12-25, forge-security 10; verification forge-security 1

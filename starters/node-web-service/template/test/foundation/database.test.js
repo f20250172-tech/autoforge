@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { DATABASE_FILE, openDatabase } from '../../lib/database.js';
+import { DATABASE_FILE, openDatabase, readingOnly } from '../../lib/database.js';
+import { sha256 } from '../../lib/security.js';
 import { createService, isUniqueViolation } from '../../lib/service.js';
 import { tempDir } from './helper.js';
 
@@ -99,32 +100,132 @@ test('a migration that fails half-way leaves nothing and runs again after it was
   assert.deepEqual(db.all('SELECT * FROM a, b, notes'), []);
 });
 
-test('changing a migration that has run is refused when there is data', (t) => {
+test('a changed migration stops the start, says what to do, and touches no file', (t) => {
   const dir = tempDir(t);
-  const first = openDatabase(dir, [NOTES]);
-  first.run("INSERT INTO notes (text) VALUES ('precious')");
+  const seeded = `${NOTES} INSERT INTO notes (text) VALUES ('made by the migration');`;
+  const first = openDatabase(dir, [seeded, 'CREATE TABLE empty (x INTEGER) STRICT;']);
   first.close();
-  assert.throws(() => openDatabase(dir, [NOTES.replace('done', 'finished')]),
-    /Migration 1 has already run.*new migration/);
-  assert.throws(() => openDatabase(dir, []), /changed or removed/);
-  assert.equal(open(t, dir, [`\n  ${NOTES.replace(', text', ',\n  text')}\n`]).all('SELECT * FROM notes').length, 1,
-    'other line breaks are no change');
+  const files = () => fs.readdirSync(dir)
+    .map((name) => [name, sha256(fs.readFileSync(path.join(dir, name), 'latin1'))]);
+  const before = files();
+  for (const migrations of [
+    [seeded.replace('done', 'finished'), 'CREATE TABLE empty (x INTEGER) STRICT;'], [seeded], [],
+  ]) {
+    assert.throws(() => openDatabase(dir, migrations), (/** @type {any} */ err) => {
+      assert.ok(err.message.startsWith(`Migration ${migrations.length === 1 ? 2 : 1} of the project has already run`));
+      assert.ok(err.message.includes(`delete the data folder ${dir}.`), err.message);
+      assert.match(err.message, /real data, put back the old text and add the change as a new migration/);
+      return true;
+    });
+  }
+  assert.deepEqual(files(), before);
+  const tidied = `\n  ${seeded.replace(', text', ',\n  text')}\n`;
+  const db = open(t, dir, [tidied, 'CREATE TABLE empty (x INTEGER) STRICT;']);
+  assert.equal(db.all('SELECT * FROM notes').length, 1, 'other line breaks are no change');
 });
 
-test('while nothing is stored yet, a changed migration starts with a new database and keeps the old file', (t) => {
+test('a changed migration takes nothing away from a process that is still running', (t) => {
   const dir = tempDir(t);
-  openDatabase(dir, [NOTES]).close();
-  const db = open(t, dir, [NOTES.replace('done', 'finished')]);
-  db.run("INSERT INTO notes (text, finished) VALUES ('x', 1)");
-  assert.equal(fs.readdirSync(dir).filter((name) => name.includes('.unused-')).length, 1);
+  const running = open(t, dir); // still empty
+  assert.throws(() => openDatabase(dir, [NOTES.replace('done', 'finished')]), /has already run/);
+  running.run("INSERT INTO notes (text) VALUES ('booked after the failed update')");
+  assert.equal(open(t, dir).get('SELECT COUNT(*) AS n FROM notes')?.n, 1);
+  assert.equal(fs.readdirSync(dir).filter((name) => !name.startsWith(DATABASE_FILE) || /unused/.test(name)).length, 0);
 });
 
-test('an owner who has signed in is data as well', (t) => {
+/* --------------------------------------------------------------------------- migrations of real data */
+
+const ISSUES = `CREATE TABLE issues (id INTEGER PRIMARY KEY, title TEXT NOT NULL) STRICT;
+  CREATE TABLE replies (id INTEGER PRIMARY KEY, text TEXT NOT NULL,
+    issue_id INTEGER NOT NULL REFERENCES issues (id) ON DELETE CASCADE) STRICT;`;
+
+/** A database with one issue and three replies. @param {import('node:test').TestContext} t */
+function withReplies(t) {
   const dir = tempDir(t);
-  const first = openDatabase(dir, [NOTES]);
-  first.run("INSERT INTO lib_account VALUES (1, 'hash', NULL, 5)");
-  first.close();
-  assert.throws(() => openDatabase(dir, [`${NOTES} CREATE INDEX i ON notes (done);`]), /has already run/);
+  const db = openDatabase(dir, [ISSUES]);
+  db.run("INSERT INTO issues VALUES (1, 'a')");
+  for (const text of ['x', 'y', 'z']) db.run('INSERT INTO replies (text, issue_id) VALUES (?, 1)', text);
+  db.close();
+  return dir;
+}
+
+test('a migration that rebuilds a table keeps every row that refers to it', (t) => {
+  const dir = withReplies(t);
+  const rebuild = `CREATE TABLE issues_new (id INTEGER PRIMARY KEY, title TEXT NOT NULL, email TEXT) STRICT;
+    INSERT INTO issues_new SELECT id, title, NULL FROM issues; DROP TABLE issues;
+    ALTER TABLE issues_new RENAME TO issues;`;
+  const db = open(t, dir, [ISSUES, rebuild]);
+  assert.deepEqual(db.all('SELECT * FROM issues'), [{ id: 1, title: 'a', email: null }]);
+  assert.equal(db.all('SELECT * FROM replies').length, 3);
+  assert.throws(() => db.run("INSERT INTO replies (text, issue_id) VALUES ('w', 9)"), /FOREIGN KEY/, 'enforced again');
+  db.run('DELETE FROM issues');
+  assert.equal(db.all('SELECT * FROM replies').length, 0, 'the project\'s own rule still works');
+});
+
+test('a migration that breaks a reference is refused, names the table and changes nothing', (t) => {
+  const dir = withReplies(t);
+  /** @type {[string, RegExp][]} */
+  const broken = [
+    ['DELETE FROM issues;', /Migration 2 failed, nothing of it was kept: Rows of the table "replies".*"issues"/],
+    ['DROP TABLE issues;', /The table "replies" would refer to a table that does not exist/],
+    // Renaming the old table first takes the references along.
+    [`ALTER TABLE issues RENAME TO old; CREATE TABLE issues (id INTEGER PRIMARY KEY) STRICT;
+      INSERT INTO issues SELECT id FROM old; DROP TABLE old;`,
+    /The table "replies".*To rebuild a table: create the new/],
+  ];
+  for (const [sql, message] of broken) assert.throws(() => openDatabase(dir, [ISSUES, sql]), message);
+  const db = open(t, dir, [ISSUES]);
+  assert.deepEqual([db.all('SELECT * FROM issues').length, db.all('SELECT * FROM replies').length], [1, 3]);
+});
+
+test('a reference to a table that a later migration makes is allowed', (t) => {
+  const db = open(t, tempDir(t), ['CREATE TABLE a (b_id INTEGER REFERENCES b (id)) STRICT;',
+    'CREATE TABLE b (id INTEGER PRIMARY KEY) STRICT;']);
+  assert.throws(() => db.run('INSERT INTO a VALUES (1)'), /FOREIGN KEY/);
+});
+
+test('a reference that could never work is refused at once', (t) => {
+  const sql = 'CREATE TABLE a (id INTEGER) STRICT; CREATE TABLE b (a_id INTEGER REFERENCES a (id)) STRICT;';
+  assert.throws(() => openDatabase(tempDir(t), [sql]), /"b" referencing "a"\. A table can refer only to a column/);
+});
+
+test('a migration cannot end its own transaction half-way; a trigger is no transaction', (t) => {
+  const dir = tempDir(t);
+  assert.throws(() => openDatabase(dir, [`PRAGMA foreign_keys=OFF; BEGIN; ${NOTES} COMMIT;`]),
+    /Remove BEGIN, COMMIT and ROLLBACK/);
+  const trigger = `CREATE TRIGGER t AFTER INSERT ON notes BEGIN UPDATE notes SET done = 0 WHERE id = new.id; END;
+    -- COMMIT; is only a word here
+    INSERT INTO notes (text) VALUES ('; COMMIT;');`;
+  assert.equal(open(t, dir, [NOTES, trigger]).get('SELECT done FROM notes')?.done, 0);
+});
+
+test('names that begin with lib_ are kept for the foundation', (t) => {
+  const dir = tempDir(t);
+  for (const name of ['lib_books', 'LIB_books']) {
+    assert.throws(() => openDatabase(dir, [`CREATE TABLE ${name} (t TEXT) STRICT;`]), /"\w+" needs another name.*lib_/);
+  }
+  assert.throws(() => openDatabase(dir, [NOTES, 'ALTER TABLE notes RENAME TO lib_notes;']), /"lib_notes" needs/);
+  open(t, dir, [NOTES, 'CREATE TABLE library_books (t TEXT) STRICT;']);
+});
+
+/* ------------------------------------------------------------------------------------------ requests that read */
+
+test('code of a request that only reads cannot change the database in any way', async (t) => {
+  const db = open(t, tempDir(t));
+  db.run("INSERT INTO notes (text) VALUES ('kept')");
+  /** @type {(() => unknown)[]} */
+  const attempts = [
+    () => db.run('DELETE FROM notes'), () => db.tx(() => 1), () => db.all('DELETE FROM notes RETURNING id'),
+    () => db.get("INSERT INTO notes (text) VALUES ('x') RETURNING id"), () => db.all('DROP TABLE notes'),
+  ];
+  for (const attempt of attempts) assert.throws(() => readingOnly(attempt), /^Error: A GET must not change anything/);
+  await assert.rejects(readingOnly(async () => {
+    await new Promise((resolve) => setImmediate(resolve));
+    db.run('DELETE FROM notes');
+  }), /use POST, PUT, PATCH or DELETE/);
+  assert.equal(readingOnly(() => db.all('SELECT * FROM notes')).length, 1);
+  assert.throws(() => readingOnly(() => db.all('SELECT * FROM missing')), /no such table/, 'other errors stay');
+  assert.equal(db.run('DELETE FROM notes').changes, 1, 'everybody else may');
 });
 
 test('migrations that are no texts are a clear mistake', (t) => {
@@ -177,5 +278,6 @@ test('a service that cannot start leaves no open database', (t) => {
   const dir = tempDir(t);
   assert.throws(() => createService({ dataDir: '', env: {} }), /needs \{ dataDir \}/);
   assert.throws(() => createService({ dataDir: dir, env: { TRUST_PROXY: 'ture' } }), /TRUST_PROXY must be 0/);
+  assert.throws(() => createService({ dataDir: dir, env: { DEFAULT_COUNTRY: 'GB' } }), /DEFAULT_COUNTRY must be/);
   assert.deepEqual(fs.readdirSync(dir), []);
 });

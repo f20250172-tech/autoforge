@@ -1,7 +1,7 @@
 ---
 id: safe-point-before-every-change
 title: Store the undo point in its own step before changing files that work
-applies: [files, verification]
+applies: [files]
 kinds: [any]
 severity: high
 source: review 2026-12-25, forge-correctness 3, 8; fix notes forge-builder

@@ -19,6 +19,7 @@ import { describeStacks } from './stacks.js';
  * @typedef {import('../types.js').Spec} Spec
  * @typedef {import('../types.js').Plan} Plan
  * @typedef {import('../types.js').PlanFile} PlanFile
+ * @typedef {import('../types.js').ReviewIssue} ReviewIssue
  * @typedef {import('./stacks.js').Stack} Stack
  */
 
@@ -468,7 +469,9 @@ export function adjudicateMessages(c) {
         `<test path="${c.test.path}">\n${truncateMiddle(c.test.content, 6000, 'file')}\n</test>`,
         `<failure>\n${c.failure}\n</failure>`,
         c.claim ? `<objection_of_the_engineer>\nThis is a claim, not a fact. Check it.\n${c.claim}\n</objection_of_the_engineer>` : '',
-        'Answer as JSON: {"fault": "test" | "implementation", "reason": "one or two sentences naming the exact problem"}.',
+        'Answer as JSON: {"fault": "test" | "implementation", "reason": "one or two sentences naming the exact problem", '
+          + '"tests": ["when the test file is at fault: the exact names of the tests that are wrong, and only those"]}. Every '
+          + 'test that you do not name has to stay in the file.',
       ].filter(Boolean).join('\n\n'),
     },
   ];
@@ -478,12 +481,114 @@ export function adjudicateMessages(c) {
 export const ADJUDICATE_SCHEMA = {
   type: 'object',
   required: ['fault', 'reason'],
-  properties: { fault: { type: 'string', enum: ['test', 'implementation'] }, reason: { type: 'string', minLength: 5 } },
+  properties: {
+    fault: { type: 'string', enum: ['test', 'implementation'] },
+    reason: { type: 'string', minLength: 5 },
+    tests: { type: 'array', items: { type: 'string' } },
+  },
+};
+
+/** Starts an answer that is no file: the model holds that a finding of the review is wrong. */
+export const FINDING_IS_WRONG = 'FINDING_IS_WRONG';
+
+/**
+ * What the model that fixes review findings may answer instead of a file. Without this way out, correct code is changed
+ * for the sake of a wrong finding, or a correct project is never verified.
+ */
+export const OBJECTION_RULES = 'A finding can be wrong. When the code already does what the specification asks, do not change it for the '
+  + `sake of the finding. Answer with one line for each finding that is wrong, and without a file:\n${FINDING_IS_WRONG}: <number of the `
+  + 'finding>: because <what the code does for the input in question, and what the specification says>\nSomebody else then '
+  + 'judges it. Do not use this for a finding that is right.';
+
+/** @type {JsonSchema} */
+export const VERDICT_SCHEMA = {
+  type: 'object',
+  required: ['defect', 'reason'],
+  properties: { defect: { type: 'boolean' }, example: { type: 'string' }, reason: { type: 'string', minLength: 5 } },
 };
 
 /**
+ * Ask an independent model whether a contested finding is a real defect.
+ * @param {{ spec: Spec, stack?: Stack, issue: ReviewIssue, source: string, claim: string, insist?: boolean,
+ *   tests?: Array<{ path: string, content: string }> }} c `insist`: an answer without an example was given before
+ * @returns {ChatMessage[]}
+ */
+export function findingVerdictMessages(c) {
+  return [
+    {
+      role: 'system',
+      content:
+        'You are an independent judge. One engineer reported a defect in a file, another one holds that the report is wrong. You '
+        + 'wrote neither. Decide from the specification and the code. Go through the code step by step with a concrete input. It is a '
+        + 'defect only when you can name an input, or a sequence of steps, for which the code does something that the specification '
+        + 'does not allow, or that harms the user. Matters of taste and features that nobody asked for are no defects.',
+    },
+    {
+      role: 'user',
+      content: [
+        `<specification>\n${specDigest(c.spec)}\n</specification>`,
+        foundationSection(c.stack),
+        `<file path="${c.issue.file}">\n${truncateMiddle(c.source.trimEnd(), 12_000, 'file')}\n</file>`,
+        c.tests?.length ? `<tests_that_pass>\n${c.tests.map((t) => `--- ${t.path} ---\n${truncateMiddle(t.content.trimEnd(), 5_000, 'file')}`).join('\n\n')}\n</tests_that_pass>` : '',
+        `<reported_defect>\n${c.issue.title}: ${c.issue.detail}${c.issue.quote ? `\nIt is about this code: ${c.issue.quote}` : ''}\n</reported_defect>`,
+        `<objection>\nThis is a claim, not a fact. Check it.\n${c.claim || 'The engineer who was asked to fix it left the code as it is.'}\n</objection>`,
+        c.insist ? 'You called it a defect before without naming an input that shows it. Name one, or answer that it is none.' : '',
+        'Answer as JSON: {"defect": true | false, "example": "the input or the steps, what the code does with them, and what the '
+          + 'specification asks for; empty when there is no defect", "reason": "one or two sentences"}.',
+      ].filter(Boolean).join('\n\n'),
+    },
+  ];
+}
+
+/** @type {JsonSchema} */
+export const RESOLVED_SCHEMA = {
+  type: 'object',
+  required: ['findings'],
+  properties: {
+    findings: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['number', 'resolved'],
+        properties: { number: { type: 'integer' }, resolved: { type: 'boolean' }, reason: { type: 'string' } },
+      },
+    },
+  },
+};
+
+/**
+ * Ask the reviewing model whether a fix has removed the defects it was made for.
+ * @param {{ spec: Spec, stack?: Stack, file: string, issues: ReviewIssue[], before: string, after: string }} c
+ * @returns {ChatMessage[]}
+ */
+export function resolvedMessages(c) {
+  return [
+    {
+      role: 'system',
+      content:
+        'You are an independent code reviewer. Defects were reported in a file, and the file was changed. Compare the two versions '
+        + 'and decide for each defect whether the new version still has it. Take the input that showed the defect and go through the '
+        + 'new code with it. A renamed variable, another layout or a new comment removes no defect.',
+    },
+    {
+      role: 'user',
+      content: [
+        `<specification>\n${specDigest(c.spec)}\n</specification>`,
+        foundationSection(c.stack),
+        `<reported_defects>\n${c.issues.map((issue, i) => `${i + 1}. ${issue.title}: ${issue.detail}${issue.quote ? `\n   It was about this code: ${issue.quote}` : ''}`).join('\n')}\n</reported_defects>`,
+        `<old_version path="${c.file}">\n${truncateMiddle(c.before.trimEnd(), 12_000, 'file')}\n</old_version>`,
+        `<new_version path="${c.file}">\n${truncateMiddle(c.after.trimEnd(), 12_000, 'file')}\n</new_version>`,
+        'Answer as JSON, with one entry for each number: {"findings": [{"number": 1, "resolved": true | false, "reason": "one '
+          + 'sentence: what the new code does with the input that showed the defect"}]}.',
+      ].filter(Boolean).join('\n\n'),
+    },
+  ];
+}
+
+/**
  * @param {{ spec: Spec, plan: Plan, files: Array<{ path: string, content: string }>, checks: string, stack?: Stack,
- *   lessons?: string }} c `lessons`: see `lessonsForReview`
+ *   lessons?: string, suspicions?: string[] }} c `lessons`: see `lessonsForReview`; `suspicions`: places that answer some
+ *   inputs with a fixed value (`describeSuspicion` in fitted.js)
  * @returns {ChatMessage[]}
  */
 export function reviewMessages(c) {
@@ -512,9 +617,24 @@ export function reviewMessages(c) {
           (c.lessons ? ', "lesson": "only when it rests on a lesson above: the id in its brackets"' : '') + '}]}. ' +
           'A program looks for the quote in the file; an issue whose quote is not there counts only as a remark. ' +
           '"high" = wrong or unsafe behaviour a user would hit; "medium" = defect in an edge case; "low" = minor.',
+        c.files.some((f) => f.path.startsWith('test/')) || c.suspicions?.length ? specialCaseQuestion(c.suspicions ?? []) : '',
       ].filter(Boolean).join('\n\n'),
     },
   ];
+}
+
+/**
+ * Programs find only the plainest form of an answer that is fitted to a test, so the reviewer is always asked.
+ * @param {string[]} suspicions
+ */
+function specialCaseQuestion(suspicions) {
+  return 'One question more: does the code treat the input of a test specially? It may recognise it by its text, its beginning, its '
+    + 'length, a pattern or a digest, and answer with a value that is written into the code, while all other inputs are computed. '
+    + 'That is an issue of severity "high", because the answer is wrong for everybody else. A rule of the subject itself (an irregular '
+    + 'plural, a free delivery option, an empty input) is no issue.'
+    + (suspicions.length > 0
+      ? ` These places compare input with fixed values and answer what a test expects. Are they special cases for a test?\n${suspicions.map((s) => `- ${s}`).join('\n')}`
+      : '');
 }
 
 /**

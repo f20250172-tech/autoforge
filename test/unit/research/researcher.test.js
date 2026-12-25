@@ -13,9 +13,13 @@ import { createLogger } from '../../../src/core/log.js';
 import { createSettingsStore } from '../../../src/core/settings.js';
 import { createEngine } from '../../../src/engine/engine.js';
 import { createMockLlm } from '../../../src/llm/mock.js';
+import { createLessonStore } from '../../../src/lessons/store.js';
+import { syncResearch } from '../../../src/lessons/service.js';
 import { createResearchBase } from '../../../src/research/kb.js';
 import { registerResearchKind } from '../../../src/research/researcher.js';
 import { createTestDb } from '../../helpers/db.js';
+import { useTempDir } from '../../helpers/tmp.js';
+import { sampleLesson } from '../lessons/sample.js';
 
 const WAL = 'SQLite WAL mode lets readers continue while one writer is active.';
 const BUSY = 'The busy_timeout pragma makes SQLite wait for a lock instead of failing.';
@@ -74,7 +78,7 @@ function setup(t, web, research) {
   });
   /** @param {object} input */
   const create = (input) => engine.createRun({ kind: 'research', title: 'Research', input }).id;
-  return { clock, db, llm, kb, engine, create };
+  return { clock, db, llm, kb, engine, create, services };
 }
 
 /** Plan two queries, quote the relevant pages, answer with citations. @param {ReturnType<typeof createMockLlm>} llm */
@@ -297,4 +301,65 @@ test('cancelling during a page fetch cancels the run', async (t) => {
     throw new DOMException('aborted', 'AbortError');
   };
   assert.equal((await engine.runToCompletion(id)).status, 'cancelled');
+});
+
+/** A research run without the web, beside `count` lessons. @param {import('node:test').TestContext} t @param {number} count */
+function withLessons(t, count) {
+  const world = setup(t, fakeWeb([]), { webEnabled: false });
+  const lessons = createLessonStore({ db: world.db, builtinDir: useTempDir(t), clock: world.clock, logger: { warn() {} } });
+  for (let i = 0; i < count; i++) {
+    lessons.add(sampleLesson({
+      id: `login-${i}`, title: `Limit the login ${i}`, applies: ['auth'], mistake: 'The tenant could not reach the caretaker by phone.',
+    }), { origin: { type: 'person' } });
+  }
+  syncResearch(lessons.active(), world.kb);
+  world.services.lessons = lessons;
+  world.llm.on({ purpose: 'research.synthesise' }, 'Answer [1].');
+  const ask = async (/** @type {object} */ input) => {
+    const run = await world.engine.runToCompletion(world.create(input));
+    assert.equal(run.status, 'succeeded', run.error?.message);
+    const call = world.llm.callsMatching({ purpose: 'research.synthesise' }).at(-1);
+    return { output: /** @type {any} */ (run.output), prompt: call?.messages.map((m) => m.content).join('\n') ?? '' };
+  };
+  return { ...world, lessons, ask };
+}
+
+test('three hundred lessons do not push one of three own sources out of an answer', async (t) => {
+  const { kb, ask } = withLessons(t, 300);
+  const own = ['Rental agreement', 'House rules', 'Caretaker contract'].map((title) =>
+    kb.addText({ title, text: `${title}: what a tenant and the caretaker agreed on.` }));
+  const { prompt } = await ask({ question: 'What did the tenant and the caretaker agree on about the phone?' });
+  for (const { title } of own) assert.ok(prompt.includes(title), title);
+  assert.doesNotMatch(prompt, /Lesson from earlier software|lesson:/, 'the question is not about software');
+});
+
+test('an answer about software gets at most two lessons, marked as such and after everything else', async (t) => {
+  const { kb, ask, services, lessons } = withLessons(t, 30);
+  kb.addText({ title: 'Our website', text: 'Our website has a login for tenants.' });
+  const question = 'How should the login of our website be protected?';
+  const { prompt } = await ask({ question });
+  assert.equal(prompt.match(/Lesson from earlier software: Limit the login/g)?.length, 2);
+  assert.ok(prompt.indexOf('Our website has a login') < prompt.indexOf('Lesson from earlier software'));
+
+  assert.doesNotMatch((await ask({ question, collection: 'general' })).prompt, /earlier software/, 'only the named collection');
+  services.settings.set('lessons.defaults', { enabled: false });
+  assert.doesNotMatch((await ask({ question })).prompt, /earlier software/, 'switched off');
+  services.settings.set('lessons.defaults', { enabled: true });
+  lessons.match = () => { throw new Error('disk full'); };
+  assert.match((await ask({ question })).output.answerMd, /Answer \[1\]/, 'lessons that cannot be read stop nobody');
+});
+
+test('lessons alone are no answer, and they give way when the own sources need the room', async (t) => {
+  const { kb, ask, llm } = withLessons(t, 30);
+  const question = 'How should the login of our website be protected?';
+  const nothing = await ask({ question });
+  assert.match(nothing.output.answerMd, /No information found/);
+  assert.equal(llm.callsMatching({ purpose: 'research.synthesise' }).length, 0);
+  for (let i = 0; i < 8; i++) kb.addText({ title: `Login notes ${i}`, text: `The login of our website ${i}. ${'More about the login. '.repeat(40)}` });
+  assert.match((await ask({ question })).prompt, /Login notes[\s\S]*Lesson from earlier software/, 'there is room for both');
+  // A model that takes only a short prompt: the own sources are shortened, and the lessons are not there any more.
+  llm.fail({ purpose: 'research.synthesise' }, new LlmContextError('too long'), 2);
+  const { prompt } = await ask({ question });
+  assert.equal(prompt.match(/Login notes \d/g)?.length, 8);
+  assert.doesNotMatch(prompt, /Lesson from earlier software/);
 });

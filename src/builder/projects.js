@@ -22,18 +22,21 @@ const HIDDEN_NAMES = ['node_modules', '.git'];
 const DATA_DIR = 'data';
 /** SQLite and other single-file databases, with the files SQLite keeps next to them. */
 const DATABASE = /\.(?:db3?|sqlite3?)(?:-(?:wal|shm|journal))?$/;
+/** What SQLite writes next to a database: the newest rows are often only there. */
+const DATABASE_COMPANION = /-(?:wal|shm|journal)$/;
 /** Every SQLite database starts with these 16 bytes, whatever it is called. */
 const SQLITE_HEADER = Buffer.from('SQLite format 3\0');
-/** Files with real settings: `.env` in all its variants, and the settings of direnv and npm. */
-const SETTINGS = /^\.env|^\.npmrc$/;
-/** Only shows which settings exist. */
-const SETTINGS_TEMPLATE = /^\.env(?:[._-][\w-]+)*[._-](?:example|sample|template)$/;
+/** Files with real settings: `.env` and its variants, `prod.env`, and the settings of direnv and npm. */
+const SETTINGS = /^\.env(?:$|[._~-])|\.env$|^\.envrc$|^\.npmrc$/;
+/** Only shows which settings exist, or explains them. */
+const SETTINGS_TEMPLATE = /^\.env(?:[._-][\w-]+)*[._-](?:example|sample|template)$|^(?:example|sample|template)\.env$|\.md$/;
 
 /** The same rule for git, so that a built project does not commit what a download leaves out. */
 export const PROJECT_GITIGNORE = [
   'node_modules/', '/data/', '*.log',
   ...['db', 'db3', 'sqlite', 'sqlite3'].flatMap((ending) => [`*.${ending}`, `*.${ending}-wal`, `*.${ending}-shm`, `*.${ending}-journal`]),
-  '.env*', '!.env.example', '!.env.sample', '!.env.template', '!.env.*.example', '!.env.*.sample', '!.env.*.template',
+  '.env', '.env.*', '.env_*', '.env-*', '.env~*', '*.env', '.envrc', '!.env.example', '!.env.sample', '!.env.template',
+  '!.env.*.example', '!.env.*.sample', '!.env.*.template', '!example.env', '!sample.env', '!template.env', '!.env*.md',
   '.npmrc', '.DS_Store', '',
 ].join('\n');
 
@@ -71,7 +74,8 @@ function isSqliteFile(file) {
 
 /** The complete rule for the files of a folder. @param {string} dir @returns {(rel: string) => boolean} */
 function projectFilter(dir) {
-  return (rel) => isProjectFile(rel) && !isSqliteFile(path.join(dir, rel));
+  return (rel) => isProjectFile(rel) && !isSqliteFile(path.join(dir, rel))
+    && !(DATABASE_COMPANION.test(rel) && isSqliteFile(path.join(dir, rel.replace(DATABASE_COMPANION, ''))));
 }
 
 /**
@@ -87,25 +91,51 @@ export function listProjectFiles(dir, options = {}) {
 /** More names than this would not be read by anybody. */
 const MAX_LEFT_OUT = 20;
 
+/** A filter that remembers what it left out. @param {string} dir */
+function recordingFilter(dir) {
+  const isWanted = projectFilter(dir);
+  /** @type {Set<string>} */
+  const leftOut = new Set();
+  return {
+    filter(/** @type {string} */ rel) {
+      if (isWanted(rel)) return true;
+      if (!HIDDEN_NAMES.includes(path.posix.basename(rel)) && leftOut.size < MAX_LEFT_OUT) leftOut.add(rel);
+      return false;
+    },
+    /** Databases and settings files that do not leave with the project, so that the person can be told. */
+    leftOut: () => [...leftOut].sort(),
+  };
+}
+
+/**
+ * The files of a project, and what a download of it leaves out.
+ * @param {string} dir @param {{ maxFiles?: number }} [options]
+ * @returns {Promise<{ files: string[], leftOut: string[] }>}
+ */
+export async function describeProjectFiles(dir, options = {}) {
+  const { filter, leftOut } = recordingFilter(dir);
+  const files = await listFiles(dir, { filter, maxFiles: options.maxFiles });
+  return { files, leftOut: leftOut() };
+}
+
 /**
  * Pack a project into a ZIP file that can be passed on.
  * @param {string} dir @param {string} outFile
- * @returns {Promise<{ files: number, bytes: number, leftOut: string[] }>} `leftOut`: databases and settings files that
- *   are not in the archive, so that the person can be told
+ * @returns {Promise<{ files: number, bytes: number, leftOut: string[] }>}
  */
 export async function packProject(dir, outFile) {
-  const filter = projectFilter(dir);
-  /** @type {Set<string>} */
-  const leftOut = new Set();
-  const packed = await createZip(dir, outFile, {
-    filter(rel) {
-      if (filter(rel)) return true;
-      const name = path.posix.basename(rel);
-      if (!HIDDEN_NAMES.includes(name) && leftOut.size < MAX_LEFT_OUT) leftOut.add(rel);
-      return false;
-    },
-  });
-  return { ...packed, leftOut: [...leftOut].sort() };
+  const { filter, leftOut } = recordingFilter(dir);
+  const packed = await createZip(dir, outFile, { filter });
+  return { ...packed, leftOut: leftOut() };
+}
+
+/** Where a link leads; the address as it is written when nothing is there any more. @param {string} link @returns {string} */
+function realPathOf(link) {
+  try {
+    return fs.realpathSync(link);
+  } catch {
+    return path.resolve(path.dirname(link), fs.readlinkSync(link));
+  }
 }
 
 /** @param {any} row @returns {Project} */
@@ -211,15 +241,21 @@ export function createProjectStore({ db, clock, paths }) {
       const current = get(id);
       if (!current) throw new NotFoundError(`project ${id}`);
       const dir = path.resolve(current.dir);
-      const existed = fs.existsSync(dir);
-      if (options.deleteFiles && mayDelete(current)) {
-        fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-      }
+      // Asked without following links: of a link only the link itself is ours to delete.
+      const entry = fs.lstatSync(dir, { throwIfNoEntry: false });
+      const existed = entry !== undefined;
+      const linkedTo = entry?.isSymbolicLink() ? realPathOf(dir) : null;
+      const remove = options.deleteFiles === true && mayDelete(current);
+      if (remove && linkedTo !== null) fs.rmSync(dir, { force: true });
+      else if (remove) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
       db.run("UPDATE projects SET status = 'archived', updated_at = ? WHERE id = ?", [clock.now(), id]);
-      const filesDeleted = options.deleteFiles === true && !fs.existsSync(dir);
+      const filesDeleted = options.deleteFiles === true && linkedTo === null && !fs.existsSync(dir);
       let message = `Its files are still in ${dir} .`;
       if (!existed) message = 'Its files were already gone.';
-      else if (filesDeleted) message = 'Its files were deleted.';
+      else if (remove && linkedTo !== null) {
+        message = `Its files were NOT deleted, because ${dir} was only a link. The link was removed; the files are still in ${linkedTo} . `
+          + 'They may hold passwords and customer data; delete that folder yourself if you no longer need it.';
+      } else if (filesDeleted) message = 'Its files were deleted.';
       else if (options.deleteFiles) {
         message = `Its files were NOT deleted, because the folder is outside the projects folder of AutoForge: ${dir} . `
           + 'They may hold passwords and customer data; delete that folder yourself if you no longer need it.';

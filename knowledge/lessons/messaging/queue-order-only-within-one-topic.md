@@ -1,7 +1,7 @@
 ---
 id: queue-order-only-within-one-topic
 title: Keep queued messages in order within one topic, and let independent messages pass
-applies: [messaging, notifications, email, whatsapp, scheduling]
+applies: [messaging, notifications, email, whatsapp]
 kinds: [web]
 severity: medium
 source: review 2026-12-25, site-messaging 5; verification site-messaging 9

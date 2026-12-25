@@ -1,7 +1,7 @@
 ---
 id: plan-for-the-daily-allowance
 title: A free allowance runs out in the middle of the work, so count requests and read the stated wait
-applies: [model-routing, scheduling, rate-limits]
+applies: [model-routing, scheduling]
 kinds: [any]
 severity: medium
 source: building AutoForge; review 2026-12-25, forge-correctness held notes

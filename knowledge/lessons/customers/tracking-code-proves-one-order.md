@@ -1,7 +1,7 @@
 ---
 id: tracking-code-proves-one-order
 title: Knowing a tracking code gives access to that one order, not to the customer
-applies: [customer-data, notifications, messaging, whatsapp, privacy]
+applies: [orders, customer-data, notifications, messaging, whatsapp]
 kinds: [web]
 severity: high
 source: review 2026-12-25, site-security 1 (second route); binding-fix; verification site-identity 1

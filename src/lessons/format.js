@@ -8,6 +8,7 @@
 import path from 'node:path';
 import { ValidationError } from '../core/errors.js';
 import { isPlainObject } from '../core/util.js';
+import { invisibleCharacters, showInvisible } from './characters.js';
 
 /**
  * @typedef {'high' | 'medium' | 'low'} LessonSeverity
@@ -20,8 +21,8 @@ import { isPlainObject } from '../core/util.js';
 
 /** What a lesson can be about. */
 export const LESSON_TAGS = Object.freeze([
-  'customer-data', 'forms', 'chat', 'notifications', 'messaging', 'whatsapp', 'email', 'phone-numbers', 'auth',
-  'sessions', 'rate-limits', 'privacy', 'deletion', 'exports', 'admin', 'webhooks', 'http', 'files', 'secrets',
+  'customer-data', 'orders', 'forms', 'chat', 'notifications', 'messaging', 'whatsapp', 'email', 'phone-numbers',
+  'auth', 'sessions', 'rate-limits', 'privacy', 'deletion', 'exports', 'admin', 'webhooks', 'http', 'files', 'secrets',
   'uploads', 'search', 'ui', 'testing', 'verification', 'model-output', 'model-routing', 'scheduling', 'capabilities',
   'workflows', 'web-content', 'dependencies', 'deployment', 'cli',
 ]);
@@ -239,14 +240,22 @@ function findProblems(value) {
     problems.push({ path: LABELS[field] ?? field, message });
   };
   for (const key of Object.keys(value)) {
-    if (!FIELDS.includes(key)) report(key, 'is not a field of a lesson');
+    if (!FIELDS.includes(key)) report(showInvisible(key), 'is not a field of a lesson');
   }
 
+  /** @param {string} field @param {string} content @param {string} [where] @param {boolean} [isLine] */
+  const visible = (field, content, where = '', isLine = false) => {
+    const found = invisibleCharacters(content, { oneLine: isLine });
+    if (found.length === 0) return;
+    const more = found.length > 3 ? ` and ${found.length - 3} more` : '';
+    report(field, `${where}contains characters that nobody can see: ${found.slice(0, 3).join(', ')}${more}. Remove them`);
+  };
   /** @param {string} field @param {number} [max] @returns {string | undefined} the text, when there is one */
   const text = (field, max) => {
     const content = value[field];
     if (content === undefined) return void report(field, 'is missing');
     if (typeof content !== 'string') return void report(field, 'must be text');
+    visible(field, content, '', FRONT_MATTER_KEYS.includes(field));
     const length = prose(content).length;
     if (length === 0) return void report(field, 'is empty');
     if (max !== undefined && length > max) report(field, `has ${length} characters; at most ${max} are allowed`);
@@ -276,6 +285,7 @@ function findProblems(value) {
   const bullets = (field) => {
     const items = list(field, LESSON_LIMITS.bullets, 'bullet');
     items.forEach((item, index) => {
+      visible(field, item, `bullet ${index + 1} `);
       const { length } = oneLine(item);
       if (length === 0) report(field, `bullet ${index + 1} is empty`);
       if (length > LESSON_LIMITS.bulletChars) {
@@ -341,7 +351,7 @@ function sectionNames() {
 
 /** @param {string} text @returns {string} shortened: messages are shown in one line */
 function quote(text) {
-  return JSON.stringify(text.length > 60 ? `${text.slice(0, 57)}...` : text);
+  return showInvisible(JSON.stringify(text.length > 60 ? `${text.slice(0, 57)}...` : text));
 }
 
 /** @param {string} text @returns {string} */

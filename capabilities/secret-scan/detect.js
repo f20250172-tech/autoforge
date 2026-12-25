@@ -2,9 +2,14 @@
 /**
  * Recognising credentials in text. All patterns have bounded or non-overlapping repetitions, so scanning stays linear
  * even for minified or hostile files.
+ *
+ * A hit is `certain` when its format identifies it: the prefix of a provider, a private key, a signed web token. All
+ * others are judged by the name in front of a value and by how random it looks. Public keys, contract addresses and
+ * made-up test values look the same, so those hits are only worth a look.
  */
+import { createHmac } from 'node:crypto';
 
-/** @typedef {{ index: number, kind: string, preview: string }} Hit */
+/** @typedef {{ index: number, kind: string, preview: string, certain: boolean }} Hit */
 /** @typedef {{ kind: string, re: RegExp, strict?: boolean }} KeyFormat */
 
 /**
@@ -39,6 +44,17 @@ const FORMATS = [
 const WEB_TOKEN = /\beyJ[\w-]{8,2000}\.eyJ[\w-]{8,4000}\.[\w-]{16,1000}(?![\w-])/g;
 /** The token that jwt.io shows and every tutorial copies: `{"sub":"1234567890",…`. */
 const SAMPLE_WEB_TOKEN = /\.eyJzdWIiOiIxMjM0NTY3ODkwI/;
+/** Bytes of a signature by its algorithm; RSA keys have at least 1024 bits. @type {Record<string, (bytes: number) => boolean>} */
+const SIGNATURE_SIZE = {
+  HS256: (n) => n === 32, HS384: (n) => n === 48, HS512: (n) => n === 64, ES256: (n) => n === 64, ES384: (n) => n === 96, ES512: (n) => n === 132,
+  EdDSA: (n) => n === 64, RS256: (n) => n >= 128, RS384: (n) => n >= 128, RS512: (n) => n >= 128, PS256: (n) => n >= 128, PS384: (n) => n >= 128, PS512: (n) => n >= 128,
+};
+/** Tokens signed with one of these are examples of a tutorial or a test. */
+const SAMPLE_SIGNING_KEYS = [
+  'secret', 'your-256-bit-secret', 'your-384-bit-secret', 'your-512-bit-secret', 'a-string-secret-at-least-256-bits-long', 'test', 'test-secret',
+  'my-secret', 'mysecret', 'supersecret', 'super-secret', 'secret-key', 'secretkey', 'jwt-secret', 'jwtsecret', 'shhhhh', 'changeme', 'password', 'key',
+];
+const DOCUMENTATION = /\.(?:md|mdx|markdown|rst|adoc)$/i;
 /** `'Bearer …'` and `'Basic …'` as they are sent in an Authorization header. */
 const AUTHORIZATION = /(["'\x60])(Bearer|Basic|Token)\s{1,3}([\w+/=.~-]{8,2000})\1/gi;
 
@@ -85,27 +101,28 @@ export function findSecrets(text, file) {
   const hits = [];
   /** Ranges already reported, so that `apiKey: 'AKIA…'` is one finding. @type {Array<[number, number]>} */
   const taken = [];
-  /** @param {string} kind @param {number} index @param {string} secret @param {string} [preview] */
-  const add = (kind, index, secret, preview = mask(secret)) => {
+  /** @param {string} kind @param {number} index @param {string} secret @param {{ preview?: string, certain?: boolean }} [more] */
+  const add = (kind, index, secret, { preview = mask(secret), certain = false } = {}) => {
     const end = index + secret.length;
     if (taken.some(([from, to]) => index < to && end > from)) return;
     taken.push([index, end]);
-    hits.push({ index, kind, preview });
+    hits.push({ index, kind, preview, certain });
   };
 
   for (const match of text.matchAll(PRIVATE_KEY)) {
     // Code that merely mentions the header is no finding; key material has to follow it.
     const after = match.index + match[0].length;
-    if (/[A-Za-z0-9+/]{32}/.test(text.slice(after, after + 400))) add('private-key', match.index, match[0], match[0]);
+    if (/[A-Za-z0-9+/]{32}/.test(text.slice(after, after + 400))) add('private-key', match.index, match[0], { preview: match[0], certain: true });
   }
   for (const { kind, re, strict } of FORMATS) {
     for (const match of text.matchAll(re)) {
       if (isPlaceholder(match[0]) || (strict && !looksRandom(match[0].slice(4)))) continue;
-      add(kind, match.index, match[0]);
+      add(kind, match.index, match[0], { certain: true });
     }
   }
   for (const match of text.matchAll(WEB_TOKEN)) {
-    if (!SAMPLE_WEB_TOKEN.test(match[0]) && !isPlaceholder(match[0])) add('json-web-token', match.index, match[0]);
+    if (SAMPLE_WEB_TOKEN.test(match[0]) || isPlaceholder(match[0])) continue;
+    add('json-web-token', match.index, match[0], { certain: !DOCUMENTATION.test(file) && isSignedToken(match[0]) });
   }
   for (const match of text.matchAll(AUTHORIZATION)) {
     const [all, , scheme, value] = match;
@@ -115,7 +132,7 @@ export function findSecrets(text, file) {
   for (const match of text.matchAll(URL_PASSWORD)) {
     const [all, scheme, user, password] = match;
     if (isPlaceholder(password) || COMMON_PASSWORD.test(password)) continue;
-    add('password-in-url', match.index, all, `${scheme}://${user.slice(0, 20)}:••••@`);
+    add('password-in-url', match.index, all, { preview: `${scheme}://${user.slice(0, 20)}:••••@` });
   }
   for (const match of text.matchAll(QUOTED_ASSIGNMENT)) {
     if (isGenericSecret(match[1], match[3])) add('hard-coded-secret', match.index + match[0].lastIndexOf(match[3]), match[3]);
@@ -130,6 +147,25 @@ export function findSecrets(text, file) {
     }
   }
   return hits.sort((a, b) => a.index - b.index);
+}
+
+/**
+ * Whether a three-part token could really open something: it decodes, its signature has the size that its algorithm
+ * gives, and it was not signed with a word from a tutorial.
+ * @param {string} token
+ */
+function isSignedToken(token) {
+  const [head, body, signature] = token.split('.');
+  try {
+    const { alg } = JSON.parse(Buffer.from(head, 'base64url').toString('utf8'));
+    const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+    if (typeof alg !== 'string' || payload === null || typeof payload !== 'object' || !Object.hasOwn(SIGNATURE_SIZE, alg)) return false;
+    if (!SIGNATURE_SIZE[alg](Buffer.from(signature, 'base64url').length)) return false;
+    if (!alg.startsWith('HS')) return true;
+    return !SAMPLE_SIGNING_KEYS.some((key) => createHmac(`sha${alg.slice(2)}`, key).update(`${head}.${body}`).digest('base64url') === signature);
+  } catch {
+    return false;
+  }
 }
 
 /** @param {string} value */
@@ -151,11 +187,7 @@ function isBasicLogin(value) {
   return password !== undefined && !isPlaceholder(password) && !COMMON_PASSWORD.test(password);
 }
 
-/**
- * Whether a finding of this kind is certain by its format alone (the prefix of a provider, a private key). The others
- * are judged by the name in front of a value and by how random it looks, which made-up test values can match.
- * @param {string} kind
- */
+/** Whether the kind says where a credential is from: the prefix of a provider, a private key. @param {string} kind */
 export function identifiesItself(kind) {
   return kind === 'private-key' || FORMATS.some((format) => format.kind === kind);
 }
@@ -188,6 +220,53 @@ export function randomValuesIn(text) {
     values.add(value);
   }
   return [...values];
+}
+
+/** The words that make a value a credential, at the end of a name or on their own: `weather key`, `API_TOKEN`, `mapsKey`. */
+const SECRET_WORD = String.raw`(?:(?<![a-z])key|api[ _-]?key|token|pass(?:word|phrase|code)|passwort|pwd|secret|credential)s?`;
+/** `my key is …`, `API_KEY=…`, `"token": "…"`, `the key for the weather service is …` */
+const LABEL_BEFORE = new RegExp(String.raw`${SECRET_WORD}["'\x60]*(?:\s+(?:for|of|from|to)(?:\s+[\w.'’-]{1,30}){1,5}?)?(?:\s*\([^()]{0,60}\))?\s*(?:is|are|was|=|:|:=|=>|->|→)?\s*["'\x60(<\[]*$`, 'i');
+const CAMEL_LABEL_BEFORE = /[a-z\d]Key["'\x60]*\s*[=:]\s*["'\x60]*$/;
+/** `… is my weather key`, `… (token)` */
+const LABEL_AFTER = new RegExp(String.raw`^["'\x60)>\]]*\s*(?:(?:is|as)\s+(?:(?:my|our|the|an?)\s+)?(?:[\w-]{1,30}\s+){0,2}|\(\s*)${SECRET_WORD}`, 'i');
+const PUBLIC_KEY_BEFORE = /\b(?:public|site|publishable|primary|foreign|cache|sort)[ _-]?keys?\b[^.!?\n]{0,60}$/i;
+/** Words that introduce an example, close in front of the value. Somebody who writes "my key" does not mean an example. */
+const EXAMPLE_BEFORE = /(?:\b(?:for (?:example|instance)|such as|like(?! to\b)|examples?|samples?|gives?|becomes?|returns?|(?:turns?|converted) into|results? in|in the form(?: of)?|looks like|beispiel)\b|\be\.?\s?g\.|\bz\.\s?b\.)((?:(?![;!?\n]).){0,40})$/i;
+/** Shorter values beside such a word are as often a sample as a credential. */
+const MIN_LABELLED_CHARS = 20;
+
+/**
+ * The generated-looking values in a request, sorted by what is known about them.
+ * @param {string} text
+ * @returns {{ credentials: string[], doubtful: string[], examples: string[] }} `credentials`: the person has written
+ *   "key", "token", "password" or "secret" directly beside the value; `examples`: it is introduced as an example;
+ *   `doubtful`: neither
+ */
+export function valuesInRequest(text) {
+  const sorted = { credentials: /** @type {string[]} */ ([]), doubtful: /** @type {string[]} */ ([]), examples: /** @type {string[]} */ ([]) };
+  const labelled = [...text.matchAll(/[^\s"'\x60<>(),;|\[\]{}]{20,2000}/g)].flatMap(({ 0: word }) => {
+    if (/^(?:https?:\/\/|www\.)/i.test(word) || /@[\w-]+\.\w/.test(word)) return [];
+    const value = /^(?:[\w.-]{1,80}(?:=|:))?(.*?)[.!?:]*$/.exec(word)?.[1] ?? '';
+    return value.length >= MIN_LABELLED_CHARS && looksRandom(value) && !isPlaceholder(value) && !/:\/\/|^\.{0,2}\//.test(value) ? [value] : [];
+  });
+  for (const value of new Set([...labelled, ...randomValuesIn(text)])) {
+    const isGeneric = randomValuesIn(text).includes(value);
+    /** @type {'credentials' | 'doubtful' | 'examples' | null} */
+    let sort = isGeneric ? 'doubtful' : null;
+    for (let at = text.indexOf(value); at !== -1; at = text.indexOf(value, at + value.length)) {
+      const before = text.slice(Math.max(0, at - 160), at);
+      const introduced = EXAMPLE_BEFORE.exec(before);
+      const isExample = introduced !== null && !/\b(?:my|our)\b/i.test(introduced[1]);
+      const isNamed = LABEL_BEFORE.test(before) || CAMEL_LABEL_BEFORE.test(before) || LABEL_AFTER.test(text.slice(at + value.length, at + value.length + 120));
+      if (value.length >= MIN_LABELLED_CHARS && isNamed && !isExample && !PUBLIC_KEY_BEFORE.test(before)) {
+        sort = 'credentials';
+        break;
+      }
+      if (isExample) sort = 'examples';
+    }
+    if (sort) sorted[sort].push(value);
+  }
+  return sorted;
 }
 
 /**

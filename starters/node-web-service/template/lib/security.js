@@ -8,10 +8,14 @@ import { HttpError } from './errors.js';
 /** @typedef {import('node:http').ServerResponse} ServerResponse */
 /** @typedef {import('./settings.js').TrustProxy} TrustProxy */
 
-/** No inline scripts or styles, nothing from other sites, no frames. `data:` images allow small pictures in the CSS. */
+/**
+ * No inline scripts or styles, nothing from other sites, no frames. `data:` images allow small pictures in the CSS. The
+ * last one makes the browser refuse `innerHTML` and the like, which would show markup that a stranger typed.
+ */
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'", "script-src 'self'", "style-src 'self'", "img-src 'self' data:", "object-src 'none'",
   "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'",
+  "require-trusted-types-for 'script'",
 ].join('; ');
 
 /** @param {ServerResponse} res @param {boolean} secure whether the visitor uses https */
@@ -21,8 +25,11 @@ export function setSecurityHeaders(res, secure) {
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
-  // Without subdomains on purpose: other sites of the owner may not support https.
-  if (secure) res.setHeader('Strict-Transport-Security', 'max-age=15552000');
+  if (secure) {
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    // Without subdomains on purpose: other sites of the owner may not support https.
+    res.setHeader('Strict-Transport-Security', 'max-age=15552000');
+  }
 }
 
 /* ---------------------------------------------------------------------------------------------- secrets */
@@ -80,7 +87,7 @@ function normalizeIp(text) {
   return net.isIP(ip) ? ip : '';
 }
 
-/** Loopback, private or link-local: a proxy of ours, not a visitor from the internet. @param {string} ip */
+/** Loopback, private or link-local: not an address of the internet. @param {string} ip */
 export function isInternalIp(ip) {
   return /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip)
     || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(ip)
@@ -88,8 +95,10 @@ export function isInternalIp(ip) {
 }
 
 /**
- * Forwarding headers are believed only as far as TRUST_PROXY says. `X-Forwarded-For` is read from the RIGHT: entries
- * further left come from the visitor and can be forged to get around limits. Internal addresses are proxies of ours.
+ * Forwarding headers are believed only as far as TRUST_PROXY says. Each proxy adds the address it was called from at
+ * the right end of `X-Forwarded-For`, so the visitor is as many entries from the RIGHT as there are proxies. Everything
+ * further left was sent by the visitor and can be invented. No entry is skipped, whatever it looks like: a visitor in
+ * the same office has an internal address too, and skipping it would lead to an invented one.
  * @param {IncomingMessage} req @param {TrustProxy} trustProxy
  * @returns {string}
  */
@@ -99,9 +108,8 @@ export function clientIp(req, trustProxy) {
   if (typeof trustProxy === 'string') {
     return normalizeIp(String(req.headers[trustProxy] ?? '').split(',')[0]) || peer;
   }
-  const chain = String(req.headers['x-forwarded-for'] ?? '').split(',').map(normalizeIp).filter(Boolean);
-  const visible = chain.filter((ip) => !isInternalIp(ip));
-  return visible[Math.max(0, visible.length - trustProxy)] ?? chain[Math.max(0, chain.length - trustProxy)] ?? peer;
+  const chain = String(req.headers['x-forwarded-for'] ?? '').split(',');
+  return normalizeIp(chain[Math.max(0, chain.length - trustProxy)]) || peer;
 }
 
 /** @param {IncomingMessage} req @param {TrustProxy} trustProxy @returns {boolean} whether the visitor uses https */
@@ -155,7 +163,8 @@ export class Counter {
   /** @param {string} key @param {Rule} rule @returns {number} 0 when counted, else milliseconds until there is room */
   hit(key, { max, windowMs }) {
     const now = this.#now();
-    const times = (this.#hits.get(key) ?? []).filter((t) => t > now - windowMs);
+    // A time in the future was written before the clock of the computer was set back; it could block for days.
+    const times = (this.#hits.get(key) ?? []).filter((t) => t > now - windowMs && t <= now);
     this.#hits.delete(key);
     const full = times.length >= max;
     if (!full) times.push(now);
@@ -229,4 +238,13 @@ function isOwnSite(req, publicUrl) {
   if (host === '') return false;
   return host === String(req.headers.host ?? '').toLowerCase()
     || (publicUrl !== '' && normalized === new URL(publicUrl).origin);
+}
+
+/**
+ * Whether the person came here from a page of another site: by a link, a form or a script there. Typed addresses,
+ * bookmarks and the site's own pages are no such request, and browsers that say nothing are let through.
+ * @param {IncomingMessage} req
+ */
+export function isLinkedFromElsewhere(req) {
+  return ['cross-site', 'same-site'].includes(String(req.headers['sec-fetch-site']));
 }

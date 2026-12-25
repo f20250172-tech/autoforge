@@ -1,7 +1,7 @@
 ---
 id: a-chat-user-may-have-no-phone-number
 title: The sender of a chat message may have no visible phone number, so use the user id as identity
-applies: [whatsapp, messaging, chat, webhooks]
+applies: [whatsapp, chat]
 kinds: [web]
 severity: medium
 source: WhatsApp Cloud API facts, December 2026; review 2026-12-25, site-messaging, notes

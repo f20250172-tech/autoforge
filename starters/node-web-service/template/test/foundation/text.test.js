@@ -17,7 +17,26 @@ test('typed HTML is shown as text, in elements and in quoted attributes', () => 
 test('a spreadsheet runs nothing that somebody typed', () => {
   const formulas = ['=1+1', '+1+1', '-2+3', '@SUM(A1)', '\t=1', '\r=1', '\n=1', '\uff1d1+1', '-', '+44 =x'];
   const cells = csv(formulas.map((text) => [text])).slice(1);
-  assert.equal(cells.match(/(^|\n)"?'/g)?.length, formulas.length, cells);
+  for (const line of cells.split('\r\n').slice(0, -1)) assert.match(line, /^"?'/, cells);
+  assert.equal(cells.split('\r\n').length - 1, formulas.length);
+});
+
+test('typed text begins no formula in the middle either, where a program separates cells by something else', () => {
+  /** @type {[string, string][]} */
+  const cases = [
+    ['hi;=1+1;', "hi;'=1+1;"], ['a\t@SUM(A1)', "a\t'@SUM(A1)"], ['a\r\n=1+1', "a\r\n'=1+1"], ['a,-2+3', "a,'-2+3"],
+    ['x;"=1+1;', 'x;"\'=1+1;'], ['a;\uff1d1', "a;'\uff1d1"], ['a;;=1;=2', "a;;'=1;'=2"], ['a;-5+1', "a;'-5+1"],
+  ];
+  for (const [typed, expected] of cases) {
+    assert.equal(csv([[typed]]).slice(1).trimEnd().replace(/^"([\s\S]*)"$/, '$1').replaceAll('""', '"'), expected);
+  }
+});
+
+test('lists of numbers, signs inside of words and ordinary sentences stay as they were typed', () => {
+  for (const text of ['1;-5;+3,5', 'a, -b', 'Smith-Jones, a+b=c', 'Mon-Fri; 10-12', 'me@example.com,you@example.com',
+    '1,-5\n-6']) {
+    assert.equal(csv([[text]]).slice(1), `"${text}"\r\n`.replace(/^"([^,;\n]*)"/, '$1'), text);
+  }
 });
 
 test('names, phone numbers and amounts stay usable in a CSV file', () => {
@@ -61,12 +80,23 @@ test('log lines hide secrets, stay in one line, and never fail', () => {
 test('settings have safe defaults and empty values count as not set', () => {
   assert.deepEqual(readSettings({ PORT: '', HOST: ' ' }), {
     port: 3000, host: '127.0.0.1', dataDir: './data', trustProxy: false, publicUrl: '', adminPassword: '',
+    defaultCountry: '',
   });
   const set = readSettings({ PORT: '0', TRUST_PROXY: 'Fly-Client-IP', PUBLIC_URL: 'https://a.example/',
     ADMIN_PASSWORD: ' 8 chars ' });
   assert.deepEqual([set.port, set.trustProxy, set.publicUrl, set.adminPassword],
     [0, 'fly-client-ip', 'https://a.example', ' 8 chars ']);
   assert.deepEqual(['1', '2', 'true', 'off'].map((v) => readSettings({ TRUST_PROXY: v }).trustProxy), [1, 2, 1, false]);
+});
+
+test('DEFAULT_COUNTRY is a calling code; the letters of a country stop the start', () => {
+  for (const [typed, code] of [['49', '49'], ['+44', '44'], ['0049', '49'], [' 1 ', '1'], ['358', '358']]) {
+    assert.equal(readSettings({ DEFAULT_COUNTRY: typed }).defaultCountry, code, typed);
+  }
+  for (const typed of ['DE', 'GB', '0', '1234', '+', '4 9']) {
+    assert.throws(() => readSettings({ DEFAULT_COUNTRY: typed }), { message: 'Please correct these settings: '
+      + `DEFAULT_COUNTRY must be a calling code such as 49 or 44, not ${typed}.` });
+  }
 });
 
 test('all wrong settings are named at once, a secret without its value', () => {

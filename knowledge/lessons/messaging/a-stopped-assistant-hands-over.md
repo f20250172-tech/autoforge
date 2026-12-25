@@ -1,7 +1,7 @@
 ---
 id: a-stopped-assistant-hands-over
 title: When a limit stops the assistant, a person must take over and the stop must end
-applies: [chat, notifications, whatsapp, rate-limits]
+applies: [chat, model-output, messaging, whatsapp]
 kinds: [web]
 severity: high
 source: verification 2026-12-25, site-messaging 1

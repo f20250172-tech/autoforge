@@ -148,7 +148,9 @@ test('a download never contains real settings or databases', async (t) => {
   const delivered = ['.env.example', 'server.js', 'src/data/prices.js'];
   const { buffer } = await api('GET', `/api/projects/${project.id}/download`);
   assert.deepEqual(Object.keys(unzip(buffer)).sort(), delivered);
-  assert.deepEqual((await api('GET', `/api/projects/${project.id}`)).json.files, delivered, 'the list shows the same files');
+  const detail = (await api('GET', `/api/projects/${project.id}`)).json;
+  assert.deepEqual(detail.files, delivered, 'the list shows the same files');
+  assert.deepEqual(detail.leftOut, ['.env', '.env.local', 'conf/.env.production', 'data', 'shop.db', 'src/cache.db-shm', 'src/cache.db-wal'], 'nothing disappears in silence');
 });
 
 test('projects can be started, stopped and deleted', async (t) => {
@@ -191,6 +193,24 @@ test('projects can be started, stopped and deleted', async (t) => {
   for (const [method, target] of [['POST', '/start'], ['POST', '/stop'], ['POST', '/incorporate'], ['DELETE', '']]) {
     assert.equal((await api(method, `/api/projects/nope${target}`)).status, 404);
   }
+});
+
+test('a project that is being worked on is not deleted: the answer names the run', async (t) => {
+  const { api, services, addProject } = await startWorld(t);
+  const project = addProject({ 'a.txt': 'a' });
+  const { id: runId } = services.engine.createRun({ kind: 'build', title: 'Shop', input: { request: 'x' } });
+  services.db.run('UPDATE runs SET project_id = ? WHERE id = ?', [project.id, runId]);
+  for (const status of ['running', 'paused', 'waiting_human', 'waiting_quota']) {
+    services.db.run('UPDATE runs SET status = ? WHERE id = ?', [status, runId]);
+    const refused = await api('DELETE', `/api/projects/${project.id}?files=1`);
+    assert.equal(refused.status, 409, status);
+    assert.equal(refused.json.error.details.runId, runId);
+    assert.match(refused.json.error.message, /still being worked on/);
+  }
+  assert.equal(fs.existsSync(path.join(project.dir, 'a.txt')), true);
+  assert.notEqual(services.projects.get(project.id)?.status, 'archived');
+  services.db.run("UPDATE runs SET status = 'cancelled' WHERE id = ?", [runId]);
+  assert.equal((await api('DELETE', `/api/projects/${project.id}?files=1`)).json.filesDeleted, true);
 });
 
 test('a project that does not start explains why', async (t) => {
@@ -304,8 +324,15 @@ test('the research base can be filled and searched', async (t) => {
 
   const listed = (await api('GET', '/api/research/sources?limit=1')).json;
   assert.equal(listed.sources.length, 1);
-  // The research base also holds a copy of every active lesson; the person's own sources are these two.
-  assert.equal(services.research.listSources({ limit: 500 }).filter((s) => s.collection !== 'lessons').length, 2);
+  // The research base also holds a copy of every active lesson; the list and its count are about the person's own.
+  assert.equal(listed.stats.sources, 2);
+  assert.ok(listed.stats.lessons > 50);
+  const all = (await api('GET', '/api/research/sources?limit=500')).json.sources;
+  assert.equal(all.length, 2);
+  const next = (await api('GET', '/api/research/sources?limit=1&offset=1')).json.sources;
+  assert.deepEqual([listed.sources[0].id, next[0].id], all.map((/** @type {any} */ s) => s.id));
+  assert.deepEqual((await api('GET', '/api/research/search?q=customer')).json.hits, []);
+  assert.ok((await api('GET', '/api/research/search?q=customer&collection=lessons')).json.hits.length > 0);
   assert.equal((await api('GET', '/api/research/search?q=readers')).json.hits[0].sourceId, source.id);
   assert.deepEqual((await api('GET', '/api/research/search?q=readers&collection=x')).json.hits, []);
   assert.deepEqual((await api('GET', '/api/research/search?q=')).json.hits, []);

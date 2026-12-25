@@ -134,14 +134,13 @@ test('the CSV file holds every request and runs no formula', async (t) => {
   assert.match(res.text, /"'=HYPERLINK/);
 });
 
-test('the pages exist and load only files of this site', async (t) => {
+test('looking at the list and downloading it change nothing', async (t) => {
   const site = await startTestService(createApp);
   t.after(site.close);
-  for (const page of ['/', '/admin.html']) {
-    const { status, text } = await site.request('GET', page);
-    assert.equal(status, 200);
-    for (const [, address] of text.matchAll(/(?:src|href)="([^"]+\.(?:js|css|svg))"/g)) {
-      assert.equal((await site.request('GET', address)).status, 200, address);
-    }
-  }
+  await site.request('POST', '/api/appointments', { body: REQUEST });
+  const owner = await site.signInAsAdmin();
+  const list = async () => (await site.request('GET', '/api/admin/appointments', owner)).json;
+  const before = await list();
+  await site.request('GET', '/api/admin/appointments.csv', owner);
+  assert.deepEqual(await list(), before);
 });

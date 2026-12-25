@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createProjectStore, isProjectFile, listProjectFiles } from '../../../src/builder/projects.js';
+import { createProjectStore, describeProjectFiles, isProjectFile, listProjectFiles } from '../../../src/builder/projects.js';
 import { validatePlan } from '../../../src/builder/scratch.js';
 import { STACKS, getStack } from '../../../src/builder/stacks.js';
 import { systemClock } from '../../../src/core/clock.js';
@@ -12,11 +12,11 @@ import { useTempDir } from '../../helpers/tmp.js';
 import { useCli, writeFile } from '../cli/helpers.js';
 
 test('what belongs to a project: source and examples, not data, databases, packages, history or real settings', () => {
-  const yes = ['src/data', 'src/data/prices.js', 'public/data/a.json', '.env.example', 'conf/.env.example', '.env.sample', '.env.template', '.env.local.example', 'src/sqlite.js', 'dist/index.html', 'database.js', '.gitignore', 'src/env.js'];
+  const yes = ['src/data', 'src/data/prices.js', 'public/data/a.json', '.env.example', 'conf/.env.example', '.env.sample', '.env.template', '.env.local.example', '.env.example.md', 'docs/.env.md', '.envoy', '.envoy/config.yaml', '.environment-notes.md', 'example.env', 'sample.env', 'src/sqlite.js', 'dist/index.html', 'database.js', '.gitignore', 'src/env.js'];
   const no = [
     'data', 'data/shop.db', 'node_modules', 'src/node_modules/x.js', '.git', '.git/config', '.env', 'conf/.env', '.ENV',
     '.env.local', 'conf/.env.production', 'shop.db', 'src/cache.db', 'shop.db-wal', 'shop.db-shm', 'shop.db-journal', 'shop.sqlite', 'x/app.SQLITE3', 'shop.sqlite-wal', 'shop.sqlite3-shm', 'old.db3', 'old.db3-journal',
-    '.env-local', '.env~', '.env.bak', '.envrc', '.npmrc', 'conf/.npmrc', '.env.example.local',
+    '.env-local', '.env~', '.env.bak', '.env_old', 'prod.env', 'config/production.env', '.envrc', '.npmrc', 'conf/.npmrc', '.env.example.local',
   ];
   assert.deepEqual(yes.filter((rel) => !isProjectFile(rel)), []);
   assert.deepEqual(no.filter(isProjectFile), []);
@@ -36,7 +36,7 @@ test('generated projects ignore only the data folder at the top, and a plan cann
     const files = stack.scaffold({ name: 'X', slug: 'x', spec: /** @type {any} */ ({ summary: 'x' }) });
     const lines = files['.gitignore'].split('\n');
     assert.ok(lines.includes('/data/') && !lines.includes('data/'), stack.id);
-    for (const rule of ['.env*', '!.env.example', '.npmrc', '*.db', '*.sqlite', '*.sqlite3-wal', '*.db3-journal']) assert.ok(lines.includes(rule), rule);
+    for (const rule of ['.env', '.env.*', '*.env', '.envrc', '!.env.example', '.npmrc', '*.db', '*.sqlite', '*.sqlite3-wal', '*.db3-journal']) assert.ok(lines.includes(rule), rule);
   }
   const stack = /** @type {import('../../../src/builder/stacks.js').Stack} */ (getStack('node-cli'));
   const file = (/** @type {string} */ p) => ({ path: p, purpose: 'some module', kind: 'source', exports: ['a()'], dependsOn: [], approxLines: 10, covers: [] });
@@ -69,6 +69,11 @@ test('a database is recognised by its content, whatever it is called; text about
   fs.writeFileSync(path.join(dir, 'notes.md'), 'SQLite format 3 is the header of a database.');
   fs.writeFileSync(path.join(dir, 'empty.txt'), '');
   assert.deepEqual(await listProjectFiles(dir), ['empty.txt', 'notes.md']);
+  // What SQLite writes next to it holds the newest rows. A file with such a name on its own is something else.
+  for (const name of ['store-wal', 'store-shm', 'store-journal', 'notes-journal', 'my-wal']) fs.writeFileSync(path.join(dir, name), 'x');
+  const { files, leftOut } = await describeProjectFiles(dir);
+  assert.deepEqual(files, ['empty.txt', 'my-wal', 'notes-journal', 'notes.md']);
+  assert.deepEqual(leftOut, ['store', 'store-journal', 'store-shm', 'store-wal']);
 });
 
 test('deleting a project says what happened to its files', (t) => {
@@ -108,6 +113,29 @@ test('deleting a project says what happened to its files', (t) => {
   assert.match(result.message, /still in/);
   fs.rmSync(kept.dir, { recursive: true });
   assert.match(store.archive(kept.id, { deleteFiles: true }).message, /already gone/);
+});
+
+test('of a linked project folder only the link is removed, and the real folder is named', { skip: process.platform === 'win32' && 'links need special rights' }, (t) => {
+  const root = useTempDir(t);
+  const db = createTestDb();
+  t.after(() => db.close());
+  const store = createProjectStore({ db, clock: systemClock, paths: /** @type {any} */ ({ root, projectsDir: path.join(root, 'home', 'projects') }) });
+  const real = path.join(fs.realpathSync(root), 'other-drive', 'shop');
+  for (const isThere of [true, false]) {
+    const { id, dir } = store.create({ name: 'Shop', kind: 'app', request: 'x' });
+    fs.rmSync(dir, { recursive: true });
+    fs.mkdirSync(real, { recursive: true });
+    fs.writeFileSync(path.join(real, '.env'), 'PASSWORD=x');
+    fs.symlinkSync(real, dir);
+    if (!isThere) fs.rmSync(real, { recursive: true });
+    const kept = store.archive(id);
+    assert.deepEqual([kept.filesDeleted, fs.lstatSync(dir).isSymbolicLink()], [false, true]);
+    const result = store.archive(id, { deleteFiles: true });
+    assert.equal(result.filesDeleted, false);
+    assert.ok(result.message.includes('NOT deleted') && result.message.includes(real), result.message);
+    assert.equal(fs.lstatSync(dir, { throwIfNoEntry: false }), undefined, 'the link is gone');
+    assert.equal(fs.existsSync(path.join(real, '.env')), isThere);
+  }
 });
 
 /** Names in the central directory of an archive. @param {Buffer} zip */

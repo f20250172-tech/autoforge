@@ -1,7 +1,7 @@
 ---
 id: self-starting-things-start-off
 title: Things that start by themselves stay off until a person switches them on
-applies: [scheduling, webhooks, workflows, capabilities]
+applies: [workflows, scheduling, webhooks, capabilities]
 kinds: [workflow, capability, web]
 severity: medium
 source: review 2026-12-25, forge-security 7; fix results forge-security 7

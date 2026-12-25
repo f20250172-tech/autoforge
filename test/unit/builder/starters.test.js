@@ -173,20 +173,16 @@ test('a failure that points into the foundation says that the cause is elsewhere
   assert.equal(isFoundationFile({}, 'src/core.js'), false);
 });
 
-test('texts of the foundation are vocabulary of the project, not inputs of its tests', async (t) => {
+test('code of the foundation is not examined for special cases, and its tests are not compared', async (t) => {
   const projectDir = useTempDir(t);
   const write = (/** @type {string} */ rel, /** @type {string} */ text) => {
     fs.mkdirSync(path.dirname(path.join(projectDir, rel)), { recursive: true });
     fs.writeFileSync(path.join(projectDir, rel), text);
   };
-  const foundation = { 'src/core.js': "export const REFUSED = 'The request was refused, sorry.';\n" };
-  write('src/core.js', foundation['src/core.js']);
-  write('src/a.js', "export const f = (text) => (text === 'The request was refused, sorry.' ? 'later' : 'now');\n");
-  write('test/a.test.js', "import { f } from '../src/a.js';\nassert.equal(f('The request was refused, sorry.'), 'later');\n");
+  write('src/a.js', "export const f = (text) => (text === 'one two, three' ? 7 : text.split(' ').length);\n");
+  write('test/a.test.js', "import { f } from '../src/a.js';\ntest('f', () => { assert.equal(f('one two, three'), 7); });\n");
   const env = /** @type {any} */ ({ projectDir, spec: {}, plan: {} });
-  assert.equal((await findFittedFiles({ ...env, foundation: digestsOf(foundation) })).length, 0, 'the text belongs to the foundation');
-  write('src/core.js', 'export const a = 1;\n');
-  assert.equal((await findFittedFiles(env)).length, 1, 'without the foundation it is a fixed answer');
+  assert.equal((await findFittedFiles(env)).length, 1, 'without a foundation it is a fixed answer');
   assert.equal((await findFittedFiles({ ...env, foundation: digestsOf({ 'src/a.js': '' }) })).length, 0, 'code of the foundation is not examined');
   assert.equal((await findFittedFiles({ ...env, foundation: digestsOf({ 'test/a.test.js': '' }) })).length, 0, 'nor compared with its own tests');
 });

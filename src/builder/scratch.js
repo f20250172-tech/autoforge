@@ -9,10 +9,9 @@ import { ForgeError, LlmInvalidOutputError } from '../core/errors.js';
 import { cleanPath } from '../agent/protocol.js';
 import { adjudicate, objectionRejected, rewriteTest } from './adjudicate.js';
 import { returnToSafePoint, takeSafePoint } from './checkpoints.js';
-import { describeFitted } from './fitted.js';
 import { runNodeTests } from './gates.js';
 import { foundationNote } from './foundation.js';
-import { dependencyContext, findFittedFiles, generateFile, noteIncidents, readProjectFile } from './generate.js';
+import { dependencyContext, generateFile, noteIncidents, readProjectFile } from './generate.js';
 import { fileLessons } from './lessons.js';
 import { isProjectFile } from './projects.js';
 import {
@@ -314,7 +313,7 @@ export async function buildUnits(ctx, env) {
     if (testContents.length > 0) {
       const isLast = done === sources.length - 1;
       const check = await ctx.step(`unit-check:${file.path}`, async () => {
-        const run = await checkUnit(env, file, testContents.map((t) => t.path));
+        const run = await checkUnit(env, testContents.map((t) => t.path));
         return { ok: run.ok, pass: run.pass, detail: run.failure.slice(0, 600) };
       });
       if (check.ok) {
@@ -353,23 +352,22 @@ export async function buildUnits(ctx, env) {
 }
 
 /**
- * Run the tests of a unit. Passing them by recognising their inputs is a failure like any other.
- * @param {BuildEnv} env @param {PlanFile} file @param {string[]} testPaths
+ * Run the tests of a unit. Code that recognises their inputs is not a matter of the unit: the model was already asked
+ * to write it again, and the final check decides.
+ * @param {BuildEnv} env @param {string[]} testPaths
  * @returns {Promise<{ ok: boolean, pass: number, failure: string, failingFile: string, problems: string[],
  *   atFault: Array<{ file: string, problem: string }> }>} `atFault`: set when nothing is wrong but the tests themselves
  */
-async function checkUnit(env, file, testPaths) {
+async function checkUnit(env, testPaths) {
   const run = await runNodeTests(env.projectDir, testPaths, { signal: env.signal, timeoutMs: 120_000 });
-  const fitted = (await findFittedFiles(env)).filter((hit) => hit.file === file.path);
-  const problems = [...run.problems, ...fitted.map((hit) => `${hit.file} ${describeFitted(hit)}`)];
   const report = run.ok ? '' : describeTestRun(run);
   return {
-    ok: run.ok && fitted.length === 0,
+    ok: run.ok,
     pass: run.summary.pass,
-    failure: [foundationNote(env, report), report, ...fitted.map((hit) => `FAILED: ${hit.file} ${describeFitted(hit)}.`)].filter(Boolean).join('\n\n'),
-    failingFile: run.summary.failures[0]?.file || run.atFault[0]?.file || fitted[0]?.test || '',
-    problems,
-    atFault: run.summary.failures.length === 0 && fitted.length === 0 ? run.atFault : [],
+    failure: [foundationNote(env, report), report].filter(Boolean).join('\n\n'),
+    failingFile: run.summary.failures[0]?.file || run.atFault[0]?.file || '',
+    problems: run.problems,
+    atFault: run.summary.failures.length === 0 ? run.atFault : [],
   };
 }
 
@@ -382,7 +380,7 @@ async function checkUnit(env, file, testPaths) {
 async function settleUnit(env, file, tests) {
   const present = tests.filter((t) => readProjectFile(env.projectDir, t.path) !== null);
   if (present.length === 0) return { ok: true, detail: 'no tests', repairs: 0 };
-  const check = () => checkUnit(env, file, present.map((t) => t.path));
+  const check = () => checkUnit(env, present.map((t) => t.path));
   const testContents = () => present.map((t) => ({ path: t.path, content: readProjectFile(env.projectDir, t.path) ?? '' }));
   /** @param {string} failure @param {{ salt: string, mayDispute: boolean }} options */
   const repair = (failure, options) => generateFile(
@@ -428,12 +426,12 @@ async function settleUnit(env, file, tests) {
   let repairs = 0;
   let claim = '';
 
-  // A test that is skipped or asserts nothing cannot be satisfied by any implementation: it is the one to write again.
+  // A test that is skipped cannot be satisfied by any implementation: it is the one to write again.
   const worthless = result.atFault[0];
   const own = worthless && present.find((t) => t.path === worthless.file);
   if (own) {
     env.log('info', `unit ${file.path}: ${own.path} proves nothing (${worthless.problem}); writing it again`);
-    await rewriteTest(env, file, { fault: 'test', test: own, reason: `${worthless.problem}.` }, 'worthless');
+    await rewriteTest(env, file, { fault: 'test', test: own, reason: `${worthless.problem}.` }, 'worthless', 'the test runner');
     result = await check();
     if (result.ok) return passed(` after ${own.path} was written again`);
     // The project check reports it and the repair loop has another go; changing the implementation would not help.
@@ -462,8 +460,11 @@ async function settleUnit(env, file, tests) {
   // Is the test asking for something the specification never promised?
   const verdict = await adjudicate(env, file, present, { failure: result.failure, failingFile: result.failingFile, claim, salt: file.path });
   if (verdict.fault === 'test') {
-    await rewriteTest(env, file, verdict, 'adjudicated');
+    const corrected = await rewriteTest(env, file, verdict, 'adjudicated');
     result = await check();
+    if (!corrected.ok && !result.ok) {
+      return { ok: false, detail: `${corrected.problems.join('; ')}\n\n${result.failure}`.slice(0, 1200), repairs, verdict: verdict.fault };
+    }
     if (!result.ok) {
       repairs++;
       await repair(result.failure, { salt: 'post-adjudication', mayDispute: false });

@@ -9,6 +9,12 @@ import { citationList } from '../components/citations.js';
 import { askDialog } from '../components/dialog.js';
 import { button, emptyState, errorPanel, externalLink, field, input, pageHeader, section, select, skeleton, textarea, time } from '../components/ui.js';
 
+/** Sources on one page of the list. */
+export const SOURCES_PAGE = 100;
+
+/** @param {number} total @returns {number} how many sources stand before the last page */
+export const lastPageStart = (total) => Math.max(0, Math.ceil(total / SOURCES_PAGE) - 1) * SOURCES_PAGE;
+
 /** @param {import('../context.js').Ctx} ctx */
 export function researchView(ctx) {
   const results = h('div', { 'aria-live': 'polite' });
@@ -113,17 +119,35 @@ export function researchView(ctx) {
           n.runId ? h('p', { class: 'meta' }, h('a', { href: href(['runs', n.runId]) }, 'Open the run that wrote this')) : null)))),
   });
 
+  let offset = 0;
   const sourcesLive = ctx.live(sources, {
     skeleton: skeleton(3),
     topics: ['run.status'],
-    load: (signal) => ctx.api.get('/api/research/sources?limit=100', signal),
-    render: ({ sources: list, stats }) => list.length === 0
-      ? emptyState('No sources yet', 'Pages that AutoForge reads for you are kept here, and you can add your own.')
-      : [
-          stats?.sources > list.length ? h('p', { class: 'meta' }, `The newest ${list.length} of ${plural(stats.sources, 'source')}.`) : null,
-          h('ul', { class: 'rows' }, list.map(sourceRow)),
-        ],
+    async load(signal) {
+      const page = () => ctx.api.get('/api/research/sources' + query({ limit: SOURCES_PAGE, offset }), signal);
+      const found = await page();
+      if (found.sources.length > 0 || offset === 0) return { ...found, offset };
+      // The last source of the last page was removed.
+      offset = lastPageStart(found.stats.sources);
+      return { ...await page(), offset };
+    },
+    render: ({ sources: list, stats, offset: from }) => [
+      list.length === 0 ? emptyState('No sources yet', 'Pages that AutoForge reads for you are kept here, and you can add your own.') : null,
+      stats.sources > list.length ? h('p', { class: 'meta', role: 'status' }, `Sources ${from + 1} to ${from + list.length} of ${stats.sources}, the newest first.`) : null,
+      list.length > 0 ? h('ul', { class: 'rows' }, list.map(sourceRow)) : null,
+      stats.sources > SOURCES_PAGE ? h('div', { class: 'actions centered' },
+        from > 0 ? button('Newer sources', { key: 'newer', onClick: () => turnTo(from - SOURCES_PAGE) }) : null,
+        from + list.length < stats.sources ? button('Older sources', { key: 'older', onClick: () => turnTo(from + SOURCES_PAGE) }) : null) : null,
+      stats.lessons > 0 ? h('p', { class: 'meta' }, `${plural(stats.lessons, 'lesson')} ${stats.lessons === 1 ? 'is' : 'are'} also searchable: see `, h('a', { href: '#/lessons' }, 'Lessons'), '.') : null,
+    ],
   });
+
+  /** @param {number} next */
+  async function turnTo(next) {
+    offset = Math.max(0, next);
+    await sourcesLive.refresh();
+    sources.scrollIntoView({ block: 'start' });
+  }
 
   /** @param {any} s */
   function sourceRow(s) {

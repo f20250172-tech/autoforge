@@ -1,7 +1,7 @@
 ---
 id: exports-without-session-values
 title: Exports must not contain values that open a session or a chat
-applies: [exports, sessions, privacy, secrets]
+applies: [exports, sessions, secrets]
 kinds: [web, cli]
 severity: high
 source: site specification section 14 (exports carry no visitor ids), built into the customer export

@@ -6,10 +6,13 @@
 import { STATUS_CODES } from 'node:http';
 import path from 'node:path';
 import { ABORTED, firstValues, readBody } from './body.js';
+import { readingOnly } from './database.js';
 import { errorMessage, HttpError } from './errors.js';
 import { findPublicFile, sendFile } from './files.js';
 import { Reply, reply } from './reply.js';
-import { clientIp, isHttps, isInternalIp, parseCookies, requireOwnSite, setSecurityHeaders } from './security.js';
+import {
+  clientIp, createLimit, isHttps, isInternalIp, isLinkedFromElsewhere, parseCookies, requireOwnSite, setSecurityHeaders,
+} from './security.js';
 import { escapeHtml } from './text.js';
 
 /** @typedef {import('node:http').IncomingMessage} IncomingMessage */
@@ -33,12 +36,20 @@ import { escapeHtml } from './text.js';
  */
 /** @typedef {(context: Context) => any} Handler */
 /** @typedef {(context: Context & { session: Session }) => any} SessionHandler */
-/** @typedef {{ handler: SessionHandler, admin: boolean }} Entry */
+/** @typedef {(ip: string) => void} Limit */
+/** @typedef {{ handler: SessionHandler, admin: boolean, limit?: Limit }} Entry */
 /** @typedef {{ pattern: string, regex: RegExp, names: string[], methods: Map<string, Entry> }} Route */
-/** @typedef {(path: string, handler: Handler) => void} Register */
+/**
+ * `limit`: requests in 10 minutes from one network, instead of the 100 that all routes for visitors share. For a
+ * webhook, where one sender speaks for many people.
+ * @typedef {(path: string, handler: Handler, options?: { limit?: number }) => void} Register
+ */
 
 const ADMIN_PREFIX = '/api/admin/';
-const LOGIN = `${ADMIN_PREFIX}login`;
+export const LOGIN = `${ADMIN_PREFIX}login`;
+export const LOGIN_LINK = `${ADMIN_PREFIX}login-link`;
+/** For everything a visitor can change, so that a route without a limiter of its own is not open to endless writing. */
+export const GENERAL_LIMIT = Object.freeze({ max: 100, windowMs: 10 * 60_000 });
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 /** Methods that change nothing. Every other one, known or not, has to pass the checks against foreign sites. */
 const SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -70,33 +81,38 @@ const errorPage = (title, message) => `<!doctype html>
  * @param {import('./settings.js').Settings} deps.settings
  * @param {string} deps.publicDir
  * @param {ReturnType<typeof import('./auth.js').createAuth> | null} deps.auth
+ * @param {() => number} deps.now
+ * @param {string} [deps.uncountedIp] set by tests only: see lib/test-hooks.js
  */
-export function createRouter({ log, settings, publicDir, auth }) {
+export function createRouter({ log, settings, publicDir, auth, now, uncountedIp }) {
   const { trustProxy, publicUrl } = settings;
   const root = path.resolve(publicDir);
   /** @type {Map<string, Route>} */
   const routes = new Map();
   let warnedAboutProxy = false;
+  const generalLimit = createLimit('all routes for visitors', GENERAL_LIMIT, now);
 
-  /** @param {string} method @param {string} pattern @param {SessionHandler} handler @param {boolean} admin */
-  const add = (method, pattern, handler, admin) => {
+  /** @param {string} method @param {string} pattern @param {Entry} entry */
+  const add = (method, pattern, entry) => {
     const what = `${method} ${pattern}`;
     if (!METHODS.includes(method)) throw new TypeError(`${what}: the method must be one of ${METHODS.join(', ')}`);
     if (!String(pattern).startsWith('/')) throw new TypeError(`${what}: a path begins with "/"`);
-    if (typeof handler !== 'function') throw new TypeError(`${what}: the handler must be a function`);
+    if (typeof entry.handler !== 'function') throw new TypeError(`${what}: the handler must be a function`);
     const route = routes.get(pattern) ?? { pattern, ...compile(pattern), methods: new Map() };
     if (route.methods.has(method)) throw new Error(`The route ${what} exists already`);
-    route.methods.set(method, { handler, admin });
+    route.methods.set(method, entry);
     routes.set(pattern, route);
   };
 
   /** @param {string} method @returns {Register} */
-  const open = (method) => (pattern, handler) => {
+  const open = (method) => (pattern, handler, { limit: max } = {}) => {
     // A forgotten check would open the owner's area to everybody, so this mistake stops the program at its start.
     if (`${pattern}/`.startsWith(ADMIN_PREFIX)) {
       throw new Error(`${method} ${pattern}: the owner's area needs router.admin('${method}', '${pattern}', handler)`);
     }
-    add(method, pattern, handler, false);
+    const limit = max === undefined ? generalLimit
+      : createLimit(`${method} ${pattern}`, { ...GENERAL_LIMIT, max }, now);
+    add(method, pattern, { handler, admin: false, limit });
   };
 
   /** @param {string} pathname @returns {{ route: Route, params: Record<string, string> }[]} exact paths first */
@@ -168,9 +184,14 @@ export function createRouter({ log, settings, publicDir, auth }) {
       if (method === 'OPTIONS') return send(res, reply(204, '', { Allow }));
       throw new HttpError(405, 'This address cannot do that.', { headers: { Allow } });
     }
-    const { handler, admin } = /** @type {Entry} */ (hit.route.methods.get(wanted));
+    const { handler, admin, limit } = /** @type {Entry} */ (hit.route.methods.get(wanted));
     if (admin && !session) throw new HttpError(401, 'Please sign in.');
-    if (changing && session && pathname !== LOGIN) auth?.requireToken(req, session);
+    // A GET changes nothing, but its answer can hold data, and a link in a mail must not act as the owner.
+    if (admin && !changing && isLinkedFromElsewhere(req)) {
+      throw new HttpError(403, 'This address works only from the pages of this site. Please open the page of the owner '
+        + 'and try it there.');
+    }
+    if (changing && session && pathname !== LOGIN && pathname !== LOGIN_LINK) auth?.requireToken(req, session);
 
     const ip = clientIp(req, trustProxy);
     if (trustProxy === false && !warnedAboutProxy && req.headers['x-forwarded-for'] && isInternalIp(ip)) {
@@ -178,13 +199,14 @@ export function createRouter({ log, settings, publicDir, auth }) {
       log.warn('Requests come through a proxy, but TRUST_PROXY is not set: all visitors share one limit. '
         + 'If a proxy of yours is in front of this service, set TRUST_PROXY=1.');
     }
+    if (changing && !session && ip !== uncountedIp) limit?.(ip);
     const { body, rawBody } = changing ? await readBody(req) : { body: {}, rawBody: Buffer.alloc(0) };
     const context = {
       method, path: pathname, params: hit.params, query: firstValues(query), body, rawBody, cookies,
       headers: req.headers, ip, secure, admin: session && { expiresAt: session.expiresAt },
       session: /** @type {Session} */ (session),
     };
-    send(res, await handler(context));
+    send(res, await (admin && !changing ? readingOnly(() => handler(context)) : handler(context)));
   };
 
   /** @param {IncomingMessage} req @param {ServerResponse} res @param {string} pathname @param {unknown} err */
@@ -222,16 +244,17 @@ export function createRouter({ log, settings, publicDir, auth }) {
     delete: open('DELETE'),
 
     /**
-     * A route for the signed-in owner: 401 without a session, 403 when a change comes without the CSRF token.
+     * A route for the signed-in owner: 401 without a session, 403 when a change comes without the CSRF token. In a
+     * handler for GET the database refuses every change.
      * @param {string} method @param {string} pattern begins with `/api/admin/` @param {SessionHandler} handler
      */
     admin(method, pattern, handler) {
       if (!auth) throw new Error(`${method} ${pattern}: router.admin needs createService({ admin: true, … })`);
-      add(String(method).toUpperCase(), pattern, handler, true);
+      add(String(method).toUpperCase(), pattern, { handler, admin: true });
     },
 
-    /** Sign-in itself. @param {Handler} handler */
-    login: (handler) => add('POST', LOGIN, handler, false),
+    /** Sign-in itself, which has limits of its own. @param {string} pattern @param {Handler} handler */
+    signIn: (pattern, handler) => add('POST', pattern, { handler, admin: false }),
 
     /** Never rejects. @param {IncomingMessage} req @param {ServerResponse} res */
     async handle(req, res) {
