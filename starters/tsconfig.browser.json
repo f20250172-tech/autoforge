@@ -1,0 +1,8 @@
+{
+  "compilerOptions": {
+    "allowJs": true, "checkJs": true, "noEmit": true, "strict": true,
+    "target": "ESNext", "module": "ESNext", "moduleResolution": "Bundler", "skipLibCheck": true,
+    "lib": ["ESNext", "DOM", "DOM.Iterable"], "types": []
+  },
+  "include": ["*/template/public/lib/*.js"]
+}

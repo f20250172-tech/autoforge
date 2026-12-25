@@ -1,0 +1,8 @@
+{
+  "compilerOptions": {
+    "allowJs": true, "checkJs": true, "noEmit": true, "strict": true,
+    "target": "ESNext", "module": "NodeNext", "moduleResolution": "NodeNext", "skipLibCheck": true,
+    "lib": ["ESNext"], "typeRoots": ["../node_modules/@types"], "types": ["node"]
+  },
+  "include": ["*/template/lib/*.js", "*/template/test/foundation/*.js"]
+}

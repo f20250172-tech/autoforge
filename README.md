@@ -131,6 +131,30 @@ moves down the chain when one is overloaded, rate-limited or out of quota.
 Free models are slow and sometimes unavailable. AutoForge fails over between models, waits out rate limits, and
 resumes exactly where it stopped — after a crash, a restart, or a night's sleep.
 
+## How AutoForge avoids repeating mistakes
+
+Free models make the same mistakes again and again when they start from nothing. AutoForge therefore does not let
+them start from nothing. Three things carry what was learned from one build to the next:
+
+| | What it is | What it does for the next build |
+|---|---|---|
+| **Blueprints** | A complete, tested project that only needs its content (`blueprints/`). The business website is one. | The model writes the configuration, not the code. The blueprint's own tests decide whether the result is accepted. |
+| **Starters** | Finished, tested foundation files for a kind of software (`starters/`). `node-web-service` holds routing, request bodies, protection against other websites, limits, the database, validation and the owner's sign-in. | The model writes only what is special about the project. It cannot change the foundation, and the foundation's tests run with the project's own. |
+| **Lessons** | Short notes about a mistake that was really made: what went wrong, the rule, who a too strict rule would hurt, and how to check it (`knowledge/lessons/`). | The lessons that fit a request are given to the models that write the specification, each file, each test and the review. The report names them. |
+
+Lessons grow by themselves. When a build had real trouble (a review finding that had to be fixed, a wrong test,
+a file that had to be rewritten), AutoForge proposes at most two new lessons from it. A proposal is used only
+after you approve it, because later builds will follow it: `forge lessons` or the **Lessons** page. The built-in
+lessons come from two independent review rounds of AutoForge and of the website it builds
+([the record](docs/reviews/2026-12-25-independent-review.md)); every active lesson is also a source in the research
+base, so research steps and workflows find it.
+
+Lessons are guidance for models and guarantee nothing. What guarantees something are the checks of a build: only
+they decide whether a project is called verified. [`docs/LESSONS.md`](docs/LESSONS.md) explains the details,
+[`knowledge/lessons/README.md`](knowledge/lessons/README.md) the format and how to write one, and
+[`starters/node-web-service/template/docs/FOUNDATION.md`](starters/node-web-service/template/docs/FOUNDATION.md)
+what the web foundation does.
+
 ## Everyday commands
 
 | | |
@@ -143,6 +167,8 @@ resumes exactly where it stopped — after a crash, a restart, or a night's slee
 | `forge workflow generate "<description>"` | have a workflow written for you |
 | `forge research ask "<question>"` | research the web into the research base |
 | `forge cap list` / `forge incorporate <project>` | capabilities; install something AutoForge built |
+| `forge lessons` / `forge lessons match "<request>"` | what AutoForge has learned; what a build of this request would be told |
+| `forge lessons approve <id>` | use a lesson that a build proposed |
 | `forge providers test` | try the models; those a provider no longer offers are left out |
 | `forge providers routes` | which models are used for what |
 | `forge doctor` | check the installation |
@@ -161,6 +187,8 @@ resumes exactly where it stopped — after a crash, a restart, or a night's slee
 
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — how it is built
 - [`docs/API.md`](docs/API.md) — the dashboard API
+- [`docs/LESSONS.md`](docs/LESSONS.md) — lessons: what they are, how builds use them, how they grow
+- [`docs/reviews/`](docs/reviews) — the independent reviews: every finding, every fix, and what was not covered
 - [`blueprints/support-site/SPEC.md`](blueprints/support-site/SPEC.md) — the website blueprint
 - [`docs/research/`](docs/research) — the evidence behind the design (code-generation techniques, WhatsApp API facts)
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — engineering standards (also followed by AutoForge's own output)
