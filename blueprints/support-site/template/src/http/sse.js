@@ -33,7 +33,8 @@ import { HttpError } from '../util.js';
 const MAX_BUFFERED_BYTES = 1024 * 1024;
 
 /**
- * @param {{ log: import('../log.js').Logger, heartbeatMs?: number, maxConnections?: number, maxPerChannel?: number }} options
+ * @param {{ log: import('../log.js').Logger, heartbeatMs?: number, maxConnections?: number,
+ *   maxPerChannel?: number }} options
  *   the heartbeat keeps proxies from cutting idle connections (many do after 30–100 s)
  * @returns {SseHub}
  */
@@ -69,8 +70,11 @@ export function createSseHub({ log, heartbeatMs = 25_000, maxConnections = 2000,
 
     subscribe(req, res, channelNames, options = {}) {
       const names = [...new Set(channelNames)];
-      if (stopped || clients.size >= maxConnections || names.some((n) => (channels.get(n)?.size ?? 0) >= maxPerChannel)) {
-        throw new HttpError(503, 'Too many open connections. Please try again later.', { headers: { 'Retry-After': '30' } });
+      const full = names.some((name) => (channels.get(name)?.size ?? 0) >= maxPerChannel);
+      if (stopped || full || clients.size >= maxConnections) {
+        throw new HttpError(503, 'Too many open connections. Please try again later.', {
+          headers: { 'Retry-After': '30' },
+        });
       }
       let closed = false;
       const cleanup = () => {

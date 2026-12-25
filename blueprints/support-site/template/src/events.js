@@ -14,7 +14,7 @@ import { errorMessage } from './util.js';
 
 /**
  * @typedef {object} EventBus
- * @property {(type: string, fn: EventListener) => () => void} on   `*` receives every event; returns an unsubscribe function
+ * @property {(type: string, fn: EventListener) => () => void} on   `*` = every event; returns an unsubscribe function
  * @property {(type: string, payload?: any) => void} emit
  * @property {(db: Db | null) => void} attachDb                      start (or stop) writing events to `event_log`
  * @property {() => Promise<void>} idle                              resolves when no asynchronous listener is running

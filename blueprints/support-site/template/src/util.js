@@ -40,7 +40,8 @@ export class HttpError extends Error {
   /**
    * @param {number} status
    * @param {string} message
-   * @param {{ code?: string, fields?: Record<string, string>, headers?: Record<string, string>, cause?: unknown }} [options]
+   * @param {{ code?: string, fields?: Record<string, string>, headers?: Record<string, string>,
+   *   cause?: unknown }} [options]
    */
   constructor(status, message, options = {}) {
     super(message, options.cause === undefined ? undefined : { cause: options.cause });

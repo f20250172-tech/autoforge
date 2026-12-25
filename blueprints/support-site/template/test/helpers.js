@@ -182,7 +182,8 @@ export function httpRequest(baseUrl, method, requestPath, { body, headers = {}, 
   for (const [name, value] of Object.entries(headers)) allHeaders[name.toLowerCase()] = value;
 
   return new Promise((resolve, reject) => {
-    const req = http.request({ hostname, port, method, path: requestPath, headers: allHeaders, agent: false }, (res) => {
+    const target = { hostname, port, method, path: requestPath, headers: allHeaders, agent: false };
+    const req = http.request(target, (res) => {
       /** @type {Buffer[]} */
       const chunks = [];
       res.on('data', (chunk) => chunks.push(chunk));
@@ -318,6 +319,7 @@ export function openSse(baseUrl, requestPath, { headers = {}, cookieJar } = {}) 
  * @param {number | true | FakeClock} [overrides.clock] fake clock: start time, `true` for a fixed one, or your own
  * @param {typeof fetch} [overrides.fetch]
  * @param {number} [overrides.heartbeatMs]
+ * @param {number} [overrides.stopGraceMs] how long `close` waits for unfinished work
  * @param {(app: import('../src/app.js').App) => void | Promise<void>} [overrides.setup]
  *   called before the server listens, e.g. to register extra routes or listeners
  * @returns {Promise<TestSite>}
@@ -357,6 +359,7 @@ export async function startTestApp(overrides = {}) {
       host: '127.0.0.1',
       port: 0,
       heartbeatMs: overrides.heartbeatMs,
+      stopGraceMs: overrides.stopGraceMs,
       passwordCost: FAST_COST,
     });
     await overrides.setup?.(app);

@@ -59,7 +59,7 @@ export function readRawBody(req, { limit = JSON_BODY_LIMIT } = {}) {
       cleanup();
       resolve(Buffer.concat(chunks, size));
     };
-    const onLost = () => fail(new HttpError(400, 'The connection was closed before the request was complete.', { code: 'aborted' }));
+    const onLost = () => fail(new HttpError(400, 'The connection was closed too early.', { code: 'aborted' }));
     const cleanup = () => {
       clearTimeout(timer);
       req.off('data', onData);
@@ -97,7 +97,8 @@ export function requireJsonType(req) {
   const [mime, ...parameters] = type.split(';').map((part) => part.trim().toLowerCase());
   const charset = parameters.find((p) => p.startsWith('charset='))?.slice(8).replaceAll('"', '');
   const encoding = String(req.headers['content-encoding'] ?? 'identity').trim().toLowerCase();
-  if (!/^application\/(?:[a-z0-9.!#$&^_-]+\+)?json$/.test(mime) || (charset && charset !== 'utf-8' && charset !== 'utf8')) {
+  const isJson = /^application\/(?:[a-z0-9.!#$&^_-]+\+)?json$/.test(mime);
+  if (!isJson || (charset && charset !== 'utf-8' && charset !== 'utf8')) {
     throw new HttpError(415, 'Send the data as JSON (Content-Type: application/json).');
   }
   if (encoding !== 'identity') throw new HttpError(415, 'Compressed request bodies are not supported.');
@@ -140,6 +141,8 @@ export async function readJsonBody(req, options = {}) {
  */
 function asJsonObject(bytes) {
   const value = parseJsonBytes(bytes);
-  if (!isPlainObject(value)) throw new HttpError(400, 'The request body must be a JSON object.', { code: 'invalid_json' });
+  if (!isPlainObject(value)) {
+    throw new HttpError(400, 'The request body must be a JSON object.', { code: 'invalid_json' });
+  }
   return value;
 }

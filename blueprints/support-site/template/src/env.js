@@ -130,7 +130,10 @@ const url = parsers.url;
  */
 export const ENV_VARS = Object.freeze({
   PORT: { default: 8080, parse: parsers.port(0) },
-  HOST: { default: '127.0.0.1', parse: parsers.match(/^[A-Za-z0-9.:_%-]+$/, 'must be a host name or IP address without http://') },
+  HOST: {
+    default: '127.0.0.1',
+    parse: parsers.match(/^[A-Za-z0-9.:_%-]+$/, 'must be a host name or IP address without http://'),
+  },
   PUBLIC_URL: { default: '', parse: url },
   DATA_DIR: { default: './data', parse: parsers.text },
   TRUST_PROXY: { default: false, parse: parsers.bool },

@@ -29,8 +29,15 @@ const KEY_BYTES = 32;
 const LOGIN_PER_ADDRESS = { limit: 5, windowMs: 60_000 };
 /** Failures only: slows down guessing from many addresses without letting a few wrong tries lock the owner out. */
 const LOGIN_PER_USER = { limit: 30, windowMs: 60_000 };
+const TOO_MANY_LOGINS = 'Too many sign-in attempts. Please wait a minute.';
 
-/** @param {string} password @param {Buffer} salt @param {ScryptCost} cost @param {number} length @returns {Promise<Buffer>} */
+/**
+ * @param {string} password
+ * @param {Buffer} salt
+ * @param {ScryptCost} cost
+ * @param {number} length
+ * @returns {Promise<Buffer>}
+ */
 function derive(password, salt, cost, length) {
   return new Promise((resolve, reject) => {
     // Accented letters can be typed as one or two code points depending on the keyboard; NFKC makes them equal.
@@ -98,11 +105,13 @@ function generatePassword() {
  * @property {(token: string | undefined) => Session | null} verifySession
  * @property {(token: string | undefined) => void} destroySession
  * @property {() => number} deleteExpiredSessions
- * @property {(adminId: number, current: unknown, next: unknown, keepTokenHash?: string) => Promise<void>} changePassword
+ * @property {(adminId: number, current: unknown, next: unknown, keepTokenHash?: string) =>
+ *   Promise<void>} changePassword
  *   signs out all other sessions of the admin; throws HttpError 400 or 429
  * @property {(username: string, password: string) => Promise<{ created: boolean }>} setPassword
  *   for the command line: no current password needed; creates the user only when there is no admin at all
- * @property {(action: string, target?: string | number, detail?: Record<string, unknown>, adminId?: number | null) => void} audit
+ * @property {(action: string, target?: string | number, detail?: Record<string, unknown>,
+ *   adminId?: number | null) => void} audit
  * @property {Handler} requireAdmin                          401 without a valid session
  * @property {Handler} requireCsrf                           403 without the token on non-GET requests
  * @property {readonly Handler[]} guard                      both, in order
@@ -149,7 +158,8 @@ export function createAuth({ db, clock = Date, limiter = createRateLimiter({ clo
       expiresAt: now + SESSION_MS,
     };
     db.run(
-      'INSERT INTO admin_sessions (token_hash, admin_id, csrf_token, created_at, expires_at, ua) VALUES (?, ?, ?, ?, ?, ?)',
+      'INSERT INTO admin_sessions (token_hash, admin_id, csrf_token, created_at, expires_at, ua) '
+        + 'VALUES (?, ?, ?, ?, ?, ?)',
       session.tokenHash, adminId, session.csrf, now, session.expiresAt, ua.slice(0, 300),
     );
     return { token, session };
@@ -210,9 +220,9 @@ export function createAuth({ db, clock = Date, limiter = createRateLimiter({ clo
       const addressKey = `login:${ipKey}`;
       const userKey = `login-user:${sha256(username.trim().toLowerCase())}`;
       const attempt = limiter.hit(addressKey, LOGIN_PER_ADDRESS);
-      if (!attempt.allowed) throw tooManyRequests(attempt.retryAfterMs, 'Too many sign-in attempts. Please wait a minute.');
+      if (!attempt.allowed) throw tooManyRequests(attempt.retryAfterMs, TOO_MANY_LOGINS);
       const forUser = limiter.hit(userKey, LOGIN_PER_USER);
-      if (!forUser.allowed) throw tooManyRequests(forUser.retryAfterMs, 'Too many sign-in attempts. Please wait a minute.');
+      if (!forUser.allowed) throw tooManyRequests(forUser.retryAfterMs, TOO_MANY_LOGINS);
 
       const row = username.length <= 64
         ? db.get('SELECT id, username, password_hash FROM admin_users WHERE username = ?', username.trim())
@@ -265,7 +275,8 @@ export function createAuth({ db, clock = Date, limiter = createRateLimiter({ clo
       return db.tx(() => {
         const row = db.get('SELECT id FROM admin_users WHERE username = ?', username);
         if (!row && adminCount() > 0) {
-          const names = db.all('SELECT username FROM admin_users ORDER BY id LIMIT 5').map((r) => r.username).join(', ');
+          const names = db.all('SELECT username FROM admin_users ORDER BY id LIMIT 5')
+            .map((r) => r.username).join(', ');
           throw new HttpError(404, `There is no admin user "${username}". Existing: ${names}`);
         }
         if (row) {

@@ -117,9 +117,11 @@ export function authHeaders(provider, secret) {
  * @returns {LlmError}
  */
 export function toLlmError(status, payload, headers, ctx) {
+  // Google's endpoints wrap the error object in a one-element array: [{ "error": { code, message, status } }].
+  if (Array.isArray(payload)) payload = payload.find((item) => item && typeof item === 'object' && item.error) ?? payload[0] ?? null;
   const e = payload && typeof payload === 'object' && payload.error && typeof payload.error === 'object' ? payload.error : {};
   const code = typeof e.code === 'string' ? e.code : e.code != null ? String(e.code) : '';
-  const type = typeof e.type === 'string' ? e.type : '';
+  const type = typeof e.type === 'string' ? e.type : typeof e.status === 'string' ? e.status : '';
   const rawMessage =
     typeof e.message === 'string' && e.message
       ? e.message
@@ -129,6 +131,13 @@ export function toLlmError(status, payload, headers, ctx) {
   const message = `${ctx.providerLabel}: ${rawMessage}`;
   let retryAfterMs = parseRetryAfter(headers['retry-after'], ctx.now);
   if (retryAfterMs === undefined && typeof e.retryAtMs === 'number') retryAfterMs = Math.max(0, e.retryAtMs - ctx.now);
+  if (retryAfterMs === undefined && Array.isArray(e.details)) {
+    // Google RetryInfo: { "@type": "…RetryInfo", "retryDelay": "34s" }
+    for (const d of e.details) {
+      const m = /^(\d+(?:\.\d+)?)s$/.exec(String(d?.retryDelay ?? ''));
+      if (m) retryAfterMs = Math.round(Number(m[1]) * 1000);
+    }
+  }
   const details = { status, code, type, cause: e.cause ?? headers['x-block-cause'] ?? undefined };
   const looksLikeContext =
     /context[_ ]length|context window|maximum context|too many tokens|token limit|request_token_budget|prompt is too long|input is too long/i.test(
@@ -149,6 +158,10 @@ export function toLlmError(status, payload, headers, ctx) {
   if (status === 429) {
     if (code === 'quota_exceeded' || /quota/i.test(code)) {
       return new LlmQuotaError(message, { status, retryAfterMs: retryAfterMs ?? 6 * 3600_000, details });
+    }
+    if (/per[ _-]?day|daily (limit|quota)|requests per day|tokens per day|PerDay/i.test(rawMessage)) {
+      // A daily allowance is used up: waiting seconds will not help, try again in a few hours.
+      return new LlmQuotaError(message, { status, retryAfterMs: Math.max(retryAfterMs ?? 0, 3 * 3600_000), details });
     }
     if (code === 'provider_checkin_required') {
       return new LlmQuotaError(message, { status, retryAfterMs: retryAfterMs ?? 15 * 60_000, details });

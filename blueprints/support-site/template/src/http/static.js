@@ -115,7 +115,10 @@ export function staticFiles({ root, index = 'index.html', cacheControl = 'no-cac
   };
 }
 
-/** @param {string} root @param {string} file @returns {Promise<{ handle: fs.promises.FileHandle, stat: fs.Stats } | null>} */
+/**
+ * @param {string} root @param {string} file
+ * @returns {Promise<{ handle: fs.promises.FileHandle, stat: fs.Stats } | null>}
+ */
 async function openInside(root, file) {
   /** @type {fs.promises.FileHandle | undefined} */
   let handle;

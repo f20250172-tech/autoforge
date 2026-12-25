@@ -63,7 +63,7 @@ function toSql(value, where) {
   if (typeof value === 'string' || typeof value === 'bigint' || value instanceof Uint8Array) return value;
   if (typeof value === 'number' && Number.isFinite(value)) return value;
   const kind = typeof value === 'number' ? String(value) : Object.prototype.toString.call(value).slice(8, -1);
-  throw new TypeError(`SQL parameter ${where} has the unsupported value type ${kind}; convert it first (JSON, epoch ms…)`);
+  throw new TypeError(`SQL parameter ${where} has the unsupported value type ${kind}; convert it first`);
 }
 
 /** @param {unknown} err @returns {boolean} whether a UNIQUE or PRIMARY KEY constraint was violated */
@@ -156,7 +156,7 @@ export class Db {
       if (typeof (/** @type {any} */ (result)?.then) === 'function') {
         // The promise is abandoned; its own failure must not take the process down on top of this error.
         Promise.resolve(result).catch(() => {});
-        throw new TypeError('db.tx() needs a synchronous function; do asynchronous work before or after the transaction');
+        throw new TypeError('db.tx() needs a synchronous function; do asynchronous work before or after it');
       }
       this.#db.exec(level === 0 ? 'COMMIT' : `RELEASE tx_${level}`);
       return result;
@@ -232,10 +232,19 @@ export function openDb(file) {
     database = new DatabaseSync(target);
     database.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}; PRAGMA foreign_keys = ON;`);
     if (!memory) {
-      // Some network and container file systems cannot do WAL; SQLite then keeps its slower default, which is fine.
-      database.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;');
-      // Customer data: keep other accounts of a shared machine out (no effect on Windows).
-      fs.chmodSync(target, 0o600);
+      try {
+        database.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;');
+      } catch {
+        // Some network file systems cannot do WAL; the slower default works too. When the file itself is the problem
+        // (not a database, unreadable), this read fails as well and reports it.
+        database.exec('PRAGMA schema_version');
+      }
+      try {
+        // Customer data: keep other accounts of a shared machine out (no effect on Windows).
+        fs.chmodSync(target, 0o600);
+      } catch {
+        // A mounted volume may belong to another user; the database is usable all the same.
+      }
     }
     return new Db(database, target);
   } catch (err) {

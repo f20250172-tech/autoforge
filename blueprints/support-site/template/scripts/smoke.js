@@ -25,7 +25,8 @@ async function step(name, fn) {
     console.log(`  ok    ${name} (${Date.now() - started} ms)`);
   } catch (err) {
     failed++;
-    console.log(`  FAIL  ${name}\n        ${String(err instanceof Error ? err.message : err).replaceAll('\n', '\n        ')}`);
+    const message = String(err instanceof Error ? err.message : err).replaceAll('\n', '\n        ');
+    console.log(`  FAIL  ${name}\n        ${message}`);
   }
 }
 
@@ -34,11 +35,19 @@ async function run(base) {
   let cookie = '';
   let csrf = '';
 
-  /** @param {string} method @param {string} url @param {{ body?: unknown, headers?: Record<string, string> }} [options] */
+  /**
+   * @param {string} method
+   * @param {string} url
+   * @param {{ body?: unknown, headers?: Record<string, string> }} [options]
+   */
   const call = async (method, url, { body, headers = {} } = {}) => {
     const res = await fetch(base + url, {
       method,
-      headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...(cookie ? { cookie } : {}), ...headers },
+      headers: {
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        ...(cookie ? { cookie } : {}),
+        ...headers,
+      },
       body: body === undefined ? undefined : JSON.stringify(body),
       redirect: 'manual',
       signal: AbortSignal.timeout(10_000),

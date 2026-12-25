@@ -3,7 +3,9 @@
  * Router and request context.
  *
  *   router.get('/api/orders/track', limit, (ctx) => ({ code: ctx.query.get('code') }));
- *   router.patch('/admin/api/kb/:id', ...app.services.auth.guard, async (ctx) => { const body = await ctx.readJson(); … });
+ *   router.patch('/admin/api/kb/:id', ...app.services.auth.guard, async (ctx) => {
+ *     const body = await ctx.readJson(); …
+ *   });
  *
  * Handlers of a route run one after the other until one of them answers. A handler answers by calling a `ctx` method
  * (`json`, `html`, …), by writing to `ctx.res`, or simply by returning a value, which is sent as JSON with status 200.
@@ -152,7 +154,7 @@ export class Context {
  * @property {(path: string, ...handlers: Handler[]) => void} patch
  * @property {(path: string, ...handlers: Handler[]) => void} put
  * @property {(path: string, ...handlers: Handler[]) => void} delete
- * @property {(prefix: string, ...handlers: Handler[]) => void} use    middleware for all routes under a prefix (`/` = all)
+ * @property {(prefix: string, ...handlers: Handler[]) => void} use    middleware by prefix (`/` = all routes)
  * @property {(render: ErrorPage) => void} setErrorPage                HTML for 404 and other errors outside the API
  * @property {(req: IncomingMessage, res: ServerResponse) => Promise<void>} handle  never rejects
  */
@@ -357,7 +359,8 @@ function defaultErrorPage(_ctx, { status, message }) {
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex"><title>${escapeHtml(title)}</title></head>
-<body><main><h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p><p><a href="/">Go to the home page</a></p></main></body>
+<body><main><h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p>
+<p><a href="/">Go to the home page</a></p></main></body>
 </html>
 `;
 }

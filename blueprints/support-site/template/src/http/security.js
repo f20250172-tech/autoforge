@@ -107,7 +107,10 @@ export function setCookie(res, name, value, options) {
 
 /* ------------------------------------------------------------------------------------- client address */
 
-/** @param {string} text address as found in a socket or a forwarding header @returns {string} '' when it is not an IP */
+/**
+ * @param {string} text address as found in a socket or a forwarding header
+ * @returns {string} '' when it is not an IP
+ */
 function normalizeIp(text) {
   let ip = text.trim();
   const bracketed = /^\[([^\]]+)\](?::\d+)?$/.exec(ip);
@@ -121,7 +124,8 @@ function normalizeIp(text) {
 
 /** @param {string} ip @returns {boolean} loopback, private or link-local: a proxy of ours, never a visitor's address */
 function isInternalIp(ip) {
-  return /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(ip)
+  return /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip)
+    || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(ip)
     || ip === '::1' || /^f[cd][0-9a-f]{2}:/.test(ip) || /^fe[89ab][0-9a-f]:/.test(ip);
 }
 
@@ -219,7 +223,8 @@ export function createRateLimiter({ clock = Date, maxKeys = 20_000 } = {}) {
 
 /** @param {number} retryAfterMs @param {string} [message] @returns {HttpError} 429 with `Retry-After` */
 export function tooManyRequests(retryAfterMs, message = 'Too many requests. Please wait a moment and try again.') {
-  return new HttpError(429, message, { headers: { 'Retry-After': String(Math.max(1, Math.ceil(retryAfterMs / 1000))) } });
+  const seconds = Math.max(1, Math.ceil(retryAfterMs / 1000));
+  return new HttpError(429, message, { headers: { 'Retry-After': String(seconds) } });
 }
 
 /**
@@ -250,7 +255,7 @@ export function rateLimit(limiter, name, rule, keys = (ctx) => [ctx.ipKey]) {
  */
 export function hasValidCsrfToken(req, expected) {
   const sent = req.headers['x-csrf-token'];
-  return typeof sent === 'string' && typeof expected === 'string' && expected !== '' && timingSafeEqualStr(sent, expected);
+  return Boolean(expected) && timingSafeEqualStr(sent, expected);
 }
 
 /**

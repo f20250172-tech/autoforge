@@ -464,3 +464,26 @@ status, error? })`.
 `npm test` (= `node --test`) runs unit and HTTP integration tests with no network and no browser; it is the
 blueprint's verification gate together with the smoke script. `npm run test:e2e` runs the Playwright journeys when
 Playwright is installed and exits successfully with a "skipped" notice when it is not.
+
+## 13. Foundation notes (decisions made while building `src/app.js` and friends — binding for all modules)
+
+- `createApp()` is **async** (`await createApp(options)`); a module's `install(app)` may be async too.
+- Route handlers receive ONE context object: `async (ctx) => …` with `ctx.req`, `ctx.res`, `ctx.params`, `ctx.query`,
+  body helpers and reply helpers as implemented in `src/http/router.js` and `src/http/body.js` — read those files and
+  `test/helpers.js` before writing routes or tests. Services that the spec describes as taking `(req, res)` take the
+  raw objects: call them with `ctx.req, ctx.res`.
+- `App` also exposes `limiter`, `dataDir`, `rootDir`, `version`, `publicUrl`, `requestInfo`, `onStart(fn)`,
+  `onStop(fn)` (use these hooks for anything that must start/stop with the server, e.g. WhatsApp drivers, workers).
+  Job timers only run after `app.start()`.
+- `src/auth.js` already registers `POST /admin/api/login`, `POST /admin/api/logout`, `GET /admin/api/me` and
+  `POST /admin/api/password`; `api/admin.js` must not register them again (duplicate routes throw at start-up).
+- `pages/index.js` mounts the static files (`/assets/*` from `public/`, `/admin/*` from `admin/`) and sets the HTML
+  error page; nothing else serves them.
+- Tables are STRICT (wrong value types are errors; `orders.eta` is epoch milliseconds). Customers, conversations and
+  orders that have dependants cannot be deleted — anonymise instead.
+- Order codes are stored WITHOUT the dash (`ABCD2345`), always shown WITH it (`ABCD-2345`), and accepted in either
+  form, any letter case.
+- Testimonials are `{ quote, name, role }`.
+- `customers.anonymize` also scrubs the person's data from `event_log` payloads and replaces the phone / user id in
+  `wa_messages` with the placeholder `anonymized`.
+- `/healthz` reports `whatsapp` as the driver state string from `app.services.whatsapp.status().state`.

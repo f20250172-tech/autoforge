@@ -785,6 +785,12 @@ export interface BlueprintManifest {
     guidance: string;
     /** Glob-free list of project-relative files the LLM may additionally edit (content/theme files). */
     editableFiles?: string[];
+    /**
+     * Dotted config paths holding facts a model must never make up (phone numbers, e-mail, addresses…). A generated
+     * value at such a path is kept only if it appears literally in the request or was supplied by the person;
+     * otherwise it is blanked and reported as something the person still has to fill in.
+     */
+    noInvent?: string[];
   };
   /** Commands (cwd = project root) that must all pass for the project to count as verified. */
   verify: CommandSpec[];

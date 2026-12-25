@@ -277,7 +277,8 @@ export function migrate(db, migrations = MIGRATIONS) {
   const newest = migrations.at(-1)?.version ?? 0;
   const current = schemaVersion(db);
   if (current > newest) {
-    throw new Error(`The database was created by a newer version of this site (schema ${current}, this version knows ${newest}). `
+    throw new Error('The database was created by a newer version of this site '
+      + `(schema ${current}, this version knows ${newest}). `
       + 'Update the site files or restore a matching backup.');
   }
   /** @type {number[]} */
@@ -289,7 +290,8 @@ export function migrate(db, migrations = MIGRATIONS) {
       try {
         db.exec(sql);
       } catch (err) {
-        throw new Error(`Database migration ${version} (${name}) failed: ${err instanceof Error ? err.message : err}`, { cause: err });
+        const reason = err instanceof Error ? err.message : err;
+        throw new Error(`Database migration ${version} (${name}) failed: ${reason}`, { cause: err });
       }
       db.exec(`PRAGMA user_version = ${Number(version)}`);
       applied.push(version);

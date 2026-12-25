@@ -1,0 +1,467 @@
+// @ts-check
+/**
+ * Prompts and schemas of the build pipeline.
+ *
+ * Shape used everywhere (docs/research/coding-agent-techniques.md §5): a short system message that fixes the
+ * role and the output format (with one worked example), then a user message with context in tagged sections
+ * first and the instruction last. Calls are single-turn and stateless; code is always plain text, never JSON.
+ */
+import { END_SENTINEL, singleFileInstructions } from '../agent/protocol.js';
+import { truncateMiddle } from '../core/util.js';
+import { describeStacks } from './stacks.js';
+
+/**
+ * @typedef {import('../types.js').ChatMessage} ChatMessage
+ * @typedef {import('../types.js').JsonSchema} JsonSchema
+ * @typedef {import('../types.js').Spec} Spec
+ * @typedef {import('../types.js').Plan} Plan
+ * @typedef {import('../types.js').PlanFile} PlanFile
+ * @typedef {import('./stacks.js').Stack} Stack
+ */
+
+/** @param {string[]} stackIds @returns {JsonSchema} */
+export function specSchema(stackIds) {
+  /** @type {JsonSchema} */
+  const strings = { type: 'array', items: { type: 'string' } };
+  return {
+    type: 'object',
+    required: ['title', 'summary', 'stack', 'features'],
+    properties: {
+      title: { type: 'string', minLength: 3, maxLength: 80 },
+      summary: { type: 'string', minLength: 20, maxLength: 900 },
+      stack: { type: 'string', enum: stackIds },
+      users: strings,
+      features: {
+        type: 'array',
+        minItems: 1,
+        maxItems: 10,
+        items: {
+          type: 'object',
+          required: ['id', 'title', 'description', 'acceptance'],
+          properties: {
+            id: { type: 'string', pattern: '^F[0-9]+$' },
+            title: { type: 'string', minLength: 3 },
+            description: { type: 'string', minLength: 10 },
+            acceptance: { type: 'array', minItems: 1, maxItems: 6, items: { type: 'string', minLength: 8 } },
+          },
+        },
+      },
+      dataModel: { type: 'array', items: { type: 'object', required: ['entity', 'fields'], properties: { entity: { type: 'string' }, fields: strings } } },
+      interfaces: strings,
+      nonGoals: strings,
+      assumptions: strings,
+      risks: strings,
+    },
+  };
+}
+
+/** @type {JsonSchema} */
+export const PLAN_SCHEMA = {
+  type: 'object',
+  required: ['overview', 'files', 'testStrategy'],
+  properties: {
+    overview: { type: 'string', minLength: 20 },
+    files: {
+      type: 'array',
+      minItems: 1,
+      maxItems: 80,
+      items: {
+        type: 'object',
+        required: ['path', 'purpose', 'kind', 'exports', 'dependsOn', 'approxLines', 'covers'],
+        properties: {
+          path: { type: 'string', minLength: 1, maxLength: 120 },
+          purpose: { type: 'string', minLength: 8 },
+          kind: { type: 'string', enum: ['source', 'test', 'config', 'doc', 'asset'] },
+          exports: { type: 'array', items: { type: 'string' } },
+          dependsOn: { type: 'array', items: { type: 'string' } },
+          approxLines: { type: 'integer', minimum: 1, maximum: 400 },
+          covers: { type: 'array', items: { type: 'string' } },
+        },
+      },
+    },
+    dependencies: { type: 'array' },
+    testStrategy: { type: 'string' },
+  },
+};
+
+/** @type {JsonSchema} */
+export const REVIEW_SCHEMA = {
+  type: 'object',
+  required: ['verdict', 'issues'],
+  properties: {
+    verdict: { type: 'string', enum: ['approve', 'changes_needed'] },
+    issues: {
+      type: 'array',
+      maxItems: 12,
+      items: {
+        type: 'object',
+        required: ['severity', 'file', 'title', 'detail', 'suggestion'],
+        properties: {
+          severity: { type: 'string', enum: ['high', 'medium', 'low'] },
+          file: { type: 'string' },
+          title: { type: 'string' },
+          detail: { type: 'string' },
+          suggestion: { type: 'string' },
+        },
+      },
+    },
+  },
+};
+
+/** @type {JsonSchema} */
+export const INTAKE_SCHEMA = {
+  type: 'object',
+  required: ['useBlueprint', 'name'],
+  properties: {
+    useBlueprint: { type: 'boolean' },
+    name: { type: 'string', minLength: 2, maxLength: 60 },
+    reason: { type: 'string' },
+  },
+};
+
+/** @param {Spec} spec @param {string[]} [onlyFeatures] @returns {string} compact spec text for generation prompts */
+export function specDigest(spec, onlyFeatures) {
+  const features = spec.features.filter((f) => !onlyFeatures || onlyFeatures.length === 0 || onlyFeatures.includes(f.id));
+  const shown = features.length > 0 ? features : spec.features;
+  return [
+    `Product: ${spec.title}`,
+    spec.summary,
+    '',
+    'Features and acceptance criteria:',
+    ...shown.map((f) => `${f.id} ${f.title}: ${f.description}\n${f.acceptance.map((a) => `   - ${a}`).join('\n')}`),
+    spec.dataModel?.length ? `\nData model:\n${spec.dataModel.map((d) => `- ${d.entity}: ${d.fields.join(', ')}`).join('\n')}` : '',
+    spec.interfaces?.length ? `\nInterfaces:\n${spec.interfaces.map((i) => `- ${i}`).join('\n')}` : '',
+    spec.assumptions?.length ? `\nAssumptions:\n${spec.assumptions.map((a) => `- ${a}`).join('\n')}` : '',
+  ]
+    .filter((s) => s !== '')
+    .join('\n');
+}
+
+/** @param {PlanFile[]} files @returns {string} */
+export function fileList(files) {
+  return files.map((f) => `- ${f.path} (${f.kind}): ${f.purpose}${f.exports.length ? `\n    exports: ${f.exports.join(' ; ')}` : ''}`).join('\n');
+}
+
+/**
+ * @param {string} request
+ * @param {{ research?: string, feedback?: string }} [extra]
+ * @returns {ChatMessage[]}
+ */
+export function specMessages(request, extra = {}) {
+  return [
+    {
+      role: 'system',
+      content:
+        'You are a senior product engineer. You turn a request into a small, precise specification that an automated ' +
+        'pipeline can build and test without asking questions. You never add features that were not asked for, and you ' +
+        'never rely on paid services, accounts, API keys or third-party packages.',
+    },
+    {
+      role: 'user',
+      content: [
+        `<request>\n${request.trim()}\n</request>`,
+        `<available_stacks>\n${describeStacks()}\n</available_stacks>`,
+        extra.research ? `<background_notes>\n${truncateMiddle(extra.research, 4000, 'notes')}\n</background_notes>` : '',
+        extra.feedback ? `<reviewer_feedback>\n${extra.feedback}\n</reviewer_feedback>` : '',
+        'Write the specification as JSON:',
+        '- "stack": the single best stack id from the list.',
+        '- "features": 2 to 8 features with ids F1, F2, …; each has 2 to 5 acceptance criteria that a test can check ' +
+          '(concrete inputs and observable results, no vague words like "user-friendly").',
+        '- "dataModel", "interfaces" (pages, API endpoints or commands with their inputs and outputs), "nonGoals", ' +
+          '"assumptions" (decisions you made where the request was silent), "risks".',
+        'Keep the scope to the smallest product that fully satisfies the request. Everything must run locally with ' +
+          'Node.js built-ins only.',
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
+    },
+  ];
+}
+
+/**
+ * @param {Spec} spec @param {Stack} stack @param {{ maxFiles: number, errors?: string[] }} options
+ * @returns {ChatMessage[]}
+ */
+export function planMessages(spec, stack, options) {
+  return [
+    {
+      role: 'system',
+      content:
+        'You are a software architect. You design the complete file list of a small project so that each file can be ' +
+        'written independently, in order, by a different engineer who sees only your description of it. Your plan is ' +
+        'checked by a program: paths must be consistent and dependencies must form no cycles.',
+    },
+    {
+      role: 'user',
+      content: [
+        `<specification>\n${specDigest(spec)}\n</specification>`,
+        `<stack_rules>\n${stack.conventions}\n</stack_rules>`,
+        `<required_files>\n${stack.requiredFiles.map((f) => `- ${f.path}: ${f.purpose}`).join('\n')}\n</required_files>`,
+        options.errors?.length
+          ? `<problems_in_your_previous_plan>\n${options.errors.map((e) => `- ${e}`).join('\n')}\n</problems_in_your_previous_plan>`
+          : '',
+        'Write the plan as JSON with "overview", "files" and "testStrategy". For every file give:',
+        '- "path": project-relative with forward slashes.',
+        '- "kind": "source" (code that runs), "test", "asset" (HTML, CSS, browser JavaScript, images as SVG), "config" or "doc".',
+        '- "purpose": one or two sentences saying exactly what the file contains and how it behaves.',
+        '- "exports": for JavaScript modules the exact exported signatures with parameter names and what is returned, ' +
+          'e.g. "createTask(db, { title }) → { id, title, done }". Empty for other files.',
+        '- "dependsOn": paths in this plan that must exist first because this file imports or calls them.',
+        '- "approxLines": target size; no file above 200 lines — split larger ones.',
+        '- "covers": the feature ids (F1 …) this file helps deliver.',
+        'Rules:',
+        `- At most ${options.maxFiles} files. Include every required file. Do not include files the stack already provides.`,
+        stack.needsTests
+          ? '- Every source module with logic gets a test file test/<name>.test.js whose dependsOn lists the module it tests. ' +
+            'Every feature must be covered by at least one source or asset file and at least one test file.'
+          : '- Do not plan test files for this stack.',
+        '- No README (it is written automatically). No third-party dependencies ("dependencies" stays empty).',
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
+    },
+  ];
+}
+
+/** @param {Stack} stack @param {string} examplePath @param {string} role */
+function codeSystem(stack, examplePath, role) {
+  return [
+    `You are ${role}. You write one complete, working file per answer for a project built by an automated pipeline.`,
+    'Your file is checked by programs right away (syntax check, import check, tests). Nobody will fix it by hand.',
+    '',
+    'PROJECT RULES',
+    stack.conventions,
+    '',
+    singleFileInstructions(examplePath),
+  ].join('\n');
+}
+
+/**
+ * @typedef {object} FileContext
+ * @property {Spec} spec
+ * @property {Stack} stack
+ * @property {Plan} plan
+ * @property {PlanFile} file the file to write
+ * @property {Array<{ path: string, surface: string[], content?: string }>} dependencies real export surfaces
+ *   (and full content when small) of already-written files this one depends on
+ * @property {Array<{ path: string, content: string }>} [tests] test files the new file must satisfy
+ * @property {string} [feedback] why the previous attempt was rejected
+ * @property {string} [current] current content of the file (repairs)
+ */
+
+/** @param {FileContext['dependencies']} deps */
+function dependencySection(deps) {
+  if (deps.length === 0) return '';
+  const parts = deps.map((d) => {
+    if (d.content !== undefined) return `--- ${d.path} (complete file) ---\n${d.content.trimEnd()}`;
+    return `--- ${d.path} (exports) ---\n${d.surface.length ? d.surface.join('\n') : '(no exports)'}`;
+  });
+  return `<files_you_can_use>\nThese files already exist exactly as shown. Import and call them as they are.\n${parts.join('\n\n')}\n</files_you_can_use>`;
+}
+
+/** @param {FileContext} c @returns {ChatMessage[]} */
+export function sourceFileMessages(c) {
+  const { file, spec, stack, plan } = c;
+  const others = plan.files.filter((f) => f.path !== file.path);
+  return [
+    { role: 'system', content: codeSystem(stack, file.path, 'a senior software engineer') },
+    {
+      role: 'user',
+      content: [
+        `<specification>\n${specDigest(spec, file.covers)}\n</specification>`,
+        `<project_files>\n${fileList(others)}\n</project_files>`,
+        dependencySection(c.dependencies),
+        c.tests?.length
+          ? `<tests_that_must_pass>\n${c.tests.map((t) => `--- ${t.path} ---\n${t.content.trimEnd()}`).join('\n\n')}\n</tests_that_must_pass>`
+          : '',
+        c.feedback ? `<previous_attempt_rejected>\n${c.feedback}\n</previous_attempt_rejected>` : '',
+        `<file_to_write>\npath: ${file.path}\npurpose: ${file.purpose}${file.exports.length ? `\nmust export exactly: ${file.exports.join(' ; ')}` : ''}\n</file_to_write>`,
+        `Write the complete file ${file.path} now. It must do everything its purpose says` +
+          (c.tests?.length ? ', make the tests above pass without changing them,' : '') +
+          ` and contain no placeholders. Path line first, one fenced block, then ${END_SENTINEL}.`,
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
+    },
+  ];
+}
+
+/**
+ * Tests are written BEFORE the module they test, from the specification and the planned contract only.
+ * @param {FileContext & { subjects: PlanFile[] }} c `subjects` are the planned modules under test
+ * @returns {ChatMessage[]}
+ */
+export function testFileMessages(c) {
+  const { file, spec, stack } = c;
+  return [
+    { role: 'system', content: codeSystem(stack, file.path, 'a senior test engineer') },
+    {
+      role: 'user',
+      content: [
+        `<specification>\n${specDigest(spec, file.covers)}\n</specification>`,
+        `<modules_under_test>\nThese modules are about to be written to this contract. Test their observable behaviour only.\n${fileList(c.subjects)}\n</modules_under_test>`,
+        dependencySection(c.dependencies),
+        c.feedback ? `<previous_attempt_rejected>\n${c.feedback}\n</previous_attempt_rejected>` : '',
+        `<file_to_write>\npath: ${file.path}\npurpose: ${file.purpose}\n</file_to_write>`,
+        [
+          `Write the complete test file ${file.path} now.`,
+          '- Use node:test (import test from "node:test") and node:assert/strict. Import the modules under test by relative path.',
+          '- One test() per behaviour; cover the acceptance criteria that concern these modules, including one failure case ' +
+            '(bad input, missing item) where the specification defines it.',
+          '- Assert exact, observable results that follow from the specification and the contract. Do not assert incidental ' +
+            'details the contract does not promise (exact error wording, ordering that is not specified, internal fields).',
+          '- Deterministic and self-contained: temporary directories under os.tmpdir(), servers on port 0, everything closed ' +
+            'and removed in t.after(). No skip, todo or only. No network.',
+          `- Keep it under 150 lines. Path line first, one fenced block, then ${END_SENTINEL}.`,
+        ].join('\n'),
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
+    },
+  ];
+}
+
+/**
+ * @param {FileContext & { failure: string }} c
+ * @returns {ChatMessage[]}
+ */
+export function repairMessages(c) {
+  const { file, spec, stack } = c;
+  return [
+    { role: 'system', content: codeSystem(stack, file.path, 'a senior software engineer fixing a defect') },
+    {
+      role: 'user',
+      content: [
+        `<specification>\n${specDigest(spec, file.covers)}\n</specification>`,
+        dependencySection(c.dependencies),
+        c.tests?.length
+          ? `<tests_read_only>\n${c.tests.map((t) => `--- ${t.path} ---\n${t.content.trimEnd()}`).join('\n\n')}\n</tests_read_only>`
+          : '',
+        `<current_file path="${file.path}">\n${(c.current ?? '').trimEnd()}\n</current_file>`,
+        `<failure>\n${c.failure}\n</failure>`,
+        `<file_to_write>\npath: ${file.path}\npurpose: ${file.purpose}${file.exports.length ? `\nmust export exactly: ${file.exports.join(' ; ')}` : ''}\n</file_to_write>`,
+        `The checks above failed. Find the cause in ${file.path} and rewrite the COMPLETE corrected file. Keep everything ` +
+          `that already works; you cannot change the tests or any other file. Path line first, one fenced block, then ${END_SENTINEL}.`,
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
+    },
+  ];
+}
+
+/**
+ * Ask an independent model whether a failing test or the implementation is at fault.
+ * @param {{ spec: Spec, subject: PlanFile, source: string, test: { path: string, content: string }, failure: string }} c
+ * @returns {ChatMessage[]}
+ */
+export function adjudicateMessages(c) {
+  return [
+    {
+      role: 'system',
+      content:
+        'You are a careful reviewer. A test keeps failing after several repair attempts. Decide from the specification ' +
+        'alone whether the TEST expects something the specification and contract do not require (or is itself broken), ' +
+        'or whether the IMPLEMENTATION is wrong. Be strict: only blame the test when you can name the exact unjustified expectation.',
+    },
+    {
+      role: 'user',
+      content: [
+        `<specification>\n${specDigest(c.spec, c.subject.covers)}\n</specification>`,
+        `<contract>\n${c.subject.path}: ${c.subject.purpose}\nexports: ${c.subject.exports.join(' ; ')}\n</contract>`,
+        `<implementation path="${c.subject.path}">\n${truncateMiddle(c.source, 7000, 'file')}\n</implementation>`,
+        `<test path="${c.test.path}">\n${truncateMiddle(c.test.content, 6000, 'file')}\n</test>`,
+        `<failure>\n${c.failure}\n</failure>`,
+        'Answer as JSON: {"fault": "test" | "implementation", "reason": "one or two sentences naming the exact problem"}.',
+      ].join('\n\n'),
+    },
+  ];
+}
+
+/** @type {JsonSchema} */
+export const ADJUDICATE_SCHEMA = {
+  type: 'object',
+  required: ['fault', 'reason'],
+  properties: { fault: { type: 'string', enum: ['test', 'implementation'] }, reason: { type: 'string', minLength: 5 } },
+};
+
+/**
+ * @param {{ spec: Spec, plan: Plan, files: Array<{ path: string, content: string }>, checks: string }} c
+ * @returns {ChatMessage[]}
+ */
+export function reviewMessages(c) {
+  return [
+    {
+      role: 'system',
+      content:
+        'You are an independent code reviewer for a project produced by an automated pipeline. Report only real defects ' +
+        'you can point to in the code shown: behaviour that contradicts the specification, crashes, missing input ' +
+        'validation that lets bad data in, security holes (path traversal, injection, missing escaping), data loss, ' +
+        'leftover placeholders. Do not report style, naming, missing comments, or features that were not specified. ' +
+        'An empty issue list is a good answer when the code is sound.',
+    },
+    {
+      role: 'user',
+      content: [
+        `<specification>\n${specDigest(c.spec)}\n</specification>`,
+        `<check_results>\n${c.checks}\n</check_results>`,
+        `<files>\n${c.files.map((f) => `--- ${f.path} ---\n${f.content.trimEnd()}`).join('\n\n')}\n</files>`,
+        'Answer as JSON: {"verdict": "approve" | "changes_needed", "issues": [{"severity": "high" | "medium" | "low", ' +
+          '"file": "path", "title": "short name", "detail": "what is wrong and where", "suggestion": "the concrete fix"}]}. ' +
+          '"high" = wrong or unsafe behaviour a user would hit; "medium" = defect in an edge case; "low" = minor.',
+      ].join('\n\n'),
+    },
+  ];
+}
+
+/**
+ * @param {{ request: string, blueprint: { name: string, title: string, description: string } }} c
+ * @returns {ChatMessage[]}
+ */
+export function intakeMessages(c) {
+  return [
+    { role: 'system', content: 'You route build requests. Answer with JSON only.' },
+    {
+      role: 'user',
+      content: [
+        `<request>\n${c.request.trim()}\n</request>`,
+        `<available_template name="${c.blueprint.name}">\n${c.blueprint.title}: ${c.blueprint.description}\n</available_template>`,
+        'A tested project template is available. Decide whether the request is essentially asking for what this template ' +
+          'already is (then customising it is far more reliable than writing new code), or for something different.',
+        'Answer as JSON: {"useBlueprint": true | false, "name": "a short project name taken from the request (business or ' +
+          'product name if one is given, otherwise 2-4 descriptive words)", "reason": "one sentence"}.',
+      ].join('\n\n'),
+    },
+  ];
+}
+
+/**
+ * @param {{ request: string, guidance: string, schema: JsonSchema, defaults: unknown, provided?: unknown }} c
+ * @returns {ChatMessage[]}
+ */
+export function blueprintConfigMessages(c) {
+  return [
+    {
+      role: 'system',
+      content:
+        'You configure a tested project template for a customer by writing its configuration file. You only use facts ' +
+        'stated in the request. You never invent contact details (phone numbers, e-mail addresses, street addresses, ' +
+        'social handles), prices, opening hours, testimonials, awards or legal claims: when the request does not state ' +
+        'such a fact, leave that field as an empty string or empty list. Marketing copy (headlines, descriptions, FAQ ' +
+        'answers about the service in general) you write yourself, truthfully and concretely.',
+    },
+    {
+      role: 'user',
+      content: [
+        `<request>\n${c.request.trim()}\n</request>`,
+        `<template_guidance>\n${c.guidance}\n</template_guidance>`,
+        c.provided ? `<values_given_by_the_customer>\nUse these exactly as given.\n${JSON.stringify(c.provided, null, 2)}\n</values_given_by_the_customer>` : '',
+        `<default_configuration>\nThis is the template's sample content, shown only for its shape. Replace it; do not copy its business.\n${truncateMiddle(JSON.stringify(c.defaults, null, 2), 9000, 'configuration')}\n</default_configuration>`,
+        'Write the complete configuration for this customer as one JSON object with the same structure as the default ' +
+          'configuration. If the request does not describe a specific business, keep the sample business but adapt the ' +
+          'wording to what was asked.',
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
+    },
+  ];
+}

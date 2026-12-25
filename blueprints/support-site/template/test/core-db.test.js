@@ -1,11 +1,10 @@
 // @ts-check
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { pathToFileURL } from 'node:url';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isUniqueViolation, openDb } from '../src/db.js';
 import { migrate, MIGRATIONS, schemaVersion } from '../src/schema.js';
 import { removeDir, tempDir } from './helpers.js';
@@ -151,10 +150,13 @@ test('only the SQLite notice is hidden, other warnings still appear', () => {
     openDb(':memory:').close();
     process.emitWarning('visible one');
     process.emitWarning('visible two', 'ExperimentalWarning');`;
-  const output = execFileSync(process.execPath, ['--input-type=module', '-e', `${script}\nprocess.on('exit', () => {});`], {
-    encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, NODE_OPTIONS: '--redirect-warnings=' },
+  const { status, stderr } = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+    encoding: 'utf8', env: { ...process.env, NODE_OPTIONS: '', NODE_NO_WARNINGS: '' },
   });
-  assert.equal(output, '');
+  assert.equal(status, 0, stderr);
+  assert.match(stderr, /visible one/);
+  assert.match(stderr, /visible two/);
+  assert.doesNotMatch(stderr, /sqlite/i);
 });
 
 test('migrations create every table of SPEC §3 and run once', (t) => {

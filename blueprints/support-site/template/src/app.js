@@ -38,14 +38,15 @@ import * as whatsappWebhook from './whatsapp/webhook.js';
 /**
  * @typedef {object} App
  * @property {Readonly<import('./config.js').SiteConfig>} config  normalised site.config.json (frozen)
- * @property {Readonly<import('./env.js').Env>} env               settings from the environment (frozen); read the ones
- *   that admins can change through `settings.effective(section)`
+ * @property {Readonly<import('./env.js').Env>} env               settings from the environment (frozen); the ones that
+ *   admins can change must be read through `settings.effective(section)`
  * @property {import('./db.js').Db} db
  * @property {{ now(): number }} clock
  * @property {import('./log.js').Logger} log
  * @property {import('./events.js').EventBus} bus                 emit(type, payload) / on(type, fn)
  * @property {import('./http/router.js').Router} router           get/post/patch/put/delete(path, ...handlers)
- * @property {import('./http/sse.js').SseHub} sse                 channel(name).send(event, data) ; subscribe(req, res, names)
+ * @property {import('./http/sse.js').SseHub} sse                 channel(name).send(event, data) ;
+ *   subscribe(req, res, channelNames)
  * @property {import('./jobs.js').Jobs} jobs                      every(name, ms, fn) ; runNow(name)
  * @property {import('./settings.js').Settings} settings          get / set / effective(section) / publicView()
  * @property {import('./http/security.js').RateLimiter} limiter   shared; use with `rateLimit(app.limiter, name, rule)`
@@ -81,17 +82,19 @@ import * as whatsappWebhook from './whatsapp/webhook.js';
  * @property {string} [host]         overrides env.HOST
  * @property {number} [heartbeatMs]  pause between SSE heartbeats
  * @property {import('./auth.js').ScryptCost} [passwordCost] cheaper password hashing for tests
+ * @property {number} [stopGraceMs]  how long stop() waits in total for running work before it cuts it off
  */
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Fixed order; modules may rely on earlier ones only for core things (SPEC §1). */
 const MODULES = [
-  visitors, customers, kb, orders, chatEngine, whatsapp, notify, smtp, publicApi, chatRoutes, whatsappWebhook, adminApi, pages,
+  visitors, customers, kb, orders, chatEngine, whatsapp, notify, smtp, publicApi, chatRoutes, whatsappWebhook, adminApi,
+  pages,
 ];
 
-/** How long stop() waits for running work before it cuts it off. */
-const STOP_GRACE_MS = 5000;
+/** Docker kills a container 10 seconds after asking it to stop. */
+const STOP_GRACE_MS = 8000;
 
 /**
  * @param {AppOptions} [options]
@@ -122,7 +125,8 @@ export async function createApp(options = {}) {
 }
 
 /**
- * @param {Pick<App, 'log' | 'clock' | 'env' | 'config' | 'dataDir' | 'db' | 'bus' | 'settings'> & { options: AppOptions }} parts
+ * @param {Pick<App, 'log' | 'clock' | 'env' | 'config' | 'dataDir' | 'db' | 'bus' | 'settings'>
+ *   & { options: AppOptions }} parts
  * @returns {Promise<App>}
  */
 async function assemble({ options, log, clock, env, config, dataDir, db, bus, settings }) {
@@ -148,11 +152,17 @@ async function assemble({ options, log, clock, env, config, dataDir, db, bus, se
   /** @type {Promise<void> | null} */
   let startHooksDone = null;
 
+  let activeRequests = 0;
+
   const server = http.createServer({
     requestTimeout: 60_000,
     // Longer than the usual 60 s of reverse proxies, which would otherwise reuse a connection we are just closing.
     keepAliveTimeout: 65_000,
-  }, (req, res) => void router.handle(req, res));
+  }, (req, res) => {
+    activeRequests++;
+    res.once('close', () => activeRequests--);
+    void router.handle(req, res);
+  });
 
   /** @param {(() => void | Promise<void>)[]} hooks @param {string} what */
   const runHooks = async (hooks, what) => {
@@ -182,21 +192,29 @@ async function assemble({ options, log, clock, env, config, dataDir, db, bus, se
   };
 
   const shutDown = async () => {
+    const deadline = Date.now() + (options.stopGraceMs ?? STOP_GRACE_MS);
+    const left = () => Math.max(100, deadline - Date.now());
     await starting?.catch(() => {});
     // Listening ends first, so nothing new arrives while the rest is taken down.
     const closed = new Promise((resolve) => server.close(() => resolve(undefined)));
     sse.closeAll();
-    // Repeated because a connection that is busy now becomes idle once its answer is sent, and would stay open.
-    const closeIdle = setInterval(() => server.closeIdleConnections(), 50);
-    await within(STOP_GRACE_MS, jobs.stopAll(), () => log.warn('A background job did not finish in time'));
+    // Kept-alive connections and those a browser opened in advance would hold the server for minutes, and
+    // closeIdleConnections() overlooks the latter. So: cut everything as soon as no request is being answered.
+    const closeUnused = () => {
+      if (activeRequests === 0) server.closeAllConnections();
+    };
+    closeUnused();
+    const closing = setInterval(closeUnused, 25);
+    await within(left(), jobs.stopAll(), () => log.warn('A background job did not finish in time'));
     if (startHooksDone) {
-      await within(STOP_GRACE_MS, startHooksDone, () => log.warn('Start-up was still in progress while stopping'));
+      await within(left(), startHooksDone, () => log.warn('Start-up was still in progress while stopping'));
     }
-    await within(STOP_GRACE_MS, runHooks([...stopHooks].reverse(), 'shutdown'), () => log.warn('Shutdown steps took too long'));
-    await within(STOP_GRACE_MS, closed, () => server.closeAllConnections());
+    const hooks = runHooks([...stopHooks].reverse(), 'shutdown');
+    await within(left(), hooks, () => log.warn('Shutdown steps took too long'));
+    await within(left(), closed, () => server.closeAllConnections());
     await closed;
-    clearInterval(closeIdle);
-    await within(STOP_GRACE_MS, bus.idle(), () => log.warn('An event listener did not finish in time'));
+    clearInterval(closing);
+    await within(left(), bus.idle(), () => log.warn('An event listener did not finish in time'));
     db.close();
   };
 

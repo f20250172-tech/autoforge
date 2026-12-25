@@ -155,7 +155,8 @@ export function deepMerge(base, override) {
   const out = { ...base };
   if (!override) return /** @type {T} */ (out);
   for (const [key, value] of Object.entries(override)) {
-    if (value === undefined) continue;
+    // An own "__proto__" key (JSON.parse creates one) must never be merged: it would set the result's prototype.
+    if (value === undefined || key === '__proto__') continue;
     const current = out[key];
     out[key] = isPlainObject(current) && isPlainObject(value) ? deepMerge(current, value) : value;
   }
@@ -188,7 +189,8 @@ export function getPath(obj, path) {
   /** @type {any} */
   let cur = obj;
   for (const part of path.split('.')) {
-    if (cur == null) return undefined;
+    // Own properties only: a path from untrusted input must not reach prototype members such as "constructor".
+    if (cur == null || typeof cur !== 'object' || !Object.hasOwn(cur, part)) return undefined;
     cur = cur[part];
   }
   return cur;

@@ -85,7 +85,9 @@ export function createSettings({ db, env, config, bus, clock = Date }) {
   const stored = (key) => safeJsonParse(db.get('SELECT value FROM settings WHERE key = ?', key)?.value, undefined);
 
   /** @param {string} key @returns {string | undefined} */
-  const variableOf = (key) => (Object.hasOwn(VARIABLES, key) ? VARIABLES[/** @type {keyof VARIABLES} */ (key)] : undefined);
+  const variableOf = (key) => (
+    Object.hasOwn(VARIABLES, key) ? VARIABLES[/** @type {keyof VARIABLES} */ (key)] : undefined
+  );
 
   /** @param {string} field @returns {any} */
   const notificationDefault = (field) => {

@@ -130,6 +130,12 @@ test('logger: never throws, whatever it is given', () => {
   assert.equal(lines.length, 3, 'a getter on the fields object itself loses the entry, everything else is logged');
 });
 
+test('credentials are removed from text, ordinary sentences are not', () => {
+  assert.equal(redact('Authorization: Basic dXNlcjpwYXNzd29yZA=='), 'Authorization: Basic [redacted]');
+  assert.equal(redact('bearer abc.def-ghi123'), 'Bearer [redacted]');
+  for (const text of ['Basic information please', 'I need basic understanding', 'is the token of love = oak?']) assert.equal(redact(text), text);
+});
+
 test('redact keeps shared (not circular) references and limits depth', () => {
   const shared = { a: 1 };
   assert.deepEqual(redact({ x: shared, y: shared }), { x: { a: 1 }, y: { a: 1 } });

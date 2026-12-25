@@ -21,24 +21,41 @@ import { errorMessage } from '../src/util.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-/** @param {string} question @returns {Promise<string>} one line, not echoed on a terminal */
-function ask(question) {
+/**
+ * One reader for all questions: a second one would lose lines that arrived together with the first answer.
+ * @returns {{ ask: (question: string) => Promise<string>, close: () => void }} answers are not echoed on a terminal
+ */
+function createPrompt() {
   const terminal = process.stdin.isTTY === true;
-  if (terminal) process.stdout.write(question);
   const silent = new Writable({ write: (_chunk, _encoding, done) => done() });
   const input = readline.createInterface({ input: process.stdin, output: silent, terminal });
-  return new Promise((resolve, reject) => {
-    let answered = false;
-    input.once('line', (line) => {
-      answered = true;
-      input.close();
+  const lines = input[Symbol.asyncIterator]();
+  return {
+    async ask(question) {
+      if (terminal) process.stdout.write(question);
+      const { value, done } = await lines.next();
       if (terminal) process.stdout.write('\n');
-      resolve(line);
-    });
-    input.once('close', () => {
-      if (!answered) reject(new Error('Cancelled; nothing was changed.'));
-    });
-  });
+      if (done) throw new Error('Cancelled; nothing was changed.');
+      return value;
+    },
+    close: () => input.close(),
+  };
+}
+
+/** @param {string} username @returns {Promise<string>} */
+async function askForPassword(username) {
+  const prompt = createPrompt();
+  try {
+    const password = await prompt.ask(`New password for "${username}": `);
+    const problem = passwordProblem(password);
+    if (problem) throw new Error(problem);
+    if (process.stdin.isTTY && (await prompt.ask('Repeat the password: ')) !== password) {
+      throw new Error('The passwords are different.');
+    }
+    return password;
+  } finally {
+    prompt.close();
+  }
 }
 
 async function main() {
@@ -60,19 +77,15 @@ async function main() {
     throw new Error(`The user name ${errorMessage(err)}`);
   }
 
-  let password = positionals[0];
-  if (password === undefined) {
-    password = await ask(`New password for "${username}": `);
-    const problem = passwordProblem(password);
-    if (problem) throw new Error(problem);
-    if (process.stdin.isTTY && (await ask('Repeat the password: ')) !== password) throw new Error('The passwords are different.');
-  }
+  const password = positionals[0] ?? await askForPassword(username);
 
   const db = openDb(path.join(env.DATA_DIR, 'site.db'));
   try {
     migrate(db);
     const { created } = await createAuth({ db }).setPassword(username, password);
-    console.log(created ? `Admin user "${username}" created.` : `Password of "${username}" changed; all its sessions were signed out.`);
+    console.log(created
+      ? `Admin user "${username}" created.`
+      : `Password of "${username}" changed; all its sessions were signed out.`);
   } finally {
     db.close();
   }

@@ -28,7 +28,9 @@ const REDACTED = '[redacted]';
  */
 export function redactText(text) {
   return text
-    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{6,}/gi, `$1 ${REDACTED}`)
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{6,}/gi, `Bearer ${REDACTED}`)
+    // Base64 only: "basic information" in a chat message must stay readable.
+    .replace(/\bBasic\s+(?=[a-z+/]*[A-Z0-9])[A-Za-z0-9+/]{8,}={0,2}/g, `Basic ${REDACTED}`)
     .replace(/([?&;\s](?:api_?key|access_token|token|secret|password)=)[^&\s"']+/gi, `$1${REDACTED}`);
 }
 
@@ -66,7 +68,8 @@ function copy(value, depth, parents) {
     }
     for (const key of Object.keys(value)) {
       const child = /** @type {Record<string, unknown>} */ (value)[key];
-      const hide = SECRET_KEY.test(key) && child !== null && child !== undefined && child !== '' && typeof child !== 'boolean';
+      const empty = child === null || child === undefined || child === '';
+      const hide = SECRET_KEY.test(key) && !empty && typeof child !== 'boolean';
       out[key] = hide ? REDACTED : copy(child, depth + 1, parents);
     }
     return out;
@@ -120,7 +123,8 @@ function formatLine(now, level, message, fields) {
   try {
     const safe = redact(fields);
     if (typeof safe.err?.stack === 'string') {
-      stack = `\n    ${safe.err.stack.split(/\r?\n/).map((/** @type {string} */ l) => escapeControl(l.trim())).join('\n    ')}`;
+      const lines = /** @type {string[]} */ (safe.err.stack.split(/\r?\n/));
+      stack = lines.map((line) => `\n    ${escapeControl(line.trim())}`).join('');
       delete safe.err.stack;
     }
     if (Object.keys(safe).length > 0) rest = ` ${escapeControl(JSON.stringify(safe))}`;

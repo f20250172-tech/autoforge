@@ -27,7 +27,8 @@ import { ConfigError, deepFreeze, errorMessage, isPlainObject, readTextFile } fr
  * @property {{ enabled: boolean, assistantName: string, greeting: string, quickReplies: string[],
  *   handoffMessage: string, tone: string }} chat
  * @property {{ owner: { newVisitor: 'instant' | 'digest' | 'off', chatStarted: boolean, interest: boolean,
- *   order: boolean, handoff: boolean }, customer: { interestConfirmation: boolean, orderUpdates: boolean } }} notifications
+ *   order: boolean, handoff: boolean },
+ *   customer: { interestConfirmation: boolean, orderUpdates: boolean } }} notifications
  * @property {{ consentText: string, privacyContact: string }} legal
  */
 
@@ -213,7 +214,9 @@ function readBusiness(root) {
     currency: s.text('currency', { max: 3, fallback: 'USD' }).toUpperCase(),
     locale: s.text('locale', { max: 35, fallback: 'en' }),
   };
-  if (business.email && !/^[^\s@<>"',;]+@[^\s@<>"',;]+$/.test(business.email)) s.fail('email', 'must be an e-mail address');
+  if (business.email && !/^[^\s@<>"',;]+@[^\s@<>"',;]+$/.test(business.email)) {
+    s.fail('email', 'must be an e-mail address');
+  }
   if (business.phone && !/^\+?[\d\s()./-]*\d[\d\s()./-]*$/.test(business.phone)) {
     s.fail('phone', 'must be a phone number (digits, spaces and + ( ) - . / only)');
   }
@@ -256,7 +259,9 @@ function readOffering(s) {
 function readStage(s) {
   const key = s.text('key', { required: true, max: 40 });
   if (key && !/^[a-z_]+$/.test(key)) s.fail('key', 'may contain only a–z and "_"');
-  if (key === CANCELLED) s.fail('key', `must not be "${CANCELLED}": every order can be cancelled without a stage for it`);
+  if (key === CANCELLED) {
+    s.fail('key', `must not be "${CANCELLED}": every order can be cancelled without a stage for it`);
+  }
   const customerMessage = s.text('customerMessage', {
     max: 500,
     multiline: true,
@@ -406,9 +411,12 @@ export function normalizeConfig(obj, options = {}) {
   root.done();
 
   if (problems.length > 0) {
-    throw new ConfigError(`The site configuration has ${problems.length} problem(s):\n  - ${problems.join('\n  - ')}`, problems);
+    const list = problems.join('\n  - ');
+    throw new ConfigError(`The site configuration has ${problems.length} problem(s):\n  - ${list}`, problems);
   }
-  if (unknown.length > 0) options.onWarning?.(`Ignored unknown fields in the site configuration: ${unknown.join(', ')}`);
+  if (unknown.length > 0) {
+    options.onWarning?.(`Ignored unknown fields in the site configuration: ${unknown.join(', ')}`);
+  }
   return deepFreeze({
     business, brand, hero, offerings, process, testimonials, faq, orderStages, chat, notifications, legal,
   });
@@ -426,8 +434,10 @@ export function loadConfig(file, options = {}) {
   try {
     text = readTextFile(file);
   } catch (err) {
-    const missing = /** @type {NodeJS.ErrnoException} */ (err).code === 'ENOENT';
-    throw new ConfigError(missing ? `Site configuration not found: ${file}` : `Cannot read ${file}: ${errorMessage(err)}`);
+    if (/** @type {NodeJS.ErrnoException} */ (err).code === 'ENOENT') {
+      throw new ConfigError(`Site configuration not found: ${file}`);
+    }
+    throw new ConfigError(`Cannot read ${file}: ${errorMessage(err)}`);
   }
   let data;
   try {
