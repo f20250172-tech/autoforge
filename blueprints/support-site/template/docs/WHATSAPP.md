@@ -276,8 +276,10 @@ too. The site takes care of it like this:
   WhatsApp in this text, and keep it clear who will write.
 - The chat shows the same sentence when it asks for contact details.
 - The database stores who agreed, and when.
-- Somebody who sends the tracking code of an order on WhatsApp agrees by writing to you.
-- Whoever sends `stop` or `unsubscribe` gets no more updates.
+- Somebody who sends the tracking code of an order on WhatsApp agrees by writing to you, unless they asked to stop before.
+- Whoever sends `stop` or `unsubscribe` gets no more updates. The site remembers this: a tracking code sent later is still
+  answered, but it does not switch the updates back on. Only the person's own word does: `start` on WhatsApp, the consent
+  box of the form, or you ticking the consent on their customer page after they told you so.
 
 The site never sends updates to customers who did not agree. If you enter a customer by hand, tick the consent only when the
 person really gave it.

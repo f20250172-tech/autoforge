@@ -45,7 +45,8 @@ cannot run there.
 - [ ] The admin password is your own and long, and nobody else knows it. Change it under **Settings** or with
       `npm run set-password`.
 - [ ] `PUBLIC_URL` is the `https://` address that visitors use.
-- [ ] `TRUST_PROXY=1` behind a tunnel, proxy or host, and only there ([why](#public_url-trust_proxy-and-https)).
+- [ ] `TRUST_PROXY` fits what is in front of the site, and the admin page shows **your own** address under
+      **Settings > Visitor address** ([why](#public_url-trust_proxy-and-https)).
 - [ ] `.env`, the folder `data` and backups are private: not on GitHub, not in a shared folder, not sent by e-mail.
 - [ ] The sample business in `site.config.json` is replaced, and you have read your own page `/privacy`.
 - [ ] Node.js is a version that still gets security updates (an "LTS" version on <https://nodejs.org>). Update it a few times
@@ -61,11 +62,13 @@ router.
 
 ### Quick tunnel (demo, no account)
 
-1. Start the site.
-2. Open a second terminal in the folder of the site and run `npm run tunnel`. If the free program `cloudflared` is missing,
-   it shows how to install it.
-3. The address `https://….trycloudflare.com` appears. Anybody can open it.
-4. In `.env` set `PUBLIC_URL` to this address and `TRUST_PROXY=1`. Restart the **site**, not the tunnel.
+1. Make sure the site is **not** running, open a terminal in the folder of the site and run `npm run tunnel`. If the free
+   program `cloudflared` is missing, it shows how to install it.
+2. The address `https://….trycloudflare.com` appears. Anybody can open it.
+3. That is all: the command starts the site itself, already told its new address, so the links in WhatsApp and e-mail
+   messages work. Ctrl+C closes the tunnel and stops the site.
+
+If the site was running already, the command only opens the tunnel and tells you which two lines to put into `.env`.
 
 Know the limits: the address is **a new one at every start** of the tunnel. Cloudflare allows at most 200 requests at the same
 moment and does not carry live event streams (SSE) through quick tunnels, so the chat asks for new messages every few seconds
@@ -168,14 +171,8 @@ error once. While it sleeps, no summaries and no waiting messages are sent, and 
 account begins with a 30-day trial. **Data of a trial is deleted 30 days after its credits end** if the account does not
 continue, so download backups.
 
-1. Put the folder into a **private** GitHub repository. First create a file named `.gitignore` with these lines, so that your
-   secrets and data stay on your computer:
-
-   ```
-   .env
-   data/
-   node_modules/
-   ```
+1. Put the folder into a **private** GitHub repository. The file `.gitignore` that comes with the site keeps your secrets
+   (`.env`) and your data (`data/`) on your computer; do not remove these lines from it.
 
 2. On <https://railway.com> create a project from this repository. Railway finds the `Dockerfile` by itself.
 3. Right-click the empty area of the project, create a **volume**, connect it to the service, and enter the mount path
@@ -187,10 +184,10 @@ continue, so download backups.
    |---|---|
    | `PORT` | `8080` |
    | `PUBLIC_URL` | the address from step 4, with `https://` |
-   | `TRUST_PROXY` | `1` |
+   | `TRUST_PROXY` | `X-Real-IP` |
    | `ADMIN_PASSWORD` | a long password of yours |
 
-See the note about [visitor addresses](#visitor-addresses-on-flyio-and-railway).
+Then check the [visitor address](#visitor-addresses-on-flyio-and-railway) on the admin page.
 
 ## An always-free virtual server
 
@@ -231,20 +228,35 @@ not offer the site to the public without it: the admin password could be read on
 **`TRUST_PROXY`** decides where the site learns the address of a visitor, which it needs to slow down spammers and people who
 guess passwords:
 
-- `1` behind a tunnel, a proxy or a hosting platform. They add the visitor's address and "https" to each request. Without `1`
-  all visitors seem to come from the same computer and block each other, and the sign-in cookie is not restricted to https.
-- `0` when visitors connect directly to the site, for example in your home network. With `1` anybody could claim another
-  address.
+- `0` when visitors connect directly to the site, for example in your home network. With any other value anybody could
+  claim another address.
+- `1` behind one tunnel or proxy: a Cloudflare tunnel, Caddy, nginx. It adds the visitor's address and "https" to each
+  request. With `0` all visitors would seem to come from the same computer and block each other, and the sign-in cookie would
+  not be restricted to https.
+- The **name of a header**, when your host puts the visitor's address into one: `Fly-Client-IP` on Fly.io, `X-Real-IP` on
+  Railway, `CF-Connecting-IP` behind Cloudflare's proxy. Prefer this wherever the host documents such a header.
+- `2` behind two proxies in a row that each add an address, when there is no such header.
+
+**Check it:** sign in to the admin page and look at **Settings > Visitor address**. It shows the address the site sees for you.
+That must be the address of your own device, as any "what is my IP" page shows it. If it shows an address of your host, or
+the same address for everybody, the value is wrong: try the next one in the list above.
 
 Keep `HOST=127.0.0.1` when the tunnel or Caddy runs on the same computer. Then nobody can go around it. `HOST=0.0.0.0` makes
 the site visible to other devices in your network.
 
 ### Visitor addresses on Fly.io and Railway
 
-These two hosts add an address of their own behind that of the visitor. The site currently takes this last public address, so
-there **all visitors share the same limits**: for example 5 sign-in attempts a minute, 5 sent forms in 10 minutes and 20 chat
-messages a minute for the whole site. That is enough for a quiet site. On a busy one visitors would see "too many requests".
-Tunnels of Cloudflare and Caddy are not affected.
+These two hosts add an address of their own behind that of the visitor. With `TRUST_PROXY=1` the site would take that address
+for everybody, and **all visitors would share the same limits**: 5 sign-in attempts a minute, 5 sent forms in 10 minutes and 20
+chat messages a minute for the whole site. Both hosts pass the visitor's address in a header of their own, and both recommend
+it for exactly this purpose (checked in December 2026):
+
+- **Fly.io:** [`Fly-Client-IP`](https://docs.fly.io/networking/request-headers). `deploy/fly.toml` sets it already. If you
+  put another proxy such as Cloudflare in front of Fly.io, use that proxy's header instead (`CF-Connecting-IP`).
+- **Railway:** `X-Real-IP`, as in the steps above. Railway does not promise a fixed number of addresses in the usual
+  forwarding header, so do not use a number there.
+
+After the first start open **Settings > Visitor address** on the admin page and compare the address with your own.
 
 ## Backups
 
@@ -258,12 +270,8 @@ personal data: store it where only you can read it. Copy `.env` and `site.config
 
 Never copy `data/site.db` itself while the site is running. The newest changes are in the files next to it.
 
-To make a backup every day by itself:
-
-- **Windows:** Task Scheduler > Create Basic Task > Daily > Start a program. Program: `node`, arguments: `scripts\backup.js`,
-  start in: the folder of the site.
-- **macOS, Linux:** run `crontab -e` and add a line like `0 3 * * * cd "$HOME/support-site" && node scripts/backup.js`. Cron
-  often does not find `node`; then write its full path, which `command -v node` shows.
+**A backup is made every day by itself** while the site is running. If the computer was off, the backup follows within an hour
+after the next start. The newest 7 are kept, so you can go back up to a week. Nothing has to be set up for this.
 
 ### Restore a backup
 

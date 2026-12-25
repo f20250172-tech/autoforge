@@ -218,7 +218,7 @@ function createEmailQueue(app) {
             break;
           }
           failed++;
-          const final = err?.permanent === true || attempts >= EMAIL_ATTEMPTS;
+          const final = /** @type {{ permanent?: boolean } | null} */ (err)?.permanent === true || attempts >= EMAIL_ATTEMPTS;
           if (final) change(id, null);
           const next = final ? 'and was given up' : 'and will be tried again';
           log[final ? 'error' : 'warn'](`An e-mail could not be sent ${next}: ${errorMessage(err)}`, { attempts });

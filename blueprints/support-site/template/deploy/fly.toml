@@ -13,7 +13,8 @@ kill_timeout = 15                 # the site ends by itself within 8 seconds
 
 [env]
   PUBLIC_URL = "https://CHANGE-ME.fly.dev"
-  TRUST_PROXY = "1"
+  # The header in which Fly.io passes the visitor's address. Check it on the admin page: Settings > Visitor address.
+  TRUST_PROXY = "Fly-Client-IP"
 
 [mounts]
   source = "site_data"

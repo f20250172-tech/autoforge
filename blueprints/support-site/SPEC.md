@@ -48,10 +48,12 @@ template/
     api/                  public.js, admin.js
   public/                 css/site.css, js/site.js, js/chat-widget.js, favicon.svg
   admin/                  index.html, admin.css, admin.js
-  scripts/                smoke.js, backup.js, set-admin-password.js, tunnel.js
+  scripts/                smoke.js, backup.js, set-admin-password.js, tunnel.js (opens the tunnel and starts the site)
   test/                   helpers.js, *.test.js, e2e/*.e2e.js
   Dockerfile  docker-compose.yml  .dockerignore
-  deploy/                 render.yaml, fly.toml, autoforge-site.service, ecosystem.config.cjs, Caddyfile, start.bat, start.sh
+  deploy/                 render.yaml, fly.toml, support-site.service, com.support-site.plist, ecosystem.config.cjs,
+                          Caddyfile, start.bat, start.sh, first-run.cjs, container.js
+  .env.example  .gitignore  (secrets and data never go into a repository)
   README.md  docs/WHATSAPP.md  docs/DEPLOY.md  docs/ADMIN.md
 ```
 
@@ -145,7 +147,7 @@ tests: in-memory or temp-dir database, port 0, injected clock and fetch, no time
 | `PORT`, `HOST` | `8080`, `127.0.0.1` | listen address (`0.0.0.0` in Docker) |
 | `PUBLIC_URL` | `http://localhost:<PORT>` | absolute base used in links sent by WhatsApp / e-mail |
 | `DATA_DIR` | `./data` | SQLite file, backups, WhatsApp session |
-| `TRUST_PROXY` | `0` | `1` = trust `X-Forwarded-For` / `X-Forwarded-Proto` (set behind a tunnel or reverse proxy) |
+| `TRUST_PROXY` | `0` | `0` = the connection's address counts. A number N = behind proxies: `X-Forwarded-Proto` is believed and the visitor is the Nth public address from the right of `X-Forwarded-For` (internal addresses are skipped; `1` for one tunnel or reverse proxy). A header name (`Fly-Client-IP`, `X-Real-IP`, `CF-Connecting-IP`) = the host passes the visitor's address there. The admin settings show the result (`GET /admin/api/connection`). |
 | `ADMIN_USERNAME`, `ADMIN_PASSWORD` | `admin`, *(empty)* | first start with no admin user: creates one; when the password is empty a random one is generated and printed once |
 | `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL` ★ | *(empty)*, *(empty)*, `auto` | any OpenAI-compatible endpoint (FreeLLMAPI: `http://localhost:3001/v1`); empty = rule-based replies only |
 | `WHATSAPP_DRIVER` ★ | `mock` | `mock` \| `cloud` \| `baileys` \| `callmebot` |
@@ -297,7 +299,8 @@ List endpoints accept `limit` (≤ 100), `offset`, and their filters, and return
 2. **Human mode** — when `mode = human`: no automatic reply; admins are notified through SSE and the owner by
    WhatsApp at most once per 10 minutes per conversation.
 3. **Deterministic intents** (`rules.js`, language-light keyword rules, tested):
-   - *opt-out* (WhatsApp only: `stop`, `unsubscribe`) → clear `wa_opt_in`, confirm once;
+   - *opt-out* (WhatsApp only: `stop`, `unsubscribe`) → clear `wa_opt_in`, remember it (`customers.wa_opt_out_at`),
+     confirm once; *opt-in* (`start`, `subscribe`) from somebody who had opted out → consent again, confirm;
    - *hand-off* (`human`, `agent`, `person`, `representative`, `talk to someone`, `call me`) → `mode = human`,
      `status = pending_human`, reply `chat.handoffMessage`, emit `chat.handoff`;
    - *order tracking* — a token shaped like a tracking code, or tracking words (`track`, `where is my order`,
@@ -338,6 +341,11 @@ admin settings):
 | `interest.created` | name, contact, offering, message, admin link | confirmation (`interestConfirmation`) |
 | `order.created` | code, title, customer, admin link | confirmation with tracking link |
 | `order.status` | — | the stage's `customerMessage` + note + tracking link (`orderUpdates`, and `notifyCustomer` not false) |
+
+**Flood guard** — alerts to the owner are bounded whatever happens on the site: more than 12 alerts about chats
+(`chat.started`, `chat.handoff`, human-mode reminders) within 10 minutes pause chat alerts for 30 minutes, and at most
+200 alerts of any kind go out in 24 hours. Each limit announces itself once ("alerts are paused … nothing is lost" +
+inbox link) and then stays silent. The counters hold times only and survive a restart.
 
 Templates live in `notify/templates.js`, are plain text, ≤ 1 000 characters, and render placeholders with missing
 values as empty strings. E-mail (when SMTP is configured) mirrors owner alerts to `OWNER_EMAIL` and customer
@@ -412,7 +420,8 @@ status, error? })`.
   safety rules below.
 - **Inbound routing** (`handleInbound`): owner number → owner commands; otherwise find/create the customer by
   phone and the WhatsApp conversation; a message containing an order tracking code links that order's customer to
-  this phone and sets opt-in; then, depending on `WA_AUTOREPLY` (`customers_only` = only numbers already known as
+  this phone and sets opt-in, **unless that person asked to stop before** (then the number is linked and the question
+  answered, but updates stay off until `start`, the consent box of a form, or the admin records consent); then, depending on `WA_AUTOREPLY` (`customers_only` = only numbers already known as
   customers or carrying a tracking code / site reference; `all`; `off`), pass the text to the chat engine.
 - **Personal-number safety (Baileys)** — never reply in group chats or to status broadcasts; default
   `customers_only`; when the account owner answers a customer manually from their phone (a `fromMe` message not
@@ -455,7 +464,12 @@ status, error? })`.
 - `scripts/smoke.js` boots the app on a free port with a temporary data directory, exercises the main public and
   admin endpoints end to end (visit → chat → interest/order → status update → tracking → WhatsApp outbox in mock
   mode) and exits non-zero on any mismatch.
-- `scripts/backup.js` writes a consistent copy of the database to `DATA_DIR/backups/` (also run daily, keeping 7).
+- `src/backup.js` writes a consistent, verified copy of the database to `DATA_DIR/backups/`, keeping the newest 7.
+  The job `backup.daily` checks hourly and makes one when the newest is older than 24 hours (so a computer that was
+  switched off catches up); `scripts/backup.js` and the admin button make one at once.
+- `server.js` also stops on the process message `shutdown` (process managers that cannot send signals).
+- `scripts/tunnel.js` opens a Cloudflare quick tunnel and, when the site is not running yet, starts it with
+  `PUBLIC_URL` set to the tunnel address and `TRUST_PROXY=1`, and stops it with the tunnel.
 - `Dockerfile` (non-root, `/data` volume, healthcheck), `docker-compose.yml`, and `deploy/` files for a free tunnel
   and free hosts; guides in `docs/`.
 
@@ -493,8 +507,13 @@ Playwright is installed and exits successfully with a "skipped" notice when it i
 - **Owner messages belong to `notify` only.** The chat engine never enqueues owner alerts itself; `notify` sends the
   hand-off alert (`chat.handoff`) and the human-mode reminder (`chat.message` while `mode = human`, at most once per
   10 minutes per conversation).
-- **One web order = one set of messages.** When an interest has `kind: 'order'`, `notify` sends nothing for
-  `interest.created`; the owner alert and the customer confirmation come from `order.created` only.
+- **One web order = one set of messages.** When an interest of `kind: 'order'` comes from the web form, `notify`
+  sends nothing for `interest.created`; the owner alert and the customer confirmation come from `order.created`.
+  An order wish noted in a chat (`source_channel` `web_chat` or `whatsapp`) has no order yet, so its
+  `interest.created` messages are sent.
+- **The same form twice is one request.** An identical form from the same visitor within 10 minutes (a retry after a
+  lost answer, a double click, a reloaded confirmation page) gets the first answer again; nothing is stored or
+  announced twice.
 - **Messages without an automatic reply still reach the inbox.** When `WA_AUTOREPLY` does not allow an answer,
   `whatsapp.handleInbound` calls `chat.handleInbound({ …, meta: { autoReply: false } })`: the message is stored,
   `unread_admin` rises and the events fire, but nothing is answered.
@@ -504,6 +523,10 @@ Playwright is installed and exits successfully with a "skipped" notice when it i
 - **One person, one customer.** `whatsapp` exposes `phoneVariants(digits) → string[]` (the known spelling variants of
   the same number: Argentina 54/549, Mexico 52/521, Brazil ninth digit) and `customers.getByPhone` /
   `upsertByContact` match on any variant.
+- **Exports carry no visitor ids.** `customers.exportData` replaces visitor ids (cookie values) with labels.
+- Further services: `customers.linkWhatsapp(id, sender, isShell)`, `customers.recordOptOut(id)`,
+  `chat.formSubmitted(visitorId, customerId, interest)`, `notify.forgetCustomer(customerId, scrub)`,
+  `backupDatabase({ dataDir, keep, now })` in `src/backup.js`.
 - Service additions that exist and may be used: `whatsapp.normalizePhone(raw)`, `whatsapp.phoneVariants(digits)`,
   `whatsapp.retry(id)`, `whatsapp.handleStatus(update)`, `whatsapp.status().usage` (this month's free-form and
   template counts), `whatsapp.handleInbound` inputs `timestamp` and `selfChat`; `customers.normalizePhone(raw)`,

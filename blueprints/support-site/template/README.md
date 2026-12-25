@@ -87,14 +87,15 @@ and press Enter.
 | `npm start` | Starts the site (without the first-start help) |
 | `npm run set-password` | Sets a new admin password, also when you forgot the old one |
 | `npm run backup` | Makes a backup in `data/backups`; safe while the site is running |
-| `npm run tunnel` | Gives the site a temporary public address ([more](docs/DEPLOY.md#your-own-computer-and-a-tunnel)) |
+| `npm run tunnel` | Starts the site with a temporary public address ([more](docs/DEPLOY.md#your-own-computer-and-a-tunnel)) |
 | `npm run smoke` | Tries out the whole site with test data in a temporary folder and reports what works |
 | `npm test` | Runs all automatic tests |
 
 ## Backups
 
-`npm run backup` writes one complete file such as `data/backups/site-20261225-180000.db` and keeps the newest 7. The admin
-page has a button for a backup too. A backup on the same computer does not help when the computer breaks, so copy the
+The site makes a backup by itself every day while it is running: one complete file such as
+`data/backups/site-20261225-180000.db`, of which the newest 7 are kept. `npm run backup` and the button on the admin page
+make one at once. A backup on the same computer does not help when the computer breaks, so copy the
 newest file to another device or a cloud storage regularly. It contains personal data of your customers: keep it private.
 
 Also keep copies of `.env` and `site.config.json`. [How to restore a backup](docs/DEPLOY.md#restore-a-backup).

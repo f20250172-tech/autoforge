@@ -126,11 +126,16 @@ Set your WhatsApp number (and an e-mail address, if you like) in the settings. T
   visitor, at most one a minute and 30 a day. *off* sends none.
 - **First message of a chat**, **somebody wants a person**, **new enquiry**, **new order**: each can be switched off.
 
+Your phone is protected from floods. When more than 12 alerts about chats arrive within 10 minutes, one message says so and
+alerts about chats pause for 30 minutes; in any 24 hours at most 200 alerts are sent. Nothing is lost: everything is in the
+inbox. With the official WhatsApp connection this also protects your free messages of the month.
+
 ## Customers and privacy
 
 - The page of a customer shows everything stored about them.
 - **Export** when somebody asks what you know about them.
 - **Delete** when somebody asks to be forgotten. Name, phone, e-mail and notes are removed for good; orders stay
   without personal details, because most countries require you to keep business records.
-- A customer who sends `stop` on WhatsApp gets no more updates there.
+- A customer who sends `stop` on WhatsApp gets no more updates there, until they send `start` or agree again in the form.
+  Their customer page shows the date.
 - Old backups still contain deleted data. Remove them when their time has come.

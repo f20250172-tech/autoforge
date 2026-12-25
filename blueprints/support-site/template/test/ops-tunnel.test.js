@@ -4,8 +4,47 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { conflictingConfig, findTunnelUrl, installHelp, runTunnel, tunnelHelp } from '../scripts/tunnel.js';
-import { removeDir, tempDir } from './helpers.js';
+import { spawn } from 'node:child_process';
+import net from 'node:net';
+import { fileURLToPath } from 'node:url';
+import {
+  conflictingConfig, findTunnelUrl, installHelp, runTunnel, startSite, tunnelHelp,
+} from '../scripts/tunnel.js';
+import { removeDir, tempDir, waitUntil } from './helpers.js';
+
+const TEMPLATE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const BROWSER = { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0', 'content-type': 'application/json' };
+
+/** @returns {Promise<number>} a port that is free right now */
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const probe = net.createServer();
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const { port } = /** @type {import('node:net').AddressInfo} */ (probe.address());
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
+/** Places an order through the form API and returns the answer. @param {number} port */
+async function placeOrder(port) {
+  const res = await fetch(`http://127.0.0.1:${port}/api/interest`, {
+    method: 'POST',
+    headers: BROWSER,
+    body: JSON.stringify({ name: 'Ann Lee', email: 'ann@x.example', kind: 'order', consent: true }),
+  });
+  return /** @type {any} */ (await res.json());
+}
+
+/** @param {number} port */
+const answers = async (port) => {
+  try {
+    return (await fetch(`http://127.0.0.1:${port}/healthz`)).ok;
+  } catch {
+    return false;
+  }
+};
 
 /** Real wording of cloudflared (cmd/cloudflared/tunnel/quick_tunnel.go). */
 const BOX = [
@@ -101,6 +140,69 @@ test('the texts tell people what to do', () => {
   assert.match(help, /TRUST_PROXY=1/);
   assert.match(help, /new every time/);
   assert.match(help, /named Cloudflare Tunnel/);
+  assert.match(help, /run only "npm run tunnel"/, 'the easy way is named first');
+  const managed = tunnelHelp(URL_IN_BOX, { managed: true });
+  assert.doesNotMatch(managed, /PUBLIC_URL=|TRUST_PROXY/, 'nothing to edit when the command started the site');
+  assert.match(managed, /already set up for this address/);
+  assert.match(managed, /close the tunnel and stop the site/);
+});
+
+test('a site started for the tunnel uses its address in links and stops when asked', async (t) => {
+  const dataDir = tempDir();
+  t.after(() => removeDir(dataDir));
+  const port = await freePort();
+  const site = startSite(URL_IN_BOX, {
+    root: TEMPLATE,
+    output: 'pipe',
+    // A .env of the owner may say otherwise; what the command passes wins.
+    env: { ...process.env, PORT: String(port), DATA_DIR: dataDir, ADMIN_PASSWORD: 'correct horse 42', PUBLIC_URL: 'http://wrong.example', TRUST_PROXY: '0' },
+  });
+  t.after(() => site.child.kill('SIGKILL'));
+  await waitUntil(() => answers(port), { timeoutMs: 15_000 });
+  const order = await placeOrder(port);
+  assert.ok(order.trackUrl.startsWith(`${URL_IN_BOX}/track?code=`), order.trackUrl);
+
+  const started = Date.now();
+  site.stop();
+  assert.equal(await site.exited, 0, 'a clean stop, also where signals do not exist');
+  assert.ok(Date.now() - started < 9000);
+  assert.equal(await answers(port), false);
+});
+
+test('the command opens the tunnel, starts the site for its address and stops both', { skip: process.platform === 'win32' }, async (t) => {
+  const dir = tempDir();
+  t.after(() => removeDir(dir));
+  // A program named cloudflared, first on the PATH, that behaves like the real one.
+  const fake = path.join(dir, 'cloudflared');
+  fs.writeFileSync(fake, `#!/usr/bin/env node
+process.stderr.write(${JSON.stringify(BOX)});
+process.on('SIGTERM', () => process.exit(0));
+setInterval(() => {}, 1000);
+`, { mode: 0o755 });
+  const port = await freePort();
+  const child = spawn(process.execPath, [path.join(TEMPLATE, 'scripts', 'tunnel.js')], {
+    cwd: TEMPLATE,
+    env: {
+      ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH}`, HOME: dir, USERPROFILE: dir,
+      PORT: String(port), DATA_DIR: path.join(dir, 'data'), ADMIN_PASSWORD: 'correct horse 42',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  t.after(() => child.kill('SIGKILL'));
+  let output = '';
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk) => { output += chunk; });
+  const exited = new Promise((resolve) => { child.once('exit', (code) => resolve(code)); });
+
+  await waitUntil(() => answers(port), { timeoutMs: 20_000 });
+  assert.match(output, /Your site is on the internet:\s+https:\/\/bright-example-words-here\.trycloudflare\.com/);
+  assert.match(output, /already set up for this address/);
+  const order = await placeOrder(port);
+  assert.ok(order.trackUrl.startsWith(`${URL_IN_BOX}/track?code=`), order.trackUrl);
+
+  child.kill('SIGINT');
+  assert.equal(await exited, 0);
+  assert.match(output, /The tunnel is closed and the site is stopped\./);
+  assert.equal(await answers(port), false, 'nothing is left running');
 });
 
 test('a configuration of cloudflared that prevents quick tunnels is noticed', (t) => {

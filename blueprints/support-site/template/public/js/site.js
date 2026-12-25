@@ -5,6 +5,9 @@
 (() => {
   'use strict';
 
+  /** The visit of this page view, shared by the scripts of the page. */
+  const shared = /** @type {Window & { siteVisit?: Promise<any> }} */ (window);
+
   /** @param {string} id @returns {any} */
   const byId = (id) => document.getElementById(id);
 
@@ -29,7 +32,7 @@
     }
   }
 
-  window.siteVisit = recordVisit();
+  shared.siteVisit = recordVisit();
 
   /* -------------------------------------------------------------------------------------------- menu */
 
@@ -216,7 +219,7 @@
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 30_000);
     try {
-      await window.siteVisit;
+      await shared.siteVisit;
       const res = await fetch('/api/interest', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },

@@ -11,6 +11,9 @@
 (() => {
   'use strict';
 
+  /** The visit of this page view, shared by the scripts of the page. */
+  const shared = /** @type {Window & { siteVisit?: Promise<any> }} */ (window);
+
   const root = document.getElementById('support-chat');
   if (!root) return;
 
@@ -447,7 +450,7 @@
   function load() {
     loading ??= (async () => {
       // The visit creates the visitor; asking before it is finished would create a second one.
-      await window.siteVisit;
+      await shared.siteVisit;
       log.setAttribute('aria-busy', 'true');
       try {
         applyHistory(await request('/api/chat'));
@@ -678,7 +681,7 @@
     try {
       for (;;) {
         if (!entries.some((entry) => entry.state === 'queued')) return;
-        await window.siteVisit;
+        await shared.siteVisit;
         await loading; // the first request without a cookie decides who the visitor is
         const entry = entries.find((item) => item.state === 'queued');
         if (entry) await deliver(entry);
@@ -876,7 +879,7 @@
     }
   }
 
-  void Promise.resolve(window.siteVisit).then((visit) => {
+  void Promise.resolve(shared.siteVisit).then((visit) => {
     if (visit?.isNew === true && store.teaser === '') {
       store.teaser = 'due';
       persist();
