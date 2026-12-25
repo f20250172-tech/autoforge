@@ -112,11 +112,18 @@ All model access goes through `LlmRouter` (`types.d.ts`). Callers name a **role*
 
 | Role | Used for | Default FreeLLMAPI model |
 |---|---|---|
-| `plan` | specs, architecture, plans, synthesis | `auto:smart` |
-| `code` | writing and repairing code | `auto:smart` |
-| `review` | independent review, judging | `auto:smart` |
-| `fast` | classification, extraction, summaries | `auto:fast` |
+| `plan` | specs, architecture, plans, synthesis | `auto:smart`, then `auto` |
+| `code` | writing and repairing code | `auto:smart`, then `auto` |
+| `review` | independent review, judging | `auto:smart`, then `auto` |
+| `fast` | classification, extraction, summaries | `auto:fast`, then `auto` |
 | `chat` | conversational answers | `auto` |
+
+For a provider that lists its models (a single free key, a local server) `defaultRoutesFor` builds a chain per
+role instead of one model: the two strongest chat models, the best mid-tier one and a light one that is almost
+always available. Ids that are not chat models (speech, images, embeddings, live audio, special agents) are left
+out. Free models fail often, so a chain is what keeps a build moving; in the first live runs one build saw eleven
+failed calls (overload, dropped connections, a timeout, a daily cap) and still finished. The router re-reads
+providers and routes on every call, so a change made by the command line reaches a running daemon at once.
 
 Files and responsibilities:
 
@@ -301,37 +308,49 @@ Run kind `build`, input `BuildInput`, output `BuildOutput`. `pipeline.js` orches
    feature covered by at least one source and one test file, size limits. Optional gate `gates.plan`.
 5. **Scaffold** — the stack template writes the deterministic skeleton (package metadata, test runner wiring,
    ignore files) and a checkpoint is taken.
-6. **Implement** — files are generated one per call in dependency order with the `code` role. Each prompt carries
-   the spec digest, the file's plan entry, the *actual* signatures of already-written dependencies, and the output
-   protocol. Each result is checked at once: right path, no elisions/placeholders, syntax check; failures are fed
-   back for up to two regenerations.
-7. **Verify** — run the stack's checks (syntax of every file, unit tests, smoke run with HTTP probes for servers).
-   Produces a `VerifyResult` with parsed failures and a comparable score.
-8. **Repair loop** — while checks fail and budget remains: triage failures to files, ask the `code` role for
-   edits, apply, re-verify. Regressions are reverted to the best checkpoint. Tests may not be deleted or weakened;
-   a test is only changed when the reviewer role agrees it contradicts the spec.
-9. **Review** — the `review` role audits the code against the spec and a fixed checklist (correctness, input
-   validation, error handling, security basics, leftover placeholders). High/medium issues go through the repair
-   path, then verification runs again.
-10. **Package** — README with run instructions, run scripts, secret scan, final `VerifyResult`, the build report
-    (`FORGE_REPORT.md`: what was built, checks with real results, models used, known issues, what the person
-    must still do). Optional gate `gates.release`. Status becomes `verified` only if every check ran and passed.
+6. **Implement, unit by unit** (`scratch.js`, `generate.js`) — source files are taken in dependency order. For each
+   one its test files are written first (from the specification and the planned interface, never from the code),
+   then the file itself with the `code` role. Every file is one model call that returns the whole file in a fixed
+   shape (path line, fenced block, end marker; never inside JSON). Each result passes gates at once: right path,
+   complete (one continuation when the model was cut off), no placeholders, syntax check, import audit (no
+   packages that are not installed), import test. A file that fails is asked for again, up to three attempts.
+   Then the unit's tests run. If they fail while other planned files are still missing (a page the server will
+   serve, a module loaded at run time) the unit is only re-checked after generation; a first live build showed
+   that repairing at once "fixes" code that was right. A unit that really fails is settled: up to three repairs
+   as exact search/replace edits with the tests read-only, then one rewrite from scratch, then an independent
+   model decides whether the code or a test contradicts the specification; only then may that test be rewritten.
+7. **Verify** (`verify.js`, `gates.js`) — syntax of every file, the whole test suite (TAP output is parsed; a run
+   with no tests, with skipped tests or cut off by a time limit is not a pass), and a smoke run: servers are
+   started on a free port and probed, command-line tools are run with their help flag.
+8. **Repair with regression control** — while checks fail and budget remains: failures are mapped to files, the
+   `code` role proposes edits, they are applied and everything is verified again. A git checkpoint is taken
+   before each round and restored when the result is worse.
+9. **Review** — the `review` role reads the code against the specification and a fixed checklist. Its findings go
+   through the repair path and are kept only if the checks stay green; a reviewer that fails or times out counts
+   as "no opinion", never as approval.
+10. **Package** (`report.js`) — README with run instructions and the build report `FORGE_REPORT.md`: what was
+    built, each check with its real result, which models wrote it and how many calls failed over, known issues,
+    and what the person must still do. Optional gate `gates.release`. Status becomes `verified` only if every
+    check ran and passed.
 11. **Register** — update the project row; for `kind: 'capability'` run the capability install pipeline; for
     `kind: 'workflow'` save the validated workflow definition.
 
-**Blueprint mode** replaces 3–6 with: copy the blueprint template → generate the blueprint's config file with
-`completeJson` against `configSchema` (values supplied by the person in `BuildInput.config` always win; missing
-facts become explicit `todo` items, never invented contact details) → apply optional content edits to
-`editableFiles` → then Verify / Repair / Review-lite / Package as above using the blueprint's `verify` commands.
-With no model available at all, blueprint mode still produces a working project from the blueprint defaults plus
-the person's `config`, and reports that customisation was skipped.
+**Blueprint mode** replaces 3–6 with: copy the blueprint template → generate the blueprint's configuration file
+with `completeJson` against its `configSchema`, which refuses unknown keys so that a misspelt key is corrected by a
+re-prompt instead of being ignored → blank everything listed under `customization.noInvent` that the request did
+not state (contact details, prices, testimonials) and list the empty ones as open points → merge the values the
+person supplied in `BuildInput.config`, which always win → run the blueprint's own `verify` commands. If the
+customised project fails them, the generated configuration is kept as `<config>.rejected.json`, the sample content
+is restored (plus the person's values), the checks run again and the report names the check that failed. With no
+model available, blueprint mode still produces a working project from the sample content plus the person's values
+and says that customisation was skipped. A blueprint has to pass its checks with any valid configuration, not only
+with its sample; `test/integration/blueprint-configs.test.js` guards this for `support-site`.
 
-Supporting files: `stacks/` (stack templates: `node-web`, `node-cli`, `static-site`, `python-cli`,
-`forge-capability`; each provides guidance text, scaffold, syntax check, verify commands and run spec),
-`prompts/` (one module per phase), `checks.js` (placeholder/elision detection, dependency existence,
-test-count guard, secret scan), `checkpoint.js` (git when available, otherwise directory snapshots),
-`projects.js` (`ProjectStore`), `processes.js` (`ProcessManager`: start/stop built projects on a free port and
-wait for health), `report.js`.
+Supporting files: `stacks.js` (stack templates `node-web`, `node-cli`, `static-site`, `forge-capability`: guidance
+text, scaffold, conventions, run spec), `prompts.js` (messages and schemas of every phase), `gates.js` (syntax
+check, source audit, test-file checks, TAP parser, test runner, smoke run), `projects.js` (`ProjectStore`),
+`processes.js` (`ProcessManager`: starts and stops built projects on a free port and waits for health; they are
+given the address `http://localhost:<port>`, see section 15), `report.js`, `pipeline.js` (the run handlers).
 
 ## 12. Workflows (`src/workflows`)
 
@@ -380,7 +399,9 @@ Stored in the `settings` table; defaults live in `core/settings.js` (`DEFAULT_SE
 - `src/server` — `createServer(services) → { start(), stop(), url, token }`. Loopback only by default. Every
   request must carry the session token (cookie set by opening the one-time URL printed at start, or
   `Authorization: Bearer`), a loopback `Host` header, and — for anything that changes state — an `Origin` that
-  matches. JSON API under `/api/*`, server-sent events at `/api/stream`, webhooks at `/hooks/*`, static UI from
+  matches. The dashboard itself answers only as `127.0.0.1` (pages opened as `localhost` are redirected), while
+  built projects are opened as `localhost:<port>`: browsers share cookies between the ports of one host name, and
+  this keeps the session cookie away from generated code. JSON API under `/api/*`, server-sent events at `/api/stream`, webhooks at `/hooks/*`, static UI from
   `ui/`. The API surface mirrors the services (status, providers, routes, settings, runs, human tasks, projects,
   workflows, capabilities, blueprints, research, backlog, usage).
 - `ui/` — single-page dashboard in vanilla JS (no build): setup, home/status, build box, runs with live logs,
@@ -412,4 +433,12 @@ Stored in the `settings` table; defaults live in `core/settings.js` (`DEFAULT_SE
   with schedules and human steps.
 - **End to end** (`test/e2e`): the daemon and dashboard in a browser (Playwright when available), and the CLI as a
   child process.
-- **Blueprint tests** live inside each blueprint template and run as part of every build from it.
+- **Blueprint tests** live inside each blueprint template and run as part of every build from it. They must not
+  depend on the sample content: `test/integration/blueprint-configs.test.js` runs the blueprint's verify commands
+  with several very different configurations and checks that tests really ran (an exit code of 0 alone proves
+  nothing: a test runner started from inside another test run skips every file unless its environment is clean,
+  which is one more reason why child processes get an allow-listed environment).
+- **Live runs**: `examples/built-by-autoforge/` keeps unedited projects that free models built through AutoForge,
+  with their reports. Three defects were found this way and not by the scripted tests: unit checks that depended
+  on files not generated yet, provider error formats (Google's array-wrapped errors and "retry in 1h38m" prose),
+  and blueprint tests that assumed the sample business.
