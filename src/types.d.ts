@@ -231,6 +231,11 @@ export interface ProviderOptions {
   idleTimeoutMs?: number;
   /** Whether `response_format: { type: 'json_object' }` may be sent. Default true for freellmapi, false otherwise. */
   jsonMode?: boolean;
+  /**
+   * Extra fields merged into every chat-completions request body, for provider-specific parameters such as
+   * `{ "reasoning_effort": "low" }`. Core fields (model, messages, stream) cannot be overridden.
+   */
+  extraBody?: Record<string, unknown>;
   /** Model ids discovered through GET /models, newest discovery wins. */
   models?: string[];
   modelsFetchedAt?: number;

@@ -431,7 +431,8 @@ export function createLlmRouter(deps) {
     if (err instanceof LlmError && err.retryAfterMs !== undefined) return Math.max(1000, err.retryAfterMs);
     if (err instanceof LlmQuotaError) return 3600_000;
     if (err instanceof LlmEmptyResponseError) return 2000;
-    const base = err instanceof LlmRateLimitError ? 20_000 : 5000;
+    // A timeout is the most expensive failure (minutes of waiting), so a route that timed out rests longer.
+    const base = err instanceof LlmTimeoutError ? 120_000 : err instanceof LlmRateLimitError ? 20_000 : 5000;
     return Math.min(15 * 60_000, base * 3 ** Math.max(0, failures - 1));
   }
 

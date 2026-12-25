@@ -1,0 +1,134 @@
+# Dashboard HTTP API
+
+The local dashboard (`ui/`) and any script talk to the AutoForge daemon through this API. It is served by
+`src/server` on `http://127.0.0.1:4317` by default (setting `server`).
+
+## Conventions
+
+- JSON in, JSON out (`Content-Type: application/json`). Bodies are limited to 1 MB.
+- Errors: HTTP status + `{ "error": { "code": "E_…", "message": "…", "details": { … } } }` (the shape of
+  `ForgeError.toJSON()`): 400 validation, 401 not signed in, 403 forbidden origin/host, 404 not found,
+  409 conflict, 500 unexpected.
+- Shapes named in `CapitalCase` are the TypeScript types in `src/types.d.ts`.
+- Timestamps are epoch milliseconds.
+
+## Access control
+
+The dashboard can start builds and run generated code, so every request is authenticated even on loopback.
+
+- On start the server prints a one-time link `http://127.0.0.1:4317/?token=<token>`. Opening it sets the cookie
+  `forge_session` (HttpOnly, SameSite=Strict) and redirects to `/`. The token is stored in `<home>/dashboard.token`
+  (file mode 0600) and stays the same across restarts.
+- API requests need that cookie or `Authorization: Bearer <token>`; otherwise `401`.
+- The `Host` header must be `127.0.0.1`, `localhost` or `[::1]` (any port) unless the host is listed in the
+  setting `server.allowedHosts`; otherwise `403`. This blocks DNS-rebinding.
+- Requests that change state (anything but GET/HEAD) must not carry an `Origin` header from another origin; `403`
+  otherwise. There are no CORS headers.
+- `/hooks/*` is the only route without the session check (it has its own secret, see Workflows).
+
+## Endpoints
+
+### Status
+
+| Method + path | Response |
+|---|---|
+| `GET /api/status` | `{ version, node, home, scheduler: SchedulerStatus, llm: RouterStatus, counts: { runs: Record<RunStatus, number>, projects, humanPending, backlogPending } }` |
+| `GET /api/stream` | Server-sent events: `run.status` `{ runId, status }`, `run.event` (a `RunEvent`), `run.progress` `{ runId, progress }`, `human.requested` `{ taskId, runId, title, kind }`, `human.answered` `{ taskId, runId }`; a comment line every 20 s as heartbeat |
+
+### Providers and routes
+
+| Method + path | Body → response |
+|---|---|
+| `GET /api/providers` | → `{ providers: Array<ProviderConfig & { hasKey: boolean, keyHint: string }>, presets: ProviderPreset[], routes: RoutesByRole }` (keys are never returned) |
+| `POST /api/providers` | `{ preset?, id?, label?, baseUrl?, apiKey?, options?, enabled? }` → `{ provider, test: { ok, detail, models, latencyMs } }` — saves (insert or update), tests the connection, stores discovered models, and adds default routes for roles that have none |
+| `POST /api/providers/:id/test` | → `{ ok, detail, models, latencyMs }` |
+| `DELETE /api/providers/:id` | → `{ ok: true }` (also removes its routes) |
+| `PUT /api/routes` | `{ routes: RoutesByRole }` → `{ routes }` (every route must name an existing provider) |
+
+### Settings
+
+| Method + path | Body → response |
+|---|---|
+| `GET /api/settings` | → `{ settings: Record<key, value>, defaults: Record<key, value> }` for the keys `server`, `production`, `builder.defaults`, `safety`, `research`, `llm.defaults` |
+| `PUT /api/settings/:key` | `{ value }` → `{ key, value }` (only the keys above; the value is validated and merged over the defaults) |
+
+### Runs
+
+| Method + path | Body → response |
+|---|---|
+| `GET /api/runs?status=a,b&kind=&projectId=&limit=&offset=` | → `{ runs: Run[] }` newest first |
+| `POST /api/runs` | `{ kind: "build" \| "research", title?, input, priority?, ignoreWindow? }` → `{ run }`. `build`: `input` is a `BuildInput`. `research`: `{ question, depth? }`. A missing title is derived from the input. |
+| `GET /api/runs/:id` | → `{ run, steps: Array<{ key, status, attempt, startedAt, finishedAt }>, humanTasks: HumanTask[], children: Run[], project: Project \| null }` |
+| `GET /api/runs/:id/events?after=<eventId>&limit=` | → `{ events: RunEvent[] }` oldest first (default limit 500) |
+| `POST /api/runs/:id/cancel` \| `pause` \| `resume` \| `retry` | → `{ run }` |
+
+### Human tasks (approvals, inputs, choices)
+
+| Method + path | Body → response |
+|---|---|
+| `GET /api/human-tasks?status=pending` | → `{ tasks: Array<HumanTask & { runTitle: string }> }` |
+| `POST /api/human-tasks/:id/answer` | `{ answer }` → `{ task }` — `approval`: `{ approved: boolean, comment? }`; `choice`: `{ value, comment? }`; `input`: an object matching the task's schema |
+
+### Projects
+
+| Method + path | Body → response |
+|---|---|
+| `GET /api/projects` | → `{ projects: Array<Project & { running: { port, url } \| null }> }` |
+| `GET /api/projects/:id` | → `{ project, files: string[], process: { running, port?, url?, startedAt?, recentOutput? }, runs: Run[] }` (`files`: project-relative paths, at most 2 000, without `node_modules`, `.git`, `data`) |
+| `GET /api/projects/:id/file?path=` | → `{ path, content, truncated }` (text files, at most 400 kB; `400` for binary files and paths outside the project) |
+| `POST /api/projects/:id/start` | → `{ port, url, pid }` |
+| `POST /api/projects/:id/stop` | → `{ ok: true }` |
+| `GET /api/projects/:id/download` | → `application/zip` attachment of the project directory |
+| `POST /api/projects/:id/incorporate` | → `{ capability: CapabilityRecord }` — installs a project that has a `capability.json` through the validation pipeline |
+| `DELETE /api/projects/:id?files=1` | → `{ ok: true }` (archives; with `files=1` also deletes the directory) |
+
+### Workflows
+
+| Method + path | Body → response |
+|---|---|
+| `GET /api/workflows` | → `{ workflows: WorkflowRecord[], upcoming: Array<{ workflowId, name, at, cron }> }` |
+| `POST /api/workflows` | `{ definition: WorkflowDefinition, enabled? }` → `{ workflow }` (validation errors → `400` with `details.errors`) |
+| `POST /api/workflows/generate` | `{ description }` → `{ definition, notes }` (written by a model, validated, **not saved**) |
+| `PUT /api/workflows/:id` | `{ definition?, enabled? }` → `{ workflow }` |
+| `DELETE /api/workflows/:id` | → `{ ok: true }` |
+| `POST /api/workflows/:id/run` | `{ input? }` → `{ run }` |
+| `POST /hooks/:workflowId/<path>` | any JSON → `202 { runId }` — webhook trigger; when the trigger has a `secretRef`, the header `X-Forge-Secret` must match |
+
+### Capabilities and blueprints
+
+| Method + path | Response |
+|---|---|
+| `GET /api/capabilities` | `{ capabilities: CapabilityRecord[], tools: Array<{ name, description, risk, source }>, blueprints: Array<{ name, version, title, description, source }> }` |
+| `POST /api/capabilities/:name/enable` \| `disable` \| `rollback` | `{ capability }` |
+| `DELETE /api/capabilities/:name` | `{ ok: true }` |
+
+### Research base
+
+| Method + path | Body → response |
+|---|---|
+| `GET /api/research/search?q=&collection=&limit=` | → `{ hits: KbHit[] }` |
+| `GET /api/research/sources?limit=&offset=` | → `{ sources: KbSource[], stats }` |
+| `POST /api/research/sources` | `{ url }` or `{ title, text, collection? }` → `{ source }` |
+| `DELETE /api/research/sources/:id` | → `{ ok: true }` |
+| `GET /api/research/notes` | → `{ notes: KbNote[] }` |
+| `POST /api/research/ask` | `{ question, depth? }` → `{ run }` (a research run; its output has `answerMd` and `citations`) |
+
+### Backlog (continuous production)
+
+| Method + path | Body → response |
+|---|---|
+| `GET /api/backlog` | → `{ items: BacklogItem[] }` |
+| `POST /api/backlog` | `{ title?, request, mode?, priority? }` → `{ item }` (a build request that the scheduler starts when it is idle inside a production window) |
+| `PATCH /api/backlog/:id` | `{ title?, priority?, status?: "pending" \| "skipped" }` → `{ item }` |
+| `DELETE /api/backlog/:id` | → `{ ok: true }` |
+
+### Usage
+
+| Method + path | Response |
+|---|---|
+| `GET /api/usage?days=7` | `{ today: { calls, okCalls, promptTokens, completionTokens }, byDay: Array<{ day: "YYYY-MM-DD", calls, okCalls, tokens }>, byModel: Array<{ model, calls, tokens }>, freellmapi: { month, requests, tokens, resetsAt } \| null }` |
+
+### Static files
+
+`GET /` serves `ui/index.html`; `GET /ui/<file>` serves the dashboard assets. Unknown non-API paths return the
+dashboard so that links can be bookmarked.

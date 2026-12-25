@@ -263,10 +263,12 @@ export async function chatCompletion(provider, secret, request, options = {}) {
   const stream = provider.options.stream !== false;
   const totalTimeoutMs = options.totalTimeoutMs ?? provider.options.timeoutMs ?? 600_000;
   const idleTimeoutMs = options.idleTimeoutMs ?? provider.options.idleTimeoutMs ?? 120_000;
-  const headersTimeoutMs = options.headersTimeoutMs ?? (stream ? Math.min(totalTimeoutMs, 180_000) : totalTimeoutMs);
+  // Reasoning models may send nothing at all (not even headers) until they finish thinking, so by default the
+  // wait for headers is only bounded by the total budget.
+  const headersTimeoutMs = options.headersTimeoutMs ?? totalTimeoutMs;
 
   /** @type {Record<string, unknown>} */
-  const body = { model: request.model, messages: request.messages, stream };
+  const body = { ...(provider.options.extraBody ?? {}), model: request.model, messages: request.messages, stream };
   if (stream) body.stream_options = { include_usage: true };
   if (request.temperature !== undefined) body.temperature = request.temperature;
   if (request.maxTokens !== undefined) body.max_tokens = request.maxTokens;
