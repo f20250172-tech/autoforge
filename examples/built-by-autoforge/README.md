@@ -56,3 +56,23 @@ The first attempt of this demo ended with the sample content instead: two test f
 sample furniture shop, so the customised site failed its own checks and the builder fell back, as designed. The
 blueprint was fixed and `test/integration/blueprint-configs.test.js` now runs its checks with three very different
 businesses.
+
+## `url-shortener/`
+
+Request: *"A URL shortener web app. POST /api/links with JSON { url } stores the link and returns a short code of six
+letters and digits; only http and https addresses are accepted … GET /:code redirects to the stored address and
+counts the click … Links are stored in SQLite so they survive a restart. One simple page …"*
+
+Built on 2026-12-25 after the independent review, so it went through the hardened checks: every planned file must
+exist and pass its gates, the test report cannot be forged or cut short by the project, and a secret scan runs.
+Written in under five minutes, almost entirely by the light free model (`gemini-flash-lite-latest`): the stronger
+ones were out of allowance, retired or overloaded, and 17 calls failed over. 13 tests; the report shows the five
+checks. Afterwards a script used the running app the way a person would: created links, followed them, tried
+`ftp:`, `javascript:` and broken input, asked for an unknown code, restarted the server and found links and click
+counts intact. All eleven checks passed.
+
+```bash
+cd url-shortener
+npm test
+npm start      # then open http://localhost:3000
+```

@@ -1,0 +1,14 @@
+{
+  "name": "url-shortener",
+  "version": "1.0.0",
+  "description": "A minimal, self-contained URL shortener web application using Node.js built-ins and SQLite. It provides API endpoints to create 6-character short links and inspect stats, handles HTTP 302 redirection ",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test \"test/*.test.js\""
+  }
+}

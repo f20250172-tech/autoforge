@@ -1,0 +1,239 @@
+{
+  "spec": {
+    "title": "SQLite URL Shortener Web App",
+    "summary": "A minimal, self-contained URL shortener web application using Node.js built-ins and SQLite. It provides API endpoints to create 6-character short links and inspect stats, handles HTTP 302 redirection while counting visits, and serves a single-page web interface to manage and test links.",
+    "stack": "node-web",
+    "users": [
+      "Any web user wishing to create short URLs and monitor click counts"
+    ],
+    "features": [
+      {
+        "id": "F1",
+        "title": "URL Shortening API",
+        "description": "Exposes an endpoint to validate submitted URLs, generate unique 6-character alphanumeric codes, and persist them in SQLite.",
+        "acceptance": [
+          "POST /api/links with JSON {\"url\": \"https://example.com\"} returns 201 with JSON containing code, original url, and click count 0",
+          "POST /api/links with a valid http or https URL returns a unique 6-character string matching /^[a-zA-Z0-9]{6}$/",
+          "POST /api/links with a non-http/https URL (e.g. ftp:// or plain text) returns HTTP 400 with a descriptive JSON error message",
+          "POST /api/links with invalid JSON or missing url property returns HTTP 400"
+        ]
+      },
+      {
+        "id": "F2",
+        "title": "Links Listing API",
+        "description": "Provides an endpoint returning all stored links and their click metrics, ordered with the newest first.",
+        "acceptance": [
+          "GET /api/links returns HTTP 200 with a JSON array of all stored link objects",
+          "Each item in GET /api/links contains code, url, clicks, and created_at fields",
+          "The array in GET /api/links is ordered by created_at descending (newest first)"
+        ]
+      },
+      {
+        "id": "F3",
+        "title": "Redirection and Click Tracking",
+        "description": "Handles incoming short-code requests by incrementing the click counter in SQLite and issuing an HTTP redirect, or returning 404 for missing links.",
+        "acceptance": [
+          "GET /:code for an existing code increments that link's click count by 1 in the database",
+          "GET /:code for an existing code returns HTTP 302 with Location header pointing to the stored URL",
+          "GET /:code for an unknown code returns HTTP 404 with a clear HTML not found page"
+        ]
+      },
+      {
+        "id": "F4",
+        "title": "Single-Page Web Interface",
+        "description": "Serves a single web page allowing users to submit URLs, see their newly generated short link, and view a dynamic table of all existing links with click statistics.",
+        "acceptance": [
+          "GET / serves an HTML page containing a URL input field, a submit button, and a table/list of shortened links",
+          "Submitting a valid URL dynamically adds the new link to the page and displays the clickable short URL",
+          "Submitting an invalid URL displays an inline error message without reloading the page",
+          "Clicking the short link opens the target and the list reflects the updated click count on refresh"
+        ]
+      }
+    ],
+    "dataModel": [
+      {
+        "entity": "links",
+        "fields": [
+          "id INTEGER PRIMARY KEY AUTOINCREMENT",
+          "code TEXT UNIQUE NOT NULL",
+          "url TEXT NOT NULL",
+          "clicks INTEGER NOT NULL DEFAULT 0",
+          "created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP"
+        ]
+      }
+    ],
+    "interfaces": [
+      "GET / - Serves the web UI HTML/CSS/JS",
+      "POST /api/links - Accepts JSON {\"url\": string}, returns JSON { code, url, clicks, created_at }",
+      "GET /api/links - Returns JSON array of all links ordered by created_at DESC",
+      "GET /:code - Redirects (302) to target URL or returns 404 HTML"
+    ],
+    "nonGoals": [
+      "User authentication or multi-tenant accounts",
+      "Custom vanity slug creation",
+      "URL expiration or deletion endpoints",
+      "Advanced geo-location or referrer analytics"
+    ],
+    "assumptions": [
+      "Uses Node.js built-in node:sqlite module (Node.js v22+) without third-party dependencies",
+      "Temporary redirect (HTTP 302) is used so browser does not permanently cache the redirect and every click is counted",
+      "Short codes are case-sensitive 6-character alphanumeric strings ([0-9a-zA-Z])"
+    ],
+    "risks": [
+      "Random 6-character code collision can occur as link volume grows; mitigated by verifying uniqueness before insertion or retrying generation on collision"
+    ]
+  },
+  "plan": {
+    "overview": "A minimal, self-contained URL shortener web application using Node.js v22 built-ins (node:sqlite, node:http) with zero third-party dependencies. Implements API endpoints for shortening URLs and listing links, handles 302 redirection with click counting, serves a single-page web interface, and includes comprehensive automated tests.",
+    "testStrategy": "Automated unit and integration tests using Node.js built-in node:test and node:assert/strict. Each test file sets up an isolated temporary directory for the SQLite database using os.tmpdir() and fs.mkdtempSync, spins up the server via createApp({ dataDir }).listen(0), performs HTTP requests using the global fetch API, and performs clean teardown in t.after().",
+    "dependencies": [],
+    "files": [
+      {
+        "path": "src/db.js",
+        "kind": "source",
+        "purpose": "Manages database initialization, schema creation for links, and helper queries for insertion, retrieval, and click incrementing.",
+        "exports": [
+          "initDb(dataDir) → DatabaseSync",
+          "createLink(db, { code, url }) → { id, code, url, clicks, created_at }",
+          "getLinkByCode(db, code) → { id, code, url, clicks, created_at } | null",
+          "incrementClicks(db, code) → void",
+          "getAllLinks(db) → Array<{ id, code, url, clicks, created_at }>"
+        ],
+        "dependsOn": [],
+        "approxLines": 70,
+        "covers": [
+          "F1",
+          "F2",
+          "F3"
+        ]
+      },
+      {
+        "path": "src/utils.js",
+        "kind": "source",
+        "purpose": "Provides utility functions for generating unique 6-character alphanumeric short codes and validating http/https URLs.",
+        "exports": [
+          "generateShortCode() → string",
+          "isValidHttpUrl(urlString) → boolean"
+        ],
+        "dependsOn": [],
+        "approxLines": 40,
+        "covers": [
+          "F1"
+        ]
+      },
+      {
+        "path": "src/handlers.js",
+        "kind": "source",
+        "purpose": "Implements request handlers for creating links, listing links, redirecting with click counting, serving static files safely, and health checks.",
+        "exports": [
+          "handleApiCreateLink(req, res, db) → Promise<void>",
+          "handleApiListLinks(req, res, db) → void",
+          "handleRedirect(req, res, db, code) → void",
+          "handleStaticFile(req, res, publicDir) → void",
+          "handleHealthz(req, res) → void"
+        ],
+        "dependsOn": [
+          "src/db.js",
+          "src/utils.js"
+        ],
+        "approxLines": 150,
+        "covers": [
+          "F1",
+          "F2",
+          "F3",
+          "F4"
+        ]
+      },
+      {
+        "path": "src/app.js",
+        "kind": "source",
+        "purpose": "Exports createApp({ dataDir }) which builds and returns the http.Server routing requests to appropriate handlers.",
+        "exports": [
+          "createApp({ dataDir }) → http.Server"
+        ],
+        "dependsOn": [
+          "src/db.js",
+          "src/handlers.js"
+        ],
+        "approxLines": 80,
+        "covers": [
+          "F1",
+          "F2",
+          "F3",
+          "F4"
+        ]
+      },
+      {
+        "path": "server.js",
+        "kind": "source",
+        "purpose": "Application entry point that reads configuration from environment variables, starts the HTTP server, and handles graceful shutdown.",
+        "exports": [],
+        "dependsOn": [
+          "src/app.js"
+        ],
+        "approxLines": 35,
+        "covers": [
+          "F1",
+          "F2",
+          "F3",
+          "F4"
+        ]
+      },
+      {
+        "path": "public/index.html",
+        "kind": "asset",
+        "purpose": "Single-page web interface with a URL submission form, live result display, inline error handling, and a dynamic table of shortened links.",
+        "exports": [],
+        "dependsOn": [],
+        "approxLines": 120,
+        "covers": [
+          "F4"
+        ]
+      },
+      {
+        "path": "test/db.test.js",
+        "kind": "test",
+        "purpose": "Tests database initialization, link creation, unique code retrieval, click incrementing, and listing order.",
+        "exports": [],
+        "dependsOn": [
+          "src/db.js"
+        ],
+        "approxLines": 70,
+        "covers": [
+          "F1",
+          "F2",
+          "F3"
+        ]
+      },
+      {
+        "path": "test/utils.test.js",
+        "kind": "test",
+        "purpose": "Tests URL validation logic and 6-character alphanumeric short code generation constraints.",
+        "exports": [],
+        "dependsOn": [
+          "src/utils.js"
+        ],
+        "approxLines": 50,
+        "covers": [
+          "F1"
+        ]
+      },
+      {
+        "path": "test/app.test.js",
+        "kind": "test",
+        "purpose": "Integration tests covering API endpoints, URL validation, redirection with click counting, 404 handling, and static file serving.",
+        "exports": [],
+        "dependsOn": [
+          "src/app.js"
+        ],
+        "approxLines": 140,
+        "covers": [
+          "F1",
+          "F2",
+          "F3",
+          "F4"
+        ]
+      }
+    ]
+  }
+}
