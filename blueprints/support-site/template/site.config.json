@@ -1,0 +1,149 @@
+{
+  "business": {
+    "name": "Maple & Oak Workshop",
+    "tagline": "Made-to-order furniture",
+    "description": "We design and build solid-wood furniture to order. Every piece is made for your room, from the first sketch to the last coat of oil.",
+    "industry": "custom furniture",
+    "email": "",
+    "phone": "",
+    "address": "",
+    "whatsappNumber": "",
+    "hours": "Mon–Sat 9:00–18:00",
+    "currency": "USD",
+    "locale": "en"
+  },
+  "brand": {
+    "primaryColor": "#0f766e",
+    "accentColor": "#b45309",
+    "logoText": "Maple & Oak"
+  },
+  "hero": {
+    "headline": "Furniture built for the room you actually have",
+    "subheadline": "Tell us the size, the wood and how you live with it. We draw it, price it and build it, and you can follow every step.",
+    "ctaLabel": "Request a quote",
+    "secondaryCtaLabel": "Track an order"
+  },
+  "offerings": [
+    {
+      "key": "dining-table",
+      "name": "Dining tables",
+      "description": "Solid-wood tables sized to your room and the number of people you like to seat, with square, tapered or trestle legs.",
+      "priceFrom": 450,
+      "priceNote": "from",
+      "leadTime": "3–4 weeks",
+      "tags": ["oak", "walnut"]
+    },
+    {
+      "key": "shelving",
+      "name": "Shelves and bookcases",
+      "description": "Free-standing or wall-mounted shelving made to fit alcoves, sloping ceilings and awkward corners.",
+      "priceFrom": 280,
+      "priceNote": "from",
+      "leadTime": "2–3 weeks",
+      "tags": ["oak", "ash", "made to measure"]
+    },
+    {
+      "key": "bed-frame",
+      "name": "Bed frames",
+      "description": "Quiet, sturdy frames in standard and custom sizes, with or without a headboard or storage drawers.",
+      "priceFrom": 620,
+      "priceNote": "from",
+      "leadTime": "4–5 weeks",
+      "tags": ["oak", "maple"]
+    },
+    {
+      "key": "desk",
+      "name": "Desks and workspaces",
+      "description": "Desks at the height and depth you need, with cable routing, drawers or a matching shelf.",
+      "priceFrom": 390,
+      "priceNote": "from",
+      "leadTime": "3–4 weeks",
+      "tags": ["walnut", "maple"]
+    },
+    {
+      "key": "restoration",
+      "name": "Repair and restoration",
+      "description": "Loose joints, worn surfaces and missing parts put right, so a good piece can stay in use.",
+      "priceNote": "quoted from photos",
+      "leadTime": "1–3 weeks",
+      "tags": ["repair", "refinishing"]
+    }
+  ],
+  "process": [
+    {
+      "title": "Tell us what you need",
+      "text": "Send the rough size, the wood you like and a photo of the room if you have one. Rough is fine."
+    },
+    {
+      "title": "Get a drawing and a price",
+      "text": "We reply with a simple drawing, a fixed price and a delivery estimate. Changes are easy at this stage."
+    },
+    {
+      "title": "We build it",
+      "text": "Once you confirm, we start in the workshop. Your tracking page shows each stage as it happens."
+    },
+    {
+      "title": "Delivered to your door",
+      "text": "We agree a day with you, bring the piece in and make sure it stands level before we leave."
+    }
+  ],
+  "testimonials": [],
+  "faq": [
+    {
+      "q": "How do I get a quote?",
+      "a": "Use the form on this page or ask in the chat. Tell us the piece, the approximate size and the wood you prefer, and we reply with a drawing and a fixed price."
+    },
+    {
+      "q": "How long does an order take?",
+      "a": "Most pieces take 2 to 5 weeks from confirmation, depending on the piece. The usual lead time is shown with each offering, and your quote includes an estimate for your order."
+    },
+    {
+      "q": "Can you make a custom size?",
+      "a": "Yes. Everything is made to order, so any reasonable size is possible. Please measure the space, including doors and stairs on the way in."
+    },
+    {
+      "q": "Which woods do you use?",
+      "a": "We mostly work with oak, walnut, ash and maple. If you have another wood in mind, ask us and we will tell you whether it suits the piece."
+    },
+    {
+      "q": "How can I follow my order?",
+      "a": "Every order has a tracking code. Enter it on the tracking page, or send it in the chat, to see the current stage and our latest note."
+    },
+    {
+      "q": "Can I change my order after confirming it?",
+      "a": "Often, yes. Small changes are usually possible until the wood is cut. Contact us as early as you can and we will tell you what the change means for price and timing."
+    },
+    {
+      "q": "How do I look after solid wood?",
+      "a": "Wipe spills soon, dust with a soft dry cloth and keep the piece away from radiators. An oiled surface benefits from a fresh coat of oil about once a year."
+    },
+    {
+      "q": "Do you repair furniture you did not make?",
+      "a": "Yes. Send a few photos of the damage and the rough size of the piece, and we will tell you what can be done and what it would cost."
+    }
+  ],
+  "orderStages": [
+    { "key": "received", "label": "Order received", "customerMessage": "We have received your order {code}." },
+    { "key": "confirmed", "label": "Confirmed", "customerMessage": "Your order {code} is confirmed." },
+    { "key": "in_progress", "label": "In progress", "customerMessage": "We are working on your order {code}." },
+    { "key": "ready", "label": "Ready", "customerMessage": "Your order {code} is ready." },
+    { "key": "shipped", "label": "On its way", "customerMessage": "Your order {code} is on its way." },
+    { "key": "delivered", "label": "Delivered", "customerMessage": "Your order {code} was delivered. Thank you!" }
+  ],
+  "chat": {
+    "enabled": true,
+    "assistantName": "Maya",
+    "greeting": "Hi! I'm Maya from Maple & Oak. Ask me anything, or tell me what you're looking for.",
+    "quickReplies": ["What do you offer?", "Get a quote", "Track my order", "Talk to a person"],
+    "handoffMessage": "I'm bringing in a member of our team. They'll reply here as soon as they can.",
+    "tone": "friendly and concise"
+  },
+  "notifications": {
+    "owner": { "newVisitor": "digest", "chatStarted": true, "interest": true, "order": true, "handoff": true },
+    "customer": { "interestConfirmation": true, "orderUpdates": true }
+  },
+  "legal": {
+    "consentText": "I agree to be contacted about my enquiry, including on WhatsApp.",
+    "privacyContact": ""
+  }
+}

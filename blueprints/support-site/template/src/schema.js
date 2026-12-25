@@ -1,0 +1,299 @@
+// @ts-check
+/**
+ * Database schema (SPEC §3) as numbered migrations.
+ *
+ * Conventions: timestamps are epoch milliseconds, JSON columns are checked with json_valid, booleans are 0/1.
+ * Tables are STRICT, so a value of the wrong type is an error instead of being stored silently.
+ *
+ * Deleting never loses business history: customers, conversations and orders that still have dependants cannot be
+ * deleted (anonymise the customer instead), and optional links become NULL. Only page views and login sessions
+ * disappear together with their owner.
+ *
+ * Table owners: visitors → visitors, page_views · customers → customers · chat → conversations, messages ·
+ * orders → interests, orders, order_events · whatsapp → wa_messages · kb → kb_articles · settings → settings ·
+ * auth → admin_users, admin_sessions, audit_log · events → event_log.
+ *
+ * Never edit a released migration; append a new one.
+ */
+
+/** @typedef {import('./db.js').Db} Db */
+
+const INITIAL = `
+CREATE TABLE customers (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL DEFAULT '',
+  phone TEXT UNIQUE CHECK (phone IS NULL OR (phone <> '' AND phone NOT GLOB '*[^0-9]*')),
+  wa_user_id TEXT UNIQUE CHECK (wa_user_id <> ''),
+  email TEXT UNIQUE CHECK (email IS NULL OR (email <> '' AND email = lower(email))),
+  wa_opt_in INTEGER NOT NULL DEFAULT 0 CHECK (wa_opt_in IN (0, 1)),
+  wa_opt_in_at INTEGER,
+  notes TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL DEFAULT '',
+  anonymized_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX customers_created ON customers (created_at);
+
+CREATE TABLE visitors (
+  id TEXT PRIMARY KEY CHECK (id <> ''),
+  first_seen INTEGER NOT NULL,
+  last_seen INTEGER NOT NULL,
+  visits INTEGER NOT NULL DEFAULT 0,
+  landing_path TEXT NOT NULL DEFAULT '',
+  referrer TEXT NOT NULL DEFAULT '',
+  utm TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(utm)),
+  ua TEXT NOT NULL DEFAULT '',
+  ip_hash TEXT NOT NULL DEFAULT '',
+  is_bot INTEGER NOT NULL DEFAULT 0 CHECK (is_bot IN (0, 1)),
+  customer_id INTEGER REFERENCES customers (id) ON DELETE SET NULL
+) STRICT;
+CREATE INDEX visitors_last_seen ON visitors (last_seen);
+CREATE INDEX visitors_first_seen ON visitors (first_seen);
+CREATE INDEX visitors_customer ON visitors (customer_id);
+
+CREATE TABLE page_views (
+  id INTEGER PRIMARY KEY,
+  visitor_id TEXT NOT NULL REFERENCES visitors (id) ON DELETE CASCADE,
+  path TEXT NOT NULL,
+  referrer TEXT NOT NULL DEFAULT '',
+  ts INTEGER NOT NULL
+) STRICT;
+CREATE INDEX page_views_visitor ON page_views (visitor_id, ts);
+CREATE INDEX page_views_ts ON page_views (ts);
+
+CREATE TABLE conversations (
+  id INTEGER PRIMARY KEY,
+  channel TEXT NOT NULL CHECK (channel IN ('web', 'whatsapp')),
+  visitor_id TEXT REFERENCES visitors (id) ON DELETE SET NULL,
+  customer_id INTEGER REFERENCES customers (id) ON DELETE SET NULL,
+  wa_phone TEXT,
+  wa_user_id TEXT,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'pending_human', 'closed')),
+  mode TEXT NOT NULL DEFAULT 'ai' CHECK (mode IN ('ai', 'human')),
+  state TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(state)),
+  unread_admin INTEGER NOT NULL DEFAULT 0 CHECK (unread_admin >= 0),
+  last_message_at INTEGER,
+  last_inbound_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX conversations_recent ON conversations (last_message_at);
+CREATE INDEX conversations_status ON conversations (status, last_message_at);
+CREATE INDEX conversations_visitor ON conversations (visitor_id);
+CREATE INDEX conversations_customer ON conversations (customer_id);
+CREATE INDEX conversations_wa_phone ON conversations (wa_phone) WHERE wa_phone IS NOT NULL;
+CREATE INDEX conversations_wa_user ON conversations (wa_user_id) WHERE wa_user_id IS NOT NULL;
+
+CREATE TABLE messages (
+  id INTEGER PRIMARY KEY,
+  conversation_id INTEGER NOT NULL REFERENCES conversations (id) ON DELETE RESTRICT,
+  direction TEXT NOT NULL CHECK (direction IN ('in', 'out')),
+  sender TEXT NOT NULL CHECK (sender IN ('visitor', 'customer', 'bot', 'admin', 'system')),
+  body TEXT NOT NULL,
+  meta TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(meta)),
+  client_id TEXT,
+  created_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX messages_conversation ON messages (conversation_id, id);
+CREATE INDEX messages_created ON messages (created_at);
+CREATE UNIQUE INDEX messages_client ON messages (conversation_id, client_id) WHERE client_id IS NOT NULL;
+
+CREATE TABLE orders (
+  id INTEGER PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE CHECK (code <> ''),
+  customer_id INTEGER NOT NULL REFERENCES customers (id) ON DELETE RESTRICT,
+  interest_id INTEGER REFERENCES interests (id) ON DELETE SET NULL,
+  title TEXT NOT NULL,
+  details TEXT NOT NULL DEFAULT '',
+  amount REAL CHECK (amount >= 0),
+  currency TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status <> ''),
+  eta INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX orders_customer ON orders (customer_id);
+CREATE INDEX orders_interest ON orders (interest_id);
+CREATE INDEX orders_status ON orders (status, created_at);
+CREATE INDEX orders_created ON orders (created_at);
+
+CREATE TABLE interests (
+  id INTEGER PRIMARY KEY,
+  customer_id INTEGER NOT NULL REFERENCES customers (id) ON DELETE RESTRICT,
+  visitor_id TEXT REFERENCES visitors (id) ON DELETE SET NULL,
+  conversation_id INTEGER REFERENCES conversations (id) ON DELETE SET NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('inquiry', 'quote', 'order')),
+  offering_key TEXT,
+  offering_name TEXT NOT NULL DEFAULT '',
+  message TEXT NOT NULL DEFAULT '',
+  quantity INTEGER CHECK (quantity > 0),
+  status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'contacted', 'qualified', 'converted', 'lost')),
+  source_channel TEXT NOT NULL CHECK (source_channel IN ('web_form', 'web_chat', 'whatsapp', 'admin')),
+  order_id INTEGER REFERENCES orders (id) ON DELETE SET NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX interests_customer ON interests (customer_id, created_at);
+CREATE INDEX interests_visitor ON interests (visitor_id);
+CREATE INDEX interests_conversation ON interests (conversation_id);
+CREATE INDEX interests_order ON interests (order_id);
+CREATE INDEX interests_status ON interests (status, created_at);
+CREATE INDEX interests_created ON interests (created_at);
+
+CREATE TABLE order_events (
+  id INTEGER PRIMARY KEY,
+  order_id INTEGER NOT NULL REFERENCES orders (id) ON DELETE RESTRICT,
+  status TEXT NOT NULL CHECK (status <> ''),
+  note TEXT NOT NULL DEFAULT '',
+  is_public INTEGER NOT NULL DEFAULT 1 CHECK (is_public IN (0, 1)),
+  created_by TEXT NOT NULL CHECK (created_by IN ('system', 'admin', 'owner_whatsapp')),
+  created_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX order_events_order ON order_events (order_id, id);
+
+CREATE TABLE wa_messages (
+  id INTEGER PRIMARY KEY,
+  direction TEXT NOT NULL CHECK (direction IN ('in', 'out')),
+  phone TEXT,
+  wa_user_id TEXT,
+  body TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'text' CHECK (kind IN ('text', 'template')),
+  template TEXT CHECK (template IS NULL OR json_valid(template)),
+  purpose TEXT NOT NULL CHECK (purpose IN ('owner_alert', 'customer_update', 'chat_reply', 'test', 'inbound')),
+  status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN
+    ('queued', 'sending', 'sent', 'delivered', 'read', 'failed', 'simulated', 'received')),
+  provider_id TEXT UNIQUE,
+  error TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  next_attempt_at INTEGER,
+  related_type TEXT,
+  related_id INTEGER,
+  conversation_id INTEGER REFERENCES conversations (id) ON DELETE SET NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  CHECK (phone IS NOT NULL OR wa_user_id IS NOT NULL)
+) STRICT;
+CREATE INDEX wa_messages_due ON wa_messages (status, next_attempt_at);
+CREATE INDEX wa_messages_phone ON wa_messages (phone, created_at);
+CREATE INDEX wa_messages_user ON wa_messages (wa_user_id, created_at) WHERE wa_user_id IS NOT NULL;
+CREATE INDEX wa_messages_conversation ON wa_messages (conversation_id);
+CREATE INDEX wa_messages_related ON wa_messages (related_type, related_id);
+CREATE INDEX wa_messages_created ON wa_messages (created_at);
+
+CREATE TABLE kb_articles (
+  id INTEGER PRIMARY KEY,
+  question TEXT NOT NULL CHECK (question <> ''),
+  answer TEXT NOT NULL,
+  tags TEXT NOT NULL DEFAULT '',
+  enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+  source TEXT NOT NULL CHECK (source IN ('config', 'admin')),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX kb_articles_source ON kb_articles (source);
+
+-- Query with: SELECT rowid, bm25(kb_fts) AS rank FROM kb_fts WHERE kb_fts MATCH ? (lower rank = better match).
+CREATE VIRTUAL TABLE kb_fts USING fts5(
+  question, answer, tags,
+  content = 'kb_articles', content_rowid = 'id',
+  tokenize = 'porter unicode61 remove_diacritics 2'
+);
+CREATE TRIGGER kb_articles_ai AFTER INSERT ON kb_articles BEGIN
+  INSERT INTO kb_fts (rowid, question, answer, tags) VALUES (new.id, new.question, new.answer, new.tags);
+END;
+CREATE TRIGGER kb_articles_ad AFTER DELETE ON kb_articles BEGIN
+  INSERT INTO kb_fts (kb_fts, rowid, question, answer, tags)
+  VALUES ('delete', old.id, old.question, old.answer, old.tags);
+END;
+CREATE TRIGGER kb_articles_au AFTER UPDATE ON kb_articles BEGIN
+  INSERT INTO kb_fts (kb_fts, rowid, question, answer, tags)
+  VALUES ('delete', old.id, old.question, old.answer, old.tags);
+  INSERT INTO kb_fts (rowid, question, answer, tags) VALUES (new.id, new.question, new.answer, new.tags);
+END;
+
+CREATE TABLE settings (
+  key TEXT PRIMARY KEY CHECK (key <> ''),
+  value TEXT NOT NULL CHECK (json_valid(value)),
+  updated_at INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE admin_users (
+  id INTEGER PRIMARY KEY,
+  username TEXT NOT NULL COLLATE NOCASE UNIQUE CHECK (username <> ''),
+  password_hash TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  last_login_at INTEGER
+) STRICT;
+
+CREATE TABLE admin_sessions (
+  token_hash TEXT PRIMARY KEY,
+  admin_id INTEGER NOT NULL REFERENCES admin_users (id) ON DELETE CASCADE,
+  csrf_token TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  ua TEXT NOT NULL DEFAULT ''
+) STRICT;
+CREATE INDEX admin_sessions_admin ON admin_sessions (admin_id);
+CREATE INDEX admin_sessions_expiry ON admin_sessions (expires_at);
+
+CREATE TABLE audit_log (
+  id INTEGER PRIMARY KEY,
+  admin_id INTEGER REFERENCES admin_users (id) ON DELETE SET NULL,
+  action TEXT NOT NULL,
+  target TEXT NOT NULL DEFAULT '',
+  detail TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(detail)),
+  ts INTEGER NOT NULL
+) STRICT;
+CREATE INDEX audit_log_ts ON audit_log (ts);
+
+CREATE TABLE event_log (
+  id INTEGER PRIMARY KEY,
+  type TEXT NOT NULL,
+  payload TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(payload)),
+  ts INTEGER NOT NULL
+) STRICT;
+CREATE INDEX event_log_ts ON event_log (ts);
+CREATE INDEX event_log_type ON event_log (type, ts);
+`;
+
+/** @type {readonly { version: number, name: string, sql: string }[]} */
+export const MIGRATIONS = Object.freeze([{ version: 1, name: 'initial schema', sql: INITIAL }]);
+
+/** @param {Db} db @returns {number} */
+export function schemaVersion(db) {
+  return Number(db.get('PRAGMA user_version')?.user_version ?? 0);
+}
+
+/**
+ * Bring the database to the newest version. Each migration runs in its own transaction, so a failure leaves the
+ * database at the last complete version. Safe when two processes start at the same moment.
+ * @param {Db} db
+ * @param {readonly { version: number, name: string, sql: string }[]} [migrations] ascending versions
+ * @returns {number[]} versions that were applied now
+ */
+export function migrate(db, migrations = MIGRATIONS) {
+  const newest = migrations.at(-1)?.version ?? 0;
+  const current = schemaVersion(db);
+  if (current > newest) {
+    throw new Error(`The database was created by a newer version of this site (schema ${current}, this version knows ${newest}). `
+      + 'Update the site files or restore a matching backup.');
+  }
+  /** @type {number[]} */
+  const applied = [];
+  for (const { version, name, sql } of migrations) {
+    if (version <= current) continue;
+    db.tx(() => {
+      if (schemaVersion(db) >= version) return; // another process was faster
+      try {
+        db.exec(sql);
+      } catch (err) {
+        throw new Error(`Database migration ${version} (${name}) failed: ${err instanceof Error ? err.message : err}`, { cause: err });
+      }
+      db.exec(`PRAGMA user_version = ${Number(version)}`);
+      applied.push(version);
+    });
+  }
+  return applied;
+}

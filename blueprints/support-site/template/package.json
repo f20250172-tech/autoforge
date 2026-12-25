@@ -1,0 +1,19 @@
+{
+  "name": "support-site",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Small-business website with live chat, WhatsApp notifications, orders and an admin dashboard. No dependencies.",
+  "type": "module",
+  "main": "server.js",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test \"test/*.test.js\"",
+    "test:e2e": "node --test \"test/e2e/*.e2e.js\"",
+    "smoke": "node scripts/smoke.js",
+    "backup": "node scripts/backup.js",
+    "set-password": "node scripts/set-admin-password.js"
+  }
+}

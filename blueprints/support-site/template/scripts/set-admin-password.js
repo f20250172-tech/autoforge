@@ -1,0 +1,84 @@
+// @ts-check
+/**
+ * Set a new admin password: `npm run set-password`
+ *
+ *   node scripts/set-admin-password.js [--username NAME] [NEW_PASSWORD]
+ *
+ * Without a password on the command line it is asked for (hidden), or read from standard input when that is a pipe.
+ * Asking is safer: arguments end up in the shell history. All sessions of the user are signed out. May be used while
+ * the site is running.
+ */
+import path from 'node:path';
+import readline from 'node:readline';
+import { Writable } from 'node:stream';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { createAuth, passwordProblem } from '../src/auth.js';
+import { openDb } from '../src/db.js';
+import { loadEnv, parseVar } from '../src/env.js';
+import { migrate } from '../src/schema.js';
+import { errorMessage } from '../src/util.js';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+/** @param {string} question @returns {Promise<string>} one line, not echoed on a terminal */
+function ask(question) {
+  const terminal = process.stdin.isTTY === true;
+  if (terminal) process.stdout.write(question);
+  const silent = new Writable({ write: (_chunk, _encoding, done) => done() });
+  const input = readline.createInterface({ input: process.stdin, output: silent, terminal });
+  return new Promise((resolve, reject) => {
+    let answered = false;
+    input.once('line', (line) => {
+      answered = true;
+      input.close();
+      if (terminal) process.stdout.write('\n');
+      resolve(line);
+    });
+    input.once('close', () => {
+      if (!answered) reject(new Error('Cancelled; nothing was changed.'));
+    });
+  });
+}
+
+async function main() {
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: { username: { type: 'string', short: 'u' }, help: { type: 'boolean', short: 'h' } },
+  });
+  if (values.help || positionals.length > 1) {
+    console.log('Usage: node scripts/set-admin-password.js [--username NAME] [NEW_PASSWORD]');
+    if (!values.help) process.exitCode = 1;
+    return;
+  }
+
+  const env = loadEnv({ cwd: ROOT });
+  const username = values.username ?? env.ADMIN_USERNAME;
+  try {
+    parseVar('ADMIN_USERNAME', username);
+  } catch (err) {
+    throw new Error(`The user name ${errorMessage(err)}`);
+  }
+
+  let password = positionals[0];
+  if (password === undefined) {
+    password = await ask(`New password for "${username}": `);
+    const problem = passwordProblem(password);
+    if (problem) throw new Error(problem);
+    if (process.stdin.isTTY && (await ask('Repeat the password: ')) !== password) throw new Error('The passwords are different.');
+  }
+
+  const db = openDb(path.join(env.DATA_DIR, 'site.db'));
+  try {
+    migrate(db);
+    const { created } = await createAuth({ db }).setPassword(username, password);
+    console.log(created ? `Admin user "${username}" created.` : `Password of "${username}" changed; all its sessions were signed out.`);
+  } finally {
+    db.close();
+  }
+}
+
+main().catch((err) => {
+  console.error(errorMessage(err));
+  process.exitCode = 1;
+});

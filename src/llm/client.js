@@ -1,0 +1,566 @@
+// @ts-check
+/**
+ * One HTTP attempt against an OpenAI-compatible chat-completions endpoint (FreeLLMAPI, direct free providers,
+ * Ollama, LM Studio…). No retries here: the router decides what to do with a failure.
+ *
+ * `node:http(s)` is used instead of global fetch on purpose: fetch (undici) enforces its own 300 s header and
+ * body timeouts, which a slow free model generating a large file can exceed. Here the header, idle and total
+ * timeouts are ours.
+ */
+import http from 'node:http';
+import https from 'node:https';
+import { randomUUID } from 'node:crypto';
+import {
+  CancelledError,
+  LlmAuthError,
+  LlmBadRequestError,
+  LlmContextError,
+  LlmEmptyResponseError,
+  LlmError,
+  LlmNetworkError,
+  LlmQuotaError,
+  LlmRateLimitError,
+  LlmServerError,
+  LlmTimeoutError,
+} from '../core/errors.js';
+import { estimateMessagesTokens, estimateTokens, stripThink } from './text.js';
+
+/**
+ * @typedef {import('../types.js').ProviderConfig} ProviderConfig
+ * @typedef {import('../types.js').ChatMessage} ChatMessage
+ * @typedef {import('../types.js').LlmUsage} LlmUsage
+ * @typedef {import('../types.js').LlmResult} LlmResult
+ */
+
+/**
+ * @typedef {object} AttemptRequest
+ * @property {string} model
+ * @property {ChatMessage[]} messages
+ * @property {number} [temperature] omitted from the request when undefined
+ * @property {number} [maxTokens]
+ * @property {boolean} [jsonMode]
+ * @property {string[]} [stop]
+ * @property {'code' | 'chat'} [taskType] FreeLLMAPI routing hint
+ * @property {string} [sessionId] FreeLLMAPI sticky-session key (keeps one logical unit of work on one model)
+ * @property {AbortSignal} [signal]
+ */
+
+/**
+ * @typedef {object} AttemptResult
+ * @property {string} text
+ * @property {LlmResult['finishReason']} finishReason
+ * @property {LlmUsage} usage
+ * @property {string | null} routedVia actual upstream `<platform>/<model>` when the proxy reports it
+ * @property {number} status
+ * @property {number} latencyMs
+ */
+
+/**
+ * @typedef {object} AttemptOptions
+ * @property {number} [headersTimeoutMs]
+ * @property {number} [idleTimeoutMs]
+ * @property {number} [totalTimeoutMs]
+ * @property {string} [userAgent]
+ * @property {() => number} [now]
+ */
+
+/**
+ * Parse a Retry-After header (delta seconds or HTTP date) into milliseconds.
+ * @param {unknown} value
+ * @param {number} [now]
+ * @returns {number | undefined}
+ */
+export function parseRetryAfter(value, now = Date.now()) {
+  if (value == null || value === '') return undefined;
+  const text = Array.isArray(value) ? String(value[0]) : String(value);
+  const seconds = Number(text);
+  if (Number.isFinite(seconds)) return Math.max(0, Math.round(seconds * 1000));
+  const date = Date.parse(text);
+  return Number.isNaN(date) ? undefined : Math.max(0, date - now);
+}
+
+/**
+ * Build the chat-completions URL for a provider.
+ * @param {ProviderConfig} provider
+ * @param {string | undefined} secret
+ * @param {string} [suffix]
+ * @returns {string}
+ */
+export function endpointUrl(provider, secret, suffix = '/chat/completions') {
+  const base = provider.baseUrl.replace(/\/+$/, '');
+  if (provider.options.auth === 'url-token') {
+    if (!secret) throw new LlmAuthError(`Provider "${provider.label}" uses a URL token but none is stored.`);
+    return `${base}/t/${encodeURIComponent(secret)}${suffix}`;
+  }
+  return `${base}${suffix}`;
+}
+
+/**
+ * @param {ProviderConfig} provider
+ * @param {string | undefined} secret
+ * @returns {Record<string, string>}
+ */
+export function authHeaders(provider, secret) {
+  const auth = provider.options.auth ?? (provider.secretName ? 'bearer' : 'none');
+  /** @type {Record<string, string>} */
+  const headers = { ...(provider.options.headers ?? {}) };
+  if (auth === 'bearer' && secret) headers.Authorization = `Bearer ${secret}`;
+  return headers;
+}
+
+/**
+ * Turn an HTTP error (status + parsed body + headers) into the LLM error taxonomy.
+ * @param {number} status
+ * @param {any} payload parsed JSON body or null
+ * @param {Record<string, string | string[] | undefined>} headers
+ * @param {{ providerLabel: string, now: number, bodyText?: string }} ctx
+ * @returns {LlmError}
+ */
+export function toLlmError(status, payload, headers, ctx) {
+  const e = payload && typeof payload === 'object' && payload.error && typeof payload.error === 'object' ? payload.error : {};
+  const code = typeof e.code === 'string' ? e.code : e.code != null ? String(e.code) : '';
+  const type = typeof e.type === 'string' ? e.type : '';
+  const rawMessage =
+    typeof e.message === 'string' && e.message
+      ? e.message
+      : typeof payload?.error === 'string'
+        ? payload.error
+        : (ctx.bodyText ?? '').slice(0, 300) || `HTTP ${status}`;
+  const message = `${ctx.providerLabel}: ${rawMessage}`;
+  let retryAfterMs = parseRetryAfter(headers['retry-after'], ctx.now);
+  if (retryAfterMs === undefined && typeof e.retryAtMs === 'number') retryAfterMs = Math.max(0, e.retryAtMs - ctx.now);
+  const details = { status, code, type, cause: e.cause ?? headers['x-block-cause'] ?? undefined };
+  const looksLikeContext =
+    /context[_ ]length|context window|maximum context|too many tokens|token limit|request_token_budget|prompt is too long|input is too long/i.test(
+      `${code} ${rawMessage}`,
+    );
+
+  if (status === 401 || status === 403) {
+    return new LlmAuthError(
+      `${message} — check the API key / token for this provider (Settings → Providers).`,
+      { status, details },
+    );
+  }
+  if (status === 413) {
+    return code === 'request_too_large'
+      ? new LlmBadRequestError(message, { status, details })
+      : new LlmContextError(message, { status, details });
+  }
+  if (status === 429) {
+    if (code === 'quota_exceeded' || /quota/i.test(code)) {
+      return new LlmQuotaError(message, { status, retryAfterMs: retryAfterMs ?? 6 * 3600_000, details });
+    }
+    if (code === 'provider_checkin_required') {
+      return new LlmQuotaError(message, { status, retryAfterMs: retryAfterMs ?? 15 * 60_000, details });
+    }
+    return new LlmRateLimitError(message, { status, retryAfterMs, details });
+  }
+  if (status === 400 || status === 404 || status === 409 || status === 422) {
+    if (looksLikeContext) return new LlmContextError(message, { status, details });
+    if (code === 'no_providers_configured') {
+      return new LlmServerError(`${message} — add provider keys in the FreeLLMAPI dashboard.`, {
+        status,
+        retryAfterMs: 10 * 60_000,
+        details,
+      });
+    }
+    return new LlmBadRequestError(message, { status, details });
+  }
+  if (status === 502 && code === 'provider_authentication_failed') {
+    return new LlmServerError(`${message} — every upstream key failed authentication.`, {
+      status,
+      retryAfterMs: retryAfterMs ?? 5 * 60_000,
+      details,
+    });
+  }
+  if (status >= 500) return new LlmServerError(message, { status, retryAfterMs, details });
+  return new LlmBadRequestError(message, { status, details });
+}
+
+/**
+ * Map an in-stream error frame (HTTP status already 200) to an equivalent status.
+ * @param {any} error
+ * @returns {number}
+ */
+function statusForInStream(error) {
+  const type = String(error?.type ?? '');
+  const code = String(error?.code ?? '');
+  if (type === 'rate_limit_error' || code === 'rate_limit_exceeded' || code === 'quota_exceeded') return 429;
+  if (type === 'invalid_request_error') {
+    return code === 'context_length_exceeded' || code === 'request_token_budget' ? 413 : 400;
+  }
+  if (type === 'authentication_error') return 401;
+  if (type === 'service_unavailable') return 503;
+  return 502;
+}
+
+/**
+ * @param {unknown} reason
+ * @returns {LlmResult['finishReason']}
+ */
+function normalizeFinish(reason) {
+  if (reason === 'stop' || reason === 'length' || reason === 'content_filter' || reason === 'tool_calls') return reason;
+  if (reason === 'max_tokens') return 'length';
+  if (reason === 'end_turn' || reason === 'eos') return 'stop';
+  return 'unknown';
+}
+
+/**
+ * @param {any} usage
+ * @param {ChatMessage[]} messages
+ * @param {string} text
+ * @returns {LlmUsage}
+ */
+function normalizeUsage(usage, messages, text) {
+  const prompt = Number(usage?.prompt_tokens);
+  const completion = Number(usage?.completion_tokens);
+  if (Number.isFinite(prompt) && Number.isFinite(completion) && prompt + completion > 0) {
+    return { promptTokens: prompt, completionTokens: completion, totalTokens: prompt + completion, estimated: usage?.estimated === true };
+  }
+  const p = estimateMessagesTokens(messages);
+  const c = estimateTokens(text);
+  return { promptTokens: p, completionTokens: c, totalTokens: p + c, estimated: true };
+}
+
+/**
+ * @param {unknown} via
+ * @returns {string | null}
+ */
+function decodeRoutedVia(via) {
+  if (typeof via !== 'string' || via === '') return null;
+  try {
+    return decodeURIComponent(via);
+  } catch {
+    return via;
+  }
+}
+
+/**
+ * Perform one chat-completion attempt.
+ * @param {ProviderConfig} provider
+ * @param {string | undefined} secret API key / URL token (never logged)
+ * @param {AttemptRequest} request
+ * @param {AttemptOptions} [options]
+ * @returns {Promise<AttemptResult>}
+ * @throws {LlmError | CancelledError}
+ */
+export async function chatCompletion(provider, secret, request, options = {}) {
+  const now = options.now ?? Date.now;
+  const started = now();
+  const stream = provider.options.stream !== false;
+  const totalTimeoutMs = options.totalTimeoutMs ?? provider.options.timeoutMs ?? 600_000;
+  const idleTimeoutMs = options.idleTimeoutMs ?? provider.options.idleTimeoutMs ?? 120_000;
+  const headersTimeoutMs = options.headersTimeoutMs ?? (stream ? Math.min(totalTimeoutMs, 180_000) : totalTimeoutMs);
+
+  /** @type {Record<string, unknown>} */
+  const body = { model: request.model, messages: request.messages, stream };
+  if (stream) body.stream_options = { include_usage: true };
+  if (request.temperature !== undefined) body.temperature = request.temperature;
+  if (request.maxTokens !== undefined) body.max_tokens = request.maxTokens;
+  if (request.stop?.length) body.stop = request.stop;
+  if (request.jsonMode && provider.options.jsonMode === true) body.response_format = { type: 'json_object' };
+  const payload = JSON.stringify(body);
+
+  /** @type {Record<string, string>} */
+  const headers = {
+    'Content-Type': 'application/json',
+    Accept: stream ? 'text/event-stream' : 'application/json',
+    'Content-Length': String(Buffer.byteLength(payload)),
+    'User-Agent': options.userAgent ?? 'autoforge/1.0',
+    'X-Request-ID': randomUUID(),
+    ...authHeaders(provider, secret),
+  };
+  if (provider.kind === 'freellmapi') {
+    if (request.taskType) headers['X-FreeLLM-Task-Type'] = request.taskType;
+    if (request.sessionId) headers['X-Session-Id'] = request.sessionId;
+  }
+
+  const url = new URL(endpointUrl(provider, secret));
+  const lib = url.protocol === 'https:' ? https : http;
+  const ctx = { providerLabel: provider.label, now: started };
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    /** @type {NodeJS.Timeout | undefined} */
+    let headerTimer;
+    /** @type {NodeJS.Timeout | undefined} */
+    let idleTimer;
+    /** @type {NodeJS.Timeout | undefined} */
+    let totalTimer;
+    /** @type {http.ClientRequest | undefined} */
+    let req;
+
+    const cleanup = () => {
+      clearTimeout(headerTimer);
+      clearTimeout(idleTimer);
+      clearTimeout(totalTimer);
+      request.signal?.removeEventListener('abort', onAbort);
+    };
+    /** @param {unknown} err */
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      req?.destroy();
+      reject(err);
+    };
+    /** @param {AttemptResult} result */
+    const succeed = (result) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(result);
+    };
+    const onAbort = () => fail(new CancelledError('LLM request cancelled'));
+    if (request.signal?.aborted) {
+      reject(new CancelledError('LLM request cancelled'));
+      return;
+    }
+    request.signal?.addEventListener('abort', onAbort, { once: true });
+
+    totalTimer = setTimeout(
+      () => fail(new LlmTimeoutError(`${provider.label}: no complete answer within ${Math.round(totalTimeoutMs / 1000)} s`)),
+      totalTimeoutMs,
+    );
+    headerTimer = setTimeout(
+      () => fail(new LlmTimeoutError(`${provider.label}: no response within ${Math.round(headersTimeoutMs / 1000)} s`)),
+      headersTimeoutMs,
+    );
+    const armIdle = () => {
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(
+        () => fail(new LlmTimeoutError(`${provider.label}: the response stalled for ${Math.round(idleTimeoutMs / 1000)} s`)),
+        idleTimeoutMs,
+      );
+    };
+
+    try {
+      req = lib.request(url, { method: 'POST', headers });
+    } catch (err) {
+      fail(new LlmNetworkError(`${provider.label}: invalid endpoint ${url.origin}`, { cause: err }));
+      return;
+    }
+
+    req.on('error', (err) => {
+      const code = /** @type {NodeJS.ErrnoException} */ (err).code ?? '';
+      const hint =
+        code === 'ECONNREFUSED'
+          ? ` — nothing is listening at ${url.origin}. Is ${provider.kind === 'freellmapi' ? 'FreeLLMAPI' : 'the server'} running?`
+          : '';
+      fail(new LlmNetworkError(`${provider.label}: ${err.message}${hint}`, { cause: err, details: { code } }));
+    });
+
+    req.on('response', (res) => {
+      clearTimeout(headerTimer);
+      const status = res.statusCode ?? 0;
+      const contentType = String(res.headers['content-type'] ?? '');
+      const routedVia = decodeRoutedVia(res.headers['x-routed-via']);
+      res.setEncoding('utf8');
+      res.on('error', (err) => fail(new LlmNetworkError(`${provider.label}: connection lost (${err.message})`, { cause: err })));
+      armIdle();
+
+      // ── Plain JSON document: a non-streamed success, or any error ────────────────────────────
+      if (!contentType.includes('text/event-stream')) {
+        let text = '';
+        res.on('data', (chunk) => {
+          text += chunk;
+          armIdle();
+        });
+        res.on('end', () => {
+          /** @type {any} */
+          let json = null;
+          try {
+            json = text ? JSON.parse(text) : null;
+          } catch {
+            json = null;
+          }
+          if (status >= 400 || !json || json.error) {
+            fail(toLlmError(status >= 400 ? status : 502, json, res.headers, { ...ctx, bodyText: text }));
+            return;
+          }
+          const choice = json.choices?.[0] ?? {};
+          const content = stripThink(typeof choice.message?.content === 'string' ? choice.message.content : '');
+          const finishReason = normalizeFinish(choice.finish_reason);
+          if (content.trim() === '') {
+            fail(
+              new LlmEmptyResponseError(`${provider.label}: the model returned no text (finish reason: ${finishReason})`, {
+                details: { finishReason, routedVia },
+              }),
+            );
+            return;
+          }
+          succeed({
+            text: content,
+            finishReason,
+            usage: normalizeUsage(json.usage, request.messages, content),
+            routedVia,
+            status,
+            latencyMs: now() - started,
+          });
+        });
+        return;
+      }
+
+      // ── Server-sent events ───────────────────────────────────────────────────────────────────
+      let buffer = '';
+      let content = '';
+      let done = false;
+      /** @type {unknown} */
+      let finish = null;
+      /** @type {any} */
+      let usage = null;
+
+      /** @param {string} line */
+      const handleLine = (line) => {
+        if (line === '' || line.startsWith(':') || !line.startsWith('data:')) return; // blank, keep-alive, other fields
+        const data = line.slice(5).trimStart();
+        if (data === '[DONE]') {
+          done = true;
+          return;
+        }
+        /** @type {any} */
+        let frame;
+        try {
+          frame = JSON.parse(data);
+        } catch {
+          return;
+        }
+        if (frame?.error) {
+          const err = toLlmError(statusForInStream(frame.error), frame, res.headers, ctx);
+          err.details.inStream = true;
+          err.details.partialChars = content.length;
+          throw err;
+        }
+        if (frame?.usage) usage = frame.usage;
+        const choice = frame?.choices?.[0];
+        if (!choice) return; // usage-only chunk has choices: []
+        if (typeof choice.delta?.content === 'string') content += choice.delta.content;
+        if (choice.finish_reason) finish = choice.finish_reason;
+      };
+
+      res.on('data', (chunk) => {
+        armIdle();
+        buffer += chunk;
+        try {
+          let nl;
+          while ((nl = buffer.indexOf('\n')) !== -1) {
+            const line = buffer.slice(0, nl).replace(/\r$/, '');
+            buffer = buffer.slice(nl + 1);
+            handleLine(line);
+          }
+        } catch (err) {
+          fail(err);
+        }
+      });
+      res.on('end', () => {
+        try {
+          if (buffer.trim() !== '') handleLine(buffer.replace(/\r$/, ''));
+        } catch (err) {
+          fail(err);
+          return;
+        }
+        if (status >= 400) {
+          fail(toLlmError(status, null, res.headers, { ...ctx, bodyText: content }));
+          return;
+        }
+        if (!done && !finish) {
+          fail(
+            new LlmServerError(`${provider.label}: the stream ended before the answer was complete`, {
+              status: 502,
+              details: { partialChars: content.length, routedVia },
+            }),
+          );
+          return;
+        }
+        const text = stripThink(content);
+        const finishReason = normalizeFinish(finish ?? 'stop');
+        if (text.trim() === '') {
+          fail(
+            new LlmEmptyResponseError(`${provider.label}: the model returned no text (finish reason: ${finishReason})`, {
+              details: { finishReason, routedVia },
+            }),
+          );
+          return;
+        }
+        succeed({
+          text,
+          finishReason,
+          usage: normalizeUsage(usage, request.messages, text),
+          routedVia,
+          status,
+          latencyMs: now() - started,
+        });
+      });
+    });
+
+    req.end(payload);
+  });
+}
+
+/**
+ * Small JSON GET/POST helper with a timeout, used for model discovery and FreeLLMAPI extras.
+ * Resolves with `{ status, json, headers }` for any HTTP status; rejects only on transport problems.
+ * @param {string} urlString
+ * @param {{ method?: string, headers?: Record<string, string>, body?: unknown, timeoutMs?: number, signal?: AbortSignal }} [options]
+ * @returns {Promise<{ status: number, json: any, text: string, headers: Record<string, string | string[] | undefined> }>}
+ */
+export function requestJson(urlString, options = {}) {
+  const { method = 'GET', timeoutMs = 15_000, signal } = options;
+  const url = new URL(urlString);
+  const lib = url.protocol === 'https:' ? https : http;
+  const payload = options.body === undefined ? undefined : JSON.stringify(options.body);
+  /** @type {Record<string, string>} */
+  const headers = { Accept: 'application/json', 'User-Agent': 'autoforge/1.0', ...(options.headers ?? {}) };
+  if (payload !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    headers['Content-Length'] = String(Buffer.byteLength(payload));
+  }
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new CancelledError());
+      return;
+    }
+    const req = lib.request(url, { method, headers });
+    const timer = setTimeout(() => {
+      req.destroy();
+      reject(new LlmTimeoutError(`No answer from ${url.origin} within ${Math.round(timeoutMs / 1000)} s`));
+    }, timeoutMs);
+    const onAbort = () => {
+      clearTimeout(timer);
+      req.destroy();
+      reject(new CancelledError());
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    const finish = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+    };
+    req.on('error', (err) => {
+      finish();
+      reject(new LlmNetworkError(`Cannot reach ${url.origin}: ${err.message}`, { cause: err }));
+    });
+    req.on('response', (res) => {
+      res.setEncoding('utf8');
+      let text = '';
+      res.on('data', (c) => {
+        if (text.length < 8_000_000) text += c;
+      });
+      res.on('error', (err) => {
+        finish();
+        reject(new LlmNetworkError(`Connection to ${url.origin} lost: ${err.message}`, { cause: err }));
+      });
+      res.on('end', () => {
+        finish();
+        /** @type {any} */
+        let json = null;
+        try {
+          json = text ? JSON.parse(text) : null;
+        } catch {
+          json = null;
+        }
+        resolve({ status: res.statusCode ?? 0, json, text, headers: res.headers });
+      });
+    });
+    req.end(payload);
+  });
+}
