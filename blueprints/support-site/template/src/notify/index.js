@@ -30,6 +30,8 @@ import { renderCustomer, renderOwner, renderSubject } from './templates.js';
  *   (and no reply) after too many messages in a row that are no commands
  * @property {() => boolean} mayExplain   whether one more message of the owner that is no command (a picture, a voice
  *   message) may be answered; counts it
+ * @property {(fromId: number, intoId: number) => void} mergeCustomer
+ *   for `customers.merge`: waiting e-mails of the merged record now belong to the remaining one
  * @property {(customerId: number, scrub: (text: string) => string) => void} forgetCustomer
  *   for `customers.anonymize`: remove a person from the e-mails that are still waiting
  */
@@ -149,7 +151,8 @@ function createEmailQueue(app) {
   /** Current address; null when the person may no longer be written to. @param {QueuedEmail} item */
   const addressOf = (item) => {
     const customer = item.customerId === null ? null : app.services.customers?.get(item.customerId);
-    if (item.bound && customer?.email !== item.to) return null;
+    // An e-mail about a request goes to the address that was typed with it, whichever record holds that address.
+    if (item.bound) return customer?.anonymized_at ? null : item.to;
     return customer ? customer.email : item.to;
   };
 
@@ -169,6 +172,17 @@ function createEmailQueue(app) {
       if (dropped.length > 0) log.warn(`Too many e-mails are waiting; ${dropped.length} of them were dropped`);
       write(queue);
       void app.jobs.runNow('notify.emails');
+    },
+
+    /**
+     * Two records turned out to be one person: the waiting e-mails of the old record belong to the remaining one, so
+     * that a later deletion finds them.
+     * @param {number} fromId @param {number} intoId
+     */
+    mergeCustomer(fromId, intoId) {
+      const queue = read();
+      if (!queue.some((item) => item.customerId === fromId)) return;
+      write(queue.map((item) => (item.customerId === fromId ? { ...item, customerId: intoId } : item)));
     },
 
     /**
@@ -616,6 +630,7 @@ export function install(app) {
   /** @type {NotifyService} */
   const service = {
     forgetCustomer: emails.forgetCustomer,
+    mergeCustomer: emails.mergeCustomer,
     mayExplain: () => mayExplainCommands(app),
 
     async sendTest() {

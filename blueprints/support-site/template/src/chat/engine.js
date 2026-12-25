@@ -379,15 +379,19 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
       changeState(id, (state) => ({ ...state, unconfirmed: !allowed }));
     }
     const owner = linked === null ? customer : /** @type {Customer} */ (services.customers.get(linked.id));
+    // The first details in a chat are the visitor's own claim, whichever record ends up holding them: messages about
+    // this request may go there. Later details that differ from the linked customer may be a colleague's and are only
+    // noted (see below).
+    const ownClaim = linked === null;
     changeState(id, (state) => {
-      const ownsPhone = Boolean(phone && samePhone(owner.phone, phone));
-      const ownsEmail = Boolean(email && owner.email === normalizeEmail(email));
+      const ownsPhone = Boolean(phone && (ownClaim || samePhone(owner.phone, phone)));
+      const ownsEmail = Boolean(email && (ownClaim || owner.email === normalizeEmail(email)));
       // Typed again without another question, the number keeps the consent it was given with.
       const agreed = allowed && (consent || (state.contactConsent && samePhone(state.contactPhone, phone)));
       return {
         ...state,
         contactPhone: ownsPhone ? phone : state.contactPhone,
-        contactEmail: ownsEmail ? owner.email : state.contactEmail,
+        contactEmail: ownsEmail ? normalizeEmail(email) : state.contactEmail,
         contactName: (ownsPhone || ownsEmail) && name ? name : state.contactName,
         contactConsent: ownsPhone ? agreed : state.contactConsent,
       };
@@ -432,12 +436,8 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
     const { contactPhone, contactEmail, contactName: name, contactConsent: consent } = state;
     // Who writes from a number agrees to answers there.
     if (channel === 'whatsapp') return { name, phone, waUserId, consent: true };
-    return {
-      name,
-      consent,
-      phone: samePhone(customer.phone, contactPhone) ? contactPhone : null,
-      email: customer.email === contactEmail ? contactEmail : null,
-    };
+    // The state holds only addresses the person gave as their own in this conversation (see `saveContact`).
+    return { name, consent, phone: contactPhone ?? null, email: contactEmail ?? null };
   };
 
   /**

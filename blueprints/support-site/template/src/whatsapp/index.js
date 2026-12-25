@@ -277,8 +277,10 @@ export function install(app) {
     const linked = services.customers.linkWhatsapp(
       order.customer_id, { phone: phone && `+${phone}`, userId, name }, (/** @type {Row} */ holder) => !isKnown(holder),
     );
-    if (linked) services.orders.addSender(order.id, { phone, userId });
-    else log.info('An order code came from somebody else’s number; nothing was linked', { order: order.id });
+    // Whoever sends the code received it, so that one order may answer this sender. `addSender` itself refuses orders
+    // that came with a number, customers that were deleted, and never overrides a "stop".
+    services.orders.addSender(order.id, { phone, userId });
+    if (!linked) log.info('An order code came from somebody else’s number; the customer record was not changed', { order: order.id });
   };
 
   /** The prefilled messages of the site's WhatsApp links name the business or the site. @param {string} text */

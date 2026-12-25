@@ -177,3 +177,23 @@ test('nothing is stored when no new customer may be created', async (t) => {
   assert.equal(JSON.stringify([s.db.all('SELECT * FROM customers'), s.db.all('SELECT * FROM customer_links')]), before);
   assert.equal(s.customers.upsertByContact({ email: MAIL }, { createNew: false }).id, 1);
 });
+
+test('an e-mail that is still waiting follows the merge, so that a later deletion finds it', async (t) => {
+  const s = await setUp(t);
+  const { settings } = s.site.app;
+  const waiting = () => /** @type {any[]} */ (settings.get('internal.notify.emails', []) ?? []);
+  // As the queue stores an e-mail that could not be sent yet.
+  settings.set('internal.notify.emails', [...waiting(), {
+    id: 'm-merge', to: MAIL, customerId: 1, subject: 'About your order', text: 'Hello Annabel Quist',
+    attempts: 0, createdAt: s.site.app.clock.now(), nextAt: s.site.app.clock.now() + 3_600_000, bound: true,
+  }]);
+  const mine = () => waiting().filter((mail) => mail.subject === 'About your order');
+  assert.deepEqual(mine().map((mail) => mail.customerId), [1]);
+
+  assert.equal((await s.api('POST', 'customers/1/merge', { into: 2 })).status, 200);
+  assert.deepEqual(mine().map((mail) => mail.customerId), [2]);
+
+  assert.equal((await s.api('DELETE', 'customers/2')).status, 200);
+  assert.deepEqual(mine(), [], 'nothing is sent to a person who was deleted');
+});
+

@@ -363,8 +363,44 @@ test('the same with the e-mail address known first', async (t) => {
   const { orderCode } = await s.browser().form({
     name: 'Ann Lee', phone: `+${VICTIM}`, email: VICTIM_MAIL, kind: 'order',
   });
-  const { notify } = (await s.api('GET', `orders/${s.byCode(orderCode).id}`)).json;
+  const order = s.byCode(orderCode);
+  const { notify } = (await s.api('GET', `orders/${order.id}`)).json;
   assert.deepEqual([notify.whatsappTo, notify.emailTo], [VICTIM, VICTIM_MAIL]);
+  // The e-mail address sits on the first record, the order on the second: the mail must still leave.
+  assert.equal(s.customers.get(order.customer_id)?.email, null);
+  await s.progress(order.id);
+  assert.match(s.mailGot(VICTIM_MAIL).join('\n'), /4711/);
+  assert.match(s.phoneGot(VICTIM).join('\n'), /4711/);
+});
+
+test('ordering again from a second device and then sending the code on WhatsApp brings the updates there', async (t) => {
+  const s = await setUp(t);
+  await s.browser().form({ name: 'Ann Lee', email: VICTIM_MAIL, kind: 'order' });
+  // Another browser, the same address and nothing new: the order joins her record, which now counts as "typed by
+  // somebody without proof", so no number may be attached to the RECORD any more.
+  const { orderCode } = await s.browser().form({ name: 'Ann Lee', email: VICTIM_MAIL, kind: 'order' });
+  const order = s.byCode(orderCode);
+  await s.write(VICTIM, `Where is ${orderCode}?`);
+  assert.equal(s.customers.get(order.customer_id)?.phone, null, 'the record is not changed');
+  assert.equal(s.byCode(orderCode).contact_phone, VICTIM, 'but this one order answers the sender of its code');
+  await s.progress(order.id);
+  assert.match(s.phoneGot(VICTIM).join('\n'), /4711/);
+  assert.match(s.mailGot(VICTIM_MAIL).join('\n'), /4711/);
+
+  // Her other order was not proved from WhatsApp and stays as it came.
+  const first = /** @type {any[]} */ (s.db.all('SELECT * FROM orders ORDER BY id'))[0];
+  assert.equal(first.contact_phone, null);
+});
+
+test('a returning customer who gives a known address and a new number in the chat is reached at both', async (t) => {
+  const s = await setUp(t);
+  await s.browser().form({ name: 'Ann Lee', email: VICTIM_MAIL });
+  await s.browser().say('I want a quote for a table', `Ann Lee, ${VICTIM_MAIL}, +${VICTIM}`);
+  const lead = s.leads().at(-1);
+  assert.deepEqual([lead.source_channel, lead.contact_phone, lead.contact_email, lead.contact_bound],
+    ['web_chat', VICTIM, VICTIM_MAIL, 1]);
+  await s.deliver();
+  assert.ok(s.mailGot(VICTIM_MAIL).length >= 1, 'the confirmation reaches the address she typed');
 });
 
 test('nobody who asked to stop is written to, whichever record holds the number', async (t) => {

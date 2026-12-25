@@ -7,6 +7,7 @@ import { rateLimit } from '../http/security.js';
 import { formatCode, INTEREST_KINDS } from '../orders.js';
 import { HttpError, isPlainObject, validationError } from '../util.js';
 import { VISITOR_COOKIE } from '../visitors.js';
+import { phoneProblem } from '../whatsapp/phone.js';
 
 /** @typedef {import('../app.js').App} App */
 /** @typedef {import('../http/router.js').Context} Context */
@@ -83,7 +84,7 @@ export function readInterest(app, body) {
   }
   if (!isBlank(body.phone)) {
     phone = customers.normalizePhone(body.phone);
-    if (!phone) fields.phone = 'Enter a valid phone number including the country code, for example +1 555 010 0200.';
+    if (!phone) fields.phone = phoneProblem(body.phone);
   }
   if (!isBlank(body.email)) {
     email = normalizeEmail(body.email);

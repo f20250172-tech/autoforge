@@ -394,19 +394,21 @@ function createCustomerService(app) {
   ));
 
   /**
-   * @param {unknown} raw @param {(raw: unknown) => string | null} normalize @param {string} field @param {string} hint
+   * @param {unknown} raw @param {(raw: unknown) => string | null} normalize @param {string} field @param {string | ((raw: unknown) => string)} hint
    * @returns {string | null} null when nothing was given
    */
   const contactValue = (raw, normalize, field, hint) => {
     if (raw === undefined || raw === null || (typeof raw === 'string' && raw.trim() === '')) return null;
     const value = normalize(raw);
-    if (value === null) throw validationError({ [field]: hint });
+    if (value === null) throw validationError({ [field]: typeof hint === 'function' ? hint(raw) : hint });
     return value;
   };
   /** @param {unknown} raw @param {{ stored?: boolean }} [options] */
   const readPhone = (raw, options) => contactValue(
     raw, (value) => normalizePhone(value, options), 'phone',
-    'Enter a valid phone number including the country code, for example +1 555 010 0200.',
+    // The WhatsApp service knows why a number is unusable ("tel:", an extension); without it the general hint.
+    (/** @type {unknown} */ value) => app.services.whatsapp?.phoneProblem?.(value)
+      ?? 'Enter a valid phone number including the country code, for example +1 555 010 0200.',
   );
   /** @param {unknown} raw */
   const readEmail = (raw) => contactValue(raw, normalizeEmail, 'email', 'Enter a valid e-mail address.');

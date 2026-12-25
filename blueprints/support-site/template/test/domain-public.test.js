@@ -221,3 +221,30 @@ test('a number without country code is refused, also when a customer happens to 
   assert.equal(site.app.services.customers.getByPhone('+16045550100')?.name, 'Ann Lee');
 });
 
+test('a number with "tel:" or an extension is refused with a message that says so', async (t) => {
+  const { send } = await setUp(t);
+  for (const phone of ['tel:+15550100200', '+1 555 010 0200 ext. 5']) {
+    const res = await send({ phone, email: '' });
+    assert.equal(res.status, 400, phone);
+    assert.match(res.json.error.fields.phone, /without "tel:" and without an extension/, phone);
+  }
+  assert.match((await send({ phone: '12', email: '' })).json.error.fields.phone, /including the country code/);
+});
+
+test('the stored fingerprint of an address is the same for one IPv6 network and differs between networks', async (t) => {
+  const { site } = await setUp(t, { env: { TRUST_PROXY: '1', PUBLIC_URL: 'https://oak.example' } });
+  /** @param {string} ip */
+  const visit = async (ip) => {
+    const res = await site.request('POST', '/api/visit', {
+      body: { path: '/' }, headers: { 'x-forwarded-for': ip, 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0' },
+    });
+    assert.equal(res.status, 200, res.text);
+    return site.app.db.get('SELECT ip_hash FROM visitors ORDER BY rowid DESC LIMIT 1')?.ip_hash;
+  };
+  const first = await visit('2001:db8:1:2::10');
+  assert.match(String(first), /^[0-9a-f]{32}$/);
+  assert.equal(await visit('2001:db8:1:2:aaaa:bbbb:cccc:dddd'), first, 'one customer owns the whole /64');
+  assert.notEqual(await visit('2001:db8:1:3::10'), first);
+  assert.notEqual(await visit('203.0.113.9'), await visit('203.0.113.10'));
+});
+
