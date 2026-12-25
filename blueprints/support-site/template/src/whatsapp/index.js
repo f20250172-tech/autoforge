@@ -32,6 +32,8 @@ const WORKER_MS = 5000;
 /** Meta's monthly allowance of free-form messages per business number (since October 2026). */
 const FREE_SERVICE_MESSAGES = 1000;
 const TEXT_ONLY = 'Sorry, I can only read text messages. Please type your message and I will be happy to help.';
+const OWNER_INCOMPLETE = 'The owner’s WhatsApp number (OWNER_WHATSAPP) needs its country code with a plus in front, '
+  + 'such as +44 …, or a default country (WA_DEFAULT_COUNTRY).';
 /** Kinds that nobody expects an answer to. */
 const SILENT_KINDS = new Set(['reaction', 'system']);
 /** Alphabet of the order codes (SPEC §3), with or without the dash. */
@@ -69,6 +71,12 @@ export function install(app) {
   const pending = new Set();
   /** Last work per sender: messages of one person are handled in order. @type {Map<string, Promise<unknown>>} */
   const lanes = new Map();
+  /**
+   * Results of `normalizePhone` in this very turn. The form checks a number and hands the digits on to the customer
+   * service, which reads them again: there they are complete, although nobody could tell by looking at them.
+   * @type {Set<string>}
+   */
+  const justRead = new Set();
   /** Inbound messages already shown as read. @type {Set<string>} */
   const marked = new Set();
 
@@ -203,7 +211,11 @@ export function install(app) {
   const enqueue = (input) => {
     let { to } = input;
     // The setting holds the number as the owner typed it, perhaps without country code.
-    if (to && to === settings().ownerNumber) to = ownerPhone() ?? to;
+    if (to && to === settings().ownerNumber) {
+      const owner = ownerPhone();
+      if (!owner) throw validationError({ to: OWNER_INCOMPLETE });
+      to = `+${owner}`;
+    }
     if (!to && !input.userId && input.purpose === 'owner_alert') {
       to = ownerPhone() ?? undefined;
       if (!to) throw validationError({ to: 'Set the owner’s WhatsApp number (OWNER_WHATSAPP) first.' });
@@ -307,7 +319,7 @@ export function install(app) {
           ...(userId && !customer?.wa_user_id ? { waUserId: userId } : {}),
           name: displayName,
           source: 'whatsapp',
-        });
+        }, { actingCustomerId: customer?.id ?? null, trusted: true }); // the message came from this very address
       } catch (err) {
         // The conversation matters more than the address book.
         log.warn(`Could not store a WhatsApp contact as customer: ${errorMessage(err)}`, { err });
@@ -335,7 +347,8 @@ export function install(app) {
       clientId: message.provider_id ?? undefined,
       meta: { via: 'whatsapp', waMessageId: message.id, ...(allowed && readable ? {} : { autoReply: false }) },
     });
-    if (allowed && !readable && !human() && !outbox.recentReply(person, TEXT_ONLY)) {
+    if (allowed && !readable && !human() && !outbox.recentReply(person, TEXT_ONLY)
+      && chat.mayAutoReply?.(conversation.id) !== false) {
       chat.addBotMessage(conversation.id, TEXT_ONLY);
     }
     return { ...result, answered: allowed || human() };
@@ -459,8 +472,27 @@ export function install(app) {
       const phone = storedPhone(who, defaultCountry());
       return isWindowOpen(phone, phone ? null : who || null);
     },
-    /** @param {unknown} input */
-    normalizePhone: (input) => normalizePhone(input, defaultCountry()),
+    /**
+     * What would become of an answer to this customer now. For people who have to know before they rely on it.
+     * @param {{ phone: string | null, userId: string | null }} who
+     * @returns {import('./outbox.js').DeliveryOutlook}
+     */
+    outlook(who) {
+      const outlook = driver.outlook?.(who) ?? {};
+      if (outlook.problem || (driver.canSend?.() ?? driver.status().state === 'ready')) return outlook;
+      return { note: 'WhatsApp is not connected at the moment. The message waits and is sent when the connection is '
+        + 'back, but not later than in 24 hours.' };
+    },
+    /** For numbers typed by people; those of WhatsApp are passed with "+". @param {unknown} input */
+    normalizePhone(input) {
+      if (typeof input === 'string' && justRead.has(input)) return input;
+      const phone = normalizePhone(input, defaultCountry());
+      if (phone) {
+        if (justRead.size === 0) queueMicrotask(() => justRead.clear());
+        justRead.add(phone);
+      }
+      return phone;
+    },
     phoneVariants,
     handleInbound,
     handleStatus,
@@ -495,6 +527,7 @@ export function install(app) {
   });
   app.onStart(() => {
     started = true;
+    if (settings().ownerNumber && !ownerPhone()) log.warn(OWNER_INCOMPLETE);
     return inOrder(async () => {
       if (!stopped) await driver.start(handlers);
       nudgeWorker();

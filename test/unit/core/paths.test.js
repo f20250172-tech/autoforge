@@ -38,9 +38,20 @@ test('FORGE_HOME and FORGE_PROJECTS are honoured independently; the home option 
   const env = { FORGE_HOME: path.join(dir, 'h'), FORGE_PROJECTS: path.join(dir, 'p') };
   assert.equal(resolvePaths({ root, env }).home, env.FORGE_HOME);
   assert.equal(resolvePaths({ root, env }).projectsDir, env.FORGE_PROJECTS);
-  assert.equal(resolvePaths({ root, env: { FORGE_HOME: env.FORGE_HOME } }).projectsDir, path.join(root, 'projects'));
+  const own = resolvePaths({ root, env: { FORGE_PROJECTS: env.FORGE_PROJECTS } });
+  assert.deepEqual([own.home, own.projectsDir], [path.join(root, 'data'), env.FORGE_PROJECTS]);
   const option = path.join(dir, 'opt');
   assert.equal(resolvePaths({ root, home: option, env }).home, option);
+});
+
+test('a chosen data directory also holds the projects; only the default one leaves them next to AutoForge', (t) => {
+  const dir = useTempDir(t);
+  const root = path.join(dir, 'app');
+  const [byEnv, byOption] = [path.join(dir, 'h'), path.join(dir, 'o')];
+  assert.equal(resolvePaths({ root, env: { FORGE_HOME: byEnv } }).projectsDir, path.join(byEnv, 'projects'));
+  assert.equal(resolvePaths({ root, home: byOption, env: { FORGE_HOME: byEnv } }).projectsDir, path.join(byOption, 'projects'));
+  assert.equal(resolvePaths({ root, env: { FORGE_HOME: ' ' } }).projectsDir, path.join(root, 'projects'));
+  assert.equal(resolvePaths({ root, home: byOption, env: { FORGE_PROJECTS: ' ' } }).projectsDir, path.join(byOption, 'projects'));
 });
 
 test('relative overrides resolve against the working directory, not the root', () => {
@@ -78,8 +89,36 @@ test('ensureDirs creates exactly the writable directories and can be repeated', 
   for (const key of ['home', 'logsDir', 'cacheDir', 'tmpDir', 'projectsDir', 'capabilitiesDir']) {
     assert.ok(fs.statSync(paths[key]).isDirectory(), key);
   }
-  assert.deepEqual(fs.readdirSync(root), ['projects'], 'install directory content is not created');
+  assert.ok(!fs.existsSync(root), 'nothing is created next to the program');
   assert.ok(!fs.existsSync(paths.dbFile) && !fs.existsSync(paths.secretKeyFile) && !fs.existsSync(paths.lockFile));
+});
+
+test('other accounts get no access to the data directory', { skip: process.platform === 'win32' }, (t) => {
+  const dir = useTempDir(t);
+  const mode = (/** @type {string} */ file) => fs.statSync(file).mode & 0o777;
+  const home = path.join(dir, 'home');
+  const elsewhere = path.join(dir, 'projects');
+  const paths = resolvePaths({ root: dir, home, env: { FORGE_PROJECTS: elsewhere } });
+  ensureDirs(paths);
+  const own = [home, paths.logsDir, paths.cacheDir, paths.tmpDir, paths.capabilitiesDir];
+  for (const folder of own) assert.equal(mode(folder), 0o700, folder);
+  fs.chmodSync(elsewhere, 0o755);
+
+  // An installation of an earlier version is tightened at the next start.
+  for (const folder of own) fs.chmodSync(folder, 0o755);
+  fs.writeFileSync(paths.dbFile, '');
+  ensureDirs(paths);
+  for (const folder of own) assert.equal(mode(folder), 0o700, folder);
+  assert.equal(mode(elsewhere), 0o755, 'projects outside of it are none of our business');
+
+  // A folder that also serves others keeps its mode.
+  fs.writeFileSync(path.join(home, 'something-else.txt'), '');
+  for (const folder of own) fs.chmodSync(folder, 0o755);
+  ensureDirs(paths);
+  assert.deepEqual(own.map(mode), [0o755, 0o700, 0o700, 0o700, 0o700]);
+  fs.chmodSync(paths.tmpDir, 0o1777);
+  ensureDirs(paths);
+  assert.equal(mode(paths.tmpDir), 0o777, 'a shared temporary folder is left alone');
 });
 
 test('ensureDirs explains what to do when a directory cannot be created', (t) => {

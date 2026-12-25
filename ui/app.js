@@ -80,7 +80,7 @@ function start() {
   const statusLink = h('a', { href: '#/', class: 'status-pill tone-neutral' }, h('span', { class: 'dot', 'aria-hidden': 'true' }), statusText);
   const announcer = h('p', { class: 'visually-hidden', role: 'status' });
   const menuButton = h('button', { type: 'button', class: 'btn btn-quiet btn-icon menu-button', 'aria-label': 'Menu', 'aria-expanded': 'false', 'aria-controls': 'nav' }, icon('menu'));
-  const sidebar = h('nav', { id: 'nav', class: 'sidebar', 'aria-label': 'Main' }, h('a', { href: '#/', class: 'brand' }, brandMark(), 'AutoForge'), h('ul', null, navLinks.map((l) => h('li', null, l.node))), themeButton());
+  const sidebar = h('nav', { id: 'nav', class: 'sidebar', 'aria-label': 'Main' }, h('a', { href: '#/', class: 'brand' }, brandMark(), 'AutoForge'), h('ul', null, navLinks.map((l) => h('li', null, l.node))), themeButton(), button('Sign out', { variant: 'quiet', small: true, key: 'sign-out', onClick: signOut }));
   const offline = h('div', { class: 'offline', role: 'alert', hidden: true }, icon('alert'), h('span', null, 'The connection to AutoForge is lost. Trying again…'), button('Try now', { small: true, onClick: () => stream.retryNow() }));
   const skip = h('a', { href: '#main', class: 'skip-link', on: { click: (/** @type {Event} */ e) => { e.preventDefault(); main.focus(); } } }, 'Skip to the content');
   const scrim = h('div', { class: 'scrim', on: { click: () => setMenu(false) } });
@@ -117,6 +117,12 @@ function start() {
   window.addEventListener('error', (e) => {
     if (e.error) report(e.error);
   });
+
+  /** Ends the session of this browser, in all of its tabs. */
+  async function signOut() {
+    await api.post('/api/session/logout');
+    showSignIn();
+  }
 
   function showSignIn() {
     if (signedOut) return;

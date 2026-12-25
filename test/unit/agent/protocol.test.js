@@ -240,3 +240,22 @@ test('cutToLastCompleteLine + stitchContinuation: overlap removed, fences and se
   assert.equal(s2.complete, false);
   assert.equal(s2.content, s.content);
 });
+
+test('stitchContinuation: complete only when the model finished the file', () => {
+  const html = '<!doctype html>\n<html>\n<body>';
+  /** @param {string} text @param {string} [kept] */
+  const complete = (text, kept = html) => stitchContinuation(kept, text).complete;
+  assert.equal(complete('I am sorry, I cannot see the previous file. Please send it again.'), false);
+  assert.equal(complete('</body>\n</html>\nEND_OF_FILE'), true);
+  assert.equal(complete(`</body>\n</html>\n${F}`), true, 'closes the code block of the first answer');
+  assert.equal(complete(`${F}html\n</body>\n</html>\n${F}`), true, 'in a code block of its own');
+  assert.equal(complete(`Sorry, here is an example:\n${F}html\n<p>\n${F}`), false, 'the block belongs to the prose');
+  assert.equal(complete(`${F}html\n</body>`), false, 'cut off again');
+
+  // A document that was cut inside one of its own code samples.
+  const readme = `# App\n${F}bash\nnode server.js`;
+  const rest = stitchContinuation(readme, `npm test\n${F}\nDone.\n${F}\nEND_OF_FILE`);
+  assert.deepEqual([rest.complete, rest.content], [true, `# App\n${F}bash\nnode server.js\nnpm test\n${F}\nDone.\n`]);
+  const closing = stitchContinuation(readme, `${F}\nDone.\n${F}\nEND_OF_FILE`);
+  assert.deepEqual([closing.complete, closing.content], [true, `# App\n${F}bash\nnode server.js\n${F}\nDone.\n`]);
+});

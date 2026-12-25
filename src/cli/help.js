@@ -108,6 +108,13 @@ export function generalHelp(sections, program, globals) {
       ...columns(section.commands.map((c) => [c.name, c.summary])),
     ]),
     '',
+    'Where things are kept:',
+    ...columns([
+      ['Data, keys and logs', 'the folder "data" next to AutoForge, or the one given with --home or FORGE_HOME'],
+      ['Built projects', 'the folder "projects" next to AutoForge, or inside the folder given with --home or '
+        + 'FORGE_HOME; FORGE_PROJECTS chooses another one'],
+    ]),
+    '',
     'Options of every command:',
     ...columns(Object.entries(globals).map(([name, spec]) => flagRow(name, spec))),
     '',

@@ -19,6 +19,8 @@ import { ellipsize, MAX_CHARS, oneLine } from './templates.js';
  * @property {(text: string, subject: string) => boolean} sendOwner  whether any channel accepted the message
  * @property {() => number} overflow          visitors without an alert of their own since the last digest
  * @property {() => void} clearOverflow
+ * @property {() => number} unconfirmed       confirmations to customers that were held back since the last summary
+ * @property {() => void} clearUnconfirmed
  */
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -48,16 +50,17 @@ const LABELS = /** @type {const} */ ([
 
 /**
  * @param {Counts} counts
- * @param {{ business: string, period: string, publicUrl: string, overflow?: number }} options
+ * @param {{ business: string, period: string, publicUrl: string, overflow?: number, unconfirmed?: number }} options
  * @returns {string | null} null when nothing happened
  */
-export function renderDigest(counts, { business, period, publicUrl, overflow = 0 }) {
+export function renderDigest(counts, { business, period, publicUrl, overflow = 0, unconfirmed = 0 }) {
   const lines = LABELS.filter(([key]) => counts[key] > 0).map(([key, label]) => `${label}: ${counts[key]}`);
-  if (lines.length === 0 && overflow === 0) return null;
+  if (lines.length === 0 && overflow === 0 && unconfirmed === 0) return null;
   return ellipsize([
     `${oneLine(business, 60)}: ${period}`,
     ...lines,
     ...(overflow > 0 ? [`Visitors without an alert of their own: ${overflow}`] : []),
+    ...(unconfirmed > 0 ? [`Confirmations to customers held back, because there were too many: ${unconfirmed}`] : []),
     `${publicUrl}/admin/#/overview`,
   ].join('\n'), MAX_CHARS);
 }
@@ -73,7 +76,7 @@ function localDay(ms) {
  * @param {App} app
  * @param {DigestOptions} options
  */
-export function createDigest(app, { sendOwner, overflow, clearOverflow }) {
+export function createDigest(app, { sendOwner, overflow, clearOverflow, unconfirmed, clearUnconfirmed }) {
   const { db, clock, config, settings } = app;
 
   /** @param {string} sql @param {number[]} params */
@@ -123,14 +126,17 @@ export function createDigest(app, { sendOwner, overflow, clearOverflow }) {
     const upTo = Math.max(last.eventId, eventId(''));
     settings.set(DIGEST_KEY, { at: now, eventId: upTo });
     const waiting = overflow();
-    if (settings.effective('notifications').owner.newVisitor !== 'digest' && waiting === 0) return false;
+    const held = unconfirmed();
+    const wanted = settings.effective('notifications').owner.newVisitor === 'digest';
+    if (!wanted && waiting === 0 && held === 0) return false;
     const since = formatDateTime(last.at, config.business.locale, now - last.at < DAY_MS
       ? { timeStyle: 'short' } : { dateStyle: 'medium', timeStyle: 'short' });
     const body = renderDigest(count(last.eventId, upTo), {
-      business, publicUrl: app.publicUrl, period: `since ${since}`, overflow: waiting,
+      business, publicUrl: app.publicUrl, period: `since ${since}`, overflow: waiting, unconfirmed: held,
     });
     if (body === null) return false;
     clearOverflow();
+    clearUnconfirmed();
     return sendOwner(body, `Summary since ${since} – ${business}`);
   };
 
@@ -159,7 +165,10 @@ export function createDigest(app, { sendOwner, overflow, clearOverflow }) {
     // Switched on in the evening for the next morning: `eventId` is then older than a day.
     const after = Math.max(last.eventId, eventId('WHERE ts < ?', Math.min(last.at, now - DAY_MS)));
     settings.set(DAILY_KEY, { at: now, day: today, eventId: upTo });
-    const body = renderDigest(count(after, upTo), { business, publicUrl: app.publicUrl, period: 'daily summary' });
+    const body = renderDigest(count(after, upTo), {
+      business, publicUrl: app.publicUrl, period: 'daily summary', unconfirmed: unconfirmed(),
+    });
+    if (body !== null) clearUnconfirmed();
     return body !== null && sendOwner(body, `Daily summary – ${business}`);
   };
 

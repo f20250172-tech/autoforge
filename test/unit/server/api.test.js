@@ -135,7 +135,7 @@ test('providers can be added, tested and removed, and their keys are never shown
     });
     assert.equal(again.json.provider.label, 'My proxy');
     assert.equal(again.json.provider.hasKey, true);
-    assert.equal(app.providers.get('freellmapi')?.options.headers?.['X-Extra'], KEY);
+    assert.equal(llm.requests.at(-1)?.headers['x-extra'], KEY, 'the stored value is still sent');
     assert.deepEqual((await api('GET', '/api/providers')).json.routes.plan, plan);
 
     for (const reply of [added, listed, tested, again]) assert.ok(!reply.text.includes(KEY));

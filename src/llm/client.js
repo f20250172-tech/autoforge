@@ -6,6 +6,8 @@
  * `node:http(s)` is used instead of global fetch on purpose: fetch (undici) enforces its own 300 s header and
  * body timeouts, which a slow free model generating a large file can exceed. Here the header, idle and total
  * timeouts are ours.
+ *
+ * Servers repeat keys in their error texts. Every error made here is cleaned before anybody else sees it.
  */
 import http from 'node:http';
 import https from 'node:https';
@@ -23,6 +25,7 @@ import {
   LlmServerError,
   LlmTimeoutError,
 } from '../core/errors.js';
+import { HIDDEN, createRedactor, redactData, redactError, revealHeaders } from '../core/redact.js';
 import { estimateMessagesTokens, estimateTokens, stripThink } from './text.js';
 
 /**
@@ -64,6 +67,9 @@ import { estimateMessagesTokens, estimateTokens, stripThink } from './text.js';
  * @property {() => number} [now]
  */
 
+/** How much of an answer that is not JSON is shown. */
+const MAX_EXCERPT_CHARS = 300;
+
 /**
  * Parse a Retry-After header (delta seconds or HTTP date) into milliseconds.
  * @param {unknown} value
@@ -103,9 +109,22 @@ export function endpointUrl(provider, secret, suffix = '/chat/completions') {
 export function authHeaders(provider, secret) {
   const auth = provider.options.auth ?? (provider.secretName ? 'bearer' : 'none');
   /** @type {Record<string, string>} */
-  const headers = { ...(provider.options.headers ?? {}) };
+  const headers = { ...revealHeaders(provider.options.headers) };
+  const hidden = Object.keys(headers).find((name) => headers[name] === HIDDEN);
+  if (hidden) {
+    throw new LlmAuthError(`${provider.label}: the value of the header "${hidden}" is not available. Enter it again.`);
+  }
   if (auth === 'bearer' && secret) headers.Authorization = `Bearer ${secret}`;
   return headers;
+}
+
+/**
+ * Cleans texts of everything that authenticates requests to this provider.
+ * @param {string | undefined} secret @param {Record<string, string>} headers the result of `authHeaders`
+ * @returns {import('../core/redact.js').Redactor}
+ */
+export function redactorFor(secret, headers) {
+  return createRedactor([secret, ...Object.values(headers)]);
 }
 
 /**
@@ -113,7 +132,8 @@ export function authHeaders(provider, secret) {
  * @param {number} status
  * @param {any} payload parsed JSON body or null
  * @param {Record<string, string | string[] | undefined>} headers
- * @param {{ providerLabel: string, now: number, bodyText?: string }} ctx
+ * @param {{ providerLabel: string, now: number, bodyText?: string, redact?: import('../core/redact.js').Redactor }} ctx
+ *   `redact` removes keys that the server repeated
  * @returns {LlmError}
  */
 export function toLlmError(status, payload, headers, ctx) {
@@ -127,8 +147,13 @@ export function toLlmError(status, payload, headers, ctx) {
       ? e.message
       : typeof payload?.error === 'string'
         ? payload.error
-        : (ctx.bodyText ?? '').slice(0, 300) || `HTTP ${status}`;
-  const message = `${ctx.providerLabel}: ${rawMessage}`;
+        : (ctx.bodyText ?? '').slice(0, MAX_EXCERPT_CHARS) || `HTTP ${status}`;
+  const redact = ctx.redact ?? ((/** @type {string} */ text) => text);
+  // Cleaned before it is shortened: a key that was cut in half would no longer be recognised.
+  const shown = ctx.bodyText?.startsWith(rawMessage)
+    ? redact(ctx.bodyText.slice(0, 50 * MAX_EXCERPT_CHARS)).slice(0, MAX_EXCERPT_CHARS)
+    : redact(rawMessage);
+  const message = `${ctx.providerLabel}: ${shown}`;
   let retryAfterMs = parseRetryAfter(headers['retry-after'], ctx.now);
   if (retryAfterMs === undefined && typeof e.retryAtMs === 'number') retryAfterMs = Math.max(0, e.retryAtMs - ctx.now);
   if (retryAfterMs === undefined && Array.isArray(e.details)) {
@@ -145,7 +170,7 @@ export function toLlmError(status, payload, headers, ctx) {
       retryAfterMs = Math.round((Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0)) * 1000);
     }
   }
-  const details = { status, code, type, cause: e.cause ?? headers['x-block-cause'] ?? undefined };
+  const details = redactData({ status, code, type, cause: e.cause ?? headers['x-block-cause'] ?? undefined }, redact);
   const looksLikeContext =
     /context[_ ]length|context window|maximum context|too many tokens|token limit|request_token_budget|prompt is too long|input is too long/i.test(
       `${code} ${rawMessage}`,
@@ -283,6 +308,8 @@ export async function chatCompletion(provider, secret, request, options = {}) {
   if (request.jsonMode && provider.options.jsonMode === true) body.response_format = { type: 'json_object' };
   const payload = JSON.stringify(body);
 
+  const credentials = authHeaders(provider, secret);
+  const redact = redactorFor(secret, credentials);
   /** @type {Record<string, string>} */
   const headers = {
     'Content-Type': 'application/json',
@@ -290,7 +317,7 @@ export async function chatCompletion(provider, secret, request, options = {}) {
     'Content-Length': String(Buffer.byteLength(payload)),
     'User-Agent': options.userAgent ?? 'autoforge/1.0',
     'X-Request-ID': randomUUID(),
-    ...authHeaders(provider, secret),
+    ...credentials,
   };
   if (provider.kind === 'freellmapi') {
     if (request.taskType) headers['X-FreeLLM-Task-Type'] = request.taskType;
@@ -299,7 +326,7 @@ export async function chatCompletion(provider, secret, request, options = {}) {
 
   const url = new URL(endpointUrl(provider, secret));
   const lib = url.protocol === 'https:' ? https : http;
-  const ctx = { providerLabel: provider.label, now: started };
+  const ctx = { providerLabel: provider.label, now: started, redact };
 
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -324,7 +351,7 @@ export async function chatCompletion(provider, secret, request, options = {}) {
       settled = true;
       cleanup();
       req?.destroy();
-      reject(err);
+      reject(redactError(err, redact));
     };
     /** @param {AttemptResult} result */
     const succeed = (result) => {
@@ -376,7 +403,8 @@ export async function chatCompletion(provider, secret, request, options = {}) {
       clearTimeout(headerTimer);
       const status = res.statusCode ?? 0;
       const contentType = String(res.headers['content-type'] ?? '');
-      const routedVia = decodeRoutedVia(res.headers['x-routed-via']);
+      const via = decodeRoutedVia(res.headers['x-routed-via']);
+      const routedVia = via && redact(via);
       res.setEncoding('utf8');
       res.on('error', (err) => fail(new LlmNetworkError(`${provider.label}: connection lost (${err.message})`, { cause: err })));
       armIdle();
@@ -522,8 +550,11 @@ export async function chatCompletion(provider, secret, request, options = {}) {
 /**
  * Small JSON GET/POST helper with a timeout, used for model discovery and FreeLLMAPI extras.
  * Resolves with `{ status, json, headers }` for any HTTP status; rejects only on transport problems.
+ * Keys that the server repeats in an error answer, and in transport errors, are masked: the values of `headers` and the
+ * given `secret` (which may be a part of the address).
  * @param {string} urlString
- * @param {{ method?: string, headers?: Record<string, string>, body?: unknown, timeoutMs?: number, signal?: AbortSignal }} [options]
+ * @param {{ method?: string, headers?: Record<string, string>, body?: unknown, timeoutMs?: number,
+ *   signal?: AbortSignal, secret?: string }} [options]
  * @returns {Promise<{ status: number, json: any, text: string, headers: Record<string, string | string[] | undefined> }>}
  */
 export function requestJson(urlString, options = {}) {
@@ -531,6 +562,7 @@ export function requestJson(urlString, options = {}) {
   const url = new URL(urlString);
   const lib = url.protocol === 'https:' ? https : http;
   const payload = options.body === undefined ? undefined : JSON.stringify(options.body);
+  const redact = redactorFor(options.secret, options.headers ?? {});
   /** @type {Record<string, string>} */
   const headers = { Accept: 'application/json', 'User-Agent': 'autoforge/1.0', ...(options.headers ?? {}) };
   if (payload !== undefined) {
@@ -559,7 +591,7 @@ export function requestJson(urlString, options = {}) {
     };
     req.on('error', (err) => {
       finish();
-      reject(new LlmNetworkError(`Cannot reach ${url.origin}: ${err.message}`, { cause: err }));
+      reject(redactError(new LlmNetworkError(`Cannot reach ${url.origin}: ${err.message}`, { cause: err }), redact));
     });
     req.on('response', (res) => {
       res.setEncoding('utf8');
@@ -569,7 +601,9 @@ export function requestJson(urlString, options = {}) {
       });
       res.on('error', (err) => {
         finish();
-        reject(new LlmNetworkError(`Connection to ${url.origin} lost: ${err.message}`, { cause: err }));
+        reject(redactError(
+          new LlmNetworkError(`Connection to ${url.origin} lost: ${err.message}`, { cause: err }), redact,
+        ));
       });
       res.on('end', () => {
         finish();
@@ -580,7 +614,9 @@ export function requestJson(urlString, options = {}) {
         } catch {
           json = null;
         }
-        resolve({ status: res.statusCode ?? 0, json, text, headers: res.headers });
+        const answer = { status: res.statusCode ?? 0, json, text, headers: res.headers };
+        // Results are left alone: a harmless header value (a referrer, an application name) may well occur in them.
+        resolve(answer.status >= 400 || json?.error ? redactData(answer, redact) : answer);
       });
     });
     req.end(payload);

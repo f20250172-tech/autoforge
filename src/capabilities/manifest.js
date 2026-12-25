@@ -3,6 +3,7 @@
  * The formats of `capability.json` and `blueprint.json`: JSON Schemas for the structure, plus the semantic rules a
  * schema cannot express. Messages are written for whoever fixes the manifest, which is often a language model.
  */
+import { patternProblem } from '../core/safe-pattern.js';
 import { validate } from '../core/schema-validate.js';
 
 /** @typedef {import('../types.js').JsonSchema} JsonSchema */
@@ -241,18 +242,20 @@ export function validateBlueprintManifest(obj) {
 }
 
 /**
- * Order two `x.y.z` versions numerically.
+ * Order two `x.y.z` versions numerically. `x.y.z+n` is the n-th copy of files that a later `x.y.z` replaced; it is
+ * older than `x.y.z` itself.
  * @param {string} a
  * @param {string} b
  * @returns {number} negative when `a` is older, 0 when equal, positive when `a` is newer
  */
 export function compareVersions(a, b) {
-  const left = a.split('.').map(Number);
-  const right = b.split('.').map(Number);
-  for (let i = 0; i < 3; i++) {
-    if (left[i] !== right[i]) return left[i] - right[i];
-  }
-  return 0;
+  const parts = (/** @type {string} */ version) => {
+    const [numbers, copy] = version.split('+');
+    return [...numbers.split('.').map(Number), copy === undefined ? Number.MAX_SAFE_INTEGER : Number(copy)];
+  };
+  const [left, right] = [parts(a), parts(b)];
+  const i = left.findIndex((value, index) => value !== right[index]);
+  return i === -1 ? 0 : left[i] - right[i];
 }
 
 /** @param {(report: Report) => void} run @returns {ValidationResult} */
@@ -337,8 +340,10 @@ function walkSchema(schema, path, report) {
       report(`${path}.type`, `must be one of ${SCHEMA_TYPES.join(', ')} (or a list of them)`);
     }
   }
-  if (schema.pattern !== undefined && !isPattern(schema.pattern)) {
-    report(`${path}.pattern`, `is not a valid regular expression: ${JSON.stringify(schema.pattern)}`);
+  if (schema.pattern !== undefined) {
+    const problem = isPattern(schema.pattern)
+      ? patternProblem(schema.pattern) : `is not a valid regular expression: ${JSON.stringify(schema.pattern)}`;
+    if (problem) report(`${path}.pattern`, problem);
   }
   for (const [key, sub] of Object.entries(schema.properties ?? {})) {
     walkSchema(sub, `${path}.properties.${key}`, report);

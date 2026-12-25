@@ -27,8 +27,13 @@ const DEFAULT_COST = Object.freeze({ N: 2 ** 15, r: 8, p: 3 });
 const KEY_BYTES = 32;
 
 const LOGIN_PER_ADDRESS = { limit: 5, windowMs: 60_000 };
-/** Failures only: slows down guessing from many addresses without letting a few wrong tries lock the owner out. */
+/** Failures only, from all addresses together: above it, guessing from many addresses is slowed down. */
 const LOGIN_PER_USER = { limit: 30, windowMs: 60_000 };
+/**
+ * What each address may still do while a user name is above that limit. Never nothing: otherwise anybody could keep the
+ * owner out by sending wrong passwords all the time.
+ */
+const LOGIN_UNDER_ATTACK = { limit: 1, windowMs: 60_000 };
 const TOO_MANY_LOGINS = 'Too many sign-in attempts. Please wait a minute.';
 
 /**
@@ -131,6 +136,10 @@ export function createAuth({ db, clock = Date, limiter = createRateLimiter({ clo
 
   const adminCount = () => Number(db.get('SELECT COUNT(*) AS n FROM admin_users')?.n);
 
+  /** Whether this is still the stored hash. @param {number} adminId @param {string} hash */
+  const hasPasswordHash = (adminId, hash) => (
+    db.get('SELECT password_hash FROM admin_users WHERE id = ?', adminId)?.password_hash === hash);
+
   /** @param {string} username @param {string} hash @returns {boolean} false when the name exists already */
   const insertAdmin = (username, hash) => db.run(
     'INSERT INTO admin_users (username, password_hash, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
@@ -219,10 +228,13 @@ export function createAuth({ db, clock = Date, limiter = createRateLimiter({ clo
       }
       const addressKey = `login:${ipKey}`;
       const userKey = `login-user:${sha256(username.trim().toLowerCase())}`;
+      const reservedKey = `${userKey}:${ipKey}`;
       const attempt = limiter.hit(addressKey, LOGIN_PER_ADDRESS);
       if (!attempt.allowed) throw tooManyRequests(attempt.retryAfterMs, TOO_MANY_LOGINS);
-      const forUser = limiter.hit(userKey, LOGIN_PER_USER);
-      if (!forUser.allowed) throw tooManyRequests(forUser.retryAfterMs, TOO_MANY_LOGINS);
+      if (!limiter.hit(userKey, LOGIN_PER_USER).allowed) {
+        const reserved = limiter.hit(reservedKey, LOGIN_UNDER_ATTACK);
+        if (!reserved.allowed) throw tooManyRequests(reserved.retryAfterMs, TOO_MANY_LOGINS);
+      }
 
       const row = username.length <= 64
         ? db.get('SELECT id, username, password_hash FROM admin_users WHERE username = ?', username.trim())
@@ -230,17 +242,22 @@ export function createAuth({ db, clock = Date, limiter = createRateLimiter({ clo
       // An unknown name costs the same time as a wrong password, so names cannot be discovered by measuring.
       decoyHash ??= hashPassword(randomToken(), cost);
       const correct = await verifyPassword(password.slice(0, 1000), row?.password_hash ?? await decoyHash);
-      if (!row || !correct) {
+      const signedIn = row && correct ? db.tx(() => {
+        // The check takes a moment. A password that was replaced meanwhile must not open a session any more: the
+        // change has already signed everybody else out.
+        if (!hasPasswordHash(row.id, row.password_hash)) return null;
+        const created = createSession(row.id, ua);
+        db.run('UPDATE admin_users SET last_login_at = ? WHERE id = ?', clock.now(), row.id);
+        audit('login', row.username, {}, row.id);
+        return created;
+      }) : null;
+      if (!signedIn) {
         // The typed name is not recorded when unknown: people paste their password into the wrong field.
         audit('login.failed', row?.username ?? '(unknown user)');
         throw new HttpError(401, 'The user name or password is not correct.', { code: 'invalid_credentials' });
       }
-      limiter.reset(addressKey);
-      limiter.reset(userKey);
-      const { token, session } = createSession(row.id, ua);
-      db.run('UPDATE admin_users SET last_login_at = ? WHERE id = ?', clock.now(), row.id);
-      audit('login', row.username, {}, row.id);
-      return { token, session };
+      for (const key of [addressKey, userKey, reservedKey]) limiter.reset(key);
+      return signedIn;
     },
 
     createSession,
@@ -256,11 +273,14 @@ export function createAuth({ db, clock = Date, limiter = createRateLimiter({ clo
       const attempt = limiter.hit(`password:${adminId}`, LOGIN_PER_ADDRESS);
       if (!attempt.allowed) throw tooManyRequests(attempt.retryAfterMs);
       const row = db.get('SELECT password_hash FROM admin_users WHERE id = ?', adminId);
+      const notCorrect = () => validationError({ currentPassword: 'The current password is not correct.' });
       if (!row || typeof current !== 'string' || !(await verifyPassword(current.slice(0, 1000), row.password_hash))) {
-        throw validationError({ currentPassword: 'The current password is not correct.' });
+        throw notCorrect();
       }
       const hash = await hashPassword(/** @type {string} */ (next), cost);
       db.tx(() => {
+        // Changed by somebody else during the slow steps above: the later request does not know the new password.
+        if (!hasPasswordHash(adminId, row.password_hash)) throw notCorrect();
         db.run('UPDATE admin_users SET password_hash = ? WHERE id = ?', hash, adminId);
         db.run('DELETE FROM admin_sessions WHERE admin_id = ? AND token_hash <> ?', adminId, keepTokenHash);
         audit('password.changed', '', {}, adminId);

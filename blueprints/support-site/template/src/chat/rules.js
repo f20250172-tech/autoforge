@@ -16,9 +16,9 @@ import { formatMoney } from '../util.js';
 /** @typedef {(raw: string) => string | null} NormalizePhone   returns digits with country code, or null */
 
 /**
- * @typedef {'opt_out' | 'opt_in' | 'handoff' | 'track_order' | 'contact' | 'decline' | 'hours' | 'location' | 'price'
- *   | 'lead_time' | 'offerings' | 'offering' | 'buy' | 'identity' | 'greeting' | 'thanks' | 'bye' | 'ack'
- *   | 'unknown'} Intent
+ * @typedef {'opt_out' | 'opt_in' | 'stop_unclear' | 'handoff' | 'track_order' | 'contact' | 'decline' | 'hours'
+ *   | 'location' | 'price' | 'lead_time' | 'offerings' | 'offering' | 'buy' | 'identity' | 'greeting' | 'thanks'
+ *   | 'bye' | 'ack' | 'unknown'} Intent
  *
  * @typedef {object} Contact
  * @property {string | null} phone     digits with country code
@@ -36,6 +36,10 @@ import { formatMoney } from '../util.js';
  * @property {Offering | null} offering     the one offering that is meant; null when none or several fit
  * @property {Offering[]} mentioned    every offering that fits equally well
  */
+
+/** One pattern from several alternatives, written as raw strings. @param {string[]} parts @param {string} [flags] */
+const any = (parts, flags = '') => new RegExp(parts.join('|'), flags);
+const { raw } = String;
 
 const CODE_SHAPE = /(?<![\p{L}\p{N}_-])([A-Za-z0-9]{4})([- ]?)([A-Za-z0-9]{4})(?![\p{L}\p{N}_]|-\w)/gu;
 const CODE = /^[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{8}$/;
@@ -97,7 +101,23 @@ export function basicPhone(raw, defaultCountry = '') {
 
 const EMAIL = /[A-Za-z0-9._%+'-]{1,64}@(?:[A-Za-z0-9-]{1,63}\.){1,8}[A-Za-z]{2,24}(?![A-Za-z0-9-])/;
 const PHONE = /(?<![\p{L}\d.,$€£])(?:\+ ?)?\(?\d(?:[ \t().\/-]{0,3}\d){6,16}(?!\d)/gu;
-const PHONE_CUE = /\b(?:phone|mobile|cell|tel|telephone|number|whats ?app|call|ring|text|sms|reach|contact)\b/i;
+const PHONE_WORD = raw`\b(?:phone|mobile|cell|cellphone|tel|telephone|whats ?app|call(?:ed|ing)?|ring|text|sms|reach`
+  + raw`|contact|my (?:number|no|nr))\b`;
+/** "Number" alone says nothing: invoices and serial plates have one, too. */
+const PHONE_CUE = any([
+  PHONE_WORD,
+  raw`\b(?:our|his|her|their|the|new|best) (?:number|no|nr)\b`,
+  raw`(?:^|[\n,;:.!?(])\s*(?:number\b|nr\b|no\.)`,
+], 'i');
+/** How far from the digits a phone word may stand, in characters. */
+const CUE_BEFORE = 45;
+const CUE_AFTER = 25;
+/** Things with a number of their own. */
+const DOCUMENT = /\b(?:invoices?|receipts?|tickets?|serials?|s\/n|refs?|references?|tracking|iban)\b/gi;
+/** These words also occur without any number, so nothing but "number", "is" and the like may stand in between. */
+const LABELLED = new RegExp(raw`(?:\b(?:order|bill|case|claim|parcel|account|acct|customer|client|member(?:ship)?`
+  + raw`|contract|policy|quote|quotation|model|part|item|article|sku|transaction|payment)s?\b|#)`
+  + raw`(?:'s|[\s:#=.(-]|\b(?:number|no|nr|num|id|code|is|was)\b)*$`, 'i');
 const DATE_OR_SIZE = /^(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4})\b/;
 
 /** Words that follow "I'm" or stand before a phone number without being anybody's name. */
@@ -169,12 +189,40 @@ function findName(text, rest, { expected = false, hasContact = false }) {
 }
 
 /**
+ * Whether digits belong to an invoice, a ticket, a serial plate …: such a word stands before them, with no phone word
+ * in between ("about my invoice, call me on 604 …").
+ * @param {string} before text up to the digits
+ */
+function isDocumentNumber(before) {
+  if (LABELLED.test(before)) return true;
+  const near = before.slice(-CUE_BEFORE);
+  const word = [...near.matchAll(DOCUMENT)].at(-1);
+  if (!word) return false;
+  const between = near.slice(word.index + word[0].length);
+  // "Invoice 88123, and 604 …": the first digits were the ones of the invoice.
+  return !new RegExp(PHONE_WORD, 'i').test(between) && !/\d{4}/.test(between);
+}
+
+/**
+ * Whether a phone word stands near the digits.
+ * @param {string} before @param {string} after
+ */
+function hasPhoneCue(before, after) {
+  // The mark keeps the start of the excerpt from looking like the start of a sentence.
+  const near = before.length > CUE_BEFORE ? `_${before.slice(-CUE_BEFORE)}` : before;
+  return PHONE_CUE.test(near) || PHONE_CUE.test(`_${after.slice(0, CUE_AFTER)}`);
+}
+
+/**
  * @param {string} message
- * @param {{ normalizePhone?: NormalizePhone, expected?: boolean }} [options]
- *   `expected`: contact details were asked for, so weaker signs are enough
+ * @param {{ normalizePhone?: NormalizePhone, expected?: boolean, numberExpected?: boolean }} [options]
+ *   `expected`: contact details were asked for, so weaker signs are enough. `numberExpected`: they were only invited
+ *   ("or leave your number"), which says something about digits, but nothing about names
  * @returns {Contact}
  */
-export function extractContact(message, { normalizePhone = basicPhone, expected = false } = {}) {
+export function extractContact(message, {
+  normalizePhone = basicPhone, expected = false, numberExpected = expected,
+} = {}) {
   const text = normalizeText(message).replace(/\(0\)/g, '');
   const email = EMAIL.exec(text)?.[0].replace(/^[.'-]+/, '').toLowerCase() ?? null;
   let rest = text.replace(new RegExp(EMAIL.source, 'g'), '\u0001').replace(/\bhttps?:\/\/\S+/gi, ' ');
@@ -182,13 +230,16 @@ export function extractContact(message, { normalizePhone = basicPhone, expected 
   /** @type {string | null} */
   let phone = null;
   let badPhone = false;
-  const cue = expected || PHONE_CUE.test(rest);
-  rest = rest.replace(PHONE, (raw, offset, whole) => {
-    const digits = raw.replace(/\D/g, '');
-    const clear = /^(?:\+|00)/.test(raw.trim()) || digits.length >= 10;
-    const isOrderNumber = /\border\s*(?:no\.?|number|#)?\s*(?:is\s*)?[:#]?\s*$/i.test(whole.slice(0, offset));
-    if (DATE_OR_SIZE.test(raw) || isOrderNumber || (!clear && !cue)) return raw;
-    const usable = normalizePhone(raw.trim());
+  rest = rest.replace(PHONE, (found, offset, whole) => {
+    const digits = found.replace(/\D/g, '');
+    const before = whole.slice(0, offset);
+    const plus = /^\(?\+/.test(found.trim());
+    // The numbers of invoices and tickets may begin with 00, but never with a plus.
+    if (DATE_OR_SIZE.test(found) || (!plus && isDocumentNumber(before))) return found;
+    const clear = plus || (digits.startsWith('00') && digits.length >= 10)
+      || (digits.startsWith('011') && digits.length >= 13);
+    if (!clear && !numberExpected && !hasPhoneCue(before, whole.slice(offset + found.length))) return found;
+    const usable = normalizePhone(found.trim());
     if (usable) phone ??= usable;
     else badPhone = true;
     return '\u0001';
@@ -264,13 +315,54 @@ export function matchOfferings(text, offerings) {
 
 /* ---------------------------------------------------------------------------------------------- phrases */
 
-/** One pattern from several alternatives, written as raw strings. @param {string[]} parts @param {string} [flags] */
-const any = (parts, flags = '') => new RegExp(parts.join('|'), flags);
-const { raw } = String;
-
 const OPT_OUT = any([
   raw`^(?:please )?(?:stop|unsubscribe|opt[ -]?out)(?: (?:all|now|it|please|this|these|me|messages|updates|texts`
     + raw`|(?:sending|messaging|texting)(?: me)?(?: (?:any |more |any more )?(?:messages|updates|texts))?))*$`,
+]);
+
+/** Words of politeness and impatience around a wish. A sentence must be complete with them: "don't write to me before
+ * Friday" is not the end of all messages. */
+const POLITE = raw`(?:(?:hi|hello|hey|ok|okay|please|pls|just|now|and|so|kindly|you|can you|could you|would you`
+  + raw`|will you|i want you to|i would like you to|i'd like you to|i said|i asked you to) )*`;
+const AT_ONCE = raw`(?: (?:again|any ?more|ever|now|please|pls|immediately|right now|right away|at once|at all|thanks`
+  + raw`|thank you|on here|here|on whats ?app|by whats ?app|on this number|from now on|in (?:the )?future`
+  + raw`|with (?:these|this|your|the|any|more|all) (?:messages|updates|texts|spam|stuff)))*`;
+const NEVER = raw`(?:do not|don't|dont|never)(?: ever)?`;
+const NEWS = raw`(?:any |anymore |more |these |those |your |the |such |further )*`
+  + raw`(?:messages|updates|texts|notifications|spam)`;
+const LEAVE_ME = any([
+  raw`^${POLITE}stop (?:contacting|messaging|texting|calling|spamming|bothering|writing(?: to)?) (?:me|us)${AT_ONCE}$`,
+  raw`^${POLITE}(?:remove|delete|take) (?:me|us|my number) (?:from|off) (?:your|the|this|all|any) `
+    + raw`(?:mailing |contact |whats ?app )?lists?${AT_ONCE}$`,
+  raw`^${POLITE}remove (?:me|us|my number)${AT_ONCE}$`,
+  raw`^${POLITE}${NEVER} (?:contact|message|text|write(?: to)?|spam) (?:me|us)${AT_ONCE}$`,
+  raw`^${POLITE}(?:${NEVER} send|stop sending) (?:me |us )?${NEWS}${AT_ONCE}$`,
+  raw`^${POLITE}no (?:more|further) (?:messages|updates|texts|notifications|spam)(?: from you)?${AT_ONCE}$`,
+  raw`^${POLITE}i (?:do not|don't|dont) want (?:to (?:get|receive|have) )?${NEWS}(?: from you)?${AT_ONCE}$`,
+  raw`^${POLITE}(?:unsubscribe(?: me| us)?|opt(?: me| us)? out)(?: (?:from|of) (?!.*\bbut\b).{1,40})?${AT_ONCE}$`,
+]);
+
+/**
+ * Somebody who wants no more messages: one of the words WhatsApp users know ("stop"), or a sentence that says it.
+ * @param {string} bare lower case, without punctuation at the ends
+ */
+function isOptOut(bare) {
+  if (OPT_OUT.test(bare)) return true;
+  return bare.split(/[.!?;\n]+/).some((sentence) => (
+    LEAVE_ME.test(sentence.replace(/[^\p{L}\p{N}' ]+/gu, ' ').replace(/\s+/g, ' ').trim())));
+}
+
+/** Mentions the end of messages without being clear enough to act on. */
+const ABOUT_STOPPING = any([
+  raw`\b(?:stop(?! by\b)|cease|no more)\b.{0,30}\b(?:messag\w*|contacting|text(?:s|ing)|writing|call(?:s|ing)|spam\w*`
+    + raw`|updates?|notifications?|bothering)\b`,
+  raw`\b(?:unsubscrib\w*|opt(?:ing|ed)?[ -]?out|spam(?:ming)?)\b`,
+  raw`\b(?:remove|delete) me\b|\btake me off\b|\bleave me alone\b`,
+]);
+/** Weaker: often about something else, so only a message that nothing else explains is taken this way. */
+const MAYBE_STOPPING = any([
+  raw`\b${NEVER} (?:message|text|contact|write(?: to)?|send|call|bother|disturb) (?:me|us)\b`,
+  raw`\b(?:please|to|must|should|just|now|you) stop$|^stop\b(?! (?:by|my order|the order|production)\b)`,
 ]);
 
 /** The explicit way back after "stop". */
@@ -478,17 +570,20 @@ function smallTalk(flat) {
  * Work out what a message is about.
  * @param {string} text
  * @param {{ channel?: 'web' | 'whatsapp', state?: Partial<ConversationState>, offerings?: readonly Offering[],
- *   normalizePhone?: NormalizePhone, orderExists?: (code: string) => boolean }} [context]
+ *   normalizePhone?: NormalizePhone, orderExists?: (code: string) => boolean, numberInvited?: boolean }} [context]
+ *   `numberInvited`: our last message offered to leave a number
  * @returns {IntentResult}
  */
 export function detectIntent(text, {
-  channel = 'web', state = {}, offerings = [], normalizePhone, orderExists = () => false,
+  channel = 'web', state = {}, offerings = [], normalizePhone, orderExists = () => false, numberInvited = false,
 } = {}) {
   const flat = normalizeText(text).toLowerCase().replace(/\s+/g, ' ').trim();
   const bare = flat.replace(/^[\s.!?,'"-]+|[\s.!?,'"-]+$/g, '');
   const awaitingContact = state.awaiting === 'contact';
 
-  const contact = extractContact(text, { normalizePhone, expected: awaitingContact });
+  const contact = extractContact(text, {
+    normalizePhone, expected: awaitingContact, numberExpected: awaitingContact || numberInvited,
+  });
   const reachable = Boolean(contact.phone || contact.email);
   const mentioned = matchOfferings(text, offerings);
   const buying = buyingIntent(flat, mentioned);
@@ -509,7 +604,7 @@ export function detectIntent(text, {
   /** @param {Intent} intent @returns {IntentResult} */
   const result = (intent) => ({ intent, ...base });
 
-  if (channel === 'whatsapp' && OPT_OUT.test(bare)) return result('opt_out');
+  if (channel === 'whatsapp' && isOptOut(bare)) return result('opt_out');
   if (channel === 'whatsapp' && OPT_IN.test(bare)) return result('opt_in');
 
   const asked = BARE_PERSON.test(bare.replace(/ ?please$/, ''))
@@ -518,6 +613,7 @@ export function detectIntent(text, {
   const answersUs = awaitingContact && reachable && /\bcall(?:ing)? ?(?:me|back)\b/.test(flat);
   if (asked && !answersUs) return result('handoff');
 
+  if (channel === 'whatsapp' && ABOUT_STOPPING.test(bare)) return result('stop_unclear');
   if (base.codes.length > 0 || aboutTracking) return result('track_order');
   if (reachable && awaitingContact) return result('contact');
 
@@ -526,10 +622,14 @@ export function detectIntent(text, {
   if (buying) return result('buy');
   if (reachable) return result('contact');
   if (awaitingContact && DECLINE.test(bare)) return result('decline');
-  return result(smallTalk(flat));
+  const talk = smallTalk(flat);
+  return result(channel === 'whatsapp' && talk === 'unknown' && MAYBE_STOPPING.test(bare) ? 'stop_unclear' : talk);
 }
 
 /* ---------------------------------------------------------------------------------------------- answers */
+
+/** Begins every answer that is none. */
+export const UNSURE = "I'm not sure about that one.";
 
 /** Without a real answer the visitor is offered a person or a call back, never a guess. */
 const OFFER_PERSON = 'I can bring in someone from our team: just say "talk to a person", '
@@ -631,6 +731,19 @@ function buyReply({ mentioned }, config) {
     + 'Tell me what you have in mind.';
 }
 
+/** Mentions stopping, but not clearly enough to end the updates of a paying customer. */
+export const STOP_HINT = 'Send STOP to end all updates.';
+
+/** @param {string} text one of our messages @returns {boolean} whether it offers to leave a number */
+export const invitesNumber = (text) => (
+  /\b(?:leave|send) (?:your|a|us your) (?:phone |whats ?app )?number\b/i.test(text));
+
+/**
+ * Whether the rules know nothing better than "I'm not sure" for this message.
+ * @param {IntentResult} result @param {string} reply what `ruleReply` returned
+ */
+export const isFallback = (result, reply) => reply.startsWith(UNSURE) && result.intent !== 'stop_unclear';
+
 /**
  * Answer without a model (SPEC §6 stage 5). There is always an answer.
  * @param {IntentResult} result
@@ -640,8 +753,10 @@ function buyReply({ mentioned }, config) {
 export function ruleReply(result, { config, kb = [] }) {
   const { business, chat, offerings } = config;
   const article = bestKbHit(result.text, kb)?.answer ?? '';
-  const unsure = `I'm not sure about that one. ${OFFER_PERSON}`;
+  const unsure = `${UNSURE} ${OFFER_PERSON}`;
   switch (result.intent) {
+    case 'stop_unclear':
+      return `${STOP_HINT} For anything else I can bring in someone from our team: just say "talk to a person".`;
     case 'greeting':
       return `Hello! I'm ${chat.assistantName} from ${business.name}. How can I help you?`;
     case 'thanks':

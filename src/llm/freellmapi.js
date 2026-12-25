@@ -55,6 +55,7 @@ export async function listReadyModels(provider, secret, filter = {}) {
   try {
     const res = await requestJson(endpointUrl(provider, secret, `/models?${params}`), {
       headers: authHeaders(provider, secret),
+      secret,
       timeoutMs: 10_000,
     });
     if (res.status >= 400 || !Array.isArray(res.json?.data)) return [];
@@ -81,7 +82,7 @@ export async function listReadyModels(provider, secret, filter = {}) {
 export async function getUsage(provider, secret) {
   if (provider.options.auth === 'url-token') return null;
   try {
-    const res = await requestJson(`${provider.baseUrl}/usage`, { headers: authHeaders(provider, secret), timeoutMs: 10_000 });
+    const res = await requestJson(`${provider.baseUrl}/usage`, { headers: authHeaders(provider, secret), secret, timeoutMs: 10_000 });
     if (res.status >= 400 || !res.json || typeof res.json !== 'object') return null;
     return {
       month: String(res.json.month ?? ''),
@@ -115,6 +116,7 @@ export async function search(provider, secret, query, options = {}) {
     const res = await requestJson(endpointUrl(provider, secret, '/search'), {
       method: 'POST',
       headers: authHeaders(provider, secret),
+      secret,
       body: { query, max_results: options.limit ?? 8 },
       timeoutMs: 30_000,
       signal: options.signal,

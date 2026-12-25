@@ -474,9 +474,15 @@ export function cutToLastCompleteLine(partial, tail = 12) {
   return { kept: all.join('\n'), lastLines: all.slice(-tail).join('\n') };
 }
 
+/** Fence lines in a text; an odd number means that a code sample inside it is still open. @param {string[]} lines */
+const countFences = (lines) => lines.filter((l) => FENCE_OPEN.test(l)).length;
+
 /**
  * Join a truncated body with its continuation, removing a repeated overlap of up to `maxOverlap` lines and any
  * fence or sentinel the continuation carries.
+ *
+ * `complete` says whether the model finished the file: the continuation ends with the sentinel, or it closes the code
+ * block that the first answer opened. A polite refusal does neither, and must not end up in the file.
  * @param {string} kept
  * @param {unknown} continuationText
  * @param {number} [maxOverlap]
@@ -484,14 +490,19 @@ export function cutToLastCompleteLine(partial, tail = 12) {
  */
 export function stitchContinuation(kept, continuationText, maxOverlap = 40) {
   let cont = stripThink(continuationText).replace(/\r\n/g, '\n').split('\n');
-  const sentinelAt = cont.findLastIndex((l) => l.trim().replace(/[`*#]/g, '') === END_SENTINEL);
-  const complete = sentinelAt !== -1;
-  if (complete) cont = cont.slice(0, sentinelAt);
-  while (cont.length && cont[cont.length - 1].trim() === '') cont.pop();
-  if (cont.length && FENCE_CLOSE.test(cont[cont.length - 1])) cont.pop();
-  const firstCode = cont.findIndex((l) => l.trim() !== '');
-  if (firstCode !== -1 && FENCE_OPEN.test(cont[firstCode])) cont = cont.slice(firstCode + 1);
   const prev = kept.split('\n');
+  const sentinelAt = cont.findLastIndex((l) => l.trim().replace(/[`*#]/g, '') === END_SENTINEL);
+  if (sentinelAt !== -1) cont = cont.slice(0, sentinelAt);
+  while (cont.length && cont[cont.length - 1].trim() === '') cont.pop();
+  const closed = cont.length > 0 && FENCE_CLOSE.test(cont[cont.length - 1]);
+  if (closed) cont.pop();
+  const firstCode = cont.findIndex((l) => l.trim() !== '');
+  if (firstCode !== -1 && FENCE_OPEN.test(cont[firstCode]) && (countFences(prev) + countFences(cont)) % 2 === 1) {
+    cont = cont.slice(firstCode + 1); // the model opened the code block again
+  }
+  // Still one fence too many: the model wrote prose and then a block of its own, not the rest of this file.
+  const balanced = (countFences(prev) + countFences(cont)) % 2 === 0;
+  const complete = balanced && (sentinelAt !== -1 || closed);
   let overlap = 0;
   for (let k = Math.min(maxOverlap, prev.length, cont.length); k > 0; k--) {
     let same = true;

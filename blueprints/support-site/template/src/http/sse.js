@@ -6,6 +6,7 @@
  *   app.sse.channel(`conversation:${id}`).send('message', { … });
  */
 import { HttpError } from '../util.js';
+import { addressKeyOf, tooManyRequests } from './security.js';
 
 /** @typedef {import('node:http').IncomingMessage} IncomingMessage */
 /** @typedef {import('node:http').ServerResponse} ServerResponse */
@@ -24,7 +25,8 @@ import { HttpError } from '../util.js';
  * @property {(name: string) => SseChannel} channel
  * @property {(req: IncomingMessage, res: ServerResponse, channelNames: string[],
  *   options?: { onClose?: () => void }) => SseConnection} subscribe
- *   answers the request with an event stream; throws HttpError 503 when there are too many connections
+ *   answers the request with an event stream; throws HttpError 429 when this address has too many of them open, and
+ *   503 when the site has
  * @property {(channelName?: string) => number} count           all connections, or those of one channel
  * @property {() => void} closeAll                              end every stream and refuse new ones (shutdown)
  */
@@ -32,16 +34,27 @@ import { HttpError } from '../util.js';
 /** A browser that reads this slowly is effectively gone; dropping it frees the memory and it will reconnect. */
 const MAX_BUFFERED_BYTES = 1024 * 1024;
 
+/** Only signed-in admins get to this channel. Its streams are counted apart, so visitors can never use them up. */
+const ADMIN_CHANNEL = 'admin';
+
+const RETRY_MS = 30_000;
+
 /**
  * @param {{ log: import('../log.js').Logger, heartbeatMs?: number, maxConnections?: number,
- *   maxPerChannel?: number }} options
- *   the heartbeat keeps proxies from cutting idle connections (many do after 30–100 s)
+ *   maxPerChannel?: number, maxPerAddress?: number, maxAdmin?: number }} options
+ *   the heartbeat keeps proxies from cutting idle connections (many do after 30–100 s); `maxConnections` and
+ *   `maxPerAddress` are for visitors, `maxAdmin` for the live view of the admin page
  * @returns {SseHub}
  */
-export function createSseHub({ log, heartbeatMs = 25_000, maxConnections = 2000, maxPerChannel = 50 }) {
+export function createSseHub({
+  log, heartbeatMs = 25_000, maxConnections = 2000, maxPerChannel = 50, maxPerAddress = 30, maxAdmin = 20,
+}) {
   /** @typedef {{ write: (text: string) => boolean, close: () => void }} Client */
   /** @type {Set<Client>} */
   const clients = new Set();
+  /** Open streams of visitors per address. @type {Map<string, number>} */
+  const perAddress = new Map();
+  let visitorCount = 0;
   /** @type {Map<string, Set<Client>>} */
   const channels = new Map();
   /** @type {NodeJS.Timeout | null} */
@@ -70,17 +83,32 @@ export function createSseHub({ log, heartbeatMs = 25_000, maxConnections = 2000,
 
     subscribe(req, res, channelNames, options = {}) {
       const names = [...new Set(channelNames)];
-      const full = names.some((name) => (channels.get(name)?.size ?? 0) >= maxPerChannel);
-      if (stopped || full || clients.size >= maxConnections) {
+      const isAdmin = names.includes(ADMIN_CHANNEL);
+      const full = names.some((name) => (channels.get(name)?.size ?? 0) >= maxPerChannel)
+        || (isAdmin ? (channels.get(ADMIN_CHANNEL)?.size ?? 0) >= maxAdmin : visitorCount >= maxConnections);
+      const address = addressKeyOf(req);
+      if (!stopped && !isAdmin && (perAddress.get(address) ?? 0) >= maxPerAddress) {
+        throw tooManyRequests(RETRY_MS, 'Too many open connections from your network. Please close some windows.');
+      }
+      if (stopped || full) {
         throw new HttpError(503, 'Too many open connections. Please try again later.', {
-          headers: { 'Retry-After': '30' },
+          headers: { 'Retry-After': String(RETRY_MS / 1000) },
         });
       }
+      /** @param {1 | -1} step */
+      const countVisitor = (step) => {
+        if (isAdmin) return;
+        visitorCount += step;
+        const open = (perAddress.get(address) ?? 0) + step;
+        if (open > 0) perAddress.set(address, open);
+        else perAddress.delete(address);
+      };
       let closed = false;
       const cleanup = () => {
         if (closed) return;
         closed = true;
         clients.delete(client);
+        countVisitor(-1);
         for (const name of names) {
           const members = channels.get(name);
           members?.delete(client);
@@ -125,6 +153,7 @@ export function createSseHub({ log, heartbeatMs = 25_000, maxConnections = 2000,
       res.on('error', cleanup);
       res.on('close', cleanup);
       clients.add(client);
+      countVisitor(1);
       for (const name of names) channels.set(name, (channels.get(name) ?? new Set()).add(client));
 
       // The visitor may have left while the handler was still working; 'close' has then already been emitted.

@@ -32,11 +32,18 @@ const NATIONAL_LENGTHS = Object.freeze({
 const MIN_DIGITS = 8;
 const MAX_DIGITS = 15;
 
+/** Fewest digits after "011" that are taken as dialled from North America when nobody said where the site is: British
+ * and other national numbers begin with 011 as well ("0113 496 0000"), but have fewer digits left. */
+const MIN_AFTER_011 = 10;
+
 /** Longest national number in common use; more digits than this must include a country code. */
 const MAX_NATIONAL = 11;
 
 /**
- * @param {unknown} input what a person typed, or the digits a provider sent
+ * A number typed by a person. Without a default country it must begin with "+", "00" or "011": "604 555 0100" may be
+ * Vancouver without its 1 or Malaysia without its plus, and a wrong guess sends somebody's order to a stranger.
+ * Numbers that arrive from WhatsApp are complete; whoever passes one on puts the "+" in front.
+ * @param {unknown} input
  * @param {string} [defaultCountry] calling code in digits, applied to national numbers
  * @returns {string | null} digits with country code, or null when that is not certain
  */
@@ -57,7 +64,8 @@ export function normalizePhone(input, defaultCountry = '') {
   if (!international && digits.startsWith('00')) {
     international = true;
     digits = digits.slice(2);
-  } else if (!international && country === '1' && digits.startsWith('011')) {
+  } else if (!international && digits.startsWith('011') && (country === '1' || (!country
+    && digits.length >= 3 + MIN_AFTER_011 && plausible(digits.slice(3))))) {
     international = true; // how North Americans dial abroad
     digits = digits.slice(3);
   }
@@ -70,12 +78,12 @@ export function normalizePhone(input, defaultCountry = '') {
     }
     return checked(digits);
   }
+  if (!country) return null;
   if (digits.startsWith('0')) {
-    if (!country) return null;
     // Italy is the one large country where the leading zero belongs to the number itself.
     return checked(country + (country === '39' ? digits : digits.replace(/^0/, '')));
   }
-  return checked(country ? withCountry(digits, country) : plausible(digits));
+  return checked(withCountry(digits, country));
 }
 
 /** @param {string | null} digits */
@@ -99,7 +107,7 @@ function withCountry(digits, country) {
   return digits.length >= MAX_NATIONAL ? plausible(digits) : null;
 }
 
-/** Without a default country only numbers that can include one are accepted. @param {string} digits */
+/** Digits that can be a complete number: the length fits the country they begin with. @param {string} digits */
 function plausible(digits) {
   for (let length = 1; length <= 3; length++) {
     const lengths = NATIONAL_LENGTHS[digits.slice(0, length)];

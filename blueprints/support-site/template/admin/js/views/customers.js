@@ -119,9 +119,9 @@ function customerDetail(id, signal) {
       const gone = customer.anonymized_at !== null;
       const remove = () => confirmDialog({
         title: 'Delete personal data?',
-        text: [h('p', {}, `Name, phone, e-mail and notes of ${customerName(customer)} are removed for good, also `
-          + `from old `
-          + 'messages. Orders stay, without the person.'), h('p', {}, 'This cannot be undone.')],
+        text: [h('p', {}, `Name, phone, e-mail and notes of ${customerName(customer)} are removed for good, earlier `
+          + 'ones, too, and also from old messages. Orders stay, without the person.'),
+        h('p', {}, 'This cannot be undone.')],
         confirm: 'Delete personal data',
         danger: true,
         typed: 'DELETE',

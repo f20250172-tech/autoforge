@@ -4,6 +4,7 @@ import path from 'node:path';
 import { NotFoundError, ValidationError } from '../core/errors.js';
 import { didYouMean } from './args.js';
 import { warnRestart } from './outcome.js';
+import { SWITCHED_OFF_CHECK } from '../capabilities/workflows.js';
 import { oneLine } from './output.js';
 
 /** @typedef {import('../app.js').App} App */
@@ -83,18 +84,26 @@ export const capabilityCommands = [
     name: 'cap install',
     summary: 'Check and install a capability from a folder',
     details: 'The folder must contain a capability.json. Its tests run first, with your permissions, so install '
-      + 'only what you trust.',
+      + 'only what you trust. A capability with the same name from somewhere else is not replaced without --replace; '
+      + '"cap rollback" brings the replaced one back.',
     positionals: [{ name: 'dir', required: true }],
-    examples: ['cap install ./my-capability'],
+    flags: {
+      replace: { type: 'boolean', help: 'replace a capability with the same name that came from somewhere else' },
+    },
+    examples: ['cap install ./my-capability', 'cap install ./my-capability --replace'],
     async run(ctx) {
       const app = await ctx.openApp({ capabilities: true });
       ctx.out.info('Checking the capability...');
+      const dir = path.resolve(ctx.cwd, ctx.args.dir ?? '');
+      // The folder of a built project stays that project's, so that its next build can update the capability.
+      const project = app.services.projects.list().find((p) => path.resolve(p.dir) === dir);
       let capability;
       try {
-        capability = await app.services.capabilities.installFromDir(
-          path.resolve(ctx.cwd, ctx.args.dir ?? ''),
-          { signal: ctx.interruptible() },
-        );
+        capability = await app.services.capabilities.installFromDir(dir, {
+          signal: ctx.interruptible(),
+          origin: project ? { projectId: project.id } : {},
+          replace: ctx.flags.replace === true,
+        });
       } catch (err) {
         const report = err instanceof ValidationError ? /** @type {any} */ (err.details.report) : undefined;
         if (report) printChecks(ctx, report);
@@ -103,6 +112,8 @@ export const capabilityCommands = [
       if (!ctx.out.json({ capability })) {
         printChecks(ctx, capability.validation);
         ctx.out.print(`Installed ${capability.name} ${capability.version}.`, 'green');
+        const switchedOff = capability.validation.checks.find((check) => check.name === SWITCHED_OFF_CHECK);
+        if (switchedOff) ctx.out.warn(switchedOff.detail);
       }
       warnRestart(ctx, 'it');
       return 0;

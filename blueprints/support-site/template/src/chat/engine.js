@@ -14,7 +14,8 @@ import {
   clamp, errorMessage, formatDateTime, HttpError, isPlainObject, safeJsonParse, validationError,
 } from '../util.js';
 import { clipText, createAi } from './ai.js';
-import { basicPhone, detectIntent, ruleReply } from './rules.js';
+import { createReplyLimits } from './limits.js';
+import { basicPhone, detectIntent, invitesNumber, isFallback, ruleReply, UNSURE } from './rules.js';
 import {
   askForContact, dropContactRequest, emptyState, interestCaptured, isSameInterest, MAX_CONTACT_ASKS, readState,
 } from './state.js';
@@ -44,9 +45,11 @@ import {
  *   created_at: number } | null }} ConversationListItem   `last_message.body` is shortened to one line
  *
  * @typedef {{ conversationId: number, text: string, sender?: 'visitor' | 'customer', clientId?: string | null,
- *   meta?: Record<string, any> }} InboundInput
+ *   meta?: Record<string, any>, mayStoreContact?: () => boolean }} InboundInput
  *   `meta.providerId`: id of a WhatsApp message, makes repeated deliveries harmless;
- *   `meta.autoReply: false`: only store the message (and carry out an opt-out), without any answer
+ *   `meta.autoReply: false`: only store the message (and carry out an opt-out), without any answer;
+ *   `mayStoreContact`: asked (and counted) when the message brings contact details that are new here. After `false`
+ *   they are stored for the team all the same, but without consent, and nothing is sent to them
  * @typedef {{ inbound: Message, replies: Message[], duplicate: boolean }} InboundResult
  *   `duplicate`: the message was known already; `replies` are the ones given at that time
  *
@@ -66,6 +69,7 @@ import {
  *   a WhatsApp message that cannot be queued is stored with `meta.deliveryError`. `via: 'owner_device'` records a
  *   message the owner already sent from the phone, without sending it again
  * @property {(conversationId: number, text: string, meta?: Record<string, any>) => Message} addBotMessage
+ * @property {(conversationId: number) => boolean} mayAutoReply   false: this person got too many automatic replies
  * @property {(conversationId: number, mode: ConversationMode) => Conversation} setMode
  * @property {(conversationId: number, status: ConversationStatus) => Conversation} setStatus
  * @property {(conversationId: number) => Conversation} markRead
@@ -275,6 +279,8 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
 
   /* ---------------------------------------------------------------------------------------- customers */
 
+  const limits = createReplyLimits({ db, clock, samePerson });
+
   /** @param {string} raw @returns {string | null} */
   const normalizePhone = (raw) => {
     const normalize = services.whatsapp?.normalizePhone ?? services.customers?.normalizePhone;
@@ -300,34 +306,95 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
     return customer && (customer.phone || customer.email || customer.wa_user_id) ? customer : null;
   };
 
+  /** The customer a web conversation belongs to, unless they were anonymised. @param {Conversation} conversation */
+  const linkedCustomer = ({ customer_id: own, visitor_id: visitorId }) => {
+    const byVisitor = visitorId ? services.visitors?.get(visitorId)?.customer_id ?? null : null;
+    const id = [own, byVisitor].find((candidate) => !hasNoCustomer({ customer_id: candidate })) ?? null;
+    return id === null ? null : /** @type {Customer | null} */ (services.customers.get(id));
+  };
+
+  /** @param {string | null} a @param {string | null} b digits */
+  const samePhone = (a, b) => a !== null && b !== null
+    && (services.whatsapp?.phoneVariants?.(a) ?? [a]).includes(b);
+
   /**
-   * Store contact details a visitor gave and link them to the conversation.
-   * @param {Conversation} conversation @param {import('./rules.js').Contact} contact
-   * @param {{ consent: boolean }} options `consent`: the consent text was shown before
-   * @returns {Customer}
+   * @typedef {{ customer: Customer, noted: string }} SavedContact
+   *   `noted`: contact details that belong to somebody else than `customer`, in words; '' when there are none
+   * @typedef {{ consent: boolean, mayStoreContact: () => boolean }} ContactRules
+   *   `consent`: the consent text was shown before
    */
-  const saveContact = (conversation, contact, { consent }) => {
-    const { id, channel, visitor_id: visitorId } = conversation;
-    const web = channel === 'web';
-    // On WhatsApp the address is the one the person writes from, whatever else the text mentions.
-    const phone = web ? contact.phone : conversation.wa_phone;
-    const name = contact.name || conversation.state.pendingInterest?.name;
+
+  /**
+   * Store contact details a visitor gave. The first ones link the conversation to a customer. From then on it stays
+   * with this person: whoever names a colleague later must not hand over the whole chat to them.
+   * @param {Conversation} conversation @param {import('./rules.js').Contact} contact @param {ContactRules} rules
+   * @returns {SavedContact}
+   */
+  const saveContact = (conversation, contact, { consent, mayStoreContact }) => {
+    const { id, visitor_id: visitorId } = conversation;
+    if (conversation.channel === 'whatsapp') {
+      // The address is the one the person writes from, whatever else the text mentions.
+      const { wa_phone: phone, wa_user_id: waUserId } = conversation;
+      const customer = services.customers.upsertByContact({
+        ...(contact.name ? { name: contact.name } : {}),
+        ...(phone ? { phone: `+${phone}` } : {}),
+        ...(waUserId ? { waUserId } : {}),
+        ...(contact.email ? { email: contact.email } : {}),
+        source: 'whatsapp',
+      }, { actingCustomerId: conversation.customer_id, trusted: true });
+      if (conversation.customer_id !== customer.id) write(id, { customer_id: customer.id });
+      return { customer, noted: '' };
+    }
+
+    const { phone, email } = contact;
+    const linked = linkedCustomer(conversation);
+    const name = contact.name || (linked ? '' : conversation.state.pendingInterest?.name);
+    const isKnown = linked !== null && (!phone || samePhone(linked.phone, phone)) && (!email || linked.email === email);
+    const allowed = isKnown || mayStoreContact();
+    const ownPhone = linked === null || samePhone(linked.phone, phone);
     const customer = services.customers.upsertByContact({
       ...(name ? { name } : {}),
       ...(phone ? { phone: `+${phone}` } : {}),
-      ...(!web && conversation.wa_user_id ? { waUserId: conversation.wa_user_id } : {}),
-      ...(contact.email ? { email: contact.email } : {}),
-      ...(web && phone && consent ? { waOptIn: true } : {}),
-      source: web ? 'web_chat' : 'whatsapp',
-    });
-    if (conversation.customer_id !== customer.id) write(id, { customer_id: customer.id });
-    if (visitorId) services.visitors?.linkCustomer(visitorId, customer.id);
-    return customer;
+      ...(email ? { email } : {}),
+      ...(phone && consent && allowed && ownPhone ? { waOptIn: true } : {}),
+      source: 'web_chat',
+    }, { actingCustomerId: linked?.id ?? null, trusted: false });
+    if (!isKnown && (linked === null || linked.id === customer.id)) {
+      changeState(id, (state) => ({ ...state, unconfirmed: !allowed }));
+    }
+    if (!allowed) log.warn('Too many contact details from one address: stored without consent', { conversation: id });
+    if (linked === null) {
+      write(id, { customer_id: customer.id });
+      if (visitorId) services.visitors?.linkCustomer(visitorId, customer.id);
+      return { customer, noted: '' };
+    }
+    if (conversation.customer_id !== linked.id) write(id, { customer_id: linked.id });
+    return {
+      customer: linked,
+      noted: linked.id === customer.id ? '' : [name, phone && `+${phone}`, email].filter(Boolean).join(', '),
+    };
   };
 
-  /** @param {Conversation} conversation @param {Customer} customer
+  /**
+   * Leave contact details of somebody else with the newest request of the conversation, for the team.
+   * @param {Conversation} conversation @param {string} noted @returns {boolean} false: there is no request
+   */
+  const noteOnRequest = (conversation, noted) => {
+    const request = db.get(
+      'SELECT id, note FROM interests WHERE conversation_id = ? OR customer_id = ? ORDER BY id DESC LIMIT 1',
+      conversation.id, conversation.customer_id,
+    );
+    if (!request) return false;
+    const line = `Also gave these contact details in the chat: ${noted}`;
+    if (!request.note.includes(line)) {
+      services.orders.updateInterest(request.id, { note: [request.note, line].filter(Boolean).join('\n') });
+    }
+    return true;
+  };
+
+  /** @param {Conversation} conversation @param {SavedContact} saved
    *  @param {{ kind: InterestKind, offeringKey: string | null, message: string }} interest */
-  const storeInterest = (conversation, customer, { kind, offeringKey, message }) => {
+  const storeInterest = (conversation, { customer, noted }, { kind, offeringKey, message }) => {
     services.orders.createInterest({
       customerId: customer.id,
       visitorId: conversation.visitor_id,
@@ -337,15 +404,19 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
       message,
       sourceChannel: conversation.channel === 'web' ? 'web_chat' : 'whatsapp',
     });
+    if (noted) noteOnRequest(need(conversation.id), noted);
     changeState(conversation.id, (state) => interestCaptured(state, { kind, offeringKey }, clock.now()));
   };
 
   /* ------------------------------------------------------------------------------------------ answers */
 
   /**
-   * @typedef {{ text: string, handoff?: 'visitor_request' | 'assistant' | 'error' }} Answer
-   *   `handoff`: give the conversation to a person after this answer
+   * @typedef {{ text: string, handoff?: 'visitor_request' | 'assistant' | 'error' | 'not_sure', fallback?: boolean }}
+   *   Answer   `handoff`: give the conversation to a person after this answer; `fallback`: only says "I'm not sure"
    */
+
+  const BAD_PHONE = "I can't use that number. Please send it with the country code, for example +1 555 010 0200, or "
+    + 'send an e-mail address.';
 
   /** Nothing may be promised that was not stored. @type {Answer} */
   const COULD_NOT_SAVE = Object.freeze({
@@ -457,19 +528,32 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
     inbound.conversation_id, inbound.id, limit,
   ).map(toMessage).reverse();
 
-  /** @param {Conversation} conversation @param {IntentResult} result @param {Message} inbound @returns {Answer} */
-  const takeContact = (conversation, { contact }, inbound) => {
+  /**
+   * @param {Conversation} conversation @param {IntentResult} result @param {Message} inbound
+   * @param {() => boolean} mayStoreContact @returns {Answer}
+   */
+  const takeContact = (conversation, { contact }, inbound, mayStoreContact) => {
     const { pendingInterest: pending, capturedInterest: captured, contactAsks } = conversation.state;
     try {
-      const customer = saveContact(conversation, contact, { consent: contactAsks > 0 });
-      const thanks = `Thank you${contact.name ? `, ${contact.name}` : ''}!`;
+      const saved = saveContact(conversation, contact, { consent: contactAsks > 0, mayStoreContact });
+      const { noted } = saved;
+      const thanks = `Thank you${contact.name && !noted ? `, ${contact.name}` : ''}!`;
+      if (!pending && noted && noteOnRequest(need(conversation.id), noted)) {
+        return { text: `${thanks} I've added these contact details to your request, so that our team sees them.` };
+      }
       if (!pending && captured && isSameInterest(conversation.state, captured, clock.now())) {
         return { text: `${thanks} I've noted your contact details.` };
       }
       const said = messagesBefore(inbound, 3, "AND direction = 'in'").map((m) => m.body).join('\n');
       const interest = pending ?? { kind: /** @type {const} */ ('inquiry'), offeringKey: null, message: said };
-      storeInterest(conversation, customer, interest);
+      storeInterest(conversation, saved, interest);
       const about = offerings.find((o) => o.key === interest.offeringKey)?.name;
+      if (noted) {
+        return {
+          text: `${thanks} I've passed your request${about ? ` about "${about}"` : ''} to our team, together with `
+            + 'these contact details.',
+        };
+      }
       // Only what was just typed is repeated: stored details of a customer are nobody else's business.
       const way = conversation.channel === 'web' && contact.phone ? ` on +${contact.phone}`
         : contact.email ? ` at ${contact.email}` : ' here';
@@ -483,6 +567,18 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
       });
       return COULD_NOT_SAVE;
     }
+  };
+
+  /**
+   * Somebody left a number nobody can write to, without having been asked for one.
+   * @param {Conversation} conversation @param {Message} inbound @returns {Answer}
+   */
+  const refusePhone = (conversation, inbound) => {
+    if (reachableCustomer(conversation)) return { text: BAD_PHONE };
+    changeState(conversation.id, (state) => askForContact(state, {
+      kind: 'inquiry', offeringKey: null, message: clipText(inbound.body, 1500),
+    }));
+    return { text: `${BAD_PHONE} By sending it you agree: "${config.legal.consentText}"` };
   };
 
   /**
@@ -509,10 +605,7 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
     }
     if (contact.badPhone) {
       // Does not count as another question: the visitor is trying to answer.
-      return {
-        text: "I can't use that number. Please send it with the country code, for example +1 555 010 0200, or send an "
-          + 'e-mail address.',
-      };
+      return { text: BAD_PHONE };
     }
     if (intent === 'ack') {
       return { text: 'Great! Please send your name and a WhatsApp number (with country code) or an e-mail address.' };
@@ -561,10 +654,11 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
    * @param {Conversation} conversation
    * @param {{ kind: InterestKind, offeringKey: string | null, message: string }} wanted
    * @param {IntentResult} result
-   * @param {{ guessed: boolean, mayAsk: boolean }} options `guessed`: only the model says so
+   * @param {{ guessed: boolean, mayAsk: boolean, mayStoreContact: () => boolean }} options
+   *   `guessed`: only the model says so
    * @returns {{ note: string, failed?: boolean }} text to add to the answer
    */
-  const captureInterest = (conversation, wanted, result, { guessed, mayAsk }) => {
+  const captureInterest = (conversation, wanted, result, { guessed, mayAsk, mayStoreContact }) => {
     const { state, channel } = conversation;
     const now = clock.now();
     const repeated = isSameInterest(state, wanted, now, { ignoreKind: guessed });
@@ -579,10 +673,11 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
     const { contact } = result;
     try {
       const given = contact.phone || contact.email;
-      const customer = given
-        ? saveContact(conversation, contact, { consent: state.contactAsks > 0 }) : reachableCustomer(conversation);
-      if (customer) {
-        storeInterest(conversation, customer, interest);
+      const known = given ? null : reachableCustomer(conversation);
+      const saved = given ? saveContact(conversation, contact, { consent: state.contactAsks > 0, mayStoreContact })
+        : known && { customer: known, noted: '' };
+      if (saved) {
+        storeInterest(conversation, saved, interest);
         return { note: repeated ? '' : "I've passed your request to our team. They will get back to you." };
       }
     } catch (err) {
@@ -632,34 +727,46 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
 
   /**
    * Stages 3 to 6 of SPEC §6, except the opt-out.
-   * @param {Conversation} conversation @param {Message} inbound
+   * @param {Conversation} conversation @param {Message} inbound @param {() => boolean} mayStoreContact
    * @returns {Promise<Answer | null>} null: no answer
    */
-  const decide = async (conversation, inbound) => {
+  const decide = async (conversation, inbound, mayStoreContact) => {
     const { channel, state } = conversation;
+    const previous = db.get(
+      "SELECT body FROM messages WHERE conversation_id = ? AND id < ? AND direction = 'out' ORDER BY id DESC LIMIT 1",
+      conversation.id, inbound.id,
+    );
     const result = detectIntent(inbound.body, {
       channel, state, offerings, normalizePhone,
       orderExists: (code) => Boolean(services.orders?.getOrderByCode?.(code)),
+      numberInvited: previous !== undefined && invitesNumber(previous.body),
     });
     if (result.intent === 'handoff') {
       if (channel === 'web' && (result.contact.phone || result.contact.email)) {
         try {
-          saveContact(conversation, result.contact, { consent: state.contactAsks > 0 });
+          const { noted } = saveContact(conversation, result.contact, {
+            consent: state.contactAsks > 0, mayStoreContact,
+          });
+          if (noted) noteOnRequest(need(conversation.id), noted);
         } catch (err) {
           log.warn(`Contact details could not be stored: ${errorMessage(err)}`, { conversation: conversation.id });
         }
       }
       return { text: chat.handoffMessage, handoff: 'visitor_request' };
     }
+    // Not a matter for the model: it could promise an end of the updates that never comes.
+    if (result.intent === 'stop_unclear') return { text: ruleReply(result, { config }) };
     if (result.intent === 'track_order') return trackOrder(conversation, result);
     if (state.awaiting === 'order_code') {
       const answer = withoutCode(conversation, result);
       if (answer) return answer;
     }
-    if (result.intent === 'contact') return takeContact(need(conversation.id), result, inbound);
+    if (result.intent === 'contact') return takeContact(need(conversation.id), result, inbound, mayStoreContact);
     if (state.awaiting === 'contact') {
       const answer = withoutContact(conversation, result);
       if (answer) return answer;
+    } else if (channel === 'web' && result.contact.badPhone && result.intent === 'unknown') {
+      return refusePhone(conversation, inbound);
     }
 
     const kbHits = searchKb(inbound.body);
@@ -669,6 +776,7 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
     if (current.mode === 'human') return null;
 
     const text = answer?.reply ?? ruleReply(result, { config, kb: kbHits });
+    const fallback = !answer && isFallback(result, text);
     const needsHuman = answer?.needsHuman === true;
     let note = '';
     if (result.buying || answer?.interest) {
@@ -676,14 +784,17 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
         kind: result.buying ?? 'inquiry',
         offeringKey: result.offering?.key ?? answer?.interest?.offeringKey ?? null,
         message: answer?.interest?.summary || clipText(inbound.body, 1500),
-      }, result, { guessed: !result.buying, mayAsk: !needsHuman });
+      }, result, { guessed: !result.buying, mayAsk: !needsHuman, mayStoreContact });
       if (captured.failed) return { ...COULD_NOT_SAVE, text: paragraphs(text, COULD_NOT_SAVE.text) };
       note = captured.note;
     } else if (current.state.awaiting === 'contact' && !['greeting', 'thanks', 'bye', 'ack'].includes(result.intent)) {
       note = needsHuman ? '' : remindOfContact(current, result);
     }
     if (needsHuman) return { text: paragraphs(text, note, chat.handoffMessage), handoff: 'assistant' };
-    return { text: paragraphs(text, note) };
+    if (fallback && limits.unsureTooOften(current)) {
+      return { text: `${UNSURE} ${chat.handoffMessage}`, handoff: 'not_sure', fallback };
+    }
+    return { text: paragraphs(text, note), fallback };
   };
 
   /** @param {Conversation} conversation @param {string} reason */
@@ -694,19 +805,28 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
     bus.emit('chat.handoff', { conversation: need(conversation.id), reason });
   };
 
-  /** @param {Message} inbound @returns {Promise<Message[]>} the answers that were sent */
-  const respond = async (inbound) => {
+  /**
+   * @param {Message} inbound @param {() => boolean} mayStoreContact
+   * @returns {Promise<Message[]>} the answers that were sent
+   */
+  const respond = async (inbound, mayStoreContact) => {
     const conversation = need(inbound.conversation_id);
     const mayAnswer = inbound.meta.autoReply !== false;
     // Counts at any time, also while a person is answering (SPEC §14).
     const { intent } = detectIntent(inbound.body, { channel: conversation.channel });
     const optingOut = intent === 'opt_out';
     if (!optingOut && (conversation.mode === 'human' || !mayAnswer)) return [];
+    const stop = optingOut ? null : limits.reached(conversation);
+    if (stop) {
+      changeState(conversation.id, (state) => ({ ...state, stopped: stop }));
+      handOff(conversation, stop);
+      return [];
+    }
     /** @type {Answer | null} */
     let answer;
     try {
       answer = optingOut ? optOut(conversation, mayAnswer)
-        : optIn(conversation, intent) ?? await decide(conversation, inbound);
+        : optIn(conversation, intent) ?? await decide(conversation, inbound, mayStoreContact);
     } catch (err) {
       log.error(`The chat engine failed: ${errorMessage(err)}`, { conversation: conversation.id, err });
       answer = { text: `Sorry, something went wrong on my side. ${ASK_PERSON}` };
@@ -715,13 +835,15 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
     // Read again: the customer may have been anonymised in the meantime, and the old address must not come back.
     const current = need(conversation.id);
     if (current.channel === 'whatsapp' && !current.wa_phone && !current.wa_user_id) return [];
-    const reply = send(current, { sender: 'bot', body: answer.text, meta: { replyTo: inbound.id } });
+    const reply = send(current, {
+      sender: 'bot', body: answer.text, meta: { replyTo: inbound.id, ...(answer.fallback ? { fallback: true } : {}) },
+    });
     if (answer.handoff) handOff(conversation, answer.handoff);
     return [reply];
   };
 
   /** @param {InboundInput} input @param {string} body @returns {Promise<InboundResult>} */
-  const receive = async ({ conversationId, sender, clientId, meta }, body) => {
+  const receive = async ({ conversationId, sender, clientId, meta, mayStoreContact = () => true }, body) => {
     const conversation = need(conversationId);
     const details = isPlainObject(meta) ? meta : {};
     const key = cleanText(clientId ?? details.providerId, 300) || null;
@@ -749,7 +871,7 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
     bus.emit('chat.message', event);
 
     try {
-      return { inbound, replies: await respond(inbound), duplicate: false };
+      return { inbound, replies: await respond(inbound, mayStoreContact), duplicate: false };
     } catch (err) {
       log.error(`A chat message was stored but could not be answered: ${errorMessage(err)}`, { err });
       return { inbound, replies: repliesTo(inbound), duplicate: false };
@@ -817,7 +939,7 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
           ...(digits ? { phone: `+${digits}` } : {}),
           ...(user ? { waUserId: user } : {}),
           source: 'whatsapp',
-        }))?.id ?? null;
+        }, { trusted: true }))?.id ?? null;
       } catch (err) {
         // The conversation matters more than the customer record; the next message tries again.
         log.warn(`No customer record for a WhatsApp contact: ${errorMessage(err)}`);
@@ -909,7 +1031,7 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
       const conversation = need(conversationId);
       assertCurrent(conversation);
       // Before sending, so that a model answer in progress is dropped from here on.
-      changeState(conversation.id, (state) => ({ ...state, awaiting: null }));
+      changeState(conversation.id, (state) => ({ ...state, awaiting: null, stopped: null }));
       write(conversation.id, { mode: 'human', status: 'open', unread_admin: 0 });
       if (conversation.mode !== 'human' || conversation.status !== 'open') pushMode(conversation.id);
       return send(need(conversation.id), {
@@ -924,6 +1046,8 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
       return send(need(conversationId), { sender: 'bot', body: messageText(text), meta });
     },
 
+    mayAutoReply: (conversationId) => limits.reached(need(conversationId)) === null,
+
     setMode(conversationId, mode) {
       if (!MODES.includes(mode)) throw validationError({ mode: `Must be one of: ${MODES.join(', ')}.` });
       const conversation = need(conversationId);
@@ -931,6 +1055,9 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
       const status = mode === 'ai' && conversation.status === 'pending_human' ? 'open' : conversation.status;
       if (mode !== conversation.mode || status !== conversation.status) {
         write(conversation.id, { mode, status });
+        // Somebody of the team looked after it, so what happened before is no reason to stop again.
+        const last = db.get('SELECT MAX(id) AS id FROM messages WHERE conversation_id = ?', conversation.id);
+        changeState(conversation.id, (state) => ({ ...state, stopped: null, countFrom: Number(last?.id ?? 0) }));
         pushMode(conversation.id);
       }
       return need(conversation.id);
@@ -959,13 +1086,16 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
       );
       for (const { id } of rows) {
         try {
-          if (hasNoCustomer(need(id))) write(id, { customer_id: customerId });
+          if (hasNoCustomer(need(id))) {
+            write(id, { customer_id: customerId });
+            changeState(id, (state) => ({ ...state, unconfirmed: false }));
+          }
           const conversation = need(id);
           const { awaiting, pendingInterest: pending } = conversation.state;
           // What was waiting for contact details is the matter of the form, or a second one that can be stored now.
           const other = pending && pending.offeringKey !== null && pending.offeringKey !== offeringKey;
           const customer = other ? reachableCustomer(conversation) : null;
-          if (customer && pending) storeInterest(conversation, customer, pending);
+          if (customer && pending) storeInterest(conversation, { customer, noted: '' }, pending);
           else if (pending || awaiting === 'contact') {
             changeState(id, (state) => interestCaptured(state, { kind, offeringKey }, clock.now()));
           }

@@ -1,7 +1,8 @@
 // @ts-check
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CHAT_ALERT_PAUSE_MS, CHAT_ALERTS_PER_WINDOW, EMAIL_ATTEMPTS, OWNER_ALERTS_PER_DAY } from '../src/notify/index.js';
+import { CHAT_ALERT_PAUSE_MS, CHAT_ALERTS_PER_WINDOW } from '../src/notify/alerts.js';
+import { EMAIL_ATTEMPTS } from '../src/notify/index.js';
 import { SmtpError } from '../src/email/smtp.js';
 import { startTestApp, waitUntil } from './helpers.js';
 
@@ -240,17 +241,17 @@ test('a burst of chats: the first alerts, one notice, then quiet until the pause
 
   start(100);
   const [notice, ...rest] = s.take();
-  assert.match(notice.text, /alerts about chats are paused for 30 minutes\. Nothing is lost: https:\/\/shop\.example\/admin\/#\/inbox$/);
+  assert.match(notice.text, /alerts about new chats are paused for 30 minutes\..* Nothing is lost: https:\/\/shop\.example\/admin\/#\/inbox$/);
   assert.equal(notice.purpose, 'owner_alert');
   assert.deepEqual(rest, []);
   for (let id = 101; id <= 140; id++) start(id);
-  s.emit('chat.handoff', { conversation: { ...conversation, id: 3 }, reason: 'requested' });
   assert.deepEqual(s.take(), [], 'no further message while paused, not even a second notice');
   assert.equal(s.site.logs.filter((entry) => entry.level === 'warn').length > 0, true);
 
-  // An order is no chat alert: it still reaches the owner.
+  // An order is no chat alert, and neither is somebody who asks for a person: both still reach the owner.
   s.emit('order.created', { order, customer });
-  assert.equal(s.owner().length, 1);
+  s.emit('chat.handoff', { conversation: { ...conversation, id: 3 }, reason: 'requested' });
+  assert.equal(s.owner().length, 2);
   s.take();
 
   s.site.clock.advance(CHAT_ALERT_PAUSE_MS - 1);
@@ -272,25 +273,6 @@ test('the pause for chat alerts survives a restart', async (t) => {
   assert.equal(saved.chat.length, CHAT_ALERTS_PER_WINDOW);
   assert.ok(saved.chatPausedUntil > first.site.clock.now());
   assert.doesNotMatch(JSON.stringify(saved), /Jane|15550100200|deliver/, 'only times are stored');
-});
-
-test('no more than a fixed number of alerts in 24 hours, with one notice', async (t) => {
-  const s = await setUp(t);
-  for (let id = 1; id <= OWNER_ALERTS_PER_DAY; id++) {
-    s.emit('order.created', { order: { ...order, id, code: `ABCD${String(2000 + id)}` }, customer: { ...customer, wa_opt_in: 0 } });
-    s.site.clock.advance(MINUTE);
-  }
-  assert.equal(s.take().length, OWNER_ALERTS_PER_DAY);
-  s.emit('order.created', { order: { ...order, id: 9001 }, customer: { ...customer, wa_opt_in: 0 } });
-  s.emit('order.created', { order: { ...order, id: 9002 }, customer: { ...customer, wa_opt_in: 0 } });
-  const held = s.take();
-  assert.equal(held.length, 1);
-  assert.match(held[0].text, /^More than 200 alerts were sent in 24 hours/);
-
-  // A day after the first alerts the oldest ones no longer count.
-  s.site.clock.advance(24 * HOUR - OWNER_ALERTS_PER_DAY * MINUTE + MINUTE);
-  s.emit('order.created', { order: { ...order, id: 9003 }, customer: { ...customer, wa_opt_in: 0 } });
-  assert.match(s.take()[0].text, /^New order/);
 });
 
 test('interest.created of kind order: silent for the form, whose order is announced, but not for a chat', async (t) => {
@@ -515,10 +497,11 @@ test('e-mail: a customer who is anonymised while the queue is being worked off l
   };
   s.emit('chat.started', { conversation, message: question });
   s.emit('order.created', { order, customer: { ...customer, email: 'jane@example.org' } });
+  s.site.clock.advance(MINUTE);
   await s.site.app.jobs.runNow('notify.emails');
   const queue = s.site.app.settings.get('internal.notify.emails', []);
   assert.deepEqual(queue.map((/** @type {any} */ item) => [item.to, item.attempts]),
-    [['owner@example.com', 1], ['owner@example.com', 1]]);
+    [['owner@example.com', 2], ['owner@example.com', 0]], 'the second waits behind the first');
   assert.doesNotMatch(JSON.stringify(queue), /Jane/);
 });
 

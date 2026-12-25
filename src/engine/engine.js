@@ -4,8 +4,8 @@
  *
  * A run is a registered handler (plain async code) plus JSON input. The handler is re-entered from the top after
  * every suspension or restart; `ctx.step` memoises completed steps in SQLite so re-entry is cheap and safe.
- * Suspensions (human gate, exhausted LLM quota, timers, pause, waiting for a child run) are SuspendSignals,
- * not failures. See docs/ARCHITECTURE.md §6.
+ * Suspensions (human gate, exhausted LLM quota, timers, pause, end of the production hours, waiting for a child run)
+ * are SuspendSignals, not failures. See docs/ARCHITECTURE.md §6.
  */
 import { hostname } from 'node:os';
 import { randomBytes } from 'node:crypto';
@@ -47,6 +47,8 @@ import { newId, safeJsonParse, sleep } from '../core/util.js';
  */
 
 const TERMINAL = new Set(['succeeded', 'failed', 'cancelled']);
+/** Why a run sleeps when its production window has closed; also how `tick` recognises such runs. */
+const OUTSIDE_WINDOW = 'outside the production hours';
 /** How long a parent parks while a child runs; the engine wakes it as soon as the child finishes. */
 const CHILD_PARK_MS = 6 * 3600_000;
 
@@ -115,6 +117,8 @@ export function createEngine(deps) {
   /** @type {Map<string, { controller: AbortController, promise: Promise<void> }>} */
   const active = new Map();
   let shuttingDown = false;
+
+  /** @typedef {() => { at: number | null } | null} ClosedUntil see `Engine.tick` */
 
   /** @param {string} id @returns {Run | undefined} */
   function findRun(id) {
@@ -291,17 +295,19 @@ export function createEngine(deps) {
   }
 
   /**
-   * @param {Run} run @param {AbortSignal} signal
+   * @param {Run} run @param {AbortSignal} signal @param {ClosedUntil} [closedUntil]
    * @returns {RunContext}
    */
-  function makeContext(run, signal) {
+  function makeContext(run, signal, closedUntil) {
     const runId = run.id;
 
     /** @type {RunContext['checkpoint']} */
     function checkpoint() {
-      const row = db.get('SELECT cancel_requested, pause_requested FROM runs WHERE id = ?', [runId]);
+      const row = db.get('SELECT cancel_requested, pause_requested, ignore_window FROM runs WHERE id = ?', [runId]);
       if (signal.aborted || row?.cancel_requested === 1) throw new CancelledError(`Run ${runId} was cancelled`);
       if (row?.pause_requested === 1) throw new SuspendSignal('paused', { reason: 'paused by request' });
+      const closed = row?.ignore_window === 1 ? null : closedUntil?.();
+      if (closed) throw new SuspendSignal('sleeping', { wakeAt: closed.at ?? undefined, reason: OUTSIDE_WINDOW });
     }
 
     /** @type {RunContext['step']} */
@@ -427,6 +433,15 @@ export function createEngine(deps) {
           }).id;
         })
       );
+      // The child exists once per key, so after a retry of this run it would only be found failed again. The first time
+      // it is asked for since then it is retried as well, and continues from its own completed steps.
+      const { retries = 0 } = getRun(runId).progress;
+      if (retries > 0) {
+        await step(`child:${key}:retry-${retries}`, () => {
+          const { status } = getRun(childId);
+          if (status === 'failed' || status === 'cancelled') retryRun(childId);
+        });
+      }
       const childRun = getRun(childId);
       if (childRun.status === 'succeeded') return /** @type {any} */ (childRun.output);
       if (childRun.status === 'failed' || childRun.status === 'cancelled') {
@@ -469,9 +484,10 @@ export function createEngine(deps) {
   /**
    * Claim and execute one run until it finishes or suspends. Resolves in every case.
    * @param {string} runId
+   * @param {ClosedUntil} [closedUntil] only for runs that the scheduler starts; one started by a person goes on
    * @returns {Promise<void>}
    */
-  async function execute(runId) {
+  async function execute(runId, closedUntil) {
     if (shuttingDown) return;
     const now = clock.now();
     const claimed = db.run(
@@ -505,7 +521,7 @@ export function createEngine(deps) {
     try {
       const handler = kinds.get(run.kind);
       if (!handler) throw new ConfigError(`No handler is registered for run kind "${run.kind}"`);
-      const ctx = makeContext(run, controller.signal);
+      const ctx = makeContext(run, controller.signal, closedUntil);
       ctx.checkpoint();
       const output = await handler(ctx, run.input);
       settle(runId, 'succeeded', { output: output === undefined ? null : output });
@@ -538,6 +554,10 @@ export function createEngine(deps) {
     const free = concurrency - active.size;
     if (free <= 0) return 0;
     const now = clock.now();
+    // The hours may have been changed since these runs went to sleep: an open window counts, not the time they noted.
+    if (options.withinWindow !== false) {
+      db.run("UPDATE runs SET wake_at = ? WHERE status = 'sleeping' AND wait_reason = ? AND wake_at > ?", [now, OUTSIDE_WINDOW, now]);
+    }
     const windowClause = options.withinWindow === false ? 'AND ignore_window = 1' : '';
     const rows = db.all(
       `SELECT id FROM runs WHERE (status = 'queued' OR (status IN ('sleeping', 'waiting_quota') AND (wake_at IS NULL OR wake_at <= ?)))
@@ -549,7 +569,7 @@ export function createEngine(deps) {
       const id = /** @type {string} */ (row.id);
       if (active.has(id)) continue;
       started++;
-      execute(id).catch((err) => logger.error('engine.execute crashed', { runId: id, error: String(err) }));
+      execute(id, options.closedUntil).catch((err) => logger.error('engine.execute crashed', { runId: id, error: String(err) }));
     }
     return started;
   }
@@ -637,8 +657,8 @@ export function createEngine(deps) {
       db.run("DELETE FROM human_tasks WHERE run_id = ? AND status != 'answered'", [id]);
       db.run(
         `UPDATE runs SET status = 'queued', error = NULL, cancel_requested = 0, pause_requested = 0, finished_at = NULL,
-           wake_at = NULL, wait_reason = NULL, updated_at = ? WHERE id = ?`,
-        [clock.now(), id],
+           wake_at = NULL, wait_reason = NULL, progress = ?, updated_at = ? WHERE id = ?`,
+        [JSON.stringify({ ...run.progress, retries: (run.progress.retries ?? 0) + 1 }), clock.now(), id],
       );
     });
     announce(id, 'queued', 'retry');

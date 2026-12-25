@@ -22,6 +22,28 @@ const KEY_BYTES = 32;
 const IV_BYTES = 12;
 const TAG_BYTES = 16;
 
+/** Keys and header values of model providers; they are changed together with the provider. */
+const PROVIDER_PREFIX = 'llm.';
+
+/** Whether a person may see and change the secret by its name. @param {string} name */
+export function isPersonalSecret(name) {
+  return !name.startsWith(PROVIDER_PREFIX);
+}
+
+/**
+ * Check the name of a secret that a person stores, such as the secret of a webhook.
+ * @param {string} name
+ * @throws {ValidationError}
+ */
+export function assertPersonalSecretName(name) {
+  if (!isPersonalSecret(name)) {
+    throw new ValidationError(`"${PROVIDER_PREFIX}…" is reserved for model providers. Change the provider instead.`);
+  }
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(name)) {
+    throw new ValidationError('The name of a secret has 1 to 100 letters, digits, dots, dashes and underscores.');
+  }
+}
+
 /**
  * Secret store over the `secrets` table.
  *

@@ -7,6 +7,7 @@
  * so that a repeated event or a restart never produces the same message twice.
  */
 import { errorMessage, isPlainObject, newId, sha256, validationError } from '../util.js';
+import { BUNDLE_CHECK_MS, createAlertBudgets, createConfirmationLimit } from './alerts.js';
 import { createDigest, DIGEST_CHECK_MS } from './digest.js';
 import { executeOwnerCommand, parseOwnerCommand } from './owner-commands.js';
 import { renderCustomer, renderOwner, renderSubject } from './templates.js';
@@ -20,7 +21,8 @@ import { renderCustomer, renderOwner, renderSubject } from './templates.js';
  *   validation error when no owner number is configured
  * @property {(eventType: string, payload?: unknown) => { owner?: string, customer?: string }} preview
  * @property {(message: { text: string, reply?: (text: string) => unknown }) => Promise<string>} handleOwnerCommand
- *   carries out a command and resolves to the answer, which is also passed to `reply` when given; never rejects
+ *   carries out a command and resolves to the answer, which is also passed to `reply` when given; never rejects. ''
+ *   (and no reply) after too many messages in a row that are no commands
  * @property {(customerId: number, scrub: (text: string) => string) => void} forgetCustomer
  *   for `customers.anonymize`: remove a person from the e-mails that are still waiting
  */
@@ -39,19 +41,14 @@ const SAME_HANDOFF_MS = MINUTE_MS;
 
 export const VISITOR_ALERTS_PER_DAY = 30;
 
-/** More alerts about chats than this within the window pause them: a bot opening chat after chat must not become a
- * message storm on the owner's phone, nor use up the month's free WhatsApp messages in an hour. */
-export const CHAT_ALERTS_PER_WINDOW = 12;
-export const CHAT_ALERT_WINDOW_MS = 10 * MINUTE_MS;
-export const CHAT_ALERT_PAUSE_MS = 30 * MINUTE_MS;
-
-/** Ceiling for all alerts to the owner in 24 hours, whatever they are about. */
-export const OWNER_ALERTS_PER_DAY = 200;
+/** Answers to what is no command. The owner's phone may have an away message of its own, and each answer to it would
+ * bring the next one. */
+export const MISUNDERSTOOD_PER_HOUR = 10;
+export const MISUNDERSTOOD_PER_DAY = 40;
 
 const SENT_KEY = 'internal.notify.sent';
 const VISITORS_KEY = 'internal.notify.visitors';
-const FLOOD_KEY = 'internal.notify.flood';
-const CHAT_ALERTS = new Set(['chat.started', 'chat.handoff', 'chat.message']);
+const MISUNDERSTOOD_KEY = 'internal.notify.misunderstood';
 const EMAILS_KEY = 'internal.notify.emails';
 const MAX_REMEMBERED = 500;
 
@@ -119,7 +116,8 @@ function createLedger({ db, settings, clock }) {
 
 /**
  * @typedef {{ id: string, to: string, customerId: number | null, subject: string, text: string, attempts: number,
- *   createdAt: number, nextAt: number }} QueuedEmail
+ *   createdAt: number, nextAt: number, topic?: string }} QueuedEmail
+ *   `topic`: a newer e-mail with the same topic replaces this one while it waits
  */
 
 /** Waiting e-mails, kept in the settings table so that they survive a restart. @param {App} app */
@@ -146,11 +144,12 @@ function createEmailQueue(app) {
   };
 
   return {
-    /** @param {{ to: string, customerId?: number | null, subject: string, text: string }} email */
-    add({ to, customerId = null, subject, text }) {
+    /** @param {{ to: string, customerId?: number | null, subject: string, text: string, topic?: string }} email */
+    add({ to, customerId = null, subject, text, topic }) {
       const now = clock.now();
-      const queue = [...read(), {
+      const queue = [...read().filter((item) => topic === undefined || item.topic !== topic), {
         id: newId(), to, customerId, subject, text, attempts: 0, createdAt: now, nextAt: now,
+        ...(topic === undefined ? {} : { topic }),
       }];
       const dropped = queue.splice(0, Math.max(0, queue.length - MAX_QUEUED_EMAILS));
       if (dropped.length > 0) log.warn(`Too many e-mails are waiting; ${dropped.length} of them were dropped`);
@@ -191,11 +190,17 @@ function createEmailQueue(app) {
       if (fresh.length === 0 || !email?.enabled()) return { sent, failed };
       const longest = EMAIL_DELAYS_MS[EMAIL_DELAYS_MS.length - 1];
       // A time further away than any pause means that the clock was set back.
-      const due = fresh.filter(({ nextAt }) => nextAt <= now || nextAt > now + longest);
-      for (const { id } of due) {
+      const isDue = (/** @type {QueuedEmail} */ { nextAt }) => nextAt <= now || nextAt > now + longest;
+      /** Who has an older e-mail waiting for its next attempt. A newer one must not overtake it. @type {Set<string>} */
+      const blocked = new Set();
+      for (const { id } of fresh) {
         if (signal.aborted) break;
         const item = read().find((queued) => queued.id === id);
-        if (!item) continue;
+        if (!item || blocked.has(item.to)) continue;
+        if (!isDue(item)) {
+          blocked.add(item.to);
+          continue;
+        }
         const to = addressOf(item);
         if (!to) {
           change(id, null);
@@ -220,6 +225,7 @@ function createEmailQueue(app) {
           failed++;
           const final = /** @type {{ permanent?: boolean } | null} */ (err)?.permanent === true || attempts >= EMAIL_ATTEMPTS;
           if (final) change(id, null);
+          else blocked.add(item.to);
           const next = final ? 'and was given up' : 'and will be tried again';
           log[final ? 'error' : 'warn'](`An e-mail could not be sent ${next}: ${errorMessage(err)}`, { attempts });
         }
@@ -261,64 +267,23 @@ function createVisitorLimit({ settings, clock }) {
   };
 }
 
-/* --------------------------------------------------------------------------------------- flood guard */
-
-/**
- * Decides whether one more alert may go to the owner. Counts survive a restart (settings table) and hold no personal
- * data, only times.
- * @param {App} app
- */
-function createFloodGuard({ settings, clock }) {
-  const read = () => {
-    const now = clock.now();
-    const saved = settings.get(FLOOD_KEY, null);
-    /** @param {unknown} value @param {number} span @returns {number[]} */
-    const recent = (value, span) => (Array.isArray(value)
-      ? value.filter((t) => typeof t === 'number' && t <= now && t > now - span) : []);
-    return {
-      now,
-      chat: recent(saved?.chat, CHAT_ALERT_WINDOW_MS),
-      all: recent(saved?.all, DAY_MS),
-      chatPausedUntil: Number.isFinite(saved?.chatPausedUntil) ? Number(saved.chatPausedUntil) : 0,
-      dayNoticeAt: Number.isFinite(saved?.dayNoticeAt) ? Number(saved.dayNoticeAt) : 0,
-    };
-  };
-  /** @param {ReturnType<typeof read>} state */
-  const write = ({ chat, all, chatPausedUntil, dayNoticeAt }) => {
-    settings.set(FLOOD_KEY, { chat, all, chatPausedUntil, dayNoticeAt });
-  };
-  return {
-    /**
-     * @param {string} type event type of the alert
-     * @returns {'send' | 'skip' | 'chat-paused' | 'day-limit'} the last two: say so once, then stay quiet
-     */
-    check(type) {
-      const state = read();
-      if (state.all.length >= OWNER_ALERTS_PER_DAY) {
-        if (state.now - state.dayNoticeAt < DAY_MS) return 'skip';
-        write({ ...state, dayNoticeAt: state.now });
-        return 'day-limit';
-      }
-      if (!CHAT_ALERTS.has(type)) return 'send';
-      if (state.now < state.chatPausedUntil) return 'skip';
-      if (state.chat.length >= CHAT_ALERTS_PER_WINDOW) {
-        write({ ...state, chatPausedUntil: state.now + CHAT_ALERT_PAUSE_MS });
-        return 'chat-paused';
-      }
-      return 'send';
-    },
-    /** @param {string} type */
-    count(type) {
-      const state = read();
-      write({ ...state, all: [...state.all, state.now], chat: CHAT_ALERTS.has(type) ? [...state.chat, state.now] : state.chat });
-    },
-  };
+/** Whether one more message that is no command may be answered; counts it. @param {App} app */
+function mayExplainCommands({ settings, clock }) {
+  const now = clock.now();
+  const saved = settings.get(MISUNDERSTOOD_KEY, []);
+  /** @type {number[]} */
+  const times = Array.isArray(saved) ? saved.filter((t) => typeof t === 'number' && t <= now && t > now - DAY_MS) : [];
+  const lastHour = times.filter((t) => t > now - 60 * MINUTE_MS).length;
+  if (times.length >= MISUNDERSTOOD_PER_DAY || lastHour >= MISUNDERSTOOD_PER_HOUR) return false;
+  settings.set(MISUNDERSTOOD_KEY, [...times, now]);
+  return true;
 }
 
 /* ------------------------------------------------------------------------------------------ service */
 
 /**
- * Attaches `app.services.notify`, listens to the bus and registers the jobs `notify.digest` and `notify.emails`.
+ * Attaches `app.services.notify`, listens to the bus and registers the jobs `notify.digest`, `notify.bundles`
+ * and `notify.emails`.
  * @param {App} app
  */
 export function install(app) {
@@ -326,7 +291,7 @@ export function install(app) {
   const ledger = createLedger(app);
   const emails = createEmailQueue(app);
   const visitors = createVisitorLimit(app);
-  const flood = createFloodGuard(app);
+  const confirmations = createConfirmationLimit(app);
 
   const context = () => ({ config: app.config, publicUrl: app.publicUrl });
   const switches = () => settings.effective('notifications');
@@ -366,36 +331,38 @@ export function install(app) {
     return byWhatsapp || byEmail;
   };
 
+  /** Whether the owner can be reached and was not told about this event yet, on at least one channel.
+   * @param {string} key @param {string} text @param {SameEvent} isSame */
+  const isNews = (key, text, isSame) => (ownerNumber() !== '' && !ledger.has(`wa:owner:${key}`, text, isSame))
+    || (ownerEmail() !== '' && !ledger.has(`mail:owner:${key}`, text, isSame));
+
+  const budgets = createAlertBudgets(app, {
+    send: ({ text, subject }) => sendOwner({ text, subject: `${subject} – ${app.config.business.name}` }),
+    wanted: (type) => (ownerNumber() !== '' || ownerEmail() !== '') && switches().owner[type],
+    // Being listed counts as a reminder, so the next message of the visitor is no news for a while.
+    onListed: (ids) => {
+      for (const id of ids) for (const channel of ['wa', 'mail']) ledger.add(`${channel}:owner:chat.message:${id}`, '');
+    },
+  });
+
   /**
    * @param {string} type @param {any} payload @param {number | string} id @param {SameEvent} isSame
+   * @param {(alert: () => boolean) => unknown} [budget]   decides whether and when the alert is sent
    * @param {Related} [related]
    */
-  const alertOwner = (type, payload, id, isSame, related) => {
+  const alertOwner = (type, payload, id, isSame, budget = (alert) => alert(), related = undefined) => {
     const text = renderOwner(type, payload, context());
-    if (!text) return false;
-    const verdict = flood.check(type);
-    if (verdict === 'skip') return false;
-    if (verdict !== 'send') {
-      const inbox = `${app.publicUrl}/admin/#/inbox`;
-      const minutes = Math.round(CHAT_ALERT_PAUSE_MS / MINUTE_MS);
-      sendOwner(verdict === 'chat-paused' ? {
-        subject: 'Alerts about chats are paused',
-        text: `Many chats need attention at once (more than ${CHAT_ALERTS_PER_WINDOW} alerts in `
-          + `${Math.round(CHAT_ALERT_WINDOW_MS / MINUTE_MS)} minutes). To keep your phone usable, alerts about chats `
-          + `are paused for ${minutes} minutes. Nothing is lost: ${inbox}`,
-      } : {
-        subject: 'Alerts are paused for today',
-        text: `More than ${OWNER_ALERTS_PER_DAY} alerts were sent in 24 hours, so further ones are held back for now. `
-          + `Nothing is lost: ${inbox}`,
-      });
-      log.warn(`Owner alerts held back (${verdict})`, { type });
-      return false;
-    }
+    const key = `${type}:${id}`;
+    if (!text || !isNews(key, text, isSame)) return false;
     const subject = renderSubject('owner', type, payload, context());
-    const accepted = sendOwner({ text, subject, key: `${type}:${id}`, isSame, related });
-    if (accepted) flood.count(type);
-    return accepted;
+    return budget(() => sendOwner({ text, subject, key, isSame, related }));
   };
+
+  /** The team made this order itself, so nobody else decided who gets a message. @param {any} payload */
+  const isByTeam = ({ order, interest }) => (interest ? interest.source_channel === 'admin'
+    : ['admin', 'owner_whatsapp'].includes(app.db.get(
+      'SELECT created_by FROM order_events WHERE order_id = ? ORDER BY id LIMIT 1', order.id,
+    )?.created_by));
 
   /** @param {string} type @param {any} payload @param {SameEvent} isSame @param {Related} related */
   const tellCustomer = (type, payload, isSame, related) => {
@@ -404,16 +371,34 @@ export function install(app) {
     const text = renderCustomer(type, payload, context());
     if (!text) return;
     const key = `customer:${type}:${related.id}`;
+    /** @type {(() => boolean)[]} */
+    const channels = [];
     if (customer.wa_opt_in && (customer.phone || customer.wa_user_id)) {
       const recipient = customer.phone ? { to: customer.phone } : { userId: customer.wa_user_id };
-      deliver(`wa:${key}`, text, isSame, () => (
-        app.services.whatsapp.enqueue({ ...recipient, text, purpose: 'customer_update', related })));
+      const earlier = type === 'order.status' ? ledger.get(`wa:${key}`)?.waId : null;
+      if (!ledger.has(`wa:${key}`, text, isSame)) {
+        channels.push(() => deliver(`wa:${key}`, text, isSame, () => app.services.whatsapp.enqueue({
+          ...recipient, text, purpose: 'customer_update', related,
+          // "Confirmed" must not arrive after "delivered".
+          ...(earlier ? { replaces: earlier } : {}),
+        })));
+      }
     }
-    if (customer.email && app.services.email?.enabled()) {
-      deliver(`mail:${key}`, text, isSame, () => emails.add({
+    if (customer.email && app.services.email?.enabled() && !ledger.has(`mail:${key}`, text, isSame)) {
+      channels.push(() => deliver(`mail:${key}`, text, isSame, () => emails.add({
         to: customer.email, customerId: customer.id, text, subject: renderSubject('customer', type, payload, context()),
-      }));
+        ...(type === 'order.status' ? { topic: key } : {}),
+      })));
     }
+    if (channels.length === 0) return;
+    const isConfirmation = type !== 'order.status' && !isByTeam(payload);
+    if (isConfirmation && !confirmations.mayConfirm()) {
+      confirmations.hold();
+      log.warn('A confirmation to a customer was held back: too many were sent already', { type, id: related.id });
+      return;
+    }
+    const sent = channels.filter((send) => send()).length;
+    if (isConfirmation && sent > 0) confirmations.count();
   };
 
   /** Chat events carry only the conversation; the owner wants to know whose it is. @param {any} payload */
@@ -454,13 +439,14 @@ export function install(app) {
   bus.on('chat.started', (payload) => {
     if (!switches().owner.chatStarted) return;
     const related = about('conversation', payload.conversation);
-    alertOwner('chat.started', withCustomer(payload), related.id, once, related);
+    alertOwner('chat.started', withCustomer(payload), related.id, once, budgets.chat, related);
   });
 
   bus.on('chat.handoff', (payload) => {
     if (!switches().owner.handoff) return;
     const related = about('conversation', payload.conversation);
-    alertOwner('chat.handoff', withCustomer(payload), related.id, within(SAME_HANDOFF_MS), related);
+    alertOwner('chat.handoff', withCustomer(payload), related.id, within(SAME_HANDOFF_MS),
+      (alert) => budgets.handoff(related.id, alert), related);
   });
 
   // Nobody answers automatically in human mode, so the owner has to hear about it (SPEC §6 stage 2).
@@ -468,25 +454,37 @@ export function install(app) {
     const { conversation, message } = payload;
     if (conversation.mode !== 'human' || message.direction !== 'in' || !switches().owner.handoff) return;
     const related = about('conversation', conversation);
-    if (justAlerted(related.id)) return;
-    alertOwner('chat.message', withCustomer(payload), related.id, within(REMINDER_INTERVAL_MS), related);
+    // The owner heard once that the assistant gave up on somebody who writes without end. That is enough.
+    if (justAlerted(related.id) || conversation.state?.stopped) return;
+    alertOwner('chat.message', withCustomer(payload), related.id, within(REMINDER_INTERVAL_MS),
+      (alert) => budgets.handoff(related.id, alert), related);
   });
 
   bus.on('interest.created', (payload) => {
-    const { kind, source_channel: channel } = payload.interest;
+    const { kind, source_channel: channel, conversation_id: conversationId } = payload.interest;
+    const fromChat = channel === 'web_chat' || channel === 'whatsapp';
     // The form creates the order right after the interest, and the messages about the order say it all (SPEC §14). A
     // chat only notes the wish; without this message nobody would hear about it.
-    if (kind === 'order' && channel !== 'web_chat' && channel !== 'whatsapp') return;
+    if (kind === 'order' && !fromChat) return;
     const { owner, customer } = switches();
     const related = about('interest', payload.interest);
-    if (owner.interest) alertOwner('interest.created', payload, related.id, once, related);
-    if (customer.interestConfirmation) tellCustomer('interest.created', payload, once, related);
+    if (owner.interest) {
+      alertOwner('interest.created', payload, related.id, once,
+        fromChat ? budgets.chat : (alert) => budgets.lead('interest', related.id, alert), related);
+    }
+    // Typed after too many others: the address may belong to anybody.
+    const doubtful = fromChat && conversationId
+      && app.services.chat?.getConversation(conversationId)?.state.unconfirmed === true;
+    if (customer.interestConfirmation && !doubtful) tellCustomer('interest.created', payload, once, related);
   });
 
   bus.on('order.created', (payload) => {
     const { owner, customer } = switches();
     const related = about('order', payload.order);
-    if (owner.order) alertOwner('order.created', payload, related.id, once, related);
+    if (owner.order) {
+      alertOwner('order.created', payload, related.id, once,
+        (alert) => budgets.lead('order', related.id, alert), related);
+    }
     if (customer.orderUpdates) tellCustomer('order.created', payload, once, related);
   });
 
@@ -495,13 +493,38 @@ export function install(app) {
     tellCustomer('order.status', payload, unchanged, about('order', payload.order));
   });
 
+  /** A reply the owner gave by command did not arrive: the answer to the command said that it was on its way. */
+  bus.on('wa.status', ({ id, status }) => {
+    if (status !== 'failed') return;
+    // A long text consists of several rows, and the chat knows the first.
+    const reply = app.db.get(
+      'SELECT m.id, w.conversation_id, w.error FROM wa_messages w '
+        + 'JOIN messages m ON m.conversation_id = w.conversation_id '
+        + "JOIN wa_messages f ON f.id = json_extract(m.meta, '$.waMessageId') "
+        + "WHERE w.id = ? AND w.purpose = 'chat_reply' AND w.id >= f.id AND w.created_at = f.created_at "
+        + "AND m.sender = 'admin' AND json_extract(m.meta, '$.via') = 'owner_whatsapp' ORDER BY m.id DESC LIMIT 1", id,
+    );
+    if (!reply) return;
+    const chat = reply.conversation_id;
+    sendOwner({
+      subject: `Your reply in chat ${chat} was not delivered`,
+      text: `Your reply in chat ${chat} was not delivered. ${reply.error ?? ''}`.trim()
+        + `\n${app.publicUrl}/admin/#/inbox/${chat}`,
+      key: `reply:${reply.id}`,
+      related: { type: 'conversation', id: chat },
+    });
+  });
+
   const digest = createDigest(app, {
     sendOwner: (text, subject) => sendOwner({ text, subject }),
     overflow: visitors.overflow,
     clearOverflow: visitors.clearOverflow,
+    unconfirmed: confirmations.held,
+    clearUnconfirmed: confirmations.clearHeld,
   });
   digest.begin();
   jobs.every('notify.digest', DIGEST_CHECK_MS, () => digest.run());
+  jobs.every('notify.bundles', BUNDLE_CHECK_MS, () => budgets.run());
   jobs.every('notify.emails', EMAIL_CHECK_MS, (job) => emails.process(job));
 
   /** @type {NotifyService} */
@@ -525,7 +548,12 @@ export function install(app) {
     },
 
     async handleOwnerCommand({ text, reply }) {
-      const answer = await executeOwnerCommand(app, parseOwnerCommand(text));
+      const command = parseOwnerCommand(text);
+      if ((command.command === 'unknown' || command.command === 'invalid') && !mayExplainCommands(app)) {
+        log.warn('The owner’s number sends many messages that are no commands; this one was not answered');
+        return '';
+      }
+      const answer = await executeOwnerCommand(app, command);
       try {
         await reply?.(answer);
       } catch (err) {

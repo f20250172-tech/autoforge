@@ -5,13 +5,22 @@ import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
+import { createFakeClock } from '../../../src/core/clock.js';
 import { ConfigError, ConflictError } from '../../../src/core/errors.js';
 import { loadToken } from '../../../src/server/auth.js';
 import { createServer } from '../../../src/server/server.js';
 import { useTempDir } from '../../helpers/tmp.js';
 import { rawRequest, startWorld, until } from './helpers.js';
 
-test('requests need the token, as bearer or as cookie', async (t) => {
+const DAY = 86_400_000;
+
+/** Open the sign-in link. @param {number} port @param {string} token @returns {Promise<string>} the session id */
+async function signIn(port, token) {
+  const { headers } = await rawRequest(port, { path: `/?token=${token}` });
+  return /^forge_session=([\w-]{43});/.exec(headers['set-cookie']?.[0] ?? '')?.[1] ?? assert.fail('no session cookie');
+}
+
+test('requests need the token or a session', async (t) => {
   const { port, token } = await startWorld(t);
   const status = (/** @type {http.OutgoingHttpHeaders} */ headers) =>
     rawRequest(port, { path: '/api/status', headers }).then((r) => r.status);
@@ -27,8 +36,11 @@ test('requests need the token, as bearer or as cookie', async (t) => {
   assert.equal(await status({ Cookie: 'forge_session=' }), 401);
   assert.equal(await status({ Cookie: `other_forge_session=${token}` }), 401);
   assert.equal(await status({ Authorization: `Bearer ${token}` }), 200);
-  assert.equal(await status({ Cookie: `forge_session=${token}` }), 200);
-  assert.equal(await status({ Cookie: `a=b; forge_session=from-another-port; forge_session=${token}` }), 200);
+  assert.equal(await status({ Cookie: `forge_session=${token}` }), 401, 'the token is no session');
+  const session = await signIn(port, token);
+  assert.equal(await status({ Cookie: `forge_session=${session}` }), 200);
+  assert.equal(await status({ Cookie: `a=b; forge_session=from-another-port; forge_session=${session}` }), 200);
+  assert.equal(await status({ Authorization: `Bearer ${session}` }), 401, 'a session is no token');
 });
 
 test('no unusual spelling of a path gets around the session check', async (t) => {
@@ -52,8 +64,10 @@ test('the link signs a browser in without leaving the token in the address', asy
   assert.equal(login.status, 302);
   assert.equal(login.headers.location, '/');
   assert.equal(login.headers['cache-control'], 'no-store');
-  assert.deepEqual(login.headers['set-cookie'], [`forge_session=${token}; Path=/; HttpOnly; SameSite=Strict`]);
-  const page = await rawRequest(port, { path: '/', headers: { Cookie: `forge_session=${token}` } });
+  const cookie = login.headers['set-cookie']?.[0] ?? '';
+  assert.match(cookie, /^forge_session=[\w-]{43}; Path=\/; HttpOnly; SameSite=Strict; Max-Age=2592000$/);
+  assert.ok(!cookie.includes(token), 'the cookie never carries the permanent token');
+  const page = await rawRequest(port, { path: '/', headers: { Cookie: cookie.split(';')[0] } });
   assert.equal(page.status, 200);
   assert.match(page.text, /Test dashboard/);
 
@@ -65,6 +79,74 @@ test('the link signs a browser in without leaving the token in the address', asy
   }
   // Only the start page signs in; elsewhere the parameter means nothing.
   assert.equal((await rawRequest(port, { path: `/api/status?token=${token}` })).status, 401);
+});
+
+test('a session ends 30 days after its last use, and the database does not reveal it', async (t) => {
+  const { app, services } = await startWorld(t);
+  const clock = createFakeClock();
+  services.clock = clock;
+  const server = createServer(app, { port: 0 });
+  t.after(() => server.stop());
+  const { port, token } = await server.start();
+  const session = await signIn(port, token);
+  assert.notEqual(await signIn(port, token), session, 'every sign-in starts its own session');
+  assert.ok(!JSON.stringify(services.db.all('SELECT * FROM dashboard_sessions')).includes(session));
+  const use = () => rawRequest(port, { path: '/api/status', headers: { Cookie: `forge_session=${session}` } });
+  assert.equal((await use()).headers['set-cookie'], undefined, 'not renewed with every request');
+  clock.advance(29 * DAY);
+  const renewed = await use();
+  assert.equal(renewed.status, 200);
+  assert.deepEqual(renewed.headers['set-cookie'], [
+    `forge_session=${session}; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000`,
+  ]);
+  clock.advance(29 * DAY);
+  assert.equal((await use()).status, 200);
+  clock.advance(30 * DAY);
+  assert.equal((await use()).status, 401);
+  await signIn(port, token);
+  assert.equal(services.db.all('SELECT * FROM dashboard_sessions').length, 1, 'ended sessions are deleted');
+});
+
+test('signing out ends this session everywhere, and only this one', async (t) => {
+  const { port, token } = await startWorld(t);
+  const [mine, other] = [await signIn(port, token), await signIn(port, token)];
+  const status = (/** @type {string} */ id) =>
+    rawRequest(port, { path: '/api/status', headers: { Cookie: `forge_session=${id}` } }).then((r) => r.status);
+  /** @type {http.IncomingMessage} */
+  const stream = await new Promise((resolve, reject) => {
+    const headers = { Cookie: `forge_session=${mine}` };
+    http.get({ port, host: '127.0.0.1', path: '/api/stream', headers, agent: false }, resolve).on('error', reject);
+  });
+  let isOpen = true;
+  stream.resume().on('error', () => {}).on('close', () => (isOpen = false));
+
+  const logout = (/** @type {http.OutgoingHttpHeaders} */ headers) =>
+    rawRequest(port, { method: 'POST', path: '/api/session/logout', headers });
+  assert.equal((await logout({})).status, 401);
+  assert.equal((await logout({ Cookie: `forge_session=${mine}`, Origin: 'https://evil.example' })).status, 403);
+  assert.equal(await status(mine), 200);
+  const reply = await logout({ Cookie: `forge_session=${mine}` });
+  assert.deepEqual([reply.status, reply.json], [200, { ok: true }]);
+  assert.match(reply.headers['set-cookie']?.[0] ?? '', /^forge_session=; .*Max-Age=0$/);
+  await until(() => !isOpen, 'the end of the open stream');
+  assert.deepEqual([await status(mine), await status(other)], [401, 200]);
+  assert.equal((await logout({ Authorization: `Bearer ${token}` })).status, 200, 'nothing to end for a program');
+});
+
+test('sessions survive a restart, and end when the token file is deleted', async (t) => {
+  const { app, server, home, port, token } = await startWorld(t);
+  const session = await signIn(port, token);
+  /** @param {number} at */
+  const status = (at) => rawRequest(at, { path: '/api/status', headers: { Cookie: `forge_session=${session}` } })
+    .then((r) => r.status);
+  await server.stop();
+  const again = createServer(app, { port: 0 });
+  assert.equal(await status((await again.start()).port), 200);
+  await again.stop();
+  fs.rmSync(path.join(home, 'dashboard.token'));
+  const fresh = createServer(app, { port: 0 });
+  assert.equal(await status((await fresh.start()).port), 401);
+  await fresh.stop();
 });
 
 test('only known host names are answered', async (t) => {
@@ -101,11 +183,12 @@ test('only known host names are answered', async (t) => {
 
 test('other websites cannot change anything', async (t) => {
   const { port, token, services } = await startWorld(t);
+  const session = await signIn(port, token);
   const send = (
     /** @type {string} */ method, /** @type {http.OutgoingHttpHeaders} */ headers, target = '/api/backlog',
   ) =>
     rawRequest(port, {
-      method, path: target, headers: { Cookie: `forge_session=${token}`, ...headers },
+      method, path: target, headers: { Cookie: `forge_session=${session}`, ...headers },
       body: method === 'GET' ? undefined : '{"request":"a tool that counts words"}',
     }).then((r) => r.status);
 
@@ -124,7 +207,7 @@ test('other websites cannot change anything', async (t) => {
   assert.equal(services.backlog.list().length, 2);
   // Reading is allowed, but without CORS headers the other website does not get to see the answer.
   const read = await rawRequest(port, {
-    path: '/api/backlog', headers: { Cookie: `forge_session=${token}`, Origin: 'https://evil.example' },
+    path: '/api/backlog', headers: { Cookie: `forge_session=${session}`, Origin: 'https://evil.example' },
   });
   assert.equal(read.status, 200);
   assert.deepEqual(Object.keys(read.headers).filter((name) => name.startsWith('access-control')), []);

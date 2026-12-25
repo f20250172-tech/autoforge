@@ -6,11 +6,12 @@
  * a few counters. Every construct that is searched for ahead of time (a tag's `>`, a closing tag) is searched at
  * most once when it is missing, which keeps the running time linear on hostile input.
  */
+import { Visibility } from './visibility.js';
 
 /** Elements whose content is not markup: everything up to their closing tag is plain text. */
 const RAW_TEXT = new Set(['script', 'style', 'iframe', 'textarea', 'title', 'noframes']);
-/** Elements dropped together with the markup inside them. */
-const DROPPED = new Set(['noscript', 'svg', 'nav', 'footer', 'form', 'template', 'select']);
+/** Elements dropped together with the markup inside them, besides hidden ones (visibility.js). */
+const DROPPED = new Set(['svg', 'nav', 'footer', 'form', 'select']);
 /** Block elements separated from their surroundings by an empty line… */
 const PARAGRAPHS = new Set(
   'p blockquote section article figure table ul ol dl hr pre h1 h2 h3 h4 h5 h6'.split(' '),
@@ -31,7 +32,8 @@ const MAX_LINK_CHARS = 1000;
 
 /**
  * Convert an HTML page to its title and readable text. Script, style, navigation, footers, forms and similar
- * elements are left out; headings become `# …` lines, list items `- …`, table cells are joined with ` | `, `pre`
+ * elements are left out, and so is everything that a visitor of the page does not see (`hidden`, `aria-hidden`,
+ * `display: none`…); headings become `# …` lines, list items `- …`, table cells are joined with ` | `, `pre`
  * keeps its layout, and links are followed by their absolute address in parentheses.
  * @param {string} html
  * @returns {{ title: string, text: string }} title is '' when the page has neither a title nor a heading
@@ -169,6 +171,7 @@ export function getAttribute(attrs, name) {
 function extract(html, dropped) {
   const lastClose = lastClosingTags(html);
   const out = new TextBuilder();
+  const view = new Visibility();
   /** Element being dropped, and how many of that name are open. */
   let skipping = '';
   let skipDepth = 0;
@@ -177,6 +180,7 @@ function extract(html, dropped) {
 
   for (const token of tokenizeHtml(html)) {
     if (token.type === 'text') {
+      if (view.isHidden) continue;
       if (raw === 'title' && !skipping) title ||= collapse(decodeEntities(token.value));
       else if (!raw && !skipping) out.text(decodeEntities(token.value));
       continue;
@@ -188,6 +192,8 @@ function extract(html, dropped) {
       raw = open && lastClosesAfter(lastClose, name, token.index) ? name : '';
       continue;
     }
+    const wasHidden = view.isHidden;
+    const endsHidden = open ? view.open(name, token.attrs) : view.close(name);
     if (skipping) {
       if (name !== skipping) continue;
       skipDepth += open ? 1 : -1;
@@ -195,13 +201,18 @@ function extract(html, dropped) {
       if (!open && (skipDepth === 0 || !lastClosesAfter(lastClose, name, token.index))) skipping = '';
       continue;
     }
+    if (view.isHidden) {
+      if (!wasHidden && (PARAGRAPHS.has(name) || LINES.has(name))) out.lineBreak(1);
+      continue;
+    }
+    if (endsHidden) continue; // its opening tag was left out as well
     if (open && dropped.has(name)) {
       // Never closed: dropping it would drop the rest of the page.
       const selfClosing = name === 'svg' && token.attrs.endsWith('/');
       if (lastClosesAfter(lastClose, name, token.index) && !selfClosing) {
         skipping = name;
         skipDepth = 1;
-        out.lineBreak(name === 'svg' || name === 'noscript' ? 0 : 1);
+        out.lineBreak(name === 'svg' ? 0 : 1);
       }
       continue;
     }

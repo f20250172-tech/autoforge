@@ -1,7 +1,8 @@
 // @ts-check
 /**
  * The daemon's heartbeat: recovers interrupted runs, fires triggers, starts runs inside the production windows and
- * feeds the backlog into the engine one item at a time (ARCHITECTURE.md §13).
+ * feeds the backlog into the engine one item at a time (ARCHITECTURE.md §13). Runs that are still going when the
+ * window closes are suspended at their next checkpoint and continue in the next window.
  */
 import { currentWindowEnd, isWithinWindows, nextWindowStart } from '../core/cron.js';
 import { ValidationError, errorMessage } from '../core/errors.js';
@@ -100,10 +101,20 @@ export function createScheduler(deps) {
     return !enabled || isWithinWindows(windows, clock.now());
   }
 
-  /** @param {RunStatus[]} status @returns {Generator<Run>} */
-  function* runsWith(status) {
+  /** Asked by the engine at every checkpoint of a run, so that a run stops soon after its window has closed. */
+  function closedUntil() {
+    try {
+      return isWithinWindow() ? null : { at: nextWindowStart(getSetting(settings, 'production').windows, clock.now()) };
+    } catch (err) {
+      reportFailure('reading the production windows', err);
+      return { at: null }; // unusable windows count as closed, see tick()
+    }
+  }
+
+  /** @param {RunStatus[]} status @param {{ parentRunId?: string }} [filter] @returns {Generator<Run>} */
+  function* runsWith(status, filter = {}) {
     for (let offset = 0; ; offset += PAGE) {
-      const runs = engine.listRuns({ status, limit: PAGE, offset });
+      const runs = engine.listRuns({ ...filter, status, limit: PAGE, offset });
       yield* runs;
       if (runs.length < PAGE) return;
     }
@@ -113,6 +124,18 @@ export function createScheduler(deps) {
   function findLiveRun(predicate) {
     for (const run of runsWith(LIVE)) if (predicate(run)) return run;
     return undefined;
+  }
+
+  /**
+   * Whether a run cannot go on before a person does something: it waits for an answer or is paused, or everything it
+   * started itself does.
+   * @param {Run} run @returns {boolean}
+   */
+  function needsPerson(run) {
+    if (run.status === 'waiting_human' || run.status === 'paused') return true;
+    if (run.status !== 'sleeping') return false;
+    const children = [...runsWith(LIVE, { parentRunId: run.id })];
+    return children.length > 0 && children.every(needsPerson);
   }
 
   /** @param {RunStatus} status */
@@ -158,7 +181,8 @@ export function createScheduler(deps) {
     if (engine.activeCount() > 0 || engine.listRuns({ status: ['queued'], limit: 1 }).length > 0) return;
     const item = backlog.next();
     // Looked up through the runs, not the items: the item of a run that is still going may have been removed.
-    if (!item || findLiveRun((run) => run.backlogId !== null)) return;
+    // A run that needs a person does not hold up the others, or one unanswered question would waste the whole shift.
+    if (!item || findLiveRun((run) => run.backlogId !== null && !needsPerson(run))) return;
 
     // Marked before the run exists, linked afterwards: whenever this is interrupted, `reconcile` can tell what
     // happened, and the item is never started twice.
@@ -192,7 +216,7 @@ export function createScheduler(deps) {
     // Unusable windows count as closed: somebody wanted to limit the hours, so working at any time would be wrong.
     const withinWindow = await attempt('reading the production windows', isWithinWindow, false);
     if (stops !== stopsBefore) return;
-    await attempt('starting runs', () => engine.tick({ withinWindow }), 0);
+    await attempt('starting runs', () => engine.tick({ withinWindow, closedUntil }), 0);
     if (withinWindow && stops === stopsBefore) await attempt('starting a backlog item', feedBacklog, undefined);
   }
 

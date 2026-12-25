@@ -36,8 +36,9 @@ const ok = (text, over = {}) => ({
 /**
  * @param {import('node:test').TestContext} t
  * @param {(provider: import('../../../src/types.js').ProviderConfig, secret: string | undefined, req: import('../../../src/llm/client.js').AttemptRequest) => Promise<AttemptResult>} attempt
+ * @param {{ maxInlineWaitMs?: number }} [options]
  */
-function setup(t, attempt) {
+function setup(t, attempt, options = {}) {
   const dir = useTempDir(t);
   const clock = createFakeClock(Date.parse('2026-06-01T10:00:00Z'));
   const db = createTestDb(clock);
@@ -59,7 +60,7 @@ function setup(t, attempt) {
     sleepFn: async (ms) => {
       clock.advance(ms);
     },
-    maxInlineWaitMs: 0,
+    maxInlineWaitMs: options.maxInlineWaitMs ?? 0,
   });
   router.providers.save({ id: 'a', kind: 'openai', label: 'A', baseUrl: 'http://a.test/v1', apiKey: 'key-a', options: { limits: { concurrency: 1 } } });
   router.providers.save({ id: 'b', kind: 'openai', label: 'B', baseUrl: 'http://b.test/v1', apiKey: 'key-b' });
@@ -130,15 +131,9 @@ test('throws LlmUnavailableError with the earliest retry time when every route i
   assert.equal(router.nextAvailableAt('code'), clock.now() + 5000);
 });
 
-test('auth failure disables the route; context errors are rethrown at once; bad requests try the next route', async (t) => {
-  /** @type {'auth' | 'context' | 'bad'} */
-  let mode = 'auth';
+test('auth failure disables the route', async (t) => {
   const { router, seen } = setup(t, async (provider) => {
-    if (provider.id === 'a') {
-      if (mode === 'auth') throw new LlmAuthError('A: bad key', { status: 401 });
-      if (mode === 'context') throw new LlmContextError('A: too long', { status: 413 });
-      throw new LlmBadRequestError('A: unknown model', { status: 404 });
-    }
+    if (provider.id === 'a') throw new LlmAuthError('A: bad key', { status: 401 });
     return ok('from b');
   });
   assert.equal((await router.complete({ ...REQ, cache: false })).providerId, 'b');
@@ -146,23 +141,46 @@ test('auth failure disables the route; context errors are rethrown at once; bad 
   seen.length = 0;
   await router.complete({ ...REQ, cache: false });
   assert.deepEqual(seen.map((s) => s.provider), ['b'], 'disabled route is not attempted again');
-
-  // re-enable a by editing the provider (clears state through a fresh route key)
-  router.providers.save({ id: 'c', kind: 'openai', label: 'C', baseUrl: 'http://c.test/v1' });
 });
 
-test('context errors stop immediately and bad requests fall through to the next route', async (t) => {
-  let mode = 'context';
-  const { router } = setup(t, async (provider) => {
-    if (provider.id === 'a') {
-      if (mode === 'context') throw new LlmContextError('A: too long', { status: 413 });
-      throw new LlmBadRequestError('A: unknown model', { status: 404 });
-    }
-    return ok('from b');
+test('a prompt that is too large for one model goes to the next one, without a cool-down', async (t) => {
+  /** @type {Record<string, unknown>} */
+  const errors = { a: new LlmContextError('A: too long', { status: 413 }) };
+  const { router, seen, clock } = setup(t, async (provider) => {
+    if (errors[provider.id]) throw errors[provider.id];
+    return ok(`from ${provider.id}`);
   });
-  await assert.rejects(router.complete({ ...REQ, cache: false }), LlmContextError);
-  mode = 'bad';
+  const ask = () => router.complete({ ...REQ, cache: false });
+  assert.equal((await ask()).providerId, 'b');
+  assert.equal(router.status().routes.find((r) => r.provider === 'a')?.available, true, 'the model itself is fine');
+
+  errors.b = new LlmContextError('B: too long', { status: 413 });
+  await assert.rejects(ask(), LlmContextError, 'every model refused it for its size');
+
+  // A model that is only unavailable right now may take the prompt later, so the caller waits instead of failing.
+  errors.b = new LlmRateLimitError('B: slow down', { retryAfterMs: 60_000 });
+  await assert.rejects(ask(), (err) => err instanceof LlmUnavailableError && err.retryAt === clock.now() + 60_000);
+  seen.length = 0;
+  clock.advance(61_000);
+  delete errors.b;
+  assert.equal((await ask()).providerId, 'b');
+
+  errors.a = new LlmBadRequestError('A: unknown model', { status: 404 });
+  assert.equal((await ask()).providerId, 'b', 'bad requests also go to the next route');
+  errors.b = new LlmContextError('B: too long', { status: 413 });
+  await assert.rejects(ask(), LlmContextError, 'the caller may be able to shorten the prompt');
+});
+
+test('a model whose limit is too small is not asked again while the router waits for another one', async (t) => {
+  let limited = true;
+  const { router, seen } = setup(t, async (provider) => {
+    if (provider.id === 'a') throw new LlmContextError('A: too long', { status: 413 });
+    if (!limited) return ok('from b');
+    limited = false;
+    throw new LlmRateLimitError('B: slow down', { retryAfterMs: 0 });
+  }, { maxInlineWaitMs: 5_000 });
   assert.equal((await router.complete({ ...REQ, cache: false })).providerId, 'b');
+  assert.deepEqual(seen.map((s) => s.provider), ['a', 'b', 'b']);
 });
 
 test('retries once without temperature when the provider rejects sampling parameters', async (t) => {
@@ -218,6 +236,49 @@ test('daily budgets make a route unavailable until tomorrow; roles without route
     assert.ok(err.retryAt > clock.now() + 3600_000, 'waits for the next day');
     return true;
   });
+});
+
+test('line breaks at the seam of a continued answer are kept', async (t) => {
+  assert.equal(stitchText('First paragraph.', '\n\n## Next'), 'First paragraph.\n\n## Next');
+  assert.equal(stitchText('const a = 1;\nconst b = 2;', '\nconst b = 2;\nconst c = 3;'), 'const a = 1;\nconst b = 2;\nconst c = 3;');
+  // The client takes blank lines off the start of an answer and hands them over separately.
+  const parts = [ok('First paragraph.', { finishReason: 'length' }), { ...ok('## Next'), leading: '\n\n' }];
+  const { router } = setup(t, async () => /** @type {AttemptResult} */ (parts.shift()));
+  assert.equal((await router.complete({ ...REQ, cache: false })).text, 'First paragraph.\n\n## Next');
+});
+
+test('requests that continue an answer count in the daily budget', async (t) => {
+  let requests = 0;
+  const { router, db } = setup(t, async () => {
+    requests++;
+    return ok(`part ${requests} of a very long answer`, { finishReason: 'length' });
+  });
+  router.providers.save({ id: 'a', options: { limits: { rpd: 3, concurrency: 1 } } });
+  router.providers.save({ id: 'b', enabled: false });
+  const first = await router.complete({ ...REQ, purpose: 'unit', cache: false });
+  assert.equal(requests, 3, 'it stops continuing when the budget is used up');
+  assert.deepEqual([first.finishReason, first.continuations, first.usage.totalTokens], ['length', 2, 45]);
+  await assert.rejects(router.complete({ ...REQ, cache: false }), LlmUnavailableError);
+  assert.equal(requests, 3);
+  const rows = db.all('SELECT purpose, prompt_tokens + completion_tokens AS tokens FROM llm_calls ORDER BY id');
+  assert.deepEqual(rows.map((r) => [r.purpose, r.tokens]), [['unit', 15], ['unit.continue', 15], ['unit.continue', 15]]);
+});
+
+test('answers that do not validate, or that the caller rejects, are not kept in the cache', async (t) => {
+  let answer = 'I am not able to do that.';
+  const { router, seen } = setup(t, async () => ok(answer));
+  const request = { ...REQ, schema: { type: /** @type {const} */ ('object') }, maxRepairs: 1 };
+  await assert.rejects(router.completeJson(request), LlmInvalidOutputError);
+  assert.equal(seen.length, 2);
+  answer = '{"good": true}';
+  const { value, result } = await router.completeJson(request);
+  assert.deepEqual(value, { good: true }, 'a model was asked again');
+  assert.equal(seen.length, 3);
+  assert.equal((await router.completeJson(request)).result.cached, true, 'a usable answer is kept');
+
+  router.forget?.(result);
+  assert.equal((await router.completeJson(request)).result.cached, false);
+  router.forget?.({ ...result, cacheKey: undefined }); // an answer that was never cached
 });
 
 test('no provider configured is a ConfigError with guidance; mergeRoutes appends fallbacks without duplicates', async (t) => {

@@ -1,11 +1,7 @@
 // @ts-check
 /**
  * Mechanical gates: the checks that decide whether generated code is kept. Nothing here asks a model.
- * "Parse leniently, verify strictly" — these are the strict half.
- *
- * The node:test traps handled here were verified by experiment (docs/research/coding-agent-techniques.md §7):
- * a glob that matches nothing exits 0, a file of skipped tests exits 0, a test file without any test() call is
- * reported as one passing test named after the file, and per-test timeouts are counted as "cancelled".
+ * "Parse leniently, verify strictly" — these are the strict half. Running tests is in `test-run.js`.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,37 +11,11 @@ import { resolveInside } from '../core/fsx.js';
 import { isCancelled } from '../core/errors.js';
 import { auditImports, findPlaceholders, relativeImports } from '../agent/protocol.js';
 import { trimLog } from '../llm/text.js';
+import { findSecrets } from '../../capabilities/secret-scan/detect.js';
 
-/**
- * @typedef {object} TapFailure
- * @property {string} name
- * @property {string} file project-relative POSIX path when it could be determined, else ''
- * @property {number | null} line
- * @property {string} error trimmed error block
- */
+export { parseTap, runNodeTests, runTestCommand } from './test-run.js';
 
-/**
- * @typedef {object} TapSummary
- * @property {number} tests
- * @property {number} pass
- * @property {number} fail
- * @property {number} cancelled
- * @property {number} skipped
- * @property {number} todo
- * @property {TapFailure[]} failures
- * @property {string[]} names names of all reported top-level tests
- */
-
-/**
- * @typedef {object} TestRun
- * @property {boolean} ok every guard passed and nothing failed
- * @property {TapSummary} summary
- * @property {string[]} problems guard violations (vacuous passes, skips, timeouts, crashes)
- * @property {string} output trimmed output for prompts and reports
- * @property {number | null} exitCode
- * @property {boolean} timedOut
- * @property {number} durationMs
- */
+/** @typedef {import('./test-run.js').TestRun} TestRun */
 
 const JS_EXT = new Set(['.js', '.mjs', '.cjs']);
 
@@ -81,6 +51,10 @@ export async function checkSyntax(projectDir, relPath, options = {}) {
   }
   if (ext === '.html' || ext === '.htm') {
     if (!/<[a-z!][^>]*>/i.test(content)) return { ok: false, detail: `${relPath} contains no HTML tags` };
+    // Browsers show half a page without complaint, so nothing else would notice that the rest is missing.
+    if (/<!doctype\s+html|<html[\s>]/i.test(content) && !endsHtmlDocument(content)) {
+      return { ok: false, detail: `${relPath} is cut off: a complete HTML document must end with </html>` };
+    }
     return { ok: true, detail: '' };
   }
   if (ext === '.css') {
@@ -92,12 +66,39 @@ export async function checkSyntax(projectDir, relPath, options = {}) {
   return { ok: true, detail: '' };
 }
 
+/** Whether only comments and white space follow the last `</html>`. @param {string} content */
+function endsHtmlDocument(content) {
+  const end = content.toLowerCase().lastIndexOf('</html>');
+  return end !== -1 && content.slice(end + '</html>'.length).replace(/<!--[\s\S]*?-->/g, '').trim() === '';
+}
+
+/** Strings, template literals and comments; unterminated ones reach to the end so that scanning stays linear. */
+const NOT_CODE = /"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?|`(?:\\[\s\S]|[^`\\])*(?:`|$)|\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g;
+const EXIT_CALL = /\bprocess\s*(?:\?\.|\.)\s*(?:exit|reallyExit|abort)\s*(?:\?\.\s*)?\(/;
+const EXIT_IMPORT = /\bimport\s*(?:[\w$]+\s*,\s*)?\{[^}]{0,300}\b(?:exit|abort|reallyExit)\b[^}]{0,300}\}\s*from\s*['"](?:node:)?process['"]/;
+
 /**
- * Static audit of a source file: illegal imports, imports of files that do not exist, placeholders.
+ * Line of the first call that ends the process. Everything but the entry file must return, throw or set
+ * `process.exitCode`: an exit in a module also ends the tests that import it.
+ * @param {string} source
+ * @returns {number | null}
+ */
+export function findProcessExit(source) {
+  const byImport = EXIT_IMPORT.exec(source);
+  // Same length and lines as before, so that positions stay valid.
+  const code = source.replace(NOT_CODE, (part) => part.replace(/[^\n]/g, ' '));
+  const found = EXIT_CALL.exec(code) ?? byImport;
+  return found ? source.slice(0, found.index).split('\n').length : null;
+}
+
+/**
+ * Static audit of a source file: illegal imports, imports of files that do not exist, placeholders, and calls that
+ * end the process outside the entry file.
  * @param {string} relPath project-relative POSIX path of the file
  * @param {string} content
- * @param {{ zeroDependency: boolean, knownFiles: Set<string>, allowImports?: string[] }} options `knownFiles`:
- *   project-relative POSIX paths that exist or are planned
+ * @param {{ zeroDependency: boolean, knownFiles: Set<string>, allowImports?: string[], entryFiles?: string[] }} options
+ *   `knownFiles`: project-relative POSIX paths that exist or are planned; `entryFiles`: files that are started
+ *   directly and may end the process
  * @returns {{ ok: boolean, problems: string[] }}
  */
 export function auditSource(relPath, content, options) {
@@ -125,6 +126,10 @@ export function auditSource(relPath, content, options) {
         problems.push(`imports "${spec}" (${target}), but no such file exists or is planned`);
       }
     }
+    const exitLine = options.entryFiles?.includes(relPath) ? null : findProcessExit(content);
+    if (exitLine !== null) {
+      problems.push(`line ${exitLine} calls process.exit(): only the entry file may end the process; return, throw an Error or set process.exitCode instead`);
+    }
   }
   for (const hit of findPlaceholders(content).slice(0, 5)) {
     problems.push(`line ${hit.line} looks like a placeholder instead of real code: ${hit.text}`);
@@ -148,6 +153,69 @@ export function testFileProblems(content) {
   if (!/from\s+['"]node:test['"]/.test(content)) problems.push('tests must import from "node:test"');
   if (!/from\s+['"]node:assert(\/strict)?['"]/.test(content)) problems.push('tests must import from "node:assert/strict"');
   return problems;
+}
+
+/** Larger files are data, and binary ones cannot hold a readable credential. */
+const MAX_SECRET_SCAN_BYTES = 1024 * 1024;
+/** Templates that show which settings exist; their values are examples. */
+const EXAMPLE_FILE = /\.(?:example|sample|template|dist)(?:\.\w+)?$|(?:^|\/)(?:example|sample)\.env$/i;
+
+/**
+ * Look for hard-coded credentials with the detector of the bundled capability `secret-scan`.
+ * @param {string} projectDir
+ * @param {string[]} files project-relative POSIX paths
+ * @returns {Array<{ file: string, line: number, kind: string, preview: string }>} `preview` is masked
+ */
+export function scanSecrets(projectDir, files) {
+  /** @type {Array<{ file: string, line: number, kind: string, preview: string }>} */
+  const findings = [];
+  for (const file of files) {
+    if (EXAMPLE_FILE.test(file)) continue;
+    let data;
+    try {
+      const abs = resolveInside(projectDir, file);
+      if (fs.statSync(abs).size > MAX_SECRET_SCAN_BYTES) continue;
+      data = fs.readFileSync(abs);
+    } catch (err) {
+      if (err.code === 'ENOENT') continue; // removed since it was listed
+      throw err;
+    }
+    // Windows tools write UTF-16, which is full of NUL bytes without being binary.
+    const utf16 = data[0] === 0xff && data[1] === 0xfe;
+    if (!utf16 && data.subarray(0, 8_000).includes(0)) continue;
+    const text = data.toString(utf16 ? 'utf16le' : 'utf8');
+    for (const { index, kind, preview } of findSecrets(text, file)) {
+      findings.push({ file, line: text.slice(0, index).split('\n').length, kind, preview });
+    }
+  }
+  return findings;
+}
+
+/**
+ * Replace credentials in a text by their masked form, for files that quote what a person or a program wrote.
+ * @param {string} text
+ * @param {{ bareValues?: boolean }} [options] `bareValues`: also find `API_KEY=…` without quotes
+ * @returns {string}
+ */
+export function redactSecrets(text, options = {}) {
+  let out = '';
+  let from = 0;
+  for (const { index, kind, preview } of findSecrets(text, options.bareValues ? 'text.env' : 'text.md')) {
+    if (index < from) continue;
+    out += text.slice(from, index) + preview;
+    from = index + secretLength(text.slice(index), kind, preview);
+  }
+  return out + text.slice(from);
+}
+
+/** @param {string} rest text from the start of the secret @param {string} kind @param {string} preview */
+function secretLength(rest, kind, preview) {
+  if (kind === 'private-key') {
+    return /^-----BEGIN[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|$)/.exec(rest)?.[0].length ?? rest.length;
+  }
+  if (kind === 'password-in-url') return rest.indexOf('@', rest.indexOf('://')) + 1;
+  // The masked form says how long the original is: `sk-p•••• (51 characters)`.
+  return Number(/\((\d+) characters\)$/.exec(preview)?.[1] ?? 0);
 }
 
 /**
@@ -185,135 +253,6 @@ export async function importSmoke(projectDir, relPath, options = {}) {
     return { ok: true, exports: names, detail: '' };
   }
   return { ok: false, exports: [], detail: trimLog(res.stderr || res.output, 1200) };
-}
-
-/**
- * Parse node:test TAP output.
- * @param {string} output
- * @param {string} [projectDir] used to turn absolute locations into project-relative paths
- * @returns {TapSummary}
- */
-export function parseTap(output, projectDir) {
-  const text = String(output).replace(/\r\n/g, '\n');
-  /** @param {string} key */
-  const count = (key) => {
-    const m = new RegExp(`^# ${key} (\\d+)`, 'm').exec(text);
-    return m ? Number(m[1]) : 0;
-  };
-  /** @type {TapFailure[]} */
-  const failures = [];
-  /** @type {string[]} */
-  const names = [];
-  const lines = text.split('\n');
-  for (let i = 0; i < lines.length; i++) {
-    const top = /^(not ok|ok) \d+ - (.*)$/.exec(lines[i]);
-    if (top) names.push(top[2].replace(/ # (SKIP|TODO).*$/i, '').trim());
-    const m = /^(\s*)not ok \d+ - (.*)$/.exec(lines[i]);
-    if (!m) continue;
-    if (/# (TODO|SKIP)\b/i.test(m[2])) continue;
-    const indent = m[1].length;
-    /** @type {string[]} */
-    const block = [];
-    for (let k = i + 1; k < lines.length; k++) {
-      const line = lines[k];
-      if (/^\s*\.\.\.\s*$/.test(line)) break;
-      if (/^\s*(not ok|ok) \d+ - /.test(line) && line.search(/\S/) <= indent) break;
-      block.push(line);
-    }
-    const body = block.join('\n');
-    // A parent "not ok" that only reports failing subtests carries no information of its own.
-    if (/failureType:\s*'subtestsFailed'/.test(body)) continue;
-    const loc = /location:\s*'([^']+?):(\d+):\d+'/.exec(body);
-    let file = '';
-    /** @type {number | null} */
-    let line = null;
-    if (loc) {
-      file = loc[1].replace(/^file:\/\//, '');
-      line = Number(loc[2]);
-      if (projectDir) {
-        const rel = path.relative(projectDir, file);
-        if (!rel.startsWith('..') && !path.isAbsolute(rel)) file = rel.split(path.sep).join('/');
-      }
-    }
-    const errMatch = /error:\s*(?:\|-\n)?([\s\S]*?)\n\s*(?:code|name|stack|expected|actual|operator|failureType):/.exec(body);
-    const stackMatch = /stack:\s*\|-\n([\s\S]*)$/.exec(body);
-    const firstFrame = stackMatch
-      ? (stackMatch[1].split('\n').map((l) => l.trim()).find((l) => l && !l.includes('node:internal') && !l.includes('node:async_hooks')) ?? '')
-      : '';
-    const errorText = [errMatch ? errMatch[1].replace(/^\s{4,}/gm, '').trim() : body.trim().slice(0, 600), firstFrame ? `at ${firstFrame}` : '']
-      .filter(Boolean)
-      .join('\n');
-    failures.push({ name: m[2].trim(), file, line, error: trimLog(errorText, 1500) });
-  }
-  return {
-    tests: count('tests'),
-    pass: count('pass'),
-    fail: count('fail'),
-    cancelled: count('cancelled'),
-    skipped: count('skipped'),
-    todo: count('todo'),
-    failures,
-    names,
-  };
-}
-
-/**
- * Run node:test files and apply the vacuous-pass guards.
- * @param {string} projectDir
- * @param {string[]} files project-relative test files (explicit list; never a directory)
- * @param {{ timeoutMs?: number, testTimeoutMs?: number, signal?: AbortSignal, env?: Record<string, string> }} [options]
- * @returns {Promise<TestRun>}
- */
-export async function runNodeTests(projectDir, files, options = {}) {
-  /** @type {TapSummary} */
-  const empty = { tests: 0, pass: 0, fail: 0, cancelled: 0, skipped: 0, todo: 0, failures: [], names: [] };
-  if (files.length === 0) {
-    return { ok: false, summary: empty, problems: ['there are no test files to run'], output: '', exitCode: null, timedOut: false, durationMs: 0 };
-  }
-  for (const f of files) resolveInside(projectDir, f);
-  const res = await runCommand({
-    cmd: process.execPath,
-    args: [
-      '--disable-warning=ExperimentalWarning',
-      '--test',
-      '--test-reporter=tap',
-      `--test-timeout=${options.testTimeoutMs ?? 20_000}`,
-      '--test-concurrency=1',
-      ...files,
-    ],
-    cwd: projectDir,
-    timeoutMs: options.timeoutMs ?? 180_000,
-    maxOutputBytes: 400_000,
-    env: options.env,
-    signal: options.signal,
-  });
-  const summary = parseTap(res.output, projectDir);
-  /** @type {string[]} */
-  const problems = [];
-  if (res.spawnFailed) problems.push('the test runner could not be started');
-  if (res.timedOut) problems.push('the test run did not finish in time (a test or an open server/timer keeps the process alive)');
-  if (summary.tests === 0) problems.push('no tests were executed');
-  if (summary.fail > 0) problems.push(`${summary.fail} test(s) failed`);
-  if (summary.cancelled > 0) problems.push(`${summary.cancelled} test(s) timed out or were cancelled`);
-  if (summary.skipped > 0) problems.push(`${summary.skipped} test(s) were skipped`);
-  if (summary.todo > 0) problems.push(`${summary.todo} test(s) are marked todo`);
-  const fileNames = new Set(files.map((f) => f.split(path.sep).join('/')));
-  for (const name of summary.names) {
-    if (fileNames.has(name) || [...fileNames].some((f) => name.endsWith(f))) {
-      // A "test" named after its file means the file ran without defining tests, or crashed while loading.
-      if (!summary.failures.some((f) => f.name === name)) problems.push(`${name} defines no tests`);
-    }
-  }
-  if (res.code !== 0 && problems.length === 0) problems.push(`the test runner exited with code ${res.code}`);
-  return {
-    ok: problems.length === 0,
-    summary,
-    problems,
-    output: trimLog(res.output, 5000),
-    exitCode: res.code,
-    timedOut: res.timedOut,
-    durationMs: res.durationMs,
-  };
 }
 
 /**

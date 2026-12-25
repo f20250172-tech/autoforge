@@ -274,7 +274,7 @@ function createChecker(options) {
     if (!isPlainObject(schema) || depth > MAX_VALUE_DEPTH) return;
     if (typeof schema.pattern === 'string') {
       const probe = validate({ pattern: schema.pattern }, '').errors.find((e) => e.message.startsWith('schema error'));
-      if (probe) report(`${path}.pattern`, 'is not a valid regular expression');
+      if (probe) report(`${path}.pattern`, probe.message.replace(/^schema error: "pattern" /, ''));
     }
     for (const key of ['items', 'additionalProperties']) checkPatterns(schema[key], `${path}.${key}`, depth + 1);
     for (const key of ['properties', 'anyOf', 'oneOf']) {

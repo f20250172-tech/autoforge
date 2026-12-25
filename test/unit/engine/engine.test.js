@@ -276,3 +276,55 @@ test('unknown kinds fail clearly and invalid runs are rejected', async (t) => {
   assert.match(String(run.error?.message), /No handler/);
   assert.throws(() => engine.createRun({ kind: '', title: '' }), ValidationError);
 });
+
+test('retrying a run also retries the child it failed on, but not one that succeeded', async (t) => {
+  const { engine } = setup(t);
+  /** @type {string[]} */
+  const executed = [];
+  let failures = 2;
+  engine.registerKind('child', async (ctx, name) => {
+    await ctx.step('work', () => executed.push(`${name} work`));
+    executed.push(name);
+    if (name === 'second' && failures-- > 0) throw new ForgeError('no luck');
+    return name;
+  });
+  engine.registerKind('parent', async (ctx) => [
+    await ctx.child('one', { kind: 'child', title: 'one', input: 'first' }),
+    await ctx.child('two', { kind: 'child', title: 'two', input: 'second' }),
+  ]);
+  const run = engine.createRun({ kind: 'parent', title: 'P' });
+  assert.equal((await engine.runToCompletion(run.id)).status, 'failed');
+  assert.equal(engine.retryRun(run.id).progress.retries, 1);
+  assert.equal((await engine.runToCompletion(run.id)).status, 'failed', 'a second failure is reported, not retried without end');
+  assert.equal(engine.retryRun(run.id).progress.retries, 2);
+  const done = await engine.runToCompletion(run.id);
+  assert.equal(done.status, 'succeeded');
+  assert.deepEqual(done.output, ['first', 'second']);
+  assert.deepEqual(executed, ['first work', 'first', 'second work', 'second', 'second', 'second']);
+
+  // The same for a child that was cancelled together with its parent.
+  engine.registerKind('stuck', async (ctx) => ctx.human('q', { kind: 'approval', title: 'ok?' }));
+  engine.registerKind('waiting', async (ctx) => ctx.child('c', { kind: 'stuck', title: 'c' }));
+  const waiting = engine.createRun({ kind: 'waiting', title: 'W' });
+  await engine.runToCompletion(waiting.id);
+  engine.cancelRun(waiting.id);
+  engine.retryRun(waiting.id);
+  await engine.runToCompletion(waiting.id);
+  assert.deepEqual(engine.listRuns({ parentRunId: waiting.id }).map((r) => r.status), ['waiting_human']);
+});
+
+test('a run started by a person, not by the scheduler, is not suspended by a closed window', async (t) => {
+  const { engine } = setup(t);
+  engine.registerKind('work', async (ctx) => ctx.step('a', () => 'done'));
+  const closedUntil = () => ({ at: null });
+  const byPerson = engine.createRun({ kind: 'work', title: 'x' });
+  assert.equal((await engine.runToCompletion(byPerson.id)).status, 'succeeded');
+  const scheduled = engine.createRun({ kind: 'work', title: 'y' });
+  engine.tick({ closedUntil });
+  await engine.idle();
+  assert.equal(engine.getRun(scheduled.id).status, 'sleeping');
+  assert.equal(engine.tick({ withinWindow: false, closedUntil }), 0);
+  engine.tick();
+  await engine.idle();
+  assert.equal(engine.getRun(scheduled.id).status, 'succeeded');
+});

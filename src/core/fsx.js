@@ -18,7 +18,7 @@ import { sleep } from './util.js';
 
 const deflateRaw = promisify(zlib.deflateRaw);
 
-/** Skipped by `listFiles` and `createZip` unless the caller passes its own list. */
+/** Skipped by `listFiles` and `createZip` unless the caller passes its own list or a filter. */
 export const DEFAULT_IGNORE = Object.freeze([
   'node_modules', '.git', 'data', 'coverage', 'dist', '*.db', '*.db-wal', '*.db-shm', '.env',
 ]);
@@ -283,20 +283,29 @@ function ignoreMatcher(patterns) {
  * Regular files below `root`, sorted, as POSIX-relative paths. Symbolic links to directories are not entered; links
  * to files are listed only when the file is inside `root` (so that reading a listed file never leaves it).
  * @param {string} root
- * @param {{ ignore?: readonly string[], maxFiles?: number }} [options] `ignore` holds names (matched at any depth)
- *   or `*.ext` patterns and replaces DEFAULT_IGNORE; `maxFiles` keeps the first ones in sort order
+ * @param {{ ignore?: readonly string[], filter?: (relPath: string) => boolean, maxFiles?: number }} [options]
+ *   `ignore` holds names (matched at any depth) or `*.ext` patterns and replaces DEFAULT_IGNORE; `filter` returns
+ *   false for the relative path of a file or directory to leave out, and also replaces DEFAULT_IGNORE;
+ *   `maxFiles` keeps the first files in sort order
  * @returns {Promise<string[]>}
  */
 export async function listFiles(root, options = {}) {
-  const { ignore = DEFAULT_IGNORE, maxFiles = Infinity } = options;
+  const { filter = () => true, maxFiles = Infinity } = options;
+  const ignore = options.ignore ?? (options.filter ? [] : DEFAULT_IGNORE);
   const isIgnored = ignoreMatcher(ignore);
   const realRoot = await requireDir(root);
   /** @type {string[]} */
   const files = [];
 
+  /** A link must not bring in a file that is left out under its own name. @param {string} link */
+  const isWantedLink = async (link) => {
+    const target = await linkTargetInside(link, realRoot);
+    return target !== null && target.stat.isFile() && filter(toPosix(path.relative(realRoot, target.real)));
+  };
+
   /** @param {string} dir @param {string} prefix */
   const walk = async (dir, prefix) => {
-    const entries = (await readEntries(dir)).filter((e) => !isIgnored(e.name));
+    const entries = (await readEntries(dir)).filter((e) => !isIgnored(e.name) && filter(prefix + e.name));
     // Ordering directories as `name/` makes the depth-first walk produce the sorted order of the full paths,
     // so stopping at maxFiles always keeps the same files.
     const keyed = entries.map((entry) => ({ entry, key: entry.isDirectory() ? `${entry.name}/` : entry.name }));
@@ -306,8 +315,7 @@ export async function listFiles(root, options = {}) {
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
         await walk(full, prefix + key);
-      } else if (entry.isFile()
-        || (entry.isSymbolicLink() && (await linkTargetInside(full, realRoot))?.stat.isFile())) {
+      } else if (entry.isFile() || (entry.isSymbolicLink() && (await isWantedLink(full)))) {
         files.push(prefix + key);
       }
     }
@@ -465,7 +473,7 @@ function zipTooLarge(what) {
  * `unzip` can read. The archive appears atomically and never contains itself; empty directories are not stored.
  * @param {string} rootDir
  * @param {string} outFile
- * @param {{ ignore?: readonly string[] }} [options] replaces DEFAULT_IGNORE
+ * @param {{ ignore?: readonly string[], filter?: (relPath: string) => boolean }} [options] as for `listFiles`
  * @returns {Promise<{ files: number, bytes: number }>} number of entries and size of the archive
  */
 export async function createZip(rootDir, outFile, options = {}) {

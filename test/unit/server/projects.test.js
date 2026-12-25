@@ -139,6 +139,18 @@ test('a download is a complete ZIP archive and leaves nothing behind', async (t)
   assert.equal((await api('GET', '/api/projects/nope/download')).status, 404);
 });
 
+test('a download never contains real settings or databases', async (t) => {
+  const { api, addProject } = await startWorld(t);
+  const project = addProject({
+    'server.js': '1', '.env': 'ADMIN_PASSWORD=x', '.env.local': 'x', 'conf/.env.production': 'x', '.env.example': 'ADMIN_PASSWORD=',
+    'shop.db': 'x', 'src/cache.db-wal': 'x', 'src/cache.db-shm': 'x', 'src/data/prices.js': '2', 'data/x': '1',
+  });
+  const delivered = ['.env.example', 'server.js', 'src/data/prices.js'];
+  const { buffer } = await api('GET', `/api/projects/${project.id}/download`);
+  assert.deepEqual(Object.keys(unzip(buffer)).sort(), delivered);
+  assert.deepEqual((await api('GET', `/api/projects/${project.id}`)).json.files, delivered, 'the list shows the same files');
+});
+
 test('projects can be started, stopped and deleted', async (t) => {
   const { api, services, addProject } = await startWorld(t);
   const project = addProject({ 'server.mjs': SERVER }, { run: RUN });

@@ -5,6 +5,7 @@
 import { ConflictError, NotFoundError, ValidationError } from '../core/errors.js';
 import { safeJsonParse } from '../core/util.js';
 import { generateWorkflow } from '../workflows/generate.js';
+import { startsByItself } from '../workflows/store.js';
 import { requireText, strictObject } from './http.js';
 import { toRunView } from './routes-runs.js';
 
@@ -98,9 +99,4 @@ export function registerWorkflowRoutes(router, { app }) {
     ctx.status = 202;
     return { runId: run.id };
   });
-}
-
-/** @param {WorkflowDefinition} definition not validated yet */
-function startsByItself(definition) {
-  return Array.isArray(definition.triggers) && definition.triggers.some((trigger) => trigger?.type !== 'manual');
 }

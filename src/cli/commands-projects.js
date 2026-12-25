@@ -2,8 +2,8 @@
 /** forge projects, project, run-project, export, incorporate, remove-project */
 import fs from 'node:fs';
 import path from 'node:path';
+import { packProject } from '../builder/projects.js';
 import { ConfigError, ConflictError, NotFoundError } from '../core/errors.js';
-import { createZip } from '../core/fsx.js';
 import { RUN_STATUSES, TERMINAL_RUN_STATUSES } from '../core/schema.js';
 import { sleep } from '../core/util.js';
 import { UsageError, didYouMean } from './args.js';
@@ -150,7 +150,7 @@ export const projectCommands = [
   {
     name: 'export',
     summary: 'Pack a project into a ZIP file',
-    details: 'Installed packages, databases and the history are left out.',
+    details: 'Installed packages, databases, the history and .env files (passwords and keys) are left out.',
     positionals: PROJECT,
     flags: {
       out: {
@@ -165,12 +165,13 @@ export const projectCommands = [
       const project = requireProject(ctx, app);
       requireFolder(project);
       const file = zipTarget(ctx, ctx.flags.out, project.slug);
-      const { files, bytes } = await createZip(project.dir, file);
+      const { files, bytes } = await packProject(project.dir, file);
       if (ctx.out.json({ file, files, bytes })) return 0;
       ctx.out.print(`Saved ${files} files (${Math.max(1, Math.round(bytes / 1024))} kB) to ${file}`);
       if (fs.existsSync(path.join(project.dir, '.env'))) {
         ctx.out.warn(
-          'The ZIP contains the file .env, which may hold passwords or keys. Remove it before you share the ZIP.',
+          'The file .env is not in the ZIP because it may hold passwords or keys. The project needs its own .env '
+            + 'wherever you unpack it.',
         );
       }
       return 0;

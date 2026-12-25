@@ -58,7 +58,7 @@ const SIGN_IN_PAGE = `<!DOCTYPE html>
 <h1>Please open the sign-in link</h1>
 <p>This browser is not signed in to AutoForge.</p>
 <p>AutoForge prints a link when it starts. It looks like <code>http://127.0.0.1:4317/?token=...</code>
-Open that link in this browser. It works again after every restart.</p>
+Open that link in this browser. It works as often as you like. A browser that is not used for 30 days is signed out.</p>
 <p>If you have just done that, <a href="/">continue to the dashboard</a>.</p>
 </body>
 </html>

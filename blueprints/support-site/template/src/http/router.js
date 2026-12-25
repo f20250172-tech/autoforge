@@ -18,7 +18,7 @@
 import { STATUS_CODES } from 'node:http';
 import { errorMessage, escapeHtml, HttpError } from '../util.js';
 import { readJsonBody, readRawBody } from './body.js';
-import { applySecurityHeaders, ipRateKey, parseCookies, setCookie } from './security.js';
+import { applySecurityHeaders, ipRateKey, parseCookies, rememberAddressKey, setCookie } from './security.js';
 
 /** @typedef {import('node:http').IncomingMessage} IncomingMessage */
 /** @typedef {import('node:http').ServerResponse} ServerResponse */
@@ -64,6 +64,7 @@ export class Context {
     this.ipHash = info.ipHash;
     /** Key for rate limits per address. */
     this.ipKey = ipRateKey(info.ip);
+    rememberAddressKey(req, this.ipKey);
     /** Whether the visitor uses https (honours TRUST_PROXY). */
     this.secure = info.secure;
     /** Whether errors are answered as JSON. */

@@ -88,7 +88,7 @@ export async function createApp(options = {}) {
 
   const tools = createToolRegistry();
   registerBuiltinTools(tools);
-  const web = createWebClient({ settings, secrets, providers, fetchImpl: options.fetchImpl ?? fetch, logger: logger.child('web') });
+  const web = createWebClient({ settings, secrets, providers, fetchImpl: options.fetchImpl, logger: logger.child('web') });
   const research = createResearchBase({ db, clock, web });
 
   /** Filled below; modules resolve their collaborators through it at call time. @type {Services} */

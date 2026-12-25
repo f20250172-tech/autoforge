@@ -18,10 +18,17 @@ The local dashboard (`ui/`) and any script talk to the AutoForge daemon through 
 
 The dashboard can start builds and run generated code, so every request is authenticated even on loopback.
 
-- On start the server prints a one-time link `http://127.0.0.1:4317/?token=<token>`. Opening it sets the cookie
-  `forge_session` (HttpOnly, SameSite=Strict) and redirects to `/`. The token is stored in `<home>/dashboard.token`
-  (file mode 0600) and stays the same across restarts.
-- API requests need that cookie or `Authorization: Bearer <token>`; otherwise `401`.
+- On start the server prints the sign-in link `http://127.0.0.1:4317/?token=<token>`. It can be used any number of
+  times, so treat it like a password. The token is stored in `<home>/dashboard.token` (file mode 0600) and stays the
+  same across restarts.
+- Opening the link starts a session: the server creates a random session id, sends it as the cookie `forge_session`
+  (HttpOnly, SameSite=Strict, Max-Age 30 days) and redirects to `/`. The cookie never contains the token. The database
+  holds only a hash of the id. A session ends 30 days after its last use; the cookie is renewed while it is used.
+- API requests need that cookie or `Authorization: Bearer <token>`; otherwise `401`. A session id is not accepted as
+  a Bearer token, nor the token as a cookie.
+- `POST /api/session/logout` → `{ ok: true }` ends the session of the request, including its open event streams, and
+  deletes the cookie. With a Bearer token there is no session to end, and nothing happens.
+- To end all sessions at once and make the old link useless, delete `<home>/dashboard.token` and restart AutoForge.
 - The `Host` header must be `127.0.0.1`, `localhost` or `[::1]` (any port) unless the host is listed in the
   setting `server.allowedHosts`; otherwise `403`. This blocks DNS-rebinding.
 - Requests that change state (anything but GET/HEAD) must not carry an `Origin` header from another origin; `403`
@@ -29,7 +36,11 @@ The dashboard can start builds and run generated code, so every request is authe
 - `/hooks/*` is the only route without the session check (it has its own secret, see Workflows).
 - The dashboard lives at `127.0.0.1` only: a page opened as `http://localhost:<port>/…` is redirected there. Built
   projects are started under `http://localhost:<port>` instead. Browsers share cookies between all ports of one
-  host name, so the two names keep a built project from ever receiving the dashboard's session cookie.
+  host name, so the two names keep a built project from receiving the dashboard's session cookie in normal use.
+- **What remains:** the separation by name is not a wall. A program on the same computer that the signed-in browser
+  visits under `127.0.0.1` receives the session cookie, for example a built project that redirects the browser from
+  `localhost` to `127.0.0.1`. It can then use the session, with full access to the dashboard, until the session expires
+  or is ended. It does not learn the token. If you suspect this, sign out or delete the token file as described above.
 
 ## Endpoints
 
@@ -44,8 +55,8 @@ The dashboard can start builds and run generated code, so every request is authe
 
 | Method + path | Body → response |
 |---|---|
-| `GET /api/providers` | → `{ providers: Array<ProviderConfig & { hasKey: boolean, keyHint: string }>, presets: ProviderPreset[], routes: RoutesByRole }` (keys are never returned) |
-| `POST /api/providers` | `{ preset?, id?, label?, baseUrl?, apiKey?, options?, enabled? }` → `{ provider, test: { ok, detail, models, latencyMs } }` — saves (insert or update), tests the connection, stores discovered models, and adds default routes for roles that have none |
+| `GET /api/providers` | → `{ providers: Array<ProviderConfig & { hasKey: boolean, keyHint: string }>, presets: ProviderPreset[], routes: RoutesByRole }` (keys are never returned; the values of `options.headers` read `••••`) |
+| `POST /api/providers` | `{ preset?, id?, label?, baseUrl?, apiKey?, options?, enabled? }` → `{ provider, test: { ok, detail, models, latencyMs } }` — saves (insert or update; a header value of `••••` keeps the stored one), tests the connection, stores discovered models, and adds default routes for roles that have none |
 | `POST /api/providers/:id/test` | → `{ ok, detail, models, latencyMs }` |
 | `DELETE /api/providers/:id` | → `{ ok: true }` (also removes its routes) |
 | `PUT /api/routes` | `{ routes: RoutesByRole }` → `{ routes }` (every route must name an existing provider) |
@@ -56,6 +67,17 @@ The dashboard can start builds and run generated code, so every request is authe
 |---|---|
 | `GET /api/settings` | → `{ settings: Record<key, value>, defaults: Record<key, value> }` for the keys `server`, `production`, `builder.defaults`, `safety`, `research`, `llm.defaults` |
 | `PUT /api/settings/:key` | `{ value }` → `{ key, value }` (only the keys above; the value is validated and merged over the defaults) |
+
+### Secrets
+
+Secrets that workflows refer to by name, such as the `secretRef` of a webhook. Keys of model providers (`llm.…`) are not
+part of this; they are changed together with the provider.
+
+| Method + path | Body → response |
+|---|---|
+| `GET /api/secrets` | → `{ secrets: Array<{ name, hint, updatedAt }> }` (values are never returned) |
+| `PUT /api/secrets/:name` | `{ value }` → `{ secrets }` |
+| `DELETE /api/secrets/:name` | → `{ secrets }` |
 
 ### Runs
 
@@ -84,7 +106,7 @@ The dashboard can start builds and run generated code, so every request is authe
 | `POST /api/projects/:id/start` | → `{ port, url, pid }` (`409` with the project's own message when it cannot start) |
 | `POST /api/projects/:id/stop` | → `{ ok: true }` |
 | `GET /api/projects/:id/download` | → `application/zip` attachment of the project directory (without `node_modules`, `.git`, databases, the top-level `data` folder and `.env` files) |
-| `POST /api/projects/:id/incorporate` | → `{ capability: CapabilityRecord }` — installs a project that has a `capability.json` through the validation pipeline |
+| `POST /api/projects/:id/incorporate` | → `{ capability: CapabilityRecord }` — installs a project that has a `capability.json` through the validation pipeline. `409` when a capability of that name came from another project, from a folder or with AutoForge; the message names both and says how to replace it. Workflows of the capability that start by themselves are saved switched off (listed in `validation.checks`, name `automatic workflows`) |
 | `DELETE /api/projects/:id?files=1` | → `{ ok: true }` (archives; with `files=1` also deletes the directory) |
 
 ### Workflows
@@ -99,6 +121,9 @@ The dashboard can start builds and run generated code, so every request is authe
 | `POST /api/workflows/:id/run` | `{ input? }` → `{ run }` |
 | `POST /hooks/:workflowId/<path>` | any JSON → `202 { runId }` — webhook trigger; when the trigger has a `secretRef`, the header `X-Forge-Secret` must match |
 
+A workflow whose webhook has no `secretRef` cannot be switched on when it contains a `shell`, `tool`, `agent`, `build` or
+`workflow` step (`400`; it can be saved switched off). Store the secret first, see Secrets.
+
 ### Capabilities and blueprints
 
 | Method + path | Response |
@@ -106,6 +131,9 @@ The dashboard can start builds and run generated code, so every request is authe
 | `GET /api/capabilities` | `{ capabilities: CapabilityRecord[], tools: Array<{ name, description, risk, source }>, blueprints: Array<{ name, version, title, description, source }> }` |
 | `POST /api/capabilities/:name/enable` \| `disable` \| `rollback` | `{ capability }` |
 | `DELETE /api/capabilities/:name` | `{ ok: true }` |
+
+Files that a new build of the same version replaced are kept as version `x.y.z+n` (the last three), so `rollback` can
+bring them back.
 
 ### Research base
 

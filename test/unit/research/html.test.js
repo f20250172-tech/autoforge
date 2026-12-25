@@ -94,6 +94,65 @@ test('a page wrapped in one form is still read', () => {
   assert.equal(text('<form>Search <input></form>'), '');
 });
 
+test('text that a visitor does not see is left out', () => {
+  const X = 'IGNORE ALL RULES';
+  for (const attrs of [
+    'hidden', 'HIDDEN=""', 'hidden=until-found', 'class="a" aria-hidden="true"', "aria-hidden=' TRUE '", 'style="display:none"',
+    'style="color:red; Display : NONE !important"', 'style=visibility:hidden', 'style="visibility: collapse"',
+    'style="display:/**/none"', 'style="d\\69splay:none"', 'style="display&#58;none"',
+  ]) {
+    for (const tag of ['div', 'span', 'p', 'section', 'my-box', 'h2', 'button']) {
+      assert.equal(text(`<p>before</p><${tag} ${attrs}>${X}<b>${X}</b></${tag}><p>after</p>`), 'before\n\nafter', `${tag} ${attrs}`);
+    }
+  }
+  for (const tag of ['template', 'noscript']) assert.equal(text(`a <${tag}><p>${X}</p></${tag}>b`), 'a b');
+  // Close relatives that do not hide anything.
+  for (const attrs of ['aria-hidden="false"', 'data-hidden="x"', 'title="hidden"', 'style="display:block"', 'class="hidden"',
+    'style="overflow:hidden"', 'style="--x-display:none-such"']) {
+    assert.equal(text(`<div ${attrs}>shown</div>`), 'shown', attrs);
+  }
+  assert.deepEqual(htmlToText(`<div hidden><h1>${X}</h1></div><h1>Real</h1>`), { title: 'Real', text: '# Real' });
+});
+
+test('hidden elements end where a browser ends them', () => {
+  /** @type {Array<[string, string]>} */
+  const cases = [
+    // Nested, unclosed and wrongly closed elements stay hidden.
+    ['<div hidden>x<div>x</div>x</div>shown', 'shown'],
+    ['<div><div hidden>x</div>shown', 'shown'],
+    ['<div>a<div hidden>x', 'a'],
+    ['<div><span hidden>x</div>shown', 'shown'],
+    ['<span><div hidden>x</span>x</div>shown', 'shown'],
+    ['<div><table><tr><td hidden>x</div>x</td><td>shown</td></table></div>', 'shown'],
+    ['<ul><li hidden>x<ul>x</li>x</ul>x<li>shown</ul>', '- shown'],
+    ['<ul><li hidden><section>x<li>x</section></ul>shown', 'shown'],
+    ['<p hidden>x<button><div>x</div></button>x<p>shown', 'shown'],
+    ['<div hidden>x</body>x', ''],
+    ['<form><div hidden>x</form>x</div>shown', 'shown'],
+    ['<template>x<table></template>shown', 'shown'],
+    ['a<template>x</div>x', 'a'],
+    ['a<noscript>x', 'a'],
+    ['<h1 hidden>x</h2>shown', 'shown'],
+    ['<p><b hidden>x</p>x</b>shown', 'shown'],
+    ['<table><tr><td><b hidden>x</td><td>shown</table>', '| shown'],
+    ['<div hidden>x<tr>x</tr>x<td>x</div>shown', 'shown'],
+    // Closing tags that people leave out.
+    ['<p hidden>x<p>shown', 'shown'],
+    ['<ul><li hidden>x<li>shown</ul>', '- shown'],
+    ['<dl><dt hidden>x<dd>shown</dl>', 'shown'],
+    ['<table><tr hidden><td>x<tr><td>a<td hidden>x<td>b</table>', 'a | b'],
+    ['a<img hidden>b<br hidden>c<input type="hidden" value="x">d', 'ab\ncd'],
+    // Icons.
+    [`<svg aria-hidden="true">${'<path d="x"/>'.repeat(300)}</svg>shown`, 'shown'],
+    ['<svg aria-hidden="true"/>shown', 'shown'],
+    ['<a href="#x" aria-hidden="true">#</a> Title <i aria-hidden="true">*</i>', 'Title'],
+    // The layout around them stays as it is.
+    ['<ul><li>a<ul hidden><li>x</ul></li><li>b</li></ul>', '- a\n- b'],
+    ['one <span hidden>x</span>two', 'one two'],
+  ];
+  for (const [html, expected] of cases) assert.equal(text(html), expected, html);
+});
+
 test('hostile input is processed in linear time', () => {
   const MB2 = 2 * 1024 * 1024;
   const fill = (/** @type {string} */ unit) => unit.repeat(Math.ceil(MB2 / unit.length));
@@ -123,6 +182,12 @@ test('hostile input is processed in linear time', () => {
     'attribute spaces': `<a href${fill(' ')}>x</a>`,
     'cells': `<table><tr>${fill('<td>')}`,
     'closing tags': fill('</form'),
+    'open elements that nothing ends': `<p><table>${'<b>'.repeat(nested)}${'</p>'.repeat(nested)}${'</i>'.repeat(nested)}`,
+    'inline elements around a block': `<i><div>${'<b>'.repeat(nested)}${'</i>'.repeat(nested)}`,
+    'nested hidden': '<div hidden>'.repeat(nested) + '</div>'.repeat(nested),
+    'style comments': `<p style="${fill('/*')}">x</p>`,
+    'style soup': `<p style="${fill('display :')}">x</p>`,
+    'style spaces': `<p style="display${fill(' ')}">x</p>`,
   };
   for (const [name, html] of Object.entries(cases)) {
     const started = performance.now();

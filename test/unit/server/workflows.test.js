@@ -120,3 +120,34 @@ test('webhooks need no session but check their secret', async (t) => {
   assert.equal((await post('/hooks/open/orders/new')).status, 404);
   assert.equal(services.engine.listRuns().length, before);
 });
+
+test('a webhook that runs commands needs a secret before it can be switched on', async (t) => {
+  const { api, port, services } = await startWorld(t);
+  const definition = {
+    id: 'deploy', name: 'Deploy', triggers: [{ type: 'webhook', path: 'go' }], steps: [{ id: 's', type: 'shell', cmd: 'node' }],
+  };
+  assert.equal((await api('POST', '/api/workflows', { definition })).json.workflow.enabled, false);
+  const refused = await api('PUT', '/api/workflows/deploy', { enabled: true });
+  assert.equal(refused.status, 400);
+  assert.match(refused.json.error.message, /webhook "go" has no secret/);
+  assert.equal(refused.json.error.details.errors[0].path, 'triggers.0.secretRef');
+  assert.equal((await rawRequest(port, { method: 'POST', path: '/hooks/deploy/go' })).status, 404);
+
+  // Everything needed to comply is available through the API.
+  const stored = await api('PUT', '/api/secrets/deploy-hook', { value: 'open-sesame-1234' });
+  assert.deepEqual(stored.json.secrets.map((/** @type {any} */ s) => [s.name, s.hint]), [['deploy-hook', '••••1234']]);
+  definition.triggers = [/** @type {any} */ ({ type: 'webhook', path: 'go', secretRef: 'deploy-hook' })];
+  assert.equal((await api('PUT', '/api/workflows/deploy', { definition, enabled: true })).json.workflow.enabled, true);
+  const headers = { 'X-Forge-Secret': 'open-sesame-1234' };
+  assert.equal((await rawRequest(port, { method: 'POST', path: '/hooks/deploy/go' })).status, 401);
+  assert.equal((await rawRequest(port, { method: 'POST', path: '/hooks/deploy/go', headers })).status, 202);
+
+  services.secrets.set('llm.groq.key', 'gsk-0987654321');
+  assert.deepEqual((await api('GET', '/api/secrets')).json, stored.json, 'keys of providers are managed elsewhere');
+  assert.equal((await api('PUT', '/api/secrets/llm.groq.key', { value: 'x' })).status, 400);
+  assert.equal((await api('DELETE', '/api/secrets/llm.groq.key')).status, 400);
+  assert.equal((await api('PUT', '/api/secrets/x%20y', { value: 'x' })).status, 400);
+  assert.equal((await api('PUT', '/api/secrets/empty', { value: '' })).status, 400);
+  assert.deepEqual((await api('DELETE', '/api/secrets/deploy-hook')).json, { secrets: [] });
+  assert.equal((await api('DELETE', '/api/secrets/deploy-hook')).status, 404);
+});

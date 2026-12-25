@@ -485,3 +485,39 @@ test('several processes can create and write the same new database at once', asy
     db.close();
   }
 });
+
+test('the database files are private, new ones and existing ones', { skip: process.platform === 'win32' }, (t) => {
+  const dir = useTempDir(t);
+  const file = path.join(dir, 'x.db');
+  const modes = () => fs.readdirSync(dir).map((name) => [name, (fs.statSync(path.join(dir, name)).mode & 0o777).toString(8)]);
+  const db = openDb(file);
+  db.exec('CREATE TABLE t (a); INSERT INTO t VALUES (1);');
+  assert.deepEqual(modes(), [['x.db', '600'], ['x.db-shm', '600'], ['x.db-wal', '600']]);
+  for (const [name] of modes()) fs.chmodSync(path.join(dir, name), 0o644);
+  const second = openDb(file);
+  assert.deepEqual(modes().map(([, mode]) => mode), ['600', '600', '600']);
+  assert.equal(second.get('SELECT a FROM t')?.a, 1);
+  second.close();
+  db.close();
+});
+
+test('switching to WAL is tried again while another process is doing the same', (t) => {
+  // SQLite only answers like this in a race of several processes, so the answer is played back here.
+  const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
+  const { exec } = DatabaseSync.prototype;
+  let failures = 2;
+  let errcode = 5;
+  t.mock.method(DatabaseSync.prototype, 'exec', /** @this {any} */ function busy(sql) {
+    if (sql.includes('journal_mode') && failures-- > 0) {
+      throw Object.assign(new Error('database is locked'), { code: 'ERR_SQLITE_ERROR', errcode });
+    }
+    return exec.call(this, sql);
+  });
+  const dir = useTempDir(t);
+  const db = openDb(path.join(dir, 'busy.db'));
+  assert.equal(db.get('PRAGMA journal_mode')?.journal_mode, 'wal');
+  db.close();
+  failures = 1;
+  errcode = 10; // an I/O error does not go away by waiting
+  assert.throws(() => openDb(path.join(dir, 'broken.db')), { code: 'E_DB_OPEN' });
+});

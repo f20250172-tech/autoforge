@@ -5,20 +5,15 @@
  * Everything in `input` comes from a model or a workflow file and is untrusted: paths go through `resolveInside`,
  * commands through the command policy, URLs through the network guard.
  */
-import dns from 'node:dns';
 import fsp from 'node:fs/promises';
-import http from 'node:http';
-import https from 'node:https';
 import path from 'node:path';
-import { pipeline } from 'node:stream';
 import { Worker } from 'node:worker_threads';
-import zlib from 'node:zlib';
 import { applyEdit } from '../agent/protocol.js';
 import {
   CancelledError, ForgeError, NotFoundError, PolicyError, TimeoutError, ValidationError, errorMessage,
 } from '../core/errors.js';
 import { isProbablyBinary, listFiles, removeDir, resolveInside, toPosix, writeFileAtomic } from '../core/fsx.js';
-import { assertSafeUrl, isPrivateAddress } from '../core/netguard.js';
+import { bodyOf, checkUrl, sendRequest } from '../core/outbound.js';
 import { runCommand } from '../core/proc.js';
 import { SETTINGS, getSetting } from '../core/settings.js';
 import { trimLog } from '../llm/text.js';
@@ -540,63 +535,9 @@ async function httpFetch(input, ctx) {
   }
 }
 
-/** @param {string} href @param {boolean} allowLocal @returns {Promise<URL>} */
-async function checkUrl(href, allowLocal) {
-  const url = await assertSafeUrl(href, { allowLocal });
-  // `[::ffff:127.0.0.1]` is normalised to `[::ffff:7f00:1]`. No public site is addressed through `::/16`.
-  if (!allowLocal && url.hostname.startsWith('[::')) {
-    throw new PolicyError(`Requests to private or local network addresses are blocked (${url.hostname})`);
-  }
-  return url;
-}
-
-/**
- * Checks the address the socket really connects to. The check in `assertSafeUrl` resolves the name separately, so a
- * hostile DNS server could answer with a public address there and a private one here.
- * @type {import('node:net').LookupFunction}
- */
-function guardedLookup(hostname, options, callback) {
-  dns.lookup(hostname, { ...options, all: true }, (err, addresses) => {
-    if (err) return callback(err, '', 0);
-    const isBlocked = (/** @type {string} */ ip) => isPrivateAddress(ip) || ip.startsWith('::');
-    if (addresses.length === 0 || addresses.some((a) => isBlocked(a.address))) {
-      const refusal = new PolicyError(`Requests to private or local network addresses are blocked (${hostname})`);
-      return callback(refusal, '', 0);
-    }
-    if (options.all) return callback(null, addresses);
-    return callback(null, addresses[0].address, addresses[0].family);
-  });
-}
-
-/**
- * Uses node:http instead of fetch because only that lets us check the address of the connection.
- * @param {URL} url
- * @param {{
- *   method: string, headers: Record<string, string>, body?: string, signal: AbortSignal, allowLocal: boolean,
- * }} options
- * @returns {Promise<http.IncomingMessage>}
- */
-function sendRequest(url, { method, headers, body, signal, allowLocal }) {
-  return new Promise((resolve, reject) => {
-    const req = (url.protocol === 'https:' ? https : http).request(url, {
-      method,
-      headers: { ...headers, ...(body === undefined ? {} : { 'content-length': Buffer.byteLength(body) }) },
-      signal,
-      agent: false, // a pooled connection would skip the address check
-      ...(allowLocal ? {} : { lookup: guardedLookup }),
-    });
-    req.on('response', resolve);
-    req.on('error', reject); // stays attached: an error after the response arrives here as well
-    req.end(body);
-  });
-}
-
-/** @param {http.IncomingMessage} res @param {string} method */
+/** @param {import('node:http').IncomingMessage} res @param {string} method */
 async function readResponse(res, method) {
-  const encoding = String(res.headers['content-encoding'] ?? '').trim().toLowerCase();
-  const decoder = method === 'HEAD' ? null : decompressor(encoding);
-  /** @type {NodeJS.ReadableStream & { destroy(): unknown }} */
-  const stream = decoder ? pipeline(res, decoder, () => {}) : res; // errors surface while reading `stream`
+  const stream = bodyOf(res, method); // we ask for no compression, but some servers compress anyway
   /** @type {Buffer[]} */
   const chunks = [];
   let size = 0;
@@ -620,13 +561,6 @@ async function readResponse(res, method) {
     Object.entries(res.headers).map(([name, value]) => [name, Array.isArray(value) ? value.join(', ') : String(value)]),
   );
   return { status: res.statusCode, headers, text, truncated };
-}
-
-/** We ask for no compression, but some servers compress anyway. @param {string} encoding */
-function decompressor(encoding) {
-  if (encoding === 'gzip' || encoding === 'x-gzip' || encoding === 'deflate') return zlib.createUnzip();
-  if (encoding === 'br') return zlib.createBrotliDecompress();
-  return null;
 }
 
 /** @param {Buffer} bytes @param {string} contentType @param {boolean} truncated */

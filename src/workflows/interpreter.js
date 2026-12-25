@@ -19,6 +19,7 @@ import {
 } from '../core/errors.js';
 import { removeDir } from '../core/fsx.js';
 import { assertSafeUrl } from '../core/netguard.js';
+import { createPinnedFetch } from '../core/outbound.js';
 import { runCommand } from '../core/proc.js';
 import { SETTINGS, getSetting } from '../core/settings.js';
 import { evaluateCondition, renderString, resolveTemplates } from '../core/template.js';
@@ -33,6 +34,7 @@ import { prepareInput } from './store.js';
  * @typedef {import('../types.js').Services} Services
  * @typedef {import('../types.js').WorkflowDefinition} WorkflowDefinition
  * @typedef {import('../types.js').WorkflowStep} WorkflowStep
+ * @typedef {import('../core/outbound.js').PinnedResponse} PinnedResponse
  */
 
 /**
@@ -45,7 +47,7 @@ import { prepareInput } from './store.js';
  * @property {typeof runAgent} runAgent
  * @property {typeof assertCommandAllowed} assertCommandAllowed
  * @property {typeof runCommand} runCommand
- * @property {typeof fetch} fetchImpl
+ * @property {typeof fetch} [fetchImpl] default: connections whose address is checked (core/outbound.js)
  * @property {typeof assertSafeUrl} assertSafeUrl
  */
 
@@ -80,7 +82,7 @@ const TEMP_KEEP_MS = 7 * 86_400_000;
  */
 export function registerWorkflowKind(engine, deps = {}) {
   /** @type {InterpreterDeps} */
-  const all = { runAgent, assertCommandAllowed, runCommand, fetchImpl: fetch, assertSafeUrl, ...deps };
+  const all = { runAgent, assertCommandAllowed, runCommand, assertSafeUrl, ...deps };
   engine.registerKind('workflow', (ctx, input) => runWorkflow(ctx, input, all));
 }
 
@@ -648,12 +650,13 @@ function toJsonValue(value) {
  */
 
 /**
- * `fetch` that checks the target of every redirect, which the built-in redirect handling would not.
+ * Send a request and follow redirects. The target of every hop is checked, and again when the connection is made.
  * @param {HttpRequest} request @param {boolean} allowLocal @param {InterpreterDeps} deps
- * @returns {Promise<Response>}
+ * @returns {Promise<PinnedResponse>}
  */
 async function fetchFollowing(request, allowLocal, deps) {
   let { url, method, headers, body } = request;
+  const send = deps.fetchImpl ?? createPinnedFetch({ allowLocal });
   for (let redirects = 0; ; redirects++) {
     const target = await deps.assertSafeUrl(url, { allowLocal });
     // Loopback written as `[::ffff:7f00:1]` passes that check; no public site is addressed through `::/16`.
@@ -661,7 +664,7 @@ async function fetchFollowing(request, allowLocal, deps) {
       throw new PolicyError(`Requests to private or local network addresses are blocked (${target.hostname})`);
     }
     const { signal } = request;
-    const response = await deps.fetchImpl(target.href, { method, headers, body, signal, redirect: 'manual' });
+    const response = await send(target.href, { method, headers, body, signal, redirect: 'manual' });
     const location = [301, 302, 303, 307, 308].includes(response.status) ? response.headers.get('location') : null;
     if (location === null) return response;
     await response.body?.cancel();
@@ -684,7 +687,7 @@ async function fetchFollowing(request, allowLocal, deps) {
   }
 }
 
-/** @param {Response} response @returns {Promise<{ status: number, headers: Record<string, string>, body: unknown }>} */
+/** @param {PinnedResponse} response @returns {Promise<{ status: number, headers: Record<string, string>, body: unknown }>} */
 async function readResponse(response) {
   const headers = Object.fromEntries(response.headers);
   delete headers['set-cookie']; // session credentials do not belong into the run history
@@ -705,7 +708,7 @@ async function readResponse(response) {
   return { status: response.status, headers, body };
 }
 
-/** @param {Response} response @param {number} limit @returns {Promise<Uint8Array>} at most `limit` bytes */
+/** @param {PinnedResponse} response @param {number} limit @returns {Promise<Uint8Array>} at most `limit` bytes */
 async function readBytes(response, limit) {
   /** @type {Uint8Array[]} */
   const chunks = [];

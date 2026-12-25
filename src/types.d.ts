@@ -75,7 +75,7 @@ export interface Paths {
   tmpDir: string;
   secretKeyFile: string;
   lockFile: string;
-  /** Where built projects live. Default `<root>/projects`; override with env FORGE_PROJECTS. */
+  /** Where built projects live: env FORGE_PROJECTS, `<home>/projects` when a home was chosen, else `<root>/projects`. */
   projectsDir: string;
   /** Installed (user/builder-added) capabilities: `<home>/capabilities`. */
   capabilitiesDir: string;
@@ -307,6 +307,8 @@ export interface LlmResult {
   latencyMs: number;
   /** How many automatic "continue" round-trips were stitched into `text`. */
   continuations: number;
+  /** Where the answer is kept in the cache; needed by `LlmRouter.forget`. Absent when it is not cached. */
+  cacheKey?: string;
 }
 
 export interface RouteStatus {
@@ -334,7 +336,8 @@ export interface LlmRouter {
   /**
    * Complete a chat request for a role, failing over across that role's routes.
    * @throws LlmUnavailableError when no route can serve now (carries `retryAt`)
-   * @throws LlmContextError / LlmBadRequestError / LlmAuthError when retrying elsewhere cannot help
+   * @throws LlmContextError when every usable route refused the prompt because of its size
+   * @throws LlmBadRequestError / LlmAuthError when retrying elsewhere cannot help
    * @throws CancelledError when `signal` aborts
    */
   complete(request: LlmRequest): Promise<LlmResult>;
@@ -346,6 +349,11 @@ export interface LlmRouter {
   completeJson<T = unknown>(
     request: LlmRequest & { schema: JsonSchema; schemaName?: string; example?: unknown; maxRepairs?: number },
   ): Promise<{ value: T; result: LlmResult }>;
+  /**
+   * Remove an answer from the cache because it turned out to be unusable, so that the same request is asked again.
+   * `completeJson` does this itself for answers that do not validate.
+   */
+  forget?(result: LlmResult): void;
   status(): RouterStatus;
   /** null = some route for the role is usable now; otherwise the earliest epoch ms worth retrying. */
   nextAvailableAt(role: Role): number | null;
@@ -375,6 +383,8 @@ export interface RunProgress {
   /** 0–100 */
   percent?: number;
   detail?: string;
+  /** How often a person has retried the run (`Engine.retryRun`). */
+  retries?: number;
 }
 
 export interface SerializedError {
@@ -563,8 +573,11 @@ export interface Engine {
    * Start as many runnable runs as concurrency allows and return immediately with the number started.
    * Runnable = queued, or sleeping / waiting_quota whose wake_at has passed.
    * When `withinWindow` is false only runs with ignoreWindow are eligible.
+   * `closedUntil` is asked at every checkpoint of the runs started here: null while the production window is open,
+   * otherwise when the next one starts (`at: null` = not known). A run without ignoreWindow then sleeps until that
+   * time; it also continues as soon as a tick finds a window open.
    */
-  tick(options?: { withinWindow?: boolean }): number;
+  tick(options?: { withinWindow?: boolean; closedUntil?: () => { at: number | null } | null }): number;
   activeCount(): number;
   /**
    * Execute one run inline until it reaches a terminal state or a suspension this call cannot resolve.
@@ -753,7 +766,8 @@ export interface CapabilityRecord {
   dir: string;
   manifest: CapabilityManifest;
   status: 'active' | 'disabled' | 'superseded' | 'failed';
-  origin: { builtIn?: boolean; projectId?: string; runId?: string };
+  /** `startAgain`: ids of its workflows that were on when it was switched off; switching it on brings them back. */
+  origin: { builtIn?: boolean; projectId?: string; runId?: string; startAgain?: string[] };
   validation: { ok: boolean; checks: Array<{ name: string; ok: boolean; detail: string; skipped?: boolean }> };
   installedAt: number;
 }
@@ -765,10 +779,14 @@ export interface CapabilityRegistry {
   get(name: string): CapabilityRecord | undefined;
   /**
    * Validate (manifest, entry syntax, tests, selfchecks in an isolated child process), copy into the capabilities
-   * directory and activate. A failed validation leaves the previously active version untouched.
+   * directory and activate. A failed validation leaves the previously active version untouched. Files of the same
+   * version that are replaced are kept as version `x.y.z+n`, so that `rollback` can bring them back.
+   * `replace` allows replacing a capability of another origin (another project, or one that comes with AutoForge).
+   * Only a person may ask for that; an automatic install must never set it.
    * @throws ValidationError with the validation report
+   * @throws ConflictError when the name belongs to a capability of another origin and `replace` is not set
    */
-  installFromDir(dir: string, options?: { origin?: CapabilityRecord['origin']; signal?: AbortSignal }): Promise<CapabilityRecord>;
+  installFromDir(dir: string, options?: { origin?: CapabilityRecord['origin']; signal?: AbortSignal; replace?: boolean }): Promise<CapabilityRecord>;
   disable(name: string): void;
   enable(name: string): Promise<void>;
   /** Re-activate the previous version. @throws ConflictError when there is none */

@@ -116,7 +116,11 @@ export function projectView(ctx) {
       body: h('p', null, 'AutoForge runs the tests of this project first. If they pass, its tools can be used by later builds and workflows. You can switch it off again under Capabilities.'),
       onConfirm: async () => {
         const answer = await ctx.attempt(() => ctx.api.post(path`/api/projects/${id}/incorporate`));
-        if (answer) ctx.toast(`${answer.capability.name} ${answer.capability.version} was added.`);
+        if (answer) {
+          const { name, version, validation } = answer.capability;
+          const off = validation?.checks?.find((/** @type {any} */ c) => c.name === 'automatic workflows');
+          ctx.toast([`${name} ${version} was added.`, off?.detail].filter(Boolean).join(' '));
+        }
         return Boolean(answer);
       },
     });

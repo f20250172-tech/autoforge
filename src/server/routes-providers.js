@@ -60,9 +60,6 @@ const ROUTES_SCHEMA = strictObject({
   ),
 }, ['routes']);
 
-/** Shown instead of the value of a custom header, which may be a key. */
-const HIDDEN = '••••';
-
 /** @param {Router} router @param {RouteDeps} deps */
 export function registerProviderRoutes(router, { app }) {
   const { providers, services } = app;
@@ -80,7 +77,6 @@ export function registerProviderRoutes(router, { app }) {
     if (input.baseUrl !== undefined) checkBaseUrl(input.baseUrl);
     // Every custom server would otherwise get the id "custom", and the second one would replace the first.
     if (input.preset === 'custom' && !input.id && input.label) input.id = slugify(input.label, { fallback: 'custom' });
-    if (input.options?.headers) restoreHeaders(input);
     const saved = providers.save(input);
     llm.reload(); // even when the test below fails, the new address and key apply
     const test = await runTest(saved, stopSignal);
@@ -146,33 +142,12 @@ export function registerProviderRoutes(router, { app }) {
 
   /** @param {ProviderConfig} provider */
   function toView(provider) {
-    const { secretName, options } = provider;
-    const headers = options.headers
-      && Object.fromEntries(Object.keys(options.headers).map((name) => [name, HIDDEN]));
+    const { secretName } = provider;
     return {
-      ...provider,
-      options: headers ? { ...options, headers } : options,
+      ...provider, // the values of custom headers are hidden already
       hasKey: secretName !== null && secrets.has(secretName),
       keyHint: (secretName && secrets.hint(secretName)) || '',
     };
-  }
-
-  /**
-   * A client that sends back what it was shown means "unchanged".
-   * @param {Record<string, any>} input
-   */
-  function restoreHeaders(input) {
-    const id = slugify(input.id ?? input.preset ?? input.label ?? 'provider', { max: 32, fallback: 'provider' });
-    const stored = providers.get(id)?.options.headers ?? {};
-    for (const [name, value] of Object.entries(input.options.headers)) {
-      if (value !== HIDDEN) continue;
-      if (!Object.hasOwn(stored, name)) {
-        throw new ValidationError(`Enter the value of the header "${name}".`, [
-          { path: `options.headers.${name}`, message: 'has no stored value' },
-        ]);
-      }
-      input.options.headers[name] = stored[name];
-    }
   }
 }
 

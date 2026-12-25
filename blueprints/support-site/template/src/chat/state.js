@@ -20,6 +20,11 @@ import { isPlainObject, safeJsonParse } from '../util.js';
  * @property {CapturedInterest | null} capturedInterest  the last request that was stored, to avoid storing it twice
  * @property {number} contactAsks        how often contact details were asked for; stays after the visitor declined
  * @property {boolean} optedOut          the opt-out was already confirmed
+ * @property {string | null} stopped     why the assistant stopped answering by itself (see limits.js); null after
+ *   somebody of the team took care of the conversation
+ * @property {number} countFrom          id of the last message before the assistant was switched on again
+ * @property {boolean} unconfirmed       the contact details were typed after too many others: they are stored for the
+ *   team, but no message is sent to them
  */
 
 const KINDS = ['inquiry', 'quote', 'order'];
@@ -34,6 +39,7 @@ export const SAME_INTEREST_MS = 24 * 60 * 60 * 1000;
 export function emptyState() {
   return {
     awaiting: null, pendingInterest: null, capturedInterest: null, contactAsks: 0, optedOut: false,
+    stopped: null, countFrom: 0, unconfirmed: false,
   };
 }
 
@@ -67,6 +73,9 @@ export function readState(raw) {
     } : null,
     contactAsks: count(data.contactAsks),
     optedOut: data.optedOut === true,
+    stopped: text(data.stopped) || null,
+    countFrom: count(data.countFrom),
+    unconfirmed: data.unconfirmed === true,
   };
 }
 

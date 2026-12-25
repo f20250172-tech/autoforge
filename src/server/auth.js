@@ -1,12 +1,13 @@
 // @ts-check
 /**
- * Access control of the dashboard (docs/API.md "Access control"): the session token, the cookie that carries it, and
- * the Host and Origin checks that keep web pages in the same browser away from the API.
+ * Access control of the dashboard (docs/API.md "Access control"): the permanent token, the sessions of signed-in
+ * browsers, and the Host and Origin checks that keep web pages in the same browser away from the API.
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ConfigError, PolicyError, errorMessage } from '../core/errors.js';
+import { SESSION_MS } from './sessions.js';
 
 /** @typedef {import('node:http').IncomingMessage} IncomingMessage */
 
@@ -65,10 +66,11 @@ function createToken(file) {
 }
 
 /**
- * @param {{ token: string, getAllowedHosts: () => unknown }} deps `getAllowedHosts` returns the setting
- *   `server.allowedHosts`; it is read for every request, so a change applies at once
+ * @param {{ token: string, sessions: import('./sessions.js').Sessions, getAllowedHosts: () => unknown }} deps
+ *   `getAllowedHosts` returns the setting `server.allowedHosts`; it is read for every request, so a change applies at
+ *   once
  */
-export function createAuth({ token, getAllowedHosts }) {
+export function createAuth({ token, sessions, getAllowedHosts }) {
   const expected = digest(token);
 
   /** Digests have equal length and take equal time to compare, whatever was sent. @param {string} given */
@@ -103,20 +105,40 @@ export function createAuth({ token, getAllowedHosts }) {
       throw new PolicyError('This request came from another website and was refused.');
     },
 
-    /** @param {IncomingMessage} req */
-    isSignedIn(req) {
+    /**
+     * Who sent the request: a program with the token, or a browser with a session.
+     * @param {IncomingMessage} req
+     * @returns {{ session?: string, cookie?: string } | undefined} undefined when not signed in; `cookie` is a
+     *   Set-Cookie header that keeps the browser signed in for longer
+     */
+    identify(req) {
       const bearer = /^Bearer +(\S+) *$/i.exec(req.headers.authorization ?? '');
-      if (bearer && isToken(bearer[1])) return true;
+      if (bearer && isToken(bearer[1])) return {};
       // Cookies are shared by all ports of a host, so a built project may have set one with the same name.
-      return cookieValues(req.headers.cookie, COOKIE_NAME).some(isToken);
+      for (const id of cookieValues(req.headers.cookie, COOKIE_NAME)) {
+        const session = sessions.use(id);
+        if (session) return { session: id, ...(session.isRenewed ? { cookie: cookieFor(id) } : {}) };
+      }
+      return undefined;
     },
 
-    /** Value of the Set-Cookie header that signs the browser in. */
-    cookie: `${COOKIE_NAME}=${token}; Path=/; HttpOnly; SameSite=Strict`,
+    /** Start a session. @returns {string} the Set-Cookie header that signs the browser in */
+    signIn: () => cookieFor(sessions.start()),
+
+    /** End a session. @param {string} id @returns {string} the Set-Cookie header that makes the browser forget it */
+    signOut(id) {
+      sessions.end(id);
+      return cookieFor('', 0);
+    },
   };
 }
 
 /** @typedef {ReturnType<typeof createAuth>} Auth */
+
+/** @param {string} id @param {number} [maxAgeMs] */
+function cookieFor(id, maxAgeMs = SESSION_MS) {
+  return `${COOKIE_NAME}=${id}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAgeMs / 1000}`;
+}
 
 /** @param {string} text */
 function digest(text) {

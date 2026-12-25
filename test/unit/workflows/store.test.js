@@ -69,6 +69,39 @@ test('start checks the input, fills in defaults and creates the run', (t) => {
   for (const input of ['text', 5, [1]]) assert.throws(() => workflows.start('flow', input), /must be an object/);
 });
 
+test('a webhook without a secret cannot start powerful steps', (t) => {
+  const { workflows, define } = createWorld(t);
+  const hook = { type: 'webhook', path: 'go' };
+  const shell = { id: 's', type: 'shell', cmd: 'node' };
+  /** @type {any[][]} */
+  const powerful = [
+    [shell], [{ id: 't', type: 'tool', tool: 'fs.list' }], [{ id: 'a', type: 'agent', goal: 'x' }],
+    [{ id: 'b', type: 'build', request: 'x' }], [{ id: 'w', type: 'workflow', workflow: 'other' }],
+    [{ id: 'f', type: 'foreach', items: [1], steps: [...steps, { id: 'i', type: 'branch', condition: { eq: [1, 1] }, then: steps.map((s) => ({ ...s, id: 'n' })), else: [shell] }] }],
+  ];
+  for (const list of powerful) {
+    const open = define(list, { triggers: [{ type: 'manual' }, { ...hook, path: 'safe', secretRef: 'k' }, hook] });
+    assert.equal(workflows.validate(open).ok, true, JSON.stringify(workflows.validate(open).errors));
+    for (const options of [undefined, { enabled: true }]) {
+      assert.throws(() => workflows.save(open, options), (err) => {
+        assert.ok(err instanceof ValidationError);
+        assert.match(err.message, /cannot be switched on.*webhook "go" has no secret/);
+        assert.equal(err.errors[0].path, 'triggers.2.secretRef');
+        return true;
+      });
+    }
+    assert.equal(workflows.get('flow'), undefined);
+    assert.equal(workflows.save(open, { enabled: false }).enabled, false);
+    assert.throws(() => workflows.setEnabled('flow', true), ValidationError);
+    assert.equal(workflows.get('flow')?.enabled, false);
+    workflows.save(define(list, { triggers: [{ ...hook, secretRef: 'k' }] }));
+    workflows.setEnabled('flow', true);
+    assert.throws(() => workflows.save(open), ValidationError, 'an edit cannot remove the secret of a live webhook');
+    workflows.remove('flow');
+  }
+  assert.equal(workflows.save(define(steps, { triggers: [hook] })).enabled, true, 'harmless steps need no secret');
+});
+
 test('importing built-ins never overwrites, disables automatic ones and survives bad files', (t) => {
   const { workflows, define, dir } = createWorld(t);
   const source = path.join(dir, 'defs');

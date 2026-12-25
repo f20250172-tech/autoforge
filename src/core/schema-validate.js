@@ -4,9 +4,11 @@
  *
  * It guards every boundary (HTTP bodies, CLI input, model output, manifests), and its messages are fed back to
  * language models, so each one states what was expected and what was found. Neither the value nor the schema is
- * trusted: a malformed schema is reported as an issue starting with `schema error:`, never thrown.
+ * trusted: a malformed schema is reported as an issue starting with `schema error:`, never thrown. Patterns that could
+ * keep the process busy for minutes are not run (safe-pattern.js), and none is run against a very long text.
  */
 import { ValidationError } from './errors.js';
+import { MAX_PATTERN_INPUT_CHARS, patternProblem } from './safe-pattern.js';
 
 /** @typedef {import('../types.js').JsonSchema} JsonSchema */
 /** @typedef {import('../types.js').ValidationIssue} ValidationIssue */
@@ -17,6 +19,8 @@ const MAX_DEPTH = 64;
 const MAX_CLONE_DEPTH = 500;
 const MAX_BRANCH_ERRORS = 5;
 const MAX_LISTED = 20;
+/** "Not blank". It stops at the first character that fits, so it may be used on texts of any length. */
+const NOT_BLANK = '\\S';
 const TYPE_NAMES = ['string', 'number', 'integer', 'boolean', 'object', 'array', 'null'];
 
 /**
@@ -183,11 +187,24 @@ function checkString(schema, value, path, ctx) {
     }
   }
   if (schema.pattern === undefined) return;
-  const regex = typeof schema.pattern === 'string' ? compilePattern(schema.pattern) : undefined;
+  const source = typeof schema.pattern === 'string' ? schema.pattern : '';
+  const regex = typeof schema.pattern === 'string' ? compilePattern(source) : undefined;
   if (!regex) {
     report(ctx, path, `schema error: "pattern" is not a valid regular expression: ${preview(schema.pattern)}`);
+    return;
+  }
+  if (source === NOT_BLANK) {
+    if (!regex.test(value)) report(ctx, path, `must match the pattern ${source}, got ${preview(value)}`);
+    return;
+  }
+  const problem = patternProblem(source);
+  if (problem) {
+    report(ctx, path, `schema error: "pattern" ${problem}`);
+  } else if (value.length > MAX_PATTERN_INPUT_CHARS) {
+    report(ctx, path, `is too long to be checked against its pattern (${value.length} characters, at most `
+      + `${MAX_PATTERN_INPUT_CHARS} are allowed)`);
   } else if (!regex.test(value)) {
-    report(ctx, path, `must match the pattern ${schema.pattern}, got ${preview(value)}`);
+    report(ctx, path, `must match the pattern ${source}, got ${preview(value)}`);
   }
 }
 

@@ -6,8 +6,10 @@
 import path from 'node:path';
 import { ForgeError, LlmInvalidOutputError, rethrowIfControl } from '../core/errors.js';
 import { cleanPath } from '../agent/protocol.js';
+import { returnToSafePoint, takeSafePoint } from './checkpoints.js';
 import { runNodeTests } from './gates.js';
 import { dependencyContext, generateFile, readProjectFile } from './generate.js';
+import { isProjectFile } from './projects.js';
 import {
   ADJUDICATE_SCHEMA,
   PLAN_SCHEMA,
@@ -82,6 +84,7 @@ export function validatePlan(plan, spec, stack, limits) {
   for (const f of files) {
     const clean = cleanPath(f.path);
     if (clean !== f.path) errors.push(`"${f.path}" is not a clean project-relative path (use forward slashes, no leading "./", no spaces)`);
+    else if (!isProjectFile(f.path)) errors.push(`"${f.path}" would not be delivered with the project (the top-level folder data/ is for runtime data; .env files and databases are never included); put source files under src/ or public/`);
     if (byPath.has(f.path)) errors.push(`"${f.path}" is listed twice`);
     byPath.set(f.path, f);
     if (stack.scaffolded.includes(f.path)) errors.push(`"${f.path}" already exists in this stack; remove it from the plan`);
@@ -162,7 +165,7 @@ export async function writePlan(ctx, spec, stack, limits) {
   /** @type {string[]} */
   let errors = [];
   for (let attempt = 1; attempt <= 3; attempt++) {
-    const { value } = await ctx.services.llm.completeJson({
+    const { value, result } = await ctx.services.llm.completeJson({
       role: 'plan',
       messages: planMessages(spec, stack, { maxFiles: limits.maxFiles, errors }),
       schema: PLAN_SCHEMA,
@@ -189,6 +192,7 @@ export async function writePlan(ctx, spec, stack, limits) {
     if (Array.isArray(raw.dependencies) && raw.dependencies.length > 0) plan.dependencies = raw.dependencies;
     errors = validatePlan(plan, spec, stack, limits);
     if (errors.length === 0) return plan;
+    ctx.services.llm.forget?.(result);
     ctx.log('warn', `plan attempt ${attempt} rejected: ${errors.length} problem(s)`, { errors: errors.slice(0, 6) });
   }
   throw new LlmInvalidOutputError(`The model could not produce a valid plan after 3 attempts. Last problems: ${errors.slice(0, 5).join('; ')}`, {
@@ -302,7 +306,14 @@ export async function buildUnits(ctx, env) {
   for (const { file, tests } of postponed) {
     ctx.checkpoint();
     ctx.progress({ phase: 'implement', percent: 76, detail: `settling ${file.path}` });
-    const unit = await ctx.step(`unit:${file.path}`, () => settleUnit(ctx, env, file, tests));
+    // Stored first, so that an interrupted repair starts again from this state and not from a half-written file.
+    const safe = await ctx.step(`unit:${file.path}:checkpoint`, () =>
+      takeSafePoint(env.projectDir, [file, ...tests].map((f) => f.path), `before settling ${file.path}`, env.signal));
+    const unit = await ctx.step(`unit:${file.path}`, async () => {
+      const blocked = await returnToSafePoint(env.projectDir, safe, env.signal);
+      if (blocked) throw new ForgeError(`${blocked} Check that the project folder can be written to, then retry.`, { code: 'E_RESTORE' });
+      return settleUnit(ctx, env, file, tests);
+    });
     units.push({ path: file.path, ok: unit.ok, detail: unit.detail });
     const entry = files.find((f) => f.path === file.path);
     if (entry && unit.ok) {

@@ -1,10 +1,12 @@
 // @ts-check
 /**
- * Settings: the keys people may change from the dashboard, and what their values must look like.
+ * Settings: the keys people may change from the dashboard, and what their values must look like. Also the secrets that
+ * workflows refer to by name; their values go in but never come out.
  */
 import { NotFoundError, ValidationError } from '../core/errors.js';
 import { assertValid } from '../core/schema-validate.js';
 import { LLM_ROLES } from '../core/schema.js';
+import { assertPersonalSecretName, isPersonalSecret } from '../core/secrets.js';
 import { DEFAULT_SETTINGS, getSetting } from '../core/settings.js';
 import { strictObject } from './http.js';
 
@@ -89,11 +91,12 @@ const SCHEMAS = {
 };
 const KEYS = /** @type {SettingKey[]} */ (Object.keys(SCHEMAS));
 
+const SECRET_SCHEMA = strictObject({ value: { type: 'string', minLength: 1, maxLength: 10_000 } }, ['value']);
 const BODY_SCHEMA = strictObject({ value: { type: 'object' } }, ['value']);
 
 /** @param {Router} router @param {RouteDeps} deps */
 export function registerSettingsRoutes(router, { app }) {
-  const { settings, llm } = app.services;
+  const { settings, secrets, llm } = app.services;
 
   router.add('GET', '/api/settings', () => ({
     settings: Object.fromEntries(KEYS.map((key) => [key, getSetting(settings, key)])),
@@ -109,6 +112,23 @@ export function registerSettingsRoutes(router, { app }) {
     settings.set(key, value);
     if (key === 'llm.defaults') llm.reload();
     return { key, value: getSetting(settings, key) };
+  });
+
+  const listSecrets = () => ({ secrets: secrets.list().filter((secret) => isPersonalSecret(secret.name)) });
+  router.add('GET', '/api/secrets', listSecrets);
+
+  router.add('PUT', '/api/secrets/:name', async ({ params, json }) => {
+    assertPersonalSecretName(params.name);
+    const { value } = await json(SECRET_SCHEMA, 'secret');
+    secrets.set(params.name, value);
+    return listSecrets();
+  });
+
+  router.add('DELETE', '/api/secrets/:name', ({ params }) => {
+    assertPersonalSecretName(params.name);
+    if (!secrets.has(params.name)) throw new NotFoundError(`secret ${params.name}`);
+    secrets.delete(params.name);
+    return listSecrets();
   });
 }
 

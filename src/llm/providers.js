@@ -6,7 +6,8 @@
  * aliases (`auto`, `auto:smart`, `auto:fast`). For every other provider the models are discovered through
  * `GET /models` and the person (or the suggestion heuristic) picks which to use per role.
  */
-import { ConfigError, NotFoundError, ValidationError } from '../core/errors.js';
+import { ConfigError, NotFoundError, ValidationError, errorMessage } from '../core/errors.js';
+import { HIDDEN, createRedactor, hideHeaders, revealHeaders } from '../core/redact.js';
 import { safeJsonParse, slugify } from '../core/util.js';
 import { authHeaders, endpointUrl, requestJson } from './client.js';
 
@@ -18,6 +19,7 @@ import { authHeaders, endpointUrl, requestJson } from './client.js';
  * @typedef {import('../types.js').Clock} Clock
  * @typedef {import('../types.js').Role} Role
  * @typedef {import('../types.js').Route} Route
+ * @typedef {ProviderOptions & { headerNames?: string[] }} StoredOptions what the column `options` holds
  */
 
 /**
@@ -146,6 +148,11 @@ export function secretNameFor(providerId) {
   return `llm.${providerId}.key`;
 }
 
+/** Name of the secret that holds the value of a custom header. @param {string} providerId @param {string} header */
+function headerSecretFor(providerId, header) {
+  return `llm.${providerId}.header.${header}`;
+}
+
 /**
  * Normalise a base URL: trims, removes trailing slashes and a trailing `/chat/completions`.
  * @param {string} url
@@ -270,19 +277,84 @@ export function defaultRoutesFor(provider) {
 }
 
 /**
+ * Providers in the table `llm_providers`. Keys and the values of custom headers live in the secret store; the row has
+ * only the names of the headers (`options.headerNames`). In the providers returned here, `options.headers` shows
+ * `••••` for every value; `authHeaders` gets the real ones when a request is made.
  * @param {{ db: Db, secrets: SecretStore, clock: Clock }} deps
  */
 export function createProviderStore({ db, secrets, clock }) {
   /** @param {any} row @returns {ProviderConfig} */
-  const fromRow = (row) => ({
-    id: row.id,
-    kind: row.kind,
-    label: row.label,
-    baseUrl: row.base_url,
-    secretName: row.secret_name ?? null,
-    options: safeJsonParse(row.options, {}),
-    enabled: row.enabled === 1,
-  });
+  const fromRow = (row) => {
+    // `headers` with clear text values is what versions before the secret store was used for them have written.
+    const { headerNames, headers: clearText, ...rest } = safeJsonParse(row.options, /** @type {StoredOptions} */ ({}));
+    /** @type {ProviderOptions} */
+    const options = rest;
+    const names = headerNames ?? Object.keys(clearText ?? {});
+    if (names.length > 0) {
+      const values = () => Object.fromEntries(
+        names.map((name) => [name, clearText?.[name] ?? secrets.get(headerSecretFor(row.id, name)) ?? HIDDEN]),
+      );
+      options.headers = hideHeaders(names, values);
+    }
+    return {
+      id: row.id,
+      kind: row.kind,
+      label: row.label,
+      baseUrl: row.base_url,
+      secretName: row.secret_name ?? null,
+      options,
+      enabled: row.enabled === 1,
+    };
+  };
+
+  /**
+   * Put the values of custom headers into the secret store, and forget those that are no longer wanted.
+   * @param {string} id @param {Record<string, string>} headers `••••` keeps the stored value
+   * @param {Record<string, string>} [stored]
+   */
+  function saveHeaders(id, headers, stored = {}) {
+    for (const [name, value] of Object.entries(headers)) {
+      const isKept = value === HIDDEN && Object.hasOwn(stored, name);
+      if (value === '' || (value === HIDDEN && !isKept)) {
+        throw new ValidationError(`Enter the value of the header "${name}".`, [
+          { path: `options.headers.${name}`, message: 'has no stored value' },
+        ]);
+      }
+      const secretName = headerSecretFor(id, name);
+      if (!isKept) secrets.set(secretName, value);
+      else if (!secrets.has(secretName)) secrets.set(secretName, revealHeaders(stored)[name]);
+    }
+    for (const name of Object.keys(stored)) {
+      if (!Object.hasOwn(headers, name)) secrets.delete(headerSecretFor(id, name));
+    }
+  }
+
+  /** Move header values that an earlier version stored in clear text into the secret store. */
+  function protectOldHeaders() {
+    const old = db.all('SELECT id, options FROM llm_providers').flatMap((row) => {
+      const options = safeJsonParse(/** @type {string} */ (row.options), /** @type {StoredOptions} */ ({}));
+      return options.headers ? [{ id: /** @type {string} */ (row.id), options }] : [];
+    });
+    if (old.length === 0) return;
+    db.tx(() => {
+      for (const { id, options: { headers = {}, ...options } } of old) {
+        const filled = Object.fromEntries(Object.entries(headers).filter(([, value]) => value !== ''));
+        saveHeaders(id, filled);
+        db.run('UPDATE llm_providers SET options = ? WHERE id = ?', [
+          JSON.stringify({ ...options, headerNames: Object.keys(filled) }), id,
+        ]);
+      }
+    });
+    // SQLite keeps overwritten text in unused parts of its files until they are rewritten.
+    db.exec('VACUUM');
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  }
+  try {
+    protectOldHeaders();
+  } catch {
+    // The key file cannot be written, or another process holds the database. Values that were not moved still work and
+    // stay hidden in every view, and the next start tries again.
+  }
 
   return {
     /** @returns {ProviderConfig[]} */
@@ -295,7 +367,8 @@ export function createProviderStore({ db, secrets, clock }) {
       return row ? fromRow(row) : undefined;
     },
     /**
-     * Insert or update a provider. Passing `apiKey` stores it encrypted; passing `apiKey: ''` removes it.
+     * Insert or update a provider. Passing `apiKey` stores it encrypted; passing `apiKey: ''` removes it. Passing
+     * `options.headers` replaces all custom headers; the value `••••` keeps the stored one.
      * @param {{ id?: string, preset?: string, kind?: ProviderConfig['kind'], label?: string, baseUrl?: string,
      *   options?: ProviderOptions, enabled?: boolean, apiKey?: string }} input
      * @returns {ProviderConfig}
@@ -315,29 +388,28 @@ export function createProviderStore({ db, secrets, clock }) {
       if (input.options?.limits || existing?.options.limits || preset?.options.limits) {
         options.limits = { ...(preset?.options.limits ?? {}), ...(existing?.options.limits ?? {}), ...(input.options?.limits ?? {}) };
       }
+      const { headers = {}, ...visible } = options;
       let secretName = existing?.secretName ?? null;
-      if (input.apiKey !== undefined) {
-        const name = secretNameFor(id);
-        if (input.apiKey === '') {
-          secrets.delete(name);
-          secretName = null;
-        } else {
-          secrets.set(name, input.apiKey.trim());
-          secretName = name;
-        }
-      }
-      if (options.auth === undefined) options.auth = secretName ? 'bearer' : 'none';
-      if (options.auth === 'none' && secretName) options.auth = 'bearer';
+      if (input.apiKey !== undefined) secretName = input.apiKey === '' ? null : secretNameFor(id);
+      if (visible.auth === undefined) visible.auth = secretName ? 'bearer' : 'none';
+      if (visible.auth === 'none' && secretName) visible.auth = 'bearer';
       const enabled = input.enabled ?? existing?.enabled ?? true;
       const now = clock.now();
-      db.run(
-        `INSERT INTO llm_providers (id, kind, label, base_url, secret_name, options, enabled, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, label = excluded.label, base_url = excluded.base_url,
-           secret_name = excluded.secret_name, options = excluded.options, enabled = excluded.enabled,
-           updated_at = excluded.updated_at`,
-        [id, kind, label, baseUrl, secretName, JSON.stringify(options), enabled ? 1 : 0, now, now],
-      );
+      const headerNames = Object.keys(headers);
+      const stored = JSON.stringify(headerNames.length > 0 ? { ...visible, headerNames } : visible);
+      db.tx(() => {
+        if (input.apiKey === '') secrets.delete(secretNameFor(id));
+        else if (input.apiKey !== undefined) secrets.set(secretNameFor(id), input.apiKey.trim());
+        saveHeaders(id, headers, existing?.options.headers);
+        db.run(
+          `INSERT INTO llm_providers (id, kind, label, base_url, secret_name, options, enabled, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, label = excluded.label, base_url = excluded.base_url,
+             secret_name = excluded.secret_name, options = excluded.options, enabled = excluded.enabled,
+             updated_at = excluded.updated_at`,
+          [id, kind, label, baseUrl, secretName, stored, enabled ? 1 : 0, now, now],
+        );
+      });
       if (input.apiKey !== undefined || input.baseUrl !== undefined || input.enabled === true) {
         // The person changed how this provider is reached: forget cool-downs and "disabled until fixed" marks.
         db.run("DELETE FROM llm_route_state WHERE route_key LIKE ? ESCAPE '\\'", [`${id.replace(/[%_\\]/g, '\\$&')}|%`]);
@@ -349,14 +421,16 @@ export function createProviderStore({ db, secrets, clock }) {
       const existing = this.get(id);
       if (!existing) throw new NotFoundError(`provider ${id}`);
       if (existing.secretName) secrets.delete(existing.secretName);
+      for (const name of Object.keys(existing.options.headers ?? {})) secrets.delete(headerSecretFor(id, name));
       db.run('DELETE FROM llm_providers WHERE id = ?', [id]);
       db.run("DELETE FROM llm_route_state WHERE route_key LIKE ? ESCAPE '\\'", [`${id.replace(/[%_\\]/g, '\\$&')}|%`]);
     },
     /** @param {string} id @param {string[]} models */
     setModels(id, models) {
-      const existing = this.get(id);
-      if (!existing) throw new NotFoundError(`provider ${id}`);
-      const options = { ...existing.options, models, modelsFetchedAt: clock.now() };
+      const row = db.get('SELECT options FROM llm_providers WHERE id = ?', [id]);
+      if (!row) throw new NotFoundError(`provider ${id}`);
+      const stored = safeJsonParse(/** @type {string} */ (row.options), {});
+      const options = { ...stored, models, modelsFetchedAt: clock.now() };
       db.run('UPDATE llm_providers SET options = ?, updated_at = ? WHERE id = ?', [JSON.stringify(options), clock.now(), id]);
     },
     /** @param {ProviderConfig} provider @returns {string | undefined} */
@@ -382,6 +456,7 @@ export async function discoverModels(provider, secret, options = {}) {
   const suffix = provider.kind === 'freellmapi' ? '/models?execution_status=ready' : '/models';
   const res = await requestJson(endpointUrl(provider, secret, suffix), {
     headers: authHeaders(provider, secret),
+    secret,
     timeoutMs: options.timeoutMs ?? 15_000,
     signal: options.signal,
   });
@@ -402,7 +477,8 @@ export async function discoverModels(provider, secret, options = {}) {
 }
 
 /**
- * Check that a provider is reachable and the key is accepted, without spending model quota.
+ * Check that a provider is reachable and the key is accepted, without spending model quota. `detail` never contains
+ * the key, whatever the server answered.
  * @param {ProviderConfig} provider
  * @param {string | undefined} secret
  * @param {{ timeoutMs?: number, signal?: AbortSignal }} [options]
@@ -421,6 +497,6 @@ export async function testProvider(provider, secret, options = {}) {
         : `Connected. ${usable} model${usable === 1 ? '' : 's'} available.`;
     return { ok: usable > 0, models, detail, latencyMs: Date.now() - started };
   } catch (err) {
-    return { ok: false, models: [], detail: err instanceof Error ? err.message : String(err), latencyMs: Date.now() - started };
+    return { ok: false, models: [], detail: createRedactor([secret])(errorMessage(err)), latencyMs: Date.now() - started };
   }
 }

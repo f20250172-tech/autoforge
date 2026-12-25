@@ -25,6 +25,13 @@ knowledge base. When a visitor writes something like "talk to a person", the cha
 that you and the assistant never talk at the same time. While you are in charge, you get a reminder when the visitor writes
 again (at most one every 10 minutes per chat).
 
+**When the assistant gives up on WhatsApp.** It stops answering a person after 15 automatic replies in an hour or 40 in a day,
+when the same message arrives three times in a row (often the away message of another program), and after three questions in
+a row that it cannot answer. The chat then waits for you, and you get one alert.
+
+**Somebody else's details.** A chat belongs to the first person who left contact details in it. When this person later
+names somebody else, for example a colleague, those details are in the note of the lead.
+
 **Hand it back.** Choose **Hand back to assistant** when you are done.
 
 **Close it.** Closed chats stay readable. When a website visitor writes again, a new chat begins.
@@ -109,14 +116,16 @@ number of your business from the number saved as owner:
 | `status ABCD-2345 ready` | Moves the order to "Ready" and tells the customer |
 | `status ABCD-2345 on its way Arrives on Friday` | Same, with the note "Arrives on Friday" |
 | `status ABCD-2345 4` | Moves it to the 4th stage |
-| `reply 12 We are open until six.` | Answers chat number 12 and takes it over |
+| `reply 12 We are open until six.` | Answers chat number 12 and takes it over. When WhatsApp does not allow or deliver the answer, you are told |
 | `ai on 12` | Turns automatic replies in chat 12 on again |
 | `ai off 12` | Turns them off |
 
 The stage can be its name, the beginning of its name or its number. When something is unclear, nothing is changed and the
 answer says what is missing. The number of a chat is in every alert.
 
-Everything the owner's number sends counts as a command, so to try the site as a customer use another phone.
+Everything the owner's number sends counts as a command, so to try the site as a customer use another phone. After 10
+messages in an hour that are no commands the site stops explaining them: your phone may have an away message of its own, and
+the two would answer each other for ever.
 
 ## Alerts
 
@@ -126,9 +135,22 @@ Set your WhatsApp number (and an e-mail address, if you like) in the settings. T
   visitor, at most one a minute and 30 a day. *off* sends none.
 - **First message of a chat**, **somebody wants a person**, **new enquiry**, **new order**: each can be switched off.
 
-Your phone is protected from floods. When more than 12 alerts about chats arrive within 10 minutes, one message says so and
-alerts about chats pause for 30 minutes; in any 24 hours at most 200 alerts are sent. Nothing is lost: everything is in the
-inbox. With the official WhatsApp connection this also protects your free messages of the month.
+Your phone is protected from floods, but nobody who opens chat after chat can hide the important news from you:
+
+- **New chats, and wishes mentioned in a chat:** after 12 alerts in 10 minutes, or 200 in 24 hours, one message says that
+  these alerts pause, usually for 30 minutes. After the pause one message lists the chats that still wait for a person.
+- **Somebody wants a person, or writes again while you are in charge:** never left out. When more than 12 chats need you
+  within 10 minutes, the others come together in one message with links, at most one every 10 minutes.
+- **Orders, and enquiries from the form:** never left out. After 200 in 24 hours the others come together in one message with
+  codes and links, at most one per hour.
+
+With the official WhatsApp connection this also protects your free messages of the month.
+
+**Confirmations to customers** have a limit too, because anybody can type somebody else's number or e-mail address into the
+form or the chat: at most 20 in an hour and 100 in 24 hours for the whole site. The enquiry or order is stored all the same,
+and the next summary says how many confirmations were held back. Updates about orders and orders you enter yourself are not
+limited. After 5 forms or contact details in 10 minutes from one visitor or internet connection, the form asks to wait; the
+chat still takes the request, but records no consent and sends nothing to that address.
 
 ## Customers and privacy
 
@@ -136,6 +158,7 @@ inbox. With the official WhatsApp connection this also protects your free messag
 - **Export** when somebody asks what you know about them.
 - **Delete** when somebody asks to be forgotten. Name, phone, e-mail and notes are removed for good; orders stay
   without personal details, because most countries require you to keep business records.
-- A customer who sends `stop` on WhatsApp gets no more updates there, until they send `start` or agree again in the form.
+- A customer who sends `stop` on WhatsApp, or a plain sentence such as "please remove me from your list", gets no more updates
+  there, until they send `start` or agree again in the form.
   Their customer page shows the date.
 - Old backups still contain deleted data. Remove them when their time has come.

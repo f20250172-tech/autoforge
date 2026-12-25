@@ -26,6 +26,8 @@ import { isPlainObject, newId, safeJsonParse } from './util.js';
  * @property {(options?: { limit?: unknown, offset?: unknown }) => { items: Visitor[], total: number }} list
  *   most recently seen first
  * @property {(visitorId: string, customerId: number | null) => Visitor | null} linkCustomer
+ *   does nothing when the visitor belongs to another customer already, or when the customer's details were typed by
+ *   somebody who did not prove to be that person (`customer_claims`); null removes the link
  * @property {(keep?: number) => number} prunePageViews   returns the number of deleted rows
  */
 
@@ -170,7 +172,18 @@ function createVisitorService(app) {
     },
 
     linkCustomer(visitorId, customerId) {
-      db.run('UPDATE visitors SET customer_id = ? WHERE id = ?', customerId, visitorId);
+      if (customerId === null) {
+        db.run('UPDATE visitors SET customer_id = NULL WHERE id = ?', visitorId);
+        return get(visitorId);
+      }
+      // Whoever only typed the address of a customer may be a stranger, whose visits and chats must not end up in that
+      // customer's record. A browser that belongs to somebody stays with them, also when they mention another person.
+      db.run(
+        'UPDATE visitors SET customer_id = :customerId WHERE id = :visitorId '
+          + 'AND NOT EXISTS (SELECT 1 FROM customer_claims WHERE customer_id = :customerId) '
+          + 'AND NOT EXISTS (SELECT 1 FROM customers c WHERE c.id = visitors.customer_id AND c.anonymized_at IS NULL)',
+        { visitorId, customerId },
+      );
       return get(visitorId);
     },
 

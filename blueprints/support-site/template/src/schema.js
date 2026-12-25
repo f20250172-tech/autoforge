@@ -6,12 +6,12 @@
  * Tables are STRICT, so a value of the wrong type is an error instead of being stored silently.
  *
  * Deleting never loses business history: customers, conversations and orders that still have dependants cannot be
- * deleted (anonymise the customer instead), and optional links become NULL. Only page views and login sessions
- * disappear together with their owner.
+ * deleted (anonymise the customer instead), and optional links become NULL. Only page views, login sessions and the
+ * notes about a customer's identity (`customer_identities`, `customer_claims`) disappear together with their owner.
  *
- * Table owners: visitors → visitors, page_views · customers → customers · chat → conversations, messages ·
- * orders → interests, orders, order_events · whatsapp → wa_messages · kb → kb_articles · settings → settings ·
- * auth → admin_users, admin_sessions, audit_log · events → event_log.
+ * Table owners: visitors → visitors, page_views · customers → customers, customer_identities, customer_claims ·
+ * chat → conversations, messages · orders → interests, orders, order_events · whatsapp → wa_messages ·
+ * kb → kb_articles · settings → settings · auth → admin_users, admin_sessions, audit_log · events → event_log.
  *
  * Never edit a released migration; append a new one.
  */
@@ -35,6 +35,23 @@ CREATE TABLE customers (
   updated_at INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX customers_created ON customers (created_at);
+
+-- Former and additional contact details of a customer. Deleting personal data has to find those in old texts, too.
+CREATE TABLE customer_identities (
+  customer_id INTEGER NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('name', 'phone', 'email', 'wa_user_id')),
+  value TEXT NOT NULL CHECK (value <> ''),
+  added_at INTEGER NOT NULL,
+  PRIMARY KEY (customer_id, kind, value)
+) STRICT;
+CREATE INDEX customer_identities_value ON customer_identities (kind, value);
+
+-- Customers whose details somebody typed without having shown that they are this person. Such a browser or chat may
+-- count as linked to the customer afterwards, and may hold the code of an order: neither proves anything any more.
+CREATE TABLE customer_claims (
+  customer_id INTEGER PRIMARY KEY REFERENCES customers (id) ON DELETE CASCADE,
+  claimed_at INTEGER NOT NULL
+) STRICT;
 
 CREATE TABLE visitors (
   id TEXT PRIMARY KEY CHECK (id <> ''),

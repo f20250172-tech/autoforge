@@ -73,7 +73,7 @@ test('upsertByContact creates, fills gaps and never loses a name', async (t) => 
     ['Ann Lee', '15550100200', null, 0, null, 'web_form']);
   site.clock.advance(MINUTE);
   const b = customers.upsertByContact({ name: '', phone: '15550100200', email: 'Ann@X.example', waOptIn: true,
-    source: 'web_chat' });
+    source: 'web_chat' }, { actingCustomerId: a.id });
   assert.deepEqual([b.id, b.name, b.email, b.wa_opt_in, b.wa_opt_in_at],
     [a.id, 'Ann Lee', 'ann@x.example', 1, site.clock.now()]);
   assert.equal(b.source, 'web_form');
@@ -93,30 +93,32 @@ test('merge rules: phone, then WhatsApp user id, then e-mail; conflicts leave a 
   const mail = customers.upsertByContact({ name: 'E', email: 'e@x.example' });
   assert.equal(new Set([phone.id, user.id, mail.id]).size, 3);
 
-  const all = customers.upsertByContact({ phone: '+15550100201', waUserId: 'US.123', email: 'e@x.example' });
+  const trusted = { trusted: true };
+  const all = customers.upsertByContact({ phone: '+15550100201', waUserId: 'US.123', email: 'e@x.example' }, trusted);
   assert.deepEqual([all.id, all.email, all.wa_user_id], [phone.id, null, null]);
   assert.match(all.notes, new RegExp(`WhatsApp user id of customer #${user.id};`));
   assert.match(all.notes, new RegExp(`e-mail address of customer #${mail.id};`));
   assert.doesNotMatch(all.notes, /e@x/);
-  const repeat = customers.upsertByContact({ phone: '+15550100201', waUserId: 'US.123', email: 'e@x.example' });
+  const repeat = customers.upsertByContact({ phone: '+15550100201', waUserId: 'US.123', email: 'e@x.example' }, trusted);
   assert.equal(repeat.notes, all.notes, 'noted once');
   assert.deepEqual(customers.get(mail.id), mail);
   assert.equal(customers.upsertByContact({ waUserId: 'US.123', email: 'e@x.example' }).id, user.id);
 
-  const filled = customers.upsertByContact({ email: 'e@x.example', phone: '+15550100202', waOptIn: true });
+  const filled = customers.upsertByContact({ email: 'e@x.example', phone: '+15550100202', waOptIn: true }, trusted);
   assert.deepEqual([filled.id, filled.phone, filled.wa_opt_in], [mail.id, '15550100202', 1]);
 });
 
-test('a stranger who knows an e-mail address cannot replace the number or give consent for it', async (t) => {
+test('another number of the acting customer is noted, never replaces the known one, and brings no consent', async (t) => {
   const { customers } = await setUp(t);
-  const victim = customers.upsertByContact({ name: 'V', phone: '+15550100200', email: 'v@x.example' });
-  const after = customers.upsertByContact({ phone: '+15550666666', email: 'v@x.example', waOptIn: true });
-  assert.deepEqual([after.id, after.phone, after.wa_opt_in], [victim.id, '15550100200', 0]);
+  const ann = customers.upsertByContact({ name: 'V', phone: '+15550100200', email: 'v@x.example' });
+  const acting = { actingCustomerId: ann.id };
+  const after = customers.upsertByContact({ phone: '+15550666666', email: 'v@x.example', waOptIn: true }, acting);
+  assert.deepEqual([after.id, after.phone, after.wa_opt_in], [ann.id, '15550100200', 0]);
   assert.match(after.notes, /Also gave the phone number 15550666666\./);
   for (let i = 0; i < 300; i++) {
-    customers.upsertByContact({ phone: `+1555${String(i).padStart(7, '0')}`, email: 'v@x.example' });
+    customers.upsertByContact({ phone: `+1555${String(i).padStart(7, '0')}`, email: 'v@x.example' }, acting);
   }
-  assert.ok(customers.get(victim.id).notes.length <= 4000);
+  assert.ok(customers.get(ann.id).notes.length <= 4000);
 });
 
 test('find and update', async (t) => {

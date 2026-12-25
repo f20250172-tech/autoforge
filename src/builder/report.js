@@ -4,6 +4,8 @@
  * check results, ledger), not by a model: a report must not be able to claim success that did not happen.
  */
 
+import { redactSecrets } from './gates.js';
+
 /**
  * @typedef {import('../types.js').Spec} Spec
  * @typedef {import('../types.js').Plan} Plan
@@ -96,7 +98,7 @@ export function renderReadme({ spec, plan, stack, verified }) {
     '',
     verified
       ? 'Built and verified by AutoForge. The verification record is in `FORGE_REPORT.md`.'
-      : 'Built by AutoForge. **Not every check passed** — read `FORGE_REPORT.md` before relying on this project.',
+      : 'Built by AutoForge. **This project is not verified** — read `FORGE_REPORT.md` before relying on it.',
     '',
   ].join('\n');
 }
@@ -131,7 +133,9 @@ export function renderReport(r) {
     r.status === 'verified'
       ? '**Verified** — every check listed below ran and passed.'
       : r.status === 'unverified'
-        ? '**Not verified** — at least one check failed or could not run. Details below.'
+        ? r.verify?.ok
+          ? '**Not verified** — every check passed, but the project was not accepted. The reason is under "Notes".'
+          : '**Not verified** — at least one check failed or could not run. Details below.'
         : '**Failed** — the build could not be completed.';
   /** @type {string[]} */
   const out = [
@@ -146,7 +150,7 @@ export function renderReport(r) {
     '',
     '## Request',
     '',
-    r.request
+    redactSecrets(r.request, { bareValues: true })
       .trim()
       .split('\n')
       .map((l) => `> ${l}`)
@@ -190,5 +194,5 @@ export function renderReport(r) {
   }
   if (r.notes.length) out.push('', '## Notes', '', ...r.notes.map((n) => `- ${n}`));
   out.push('');
-  return out.join('\n');
+  return redactSecrets(out.join('\n')); // the output of a program may contain credentials as well
 }

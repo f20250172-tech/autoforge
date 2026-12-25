@@ -83,9 +83,18 @@ really come from Meta. Without it, anybody who knows the address could send forg
 | `WA_CLOUD_ACCESS_TOKEN` | the access token |
 | `WA_CLOUD_APP_SECRET` | the app secret |
 | `WA_CLOUD_VERIFY_TOKEN` | any long text you make up |
-| `OWNER_WHATSAPP` | your own number with country code, such as `+15550100200` |
+| `OWNER_WHATSAPP` | your own number with plus and country code, such as `+15550100200` |
+| `WA_DEFAULT_COUNTRY` | the calling code of your country, digits only, such as `1` or `44`. See [below](#set-your-country) |
 
 Restart the site if you used `.env`.
+
+#### Set your country
+
+Please set `WA_DEFAULT_COUNTRY` (**Country code for local numbers** in the settings), also when you use another connection. Most people type
+their number the way they dial it at home, such as `(604) 555-0100`. With the default country the site completes it. Without
+it the site cannot know which country is meant, so it **refuses** every number that does not begin with `+`, `00` or `011`
+and asks for the country code. It never guesses: a wrong guess would send the order of your customer to a stranger. The same
+is true for your own number.
 
 ### 5. Connect the webhook
 
@@ -277,7 +286,9 @@ too. The site takes care of it like this:
 - The chat shows the same sentence when it asks for contact details.
 - The database stores who agreed, and when.
 - Somebody who sends the tracking code of an order on WhatsApp agrees by writing to you, unless they asked to stop before.
-- Whoever sends `stop` or `unsubscribe` gets no more updates. The site remembers this: a tracking code sent later is still
+- Whoever sends `stop` or `unsubscribe`, or says it in a sentence such as "stop contacting me", "please remove me from your
+  list", "don't message me again" or "no more messages", gets no more updates. When a message mentions stopping but is not
+  clear, the answer is "Send STOP to end all updates". The site remembers this: a tracking code sent later is still
   answered, but it does not switch the updates back on. Only the person's own word does: `start` on WhatsApp, the consent
   box of the form, or you ticking the consent on their customer page after they told you so.
 
@@ -297,10 +308,17 @@ so please look into the inbox regularly.
 | `all` | Everybody. Right for a number that is used for nothing else |
 | `off` | Nobody. Messages still appear in the inbox |
 
+In every case the assistant knows when to stop, because each reply counts as a service message and the other side may be a
+program too. One person gets at most 15 automatic replies in an hour and 40 in 24 hours. It stops earlier when the same
+message arrives three times in a row, or after three answers in a row that were only "I'm not sure". The chat then waits for
+a person, and you get one alert. Your own answers and updates about orders do not count.
+
 ## When something does not work
 
 First look at the page **WhatsApp** in the admin area. It shows the state of the connection and the reason next to every
-failed message. After you fixed the cause, send the message again from there.
+failed message. After you fixed the cause, send the message again from there. A message that waits for another attempt says
+"It will be tried again"; newer messages to the same person wait behind it, so that they arrive in the right order. A failure
+that WhatsApp reports later, after it had accepted the message, is final: nothing is sent again by itself.
 
 ### The webhook cannot be verified
 
@@ -326,7 +344,7 @@ failed message. After you fixed the cause, send the message again from there.
 | 131026 | Cannot be delivered; usually the number is not on WhatsApp | Check the number, or use another way to reach the person |
 | 131030 | The test number may not write to this person | Add the number to the list on the API Setup page (at most 5), or use a real number. For mobile numbers in Argentina, add it without the 9 after the country code |
 | 131047 | Outside the 24-hour window | Set up the [templates](#the-24-hour-window-and-templates) |
-| 131048, 131049 | WhatsApp holds messages back, because people reported spam or got too many messages | Send less. The site tries again by itself |
+| 131048, 131049 | WhatsApp holds messages back, because people reported spam or got too many messages | Send less. When WhatsApp refuses the message at once, the site tries again by itself; when it reports the failure later, send it again from the page **WhatsApp** |
 | 130429, 131056 | Too many messages at once, or to one person | Nothing. The site tries again by itself |
 | 131058 | The template `hello_world` works only with test numbers | Use your own templates |
 | 132000 | Wrong number of variables in the template | It must contain exactly one, `{{1}}` |

@@ -87,15 +87,18 @@ function ledgerStatus(err) {
 }
 
 /**
- * Join a truncated answer and its continuation, dropping a repeated overlap at the seam.
+ * Join a truncated answer and its continuation, dropping a repeated overlap at the seam. Line breaks between the two
+ * are part of the answer (a new paragraph, the next line of code) and are kept.
  * @param {string} head
  * @param {string} tail
  * @returns {string}
  */
 export function stitchText(head, tail) {
-  const max = Math.min(600, head.length, tail.length);
-  for (let k = max; k >= 12; k--) {
-    if (head.endsWith(tail.slice(0, k))) return head + tail.slice(k);
+  // A repetition is often put on a new line, so it is also looked for behind leading blank lines.
+  for (const text of new Set([tail, tail.replace(/^(?:[ \t]*\r?\n)+/, '')])) {
+    for (let k = Math.min(600, head.length, text.length); k >= 12; k--) {
+      if (head.endsWith(text.slice(0, k))) return head + text.slice(k);
+    }
   }
   return head + tail;
 }
@@ -247,18 +250,20 @@ export function createLlmRouter(deps) {
   }
 
   /**
-   * Wait for a concurrency slot and the provider's minimum spacing. Returns a release function.
+   * Wait until the provider may be asked again: a free concurrency slot, which is then taken (unless the caller already
+   * holds one), and the minimum spacing between requests.
    * @param {ProviderConfig} provider
    * @param {AbortSignal | undefined} signal
+   * @param {{ holdsSlot?: boolean }} [options]
    */
-  async function acquire(provider, signal) {
+  async function waitForTurn(provider, signal, options = {}) {
     let p = pacing.get(provider.id);
     if (!p) {
       p = { active: 0, lastStart: 0 };
       pacing.set(provider.id, p);
     }
     const limits = provider.options.limits ?? {};
-    const concurrency = Math.max(1, limits.concurrency ?? 2);
+    const concurrency = options.holdsSlot ? Infinity : Math.max(1, limits.concurrency ?? 2);
     const spacing = limits.rpm && limits.rpm > 0 ? Math.ceil(60_000 / limits.rpm) : 0;
     for (;;) {
       if (signal?.aborted) throw new CancelledError('LLM request cancelled');
@@ -267,9 +272,19 @@ export function createLlmRouter(deps) {
       if (p.active < concurrency && waitSpacing <= 0) break;
       await sleepFn(Math.min(1000, Math.max(50, waitSpacing > 0 ? waitSpacing : 100)), signal);
     }
-    p.active++;
+    // Taken without an await in between, or two waiting requests could both get the last slot.
+    if (!options.holdsSlot) p.active++;
     p.lastStart = clock.now();
-    const state = p;
+    return p;
+  }
+
+  /**
+   * Take a concurrency slot. Returns a release function.
+   * @param {ProviderConfig} provider
+   * @param {AbortSignal | undefined} signal
+   */
+  async function acquire(provider, signal) {
+    const state = await waitForTurn(provider, signal);
     let released = false;
     return () => {
       if (!released) {
@@ -361,8 +376,14 @@ export function createLlmRouter(deps) {
     }
   }
 
+  /** @param {LlmResult} result */
+  function forget(result) {
+    if (result.cacheKey) db.run('DELETE FROM llm_cache WHERE key = ?', [result.cacheKey]);
+  }
+
   /**
-   * One route: attempt plus automatic continuation of answers cut off by the output limit.
+   * One route: attempt plus automatic continuation of answers cut off by the output limit. Every answered request is
+   * recorded on its own, because every one of them counts against the daily limits of the provider.
    * @param {LlmRequest} request
    * @param {Route} route
    * @param {ProviderConfig} provider
@@ -386,24 +407,31 @@ export function createLlmRouter(deps) {
       signal: request.signal,
     };
     const first = await attempt(provider, secret, base);
+    record(request, route, 'ok', { result: first, latencyMs: first.latencyMs });
     let text = first.text;
     let finishReason = first.finishReason;
     let usage = { ...first.usage };
     let latencyMs = first.latencyMs;
     let continuations = 0;
     while (finishReason === 'length' && request.continueOnLength !== false && continuations < 3) {
+      if (availability(route).at > clock.now()) break; // the daily budget is used up: keep what we have
+      const follow = { ...request, purpose: request.purpose ? `${request.purpose}.continue` : undefined };
       /** @type {ChatMessage[]} */
       const messages = [...request.messages, { role: 'assistant', content: text }, { role: 'user', content: CONTINUE_PROMPT }];
-      /** @type {AttemptResult} */
+      /** @type {AttemptResult & { leading?: string }} `leading`: blank lines that the client took off the text */
       let more;
+      await waitForTurn(provider, request.signal, { holdsSlot: true });
+      const started = clock.now();
       try {
         more = await attempt(provider, secret, { ...base, messages });
+        record(follow, route, 'ok', { result: more, latencyMs: more.latencyMs });
       } catch (err) {
         if (isCancelled(err)) throw err;
+        record(follow, route, ledgerStatus(err), { error: err, latencyMs: clock.now() - started });
         break; // keep what we have; the caller sees finishReason 'length'
       }
       continuations++;
-      text = stitchText(text, more.text);
+      text = stitchText(text, `${more.leading ?? ''}${more.text}`);
       finishReason = more.finishReason;
       latencyMs += more.latencyMs;
       usage = {
@@ -453,7 +481,7 @@ export function createLlmRouter(deps) {
     if (useCache) {
       const hit = cacheGet(key);
       if (hit) {
-        const cached = { ...hit, cached: true, latencyMs: 0 };
+        const cached = { ...hit, cached: true, latencyMs: 0, cacheKey: key };
         record(request, { provider: hit.providerId, model: hit.model }, 'ok', { result: cached, latencyMs: 0, cached: true });
         return cached;
       }
@@ -461,12 +489,17 @@ export function createLlmRouter(deps) {
 
     /** @type {unknown} */
     let lastBadRequest = null;
+    /** @type {LlmContextError | null} */
+    let lastTooLarge = null;
+    /** Routes whose limit this prompt exceeds: waiting does not help, so they are not asked again. @type {Set<string>} */
+    const tooSmall = new Set();
     /** @type {string[]} */
     const reasons = [];
     for (let round = 0; round < 3; round++) {
       let earliest = Infinity;
       for (const route of list) {
         if (request.signal?.aborted) throw new CancelledError('LLM request cancelled');
+        if (tooSmall.has(keyOf(route))) continue;
         const avail = availability(route);
         if (avail.at > clock.now()) {
           if (!avail.disabled) earliest = Math.min(earliest, avail.at);
@@ -489,16 +522,21 @@ export function createLlmRouter(deps) {
             noTemperature.add(routeKey);
             result = await runRoute(request, route, provider);
           }
-          record(request, route, 'ok', { result, latencyMs: result.latencyMs });
           writeState(routeKey, { cooldownUntil: 0, failures: 0, lastError: null, disabledReason: null, ok: true });
-          if (useCache && result.finishReason !== 'length') cachePut(key, result);
-          return result;
+          if (!useCache || result.finishReason === 'length') return result;
+          cachePut(key, result);
+          return { ...result, cacheKey: key };
         } catch (err) {
           record(request, route, ledgerStatus(err), { error: err, latencyMs: clock.now() - started });
           if (isCancelled(err)) throw err;
-          if (err instanceof LlmContextError) throw err;
           const message = err instanceof Error ? err.message : String(err);
           reasons.push(message);
+          if (err instanceof LlmContextError) {
+            // Says nothing about the route's health, and a model with a larger limit may take the same prompt.
+            lastTooLarge = err;
+            tooSmall.add(routeKey);
+            continue;
+          }
           if (err instanceof LlmBadRequestError) {
             lastBadRequest = err;
             continue;
@@ -524,7 +562,11 @@ export function createLlmRouter(deps) {
         await sleepFn(Math.max(50, wait), request.signal);
         continue;
       }
-      if (lastBadRequest && earliest === Infinity) throw lastBadRequest;
+      if (earliest === Infinity) {
+        // Nothing is worth waiting for. "Too large" comes first: the caller may be able to shorten the prompt.
+        if (lastTooLarge) throw lastTooLarge;
+        if (lastBadRequest) throw lastBadRequest;
+      }
       const retryAt = earliest === Infinity ? clock.now() + 5 * 60_000 : earliest;
       const unique = [...new Set(reasons)].slice(-3).join(' | ');
       throw new LlmUnavailableError(`No model is available for "${role}" right now. ${unique}`.trim(), {
@@ -567,6 +609,7 @@ export function createLlmRouter(deps) {
           .map((e) => `- ${e.path || '(root)'}: ${e.message}`)
           .join('\n');
       }
+      forget(result); // otherwise the next run would get the same useless answer without asking a model
       messages = [
         ...baseMessages,
         { role: 'assistant', content: truncateMiddle(result.text, 6000, 'previous answer') },
@@ -637,7 +680,7 @@ export function createLlmRouter(deps) {
     };
   }
 
-  return { complete, completeJson, status, nextAvailableAt, reload, providers };
+  return { complete, completeJson, forget, status, nextAvailableAt, reload, providers };
 }
 
 /**

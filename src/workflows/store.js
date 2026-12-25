@@ -21,6 +21,9 @@ import { validateWorkflow } from './validate.js';
  * @typedef {import('../types.js').WorkflowStore} WorkflowStore
  */
 
+/** Steps through which a stranger who can start the workflow could run programs, or spend model quota on a build. */
+const POWERFUL_STEPS = new Set(['shell', 'tool', 'agent', 'build', 'workflow']);
+
 /** @typedef {Array<string | Pick<ToolDefinition, 'name'>>} ToolList names or definitions */
 
 /**
@@ -28,6 +31,9 @@ import { validateWorkflow } from './validate.js';
  *
  * References to other workflows are not checked on save: definitions may refer to each other and must be storable
  * in any order. A missing one is reported when the step runs.
+ *
+ * A workflow that anybody could start through a webhook without a secret cannot be switched on when its steps run
+ * programs, tools, agents, builds or other workflows, whoever asks for it (see `openWebhook`).
  * @param {{ db: Db, clock: Clock, engine: Pick<Engine, 'createRun'>,
  *   getTools?: () => ToolList | Pick<ToolRegistry, 'list'> }} deps `getTools` returns the tool registry or a list of
  *   tools; it is called on every validation because capabilities add tools at run time. Without it, tool names are
@@ -73,6 +79,7 @@ export function createWorkflowStore({ db, clock, engine, getTools }) {
         const existing = get(definition.id);
         const triggers = definition.triggers ?? [];
         const enabled = options.enabled ?? existing?.enabled ?? true;
+        if (enabled) refuseOpenWebhook(definition);
         const origin = options.origin ?? existing?.origin ?? {};
         const now = clock.now();
         db.run(
@@ -101,7 +108,9 @@ export function createWorkflowStore({ db, clock, engine, getTools }) {
     list: () => db.all('SELECT * FROM workflows ORDER BY name COLLATE NOCASE, id').map(toRecord),
     setEnabled(id, enabled) {
       db.tx(() => {
-        if (need(id).enabled === enabled) return;
+        const record = need(id);
+        if (record.enabled === enabled) return;
+        if (enabled) refuseOpenWebhook(record.definition);
         db.run('UPDATE workflows SET enabled = ?, updated_at = ? WHERE id = ?', [enabled ? 1 : 0, clock.now(), id]);
         resetSchedule(id);
       });
@@ -127,6 +136,51 @@ export function createWorkflowStore({ db, clock, engine, getTools }) {
       });
     },
   };
+}
+
+/** Whether a schedule, a webhook or an event starts the workflow. @param {WorkflowDefinition} definition */
+export function startsByItself(definition) {
+  return Array.isArray(definition?.triggers) && definition.triggers.some((trigger) => trigger?.type !== 'manual');
+}
+
+/**
+ * The webhook that would let anybody who can reach AutoForge run programs through this workflow.
+ * @param {WorkflowDefinition} definition a valid definition
+ * @returns {{ index: number, path: string, step: string } | undefined} `step` is the type of the step in question
+ */
+export function openWebhook(definition) {
+  const triggers = definition.triggers ?? [];
+  const index = triggers.findIndex((trigger) => trigger.type === 'webhook' && !trigger.secretRef);
+  const trigger = triggers[index];
+  if (trigger?.type !== 'webhook') return undefined;
+  const step = powerfulStep(definition.steps);
+  return step ? { index, path: trigger.path, step } : undefined;
+}
+
+/** @param {WorkflowDefinition['steps']} steps @returns {string | undefined} */
+function powerfulStep(steps) {
+  for (const step of steps) {
+    if (POWERFUL_STEPS.has(step.type)) return step.type;
+    const inner = step.type === 'branch' ? [...step.then, ...(step.else ?? [])]
+      : step.type === 'foreach' ? step.steps : [];
+    const found = powerfulStep(inner);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/** @param {WorkflowDefinition} definition @throws {ValidationError} */
+function refuseOpenWebhook(definition) {
+  const open = openWebhook(definition);
+  if (!open) return;
+  const path = `triggers.${open.index}.secretRef`;
+  throw new ValidationError(
+    `The workflow "${definition.id}" cannot be switched on: its webhook "${open.path}" has no secret, so any program `
+      + `that reaches AutoForge could run its "${open.step}" step. Store a secret (forge secrets set <name>), put its `
+      + 'name into the webhook as "secretRef", and switch the workflow on again. It can be saved switched off until '
+      + 'then.',
+    [{ path, message: `is needed because the workflow has a "${open.step}" step` }],
+  );
 }
 
 /**
@@ -173,8 +227,7 @@ export function importBuiltinWorkflows(store, dir) {
         report.skipped.push(definition.id);
         continue;
       }
-      const automatic = Array.isArray(definition?.triggers) && definition.triggers.some((t) => t?.type !== 'manual');
-      store.save(definition, { origin: { builtIn: true }, enabled: !automatic });
+      store.save(definition, { origin: { builtIn: true }, enabled: !startsByItself(definition) });
       report.imported.push(definition.id);
     } catch (err) {
       report.failed.push({ file, message: errorMessage(err) });

@@ -133,4 +133,20 @@ test('versions are ordered numerically', () => {
   const sorted = ['1.10.0', '1.9.9', '0.0.1', '2.0.0', '1.9.10'].sort(compareVersions);
   assert.deepEqual(sorted, ['0.0.1', '1.9.9', '1.9.10', '1.10.0', '2.0.0']);
   assert.equal(compareVersions('1.0.0', '1.0.0'), 0);
+  const copies = ['1.0.0', '1.0.0+2', '1.0.1+1', '1.0.0+10', '0.9.0'].sort(compareVersions);
+  assert.deepEqual(copies, ['0.9.0', '1.0.0+2', '1.0.0+10', '1.0.0', '1.0.1+1'], 'replaced files are older');
+});
+
+test('patterns that could freeze AutoForge are refused, wherever they are in a schema', () => {
+  /** @param {any} inputSchema */
+  const check = (inputSchema) => validateCapabilityManifest({
+    ...toolManifest(), tools: [{ name: 'count', description: 'Count', inputSchema }],
+  }).errors;
+  const slow = { type: 'string', pattern: '^(\\w+\\s?)*$' };
+  const [error] = check({ type: 'object', properties: { x: { type: 'array', items: { anyOf: [slow] } } } });
+  assert.equal(error.path, 'tools.0.inputSchema.properties.x.items.anyOf.0.pattern');
+  assert.match(error.message, /repeats a group .*"\(a\+\)\+"/);
+  assert.match(check({ additionalProperties: { pattern: '.*.*.*x' } })[0].message, /one after another/);
+  assert.match(check({ pattern: `^${'a'.repeat(500)}$` })[0].message, /longer than 500 characters/);
+  assert.deepEqual(check({ properties: { slug: { type: 'string', pattern: '^[a-z0-9]+(-[a-z0-9]+)*$' } } }), []);
 });

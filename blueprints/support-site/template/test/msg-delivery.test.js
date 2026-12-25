@@ -1,0 +1,221 @@
+// @ts-check
+/** What becomes of a message after it was queued: order, honest words about failures, replies by command. */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  notification, OWNER, postNotification, startFakeGraph, startShop, statusUpdate, textMessage,
+} from './fake-graph-api.js';
+import { waitUntil } from './helpers.js';
+
+const ANN = '15550100200';
+const SEC = 1000;
+const MINUTE = 60 * SEC;
+const DAY = 24 * 60 * MINUTE;
+
+/** The shop on a fake Graph API. @param {import('node:test').TestContext} t @param {Record<string, string>} [env] */
+async function cloud(t, env = {}) {
+  const graph = await startFakeGraph();
+  t.after(graph.close);
+  const s = await startShop(t, { fetch: globalThis.fetch, env: { ...graph.env, ...env } });
+  let n = 0;
+  return {
+    ...s,
+    graph,
+    /** Texts that were sent, also those refused. @returns {string[]} */
+    texts: () => graph.messages().map((/** @type {any} */ m) => m.text?.body ?? m.template?.name),
+    /** @param {string} from @param {string} body */
+    async receive(from, body) {
+      const id = `wamid.in${++n}`;
+      await postNotification(s.site, notification({ messages: [textMessage({ from, id, at: s.clock.now(), body })] }));
+      await waitUntil(() => s.db.get("SELECT 1 AS ok FROM wa_messages WHERE provider_id = ?", id));
+      await s.app.bus.idle();
+    },
+    alertTexts: () => s.outbox({ purpose: 'owner_alert' }).map((m) => m.body),
+  };
+}
+
+test('a newer message to the same person waits behind one that is tried again; others do not', async (t) => {
+  const s = await cloud(t);
+  await s.visitor().form();
+  await s.receive(ANN, 'Do you deliver?');
+  await waitUntil(() => s.outbox({ purpose: 'chat_reply' }).length === 1);
+  await s.drain();
+  s.clock.advance(MINUTE);
+  const before = s.texts().length;
+  s.graph.fail(131000, 'temporary', 500);
+  const send = (/** @type {string} */ text, to = `+${ANN}`) => s.whatsapp.enqueue({ to, text, purpose: 'chat_reply' });
+  send(`ONE ${'a '.repeat(2000)}\n\nTWO ${'b '.repeat(300)}`);
+  await s.whatsapp.processOutbox();
+  send('THREE');
+  s.customers.upsertByContact({ phone: '+15550100300', waOptIn: true, source: 'admin' });
+  await s.receive('15550100300', 'stop');
+  for (let i = 0; i < 25; i++) {
+    s.clock.advance(2 * SEC);
+    await s.whatsapp.processOutbox();
+  }
+  const starts = s.texts().slice(before).map((text) => text.slice(0, 5).trim());
+  assert.deepEqual(starts.filter((text) => text !== 'Done:'), ['ONE a', 'ONE a', 'TWO b', 'THREE']);
+  assert.ok(starts.indexOf('Done:') < starts.lastIndexOf('ONE a'), 'somebody else is not held up');
+});
+
+test('the customer never reads an older state of the order after a newer one', async (t) => {
+  const s = await cloud(t);
+  const { orderCode } = (await s.visitor().form({ kind: 'order' })).json;
+  await s.receive(ANN, 'Do you deliver?');
+  await waitUntil(() => s.outbox({ purpose: 'chat_reply' }).length === 1);
+  await s.drain();
+  s.clock.advance(MINUTE);
+  const before = s.texts().length;
+  const { id } = s.orders.getOrderByCode(orderCode);
+  s.graph.fail(131000, 'temporary', 500);
+  s.orders.setStatus(id, 'confirmed');
+  await s.whatsapp.processOutbox();
+  s.clock.advance(5 * SEC);
+  s.orders.setStatus(id, 'delivered');
+  for (let i = 0; i < 20; i++) {
+    await s.whatsapp.processOutbox();
+    s.clock.advance(5 * SEC);
+  }
+  const seen = s.texts().slice(before);
+  assert.equal(seen.length, 2);
+  assert.match(seen[0], /is confirmed/);
+  assert.match(seen[1], /was delivered/);
+  const dropped = s.outbox({ purpose: 'customer_update' }).find((m) => /is confirmed/.test(m.body));
+  assert.deepEqual([dropped.status, dropped.error],
+    ['failed', 'Not sent: a newer update about the same order took its place.']);
+});
+
+test('the confirmation of an order is not dropped for its first update', async (t) => {
+  const s = await startShop(t);
+  s.whatsapp.drivers.mock = () => ({ ...s.whatsapp.drivers.cloud(), name: 'mock', canSend: () => false });
+  await s.whatsapp.restart();
+  const { orderCode } = (await s.visitor().form({ kind: 'order' })).json;
+  const { id } = s.orders.getOrderByCode(orderCode);
+  for (const status of ['confirmed', 'ready']) s.orders.setStatus(id, status);
+  assert.deepEqual(s.outbox({ purpose: 'customer_update' }).map((m) => m.status), ['queued', 'failed', 'queued']);
+});
+
+test('e-mails keep their order as well, and only the newest state of an order is sent', async (t) => {
+  const s = await startShop(t);
+  /** @type {string[]} */
+  const mails = [];
+  let broken = true;
+  s.app.services.email = {
+    enabled: () => true,
+    async send(/** @type {any} */ { to, subject }) {
+      if (broken) throw new Error('451 try later');
+      mails.push(`${to}: ${subject}`);
+    },
+  };
+  const { orderCode } = (await s.visitor().form({ kind: 'order', phone: '', email: 'ann@x.example' })).json;
+  await s.app.jobs.runNow('notify.emails');
+  broken = false;
+  const { id } = s.orders.getOrderByCode(orderCode);
+  s.orders.setStatus(id, 'confirmed');
+  s.orders.setStatus(id, 'delivered');
+  await s.app.jobs.runNow('notify.emails');
+  assert.deepEqual(mails, [], 'the first one is still waiting');
+  s.clock.advance(MINUTE);
+  await s.app.jobs.runNow('notify.emails');
+  assert.deepEqual(mails.map((line) => line.replace(orderCode, 'X')), [
+    'ann@x.example: Your order X: Order received – Oak & Co', 'ann@x.example: Your order X: Delivered – Oak & Co',
+  ]);
+});
+
+test('a failure that WhatsApp reports later promises no other attempt', async (t) => {
+  const s = await cloud(t);
+  await s.visitor().form();
+  await s.receive(ANN, 'Do you deliver?');
+  await waitUntil(() => s.outbox({ purpose: 'chat_reply' }).length === 1);
+  await s.drain();
+  const reply = () => s.outbox({ purpose: 'chat_reply' })[0];
+  const failed = statusUpdate(reply().provider_id, 'failed', { code: 131049, details: 'healthy ecosystem' });
+  await postNotification(s.site, notification({ statuses: [failed] }));
+  await waitUntil(() => reply().status === 'failed');
+  assert.doesNotMatch(reply().error, /tried again/);
+  assert.match(reply().error, /healthy ecosystem\)\. It was not delivered\. Send it again from the WhatsApp page\.$/);
+
+  // The same problem in the answer to a request is really tried again, and says so.
+  s.clock.advance(MINUTE);
+  s.graph.fail(131049, 'healthy ecosystem', 400);
+  const { id } = s.whatsapp.enqueue({ to: `+${ANN}`, text: 'Hello', purpose: 'chat_reply' });
+  await s.whatsapp.processOutbox();
+  const row = () => s.outbox().find((m) => m.id === id);
+  assert.equal(row().status, 'queued');
+  assert.match(row().error, /It will be tried again\.$/);
+  s.clock.advance(MINUTE);
+  await s.whatsapp.processOutbox();
+  assert.equal(row().status, 'sent');
+});
+
+/* ------------------------------------------------------------------------------ reply by command */
+
+test('reply: outside the 24-hour window without a template the owner is told, and nothing changes', async (t) => {
+  const s = await cloud(t);
+  await s.visitor().form();
+  await s.receive(ANN, 'Do you deliver?');
+  await waitUntil(() => s.outbox({ purpose: 'chat_reply' }).length === 1);
+  await s.drain();
+  s.clock.advance(DAY + MINUTE);
+  await s.receive(OWNER, 'reply 1 Your table is ready');
+  await waitUntil(() => s.alertTexts().some((text) => text.startsWith('Your reply')));
+  assert.match(s.alertTexts().at(-1) ?? '',
+    /^Your reply was NOT sent to chat 1\. .*last 24 hours.*WA_CLOUD_TEMPLATE_UPDATE\.$/);
+  assert.equal(s.chat.getConversation(1).mode, 'ai', 'the assistant goes on');
+  assert.equal(s.outbox({ purpose: 'chat_reply' }).length, 1);
+});
+
+test('reply: the approved template is mentioned when it is used', async (t) => {
+  const s = await cloud(t, { WA_CLOUD_TEMPLATE_UPDATE: 'upd' });
+  await s.visitor().form();
+  await s.receive(ANN, 'Do you deliver?');
+  s.clock.advance(DAY + MINUTE);
+  await s.receive(OWNER, 'reply 1 Your table is ready');
+  await waitUntil(() => s.alertTexts().some((text) => text.startsWith('Your reply')));
+  assert.match(s.alertTexts().at(-1) ?? '',
+    /^Your reply was added to chat 1 and is on its way by WhatsApp\. .*approved template/);
+});
+
+test('reply: a failure after the confirmation is reported once', async (t) => {
+  const s = await cloud(t);
+  await s.visitor().form();
+  await s.receive(ANN, 'Do you deliver?');
+  await waitUntil(() => s.outbox({ purpose: 'chat_reply' }).length === 1);
+  await s.drain();
+  await s.receive(OWNER, 'reply 1 Your table is ready');
+  await waitUntil(() => s.alertTexts().some((text) => /is on its way by WhatsApp/.test(text)));
+  await s.drain();
+  const row = s.outbox({ purpose: 'chat_reply' }).at(-1);
+  const failed = statusUpdate(row.provider_id, 'failed', { code: 131026, details: 'Undeliverable' });
+  await postNotification(s.site, notification({ statuses: [failed] }));
+  await waitUntil(() => s.alertTexts().some((text) => /was not delivered/.test(text)));
+  const reports = s.alertTexts().filter((text) => text.startsWith('Your reply in chat 1 was not delivered. '));
+  assert.equal(reports.length, 1);
+  assert.match(reports[0], /inbox\/1$/);
+});
+
+test('reply: a failure of the assistant’s own answer is no message to the owner', async (t) => {
+  const s = await cloud(t);
+  await s.visitor().form();
+  await s.receive(ANN, 'Do you deliver?');
+  await waitUntil(() => s.outbox({ purpose: 'chat_reply' }).length === 1);
+  await s.drain();
+  const [row] = s.outbox({ purpose: 'chat_reply' });
+  const failed = statusUpdate(row.provider_id, 'failed', { code: 131026, details: 'x' });
+  await postNotification(s.site, notification({ statuses: [failed] }));
+  await waitUntil(() => s.outbox({ purpose: 'chat_reply' })[0].status === 'failed');
+  assert.ok(!s.alertTexts().some((text) => /was not delivered/.test(text)));
+});
+
+test('an owner number without country code is reported instead of being used as a foreign number', async (t) => {
+  const s = await startShop(t, { env: { OWNER_WHATSAPP: '6045550100' } });
+  assert.equal(s.whatsapp.status().ownerConfigured, false);
+  assert.ok(s.site.logs.some(({ level, message }) => (
+    level === 'warn' && /OWNER_WHATSAPP\) needs its country code/.test(message))));
+  await s.visitor().say('talk to a person');
+  assert.equal(s.outbox({ purpose: 'owner_alert' }).length, 0);
+
+  const complete = await startShop(t, { env: { OWNER_WHATSAPP: '6045550100', WA_DEFAULT_COUNTRY: '1' } });
+  await complete.visitor().say('talk to a person');
+  assert.equal(complete.outbox({ purpose: 'owner_alert' })[0].phone, '16045550100');
+});

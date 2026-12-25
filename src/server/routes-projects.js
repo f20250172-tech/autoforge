@@ -8,8 +8,9 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { StringDecoder } from 'node:string_decoder';
+import { listProjectFiles, packProject } from '../builder/projects.js';
 import { NotFoundError, PolicyError, ValidationError } from '../core/errors.js';
-import { copyDir, createZip, isProbablyBinary, listFiles, removeDir, resolveInside } from '../core/fsx.js';
+import { isProbablyBinary, removeDir, resolveInside } from '../core/fsx.js';
 import { slugify } from '../core/util.js';
 import { HANDLED, reportFailuresAs, requireText } from './http.js';
 import { toRunView } from './routes-runs.js';
@@ -20,10 +21,6 @@ import { toRunView } from './routes-runs.js';
 
 const MAX_FILES = 2_000;
 const MAX_FILE_BYTES = 400_000;
-/** Left out at any depth. */
-const HIDDEN_DIRS = ['node_modules', '.git'];
-/** Runtime data of the project (databases, uploads). Only at the top: `src/data/prices.js` is a source file. */
-const DATA_DIR = 'data';
 
 /** @param {Router} router @param {RouteDeps} deps */
 export function registerProjectRoutes(router, { app }) {
@@ -76,11 +73,8 @@ export function registerProjectRoutes(router, { app }) {
     if (!fs.existsSync(project.dir)) throw filesAreGone(project);
     const work = path.join(paths.tmpDir, `download-${randomBytes(8).toString('hex')}`);
     try {
-      // Packed from a copy: createZip can leave out names only at every depth, which would lose `src/data`.
-      const copy = path.join(work, 'files');
-      await copyDir(project.dir, copy, { filter: isProjectFile });
       const zip = path.join(work, 'project.zip');
-      const { bytes } = await createZip(copy, zip, { ignore: [] });
+      const { bytes } = await packProject(project.dir, zip);
       res.writeHead(200, {
         'Content-Type': 'application/zip',
         'Content-Length': bytes,
@@ -120,16 +114,10 @@ function filesAreGone(project) {
   return new NotFoundError(`the files of "${project.name}". They were deleted or moved`, { projectId: project.id });
 }
 
-/** @param {string} rel POSIX path relative to the project */
-function isProjectFile(rel) {
-  return rel !== DATA_DIR && !HIDDEN_DIRS.includes(path.posix.basename(rel));
-}
-
 /** @param {string} dir @returns {Promise<string[]>} empty when the directory is gone */
 async function projectFiles(dir) {
   try {
-    const files = await listFiles(dir, { ignore: HIDDEN_DIRS });
-    return files.filter((file) => !file.startsWith(`${DATA_DIR}/`)).slice(0, MAX_FILES);
+    return await listProjectFiles(dir, { maxFiles: MAX_FILES });
   } catch (err) {
     if (err instanceof NotFoundError) return [];
     throw err;

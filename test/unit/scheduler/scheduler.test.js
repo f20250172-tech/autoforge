@@ -49,12 +49,13 @@ function stubbed(/** @type {import('node:test').TestContext} */ t, /** @type {an
   const engine = {
     active: 0,
     recoverOrphans: (/** @type {any} */ options) => (calls.push(['recover', options]), 0),
-    tick: (/** @type {any} */ options) => (calls.push(['tick', options]), 0),
+    tick: (/** @type {any} */ { withinWindow }) => (calls.push(['tick', { withinWindow }]), 0),
     activeCount: () => engine.active,
     idle: async () => void calls.push(['idle']),
     findRun: (/** @type {string} */ id) => runs.find((r) => r.id === id),
-    listRuns: (/** @type {any} */ { status, limit, offset = 0 }) =>
-      runs.filter((r) => status.includes(r.status)).slice(offset, offset + limit),
+    listRuns: (/** @type {any} */ { status, parentRunId, limit, offset = 0 }) =>
+      runs.filter((r) => status.includes(r.status) && (!parentRunId || r.parentRunId === parentRunId))
+        .slice(offset, offset + limit),
     createRun: (/** @type {any} */ spec) => {
       const id = `run_${runs.length + 1}`;
       const run = /** @type {any} */ ({ id, status: 'queued', error: null, backlogId: null, ...spec });
@@ -215,7 +216,7 @@ test('the backlog feeds one item at a time and records the outcome', async (t) =
   });
   assert.deepEqual([backlog.get(first.id)?.status, backlog.get(first.id)?.runId], ['started', 'run_1']);
 
-  const live = /** @type {const} */ (['queued', 'running', 'waiting_human', 'waiting_quota', 'sleeping', 'paused']);
+  const live = /** @type {const} */ (['queued', 'running', 'waiting_quota', 'sleeping']);
   for (const status of live) {
     runs[0].status = status;
     await scheduler.tickOnce();
@@ -251,7 +252,7 @@ test('the backlog waits for other work, and for the run of a removed item', asyn
   manual.status = 'waiting_human';
   await scheduler.tickOnce();
   assert.equal(runs.length, 2, 'a parked run of another origin does not block');
-  runs[1].status = 'waiting_human';
+  runs[1].status = 'waiting_quota';
   backlog.remove(item.id);
   backlog.add({ title: 'b', input: {} });
   await scheduler.tickOnce();
@@ -261,14 +262,36 @@ test('the backlog waits for other work, and for the run of a removed item', asyn
   assert.equal(runs.length, 3);
 });
 
+test('a backlog run that needs a person does not hold up the next item', async (t) => {
+  const { scheduler, backlog, runs, engine } = stubbed(t);
+  for (const title of ['a', 'b', 'c', 'd']) backlog.add({ title, input: {} });
+  await scheduler.tickOnce();
+  runs[0].status = 'waiting_human';
+  await scheduler.tickOnce();
+  assert.deepEqual(runs.map((r) => r.title), ['a', 'b']);
+  runs[1].status = 'paused';
+  await scheduler.tickOnce();
+  assert.deepEqual(runs.map((r) => r.title), ['a', 'b', 'c']);
+
+  // A run that sleeps until its child is done waits for whatever the child waits for.
+  runs[2].status = 'sleeping';
+  const child = engine.createRun({ title: 'child of c', status: 'waiting_quota', parentRunId: runs[2].id });
+  await scheduler.tickOnce();
+  assert.equal(runs.length, 4, 'the child goes on by itself');
+  child.status = 'waiting_human';
+  await scheduler.tickOnce();
+  assert.equal(runs.at(-1)?.title, 'd');
+});
+
 test('live backlog runs are found behind more than one page of parked runs', async (t) => {
   const { scheduler, backlog, runs, engine } = stubbed(t);
+  // Oldest first in this stub, so the run that matters is on the third page.
   for (let i = 0; i < 1000; i++) engine.createRun({ title: 'parked', status: 'waiting_human' });
-  engine.createRun({ title: 'from backlog', status: 'waiting_human', backlogId: 'gone' });
+  engine.createRun({ title: 'from backlog', status: 'waiting_quota', backlogId: 'gone' });
   backlog.add({ title: 'a', input: {} });
   await scheduler.tickOnce();
   assert.equal(runs.length, 1001);
-  assert.equal(scheduler.status().waitingHuman, 1001);
+  assert.equal(scheduler.status().waitingHuman, 1000);
 });
 
 test('an interruption while starting an item neither loses nor repeats it', async (t) => {
@@ -399,16 +422,72 @@ test('integration: the real engine, windows, ignoreWindow, recovery and the back
 
   clock.set(at(9));
   for (let i = 0; i < 5; i++) await tick();
-  assert.deepEqual(executed, ['urgent', 'orphan', 'a'], 'b waits until the person has answered a');
+  assert.deepEqual(executed, ['urgent', 'orphan', 'a', 'b'], 'b does not wait for the person who has to answer a');
   assert.equal(scheduler.status().waitingHuman, 1);
   assert.equal(engine.getRun(backlog.get(a.id)?.runId ?? '').trigger, 'backlog');
 
   engine.answerHumanTask(engine.listHumanTasks({ status: 'pending' })[0].id, { approved: true }, 'test');
   for (let i = 0; i < 5; i++) await tick();
-  assert.deepEqual(executed, ['urgent', 'orphan', 'a', 'a', 'b']);
+  assert.deepEqual(executed, ['urgent', 'orphan', 'a', 'b', 'a']);
   assert.equal(backlog.get(a.id)?.status, 'done');
   assert.deepEqual([backlog.get(b.id)?.status, backlog.get(b.id)?.note], ['failed', 'The run failed: it broke']);
   assert.deepEqual(errors(), []);
+});
+
+test('a run that is still going when the window closes sleeps until the next one', async (t) => {
+  const { clock, db, settings, backlog, logger } = base(t);
+  const engine = createEngine({
+    db, clock, logger, bus: createEventBus(), getServices: () => /** @type {any} */ ({}), getConcurrency: () => 2,
+  });
+  const scheduler = createScheduler({ engine, triggers: { tick: () => [] }, backlog, settings, clock, logger });
+  t.after(async () => {
+    await scheduler.stop();
+    await engine.shutdown();
+    db.close();
+  });
+  /** @type {string[]} */
+  const steps = [];
+  engine.registerKind('long', async (ctx, name) => {
+    for (let i = 1; i <= 3; i++) {
+      await ctx.step(`s${i}`, () => {
+        steps.push(`${name}${i}`);
+        if (name === 'normal') clock.advance(40 * 60_000);
+      });
+    }
+    return 'done';
+  });
+  const tick = async () => {
+    await scheduler.tickOnce();
+    await engine.idle();
+  };
+  settings.set('production', NINE_TO_THREE);
+  clock.set(at(14, 30));
+  const run = engine.createRun({ kind: 'long', title: 'normal', input: 'normal' });
+  await tick();
+  assert.deepEqual(steps, ['normal1'], 'no step is started after 15:00');
+  const asleep = engine.getRun(run.id);
+  const nextStart = new Date(2027, 0, 14, 9).getTime();
+  assert.deepEqual([asleep.status, asleep.wakeAt], ['sleeping', nextStart]);
+  assert.match(asleep.waitReason ?? '', /production hours/);
+
+  const urgent = engine.createRun({ kind: 'long', title: 'urgent', input: 'urgent', ignoreWindow: true });
+  await tick();
+  assert.equal(engine.getRun(urgent.id).status, 'succeeded', 'a run that ignores the window goes on');
+  assert.equal(engine.getRun(run.id).status, 'sleeping');
+
+  clock.set(nextStart);
+  await tick();
+  assert.equal(engine.getRun(run.id).status, 'succeeded', 'it continues by itself');
+  assert.deepEqual(steps, ['normal1', 'urgent1', 'urgent2', 'urgent3', 'normal2', 'normal3']);
+
+  // Changed hours count at once: the run does not sleep on until a time that no longer means anything.
+  clock.set(new Date(2027, 0, 14, 14, 30).getTime());
+  const second = engine.createRun({ kind: 'long', title: 'normal', input: 'normal' });
+  await tick();
+  assert.equal(engine.getRun(second.id).status, 'sleeping');
+  settings.set('production', { ...NINE_TO_THREE, enabled: false });
+  await tick();
+  assert.equal(engine.getRun(second.id).status, 'succeeded');
 });
 
 test('the real interval does not keep the process alive', async (t) => {

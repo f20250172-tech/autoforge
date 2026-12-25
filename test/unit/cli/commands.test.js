@@ -24,6 +24,7 @@ test('help: general, for groups and for every command, with examples', async (t)
     assert.equal((await cli.forge(['help', ...command.name.split(' ')])).out, out);
   }
   assert.match((await cli.forge(['workflow', '--help'])).out, /workflow generate "<description>"/);
+  assert.match(general.out, /Built projects +the folder "projects"[\s\S]*inside the folder given/);
   assert.equal(fs.existsSync(cli.home), false, 'help creates no data directory');
 });
 
@@ -408,6 +409,81 @@ test('capabilities: install, switch, tools, roll back, remove', TIMEOUT, async (
   assert.equal((await cli.forge(['cap', 'remove', 'shout'])).code, 0);
   assert.match((await cli.forge(['cap', 'remove', 'shout'])).err, /There is no|Not found/);
   assert.equal((await cli.forge(['cap', 'install', 'nowhere'])).code, 1);
+});
+
+test('cap install replaces a capability from elsewhere only with --replace', TIMEOUT, async (t) => {
+  const cli = useCli(t);
+  /** @param {string} dir @param {string} answer */
+  const write = (dir, answer) => {
+    writeFile(path.join(dir, 'capability.json'), {
+      name: 'shout', version: '1.0.0', kind: 'tool', description: 'Upper case', entry: 'index.js',
+      tools: [{ name: 'up', description: 'Upper case', inputSchema: { type: 'object' }, risk: 'safe' }],
+    });
+    writeFile(path.join(dir, 'index.js'), `export const tools = { up: async () => '${answer}' };`);
+  };
+  const project = await cli.withApp((app) => app.services.projects.create(
+    { name: 'Shout', kind: 'capability', request: 'x' },
+  ));
+  write(project.dir, 'project');
+  const mine = path.join(cli.cwd, 'mine');
+  write(mine, 'folder');
+
+  const first = await cli.forgeJson(['cap', 'install', project.dir]);
+  assert.deepEqual(first.json.capability.origin, { projectId: project.id }, 'the folder of a project belongs to it');
+  const refused = await cli.forge(['cap', 'install', 'mine']);
+  assert.equal(refused.code, 1);
+  assert.match(refused.err, /from the project "Shout"[\s\S]*installed from a folder[\s\S]*--replace/);
+  assert.equal((await cli.forge(['cap', 'install', 'mine', '--replace'])).code, 0);
+  assert.match((await cli.forge(['cap', 'rollback', 'shout'])).out, /back at version 1\.0\.0\+1/);
+});
+
+test('cap install says which workflows stay switched off', TIMEOUT, async (t) => {
+  const cli = useCli(t);
+  const dir = path.join(cli.cwd, 'flows');
+  writeFile(path.join(dir, 'capability.json'), {
+    name: 'flows', version: '1.0.0', kind: 'workflow', description: 'x', workflows: ['w.json'],
+  });
+  writeFile(path.join(dir, 'w.json'), {
+    id: 'orders', name: 'Orders', triggers: [{ type: 'webhook', path: 'new' }], steps: [{ id: 's', type: 'shell', cmd: 'node' }],
+  });
+  const installed = await cli.forge(['cap', 'install', 'flows']);
+  assert.equal(installed.code, 0, installed.err);
+  assert.match(installed.err + installed.out, /"orders" starts by itself and is switched off/);
+  const refused = await cli.forge(['workflow', 'enable', 'orders']);
+  assert.equal(refused.code, 1);
+  assert.match(refused.err, /has no secret[\s\S]*forge secrets set/);
+});
+
+test('secrets: stored without showing them, and never those of providers', async (t) => {
+  const cli = useCli(t, { env: { HOOK: 'open-sesame-1234' } });
+  assert.match((await cli.forge(['secrets', 'list'])).out + (await cli.forge(['secrets', 'list'])).err, /No secret is stored/);
+  assert.equal((await cli.forge(['secrets', 'set', 'orders-hook'])).code, 2, 'cannot ask without a terminal');
+  const empty = await cli.forge(['secrets', 'set', 'orders-hook', '--value-env', 'my-secret-value']);
+  assert.deepEqual([empty.code, empty.err.includes('my-secret-value')], [2, false]);
+  assert.equal((await cli.forge(['secrets', 'set', 'orders-hook', '--value-env', 'HOOK'])).code, 0);
+  assert.equal((await cli.forge(['secrets', 'set', 'llm.groq.key', '--value-env', 'HOOK'])).code, 1);
+  assert.equal((await cli.forge(['secrets', 'set', 'a b', '--value-env', 'HOOK'])).code, 1);
+  const list = await cli.forge(['secrets', 'list']);
+  assert.match(list.out, /orders-hook +\.\.\.1234/);
+  assert.ok(!list.out.includes('open-sesame'));
+  const typed = await cli.forge(['secrets', 'set', 'typed'], { tty: true, script: [[/Value/, 'typed-value-9876']] });
+  assert.equal(typed.code, 0, typed.err);
+  const { json } = await cli.forgeJson(['secrets', 'list']);
+  assert.deepEqual(json.secrets.map((/** @type {any} */ s) => [s.name, s.hint]), [['orders-hook', '••••1234'], ['typed', '••••9876']]);
+  assert.equal((await cli.forge(['secrets', 'remove', 'typed'])).code, 0);
+  assert.equal((await cli.forge(['secrets', 'remove', 'typed'])).code, 1);
+});
+
+test('providers list --json hides the values of custom headers', async (t) => {
+  const cli = useCli(t);
+  await cli.withApp((app) => app.providers.save({
+    id: 'az', label: 'Azure', baseUrl: 'http://127.0.0.1:9/v1', options: { headers: { 'api-key': 'azure-REAL-KEY-998877' } },
+  }));
+  const { out, json } = await cli.forgeJson(['providers', 'list']);
+  assert.deepEqual(json.providers[0].options.headers, { 'api-key': '••••' });
+  assert.ok(!out.includes('REAL-KEY'));
+  const tested = await cli.forge(['providers', 'test', 'az', '--json']);
+  assert.ok(!`${tested.out}${tested.err}`.includes('REAL-KEY'));
 });
 
 test('research and backlog', TIMEOUT, async (t) => {

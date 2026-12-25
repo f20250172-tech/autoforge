@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { systemClock } from './clock.js';
 import { ConfigError, ForgeError, ValidationError, errorMessage } from './errors.js';
+import { PRIVATE_DIR, PRIVATE_FILE, makePrivate } from './paths.js';
 import { MIGRATIONS } from './schema.js';
 
 /** @typedef {import('../types.js').Db} Db */
@@ -25,6 +26,9 @@ import { MIGRATIONS } from './schema.js';
 
 const MEMORY = ':memory:';
 const MAX_CACHED_STATEMENTS = 200;
+const SQLITE_BUSY = 5;
+const WAL_ATTEMPTS = 100;
+const WAL_PAUSE_MS = 50;
 
 /**
  * Open (creating if needed) a SQLite database with AutoForge's connection settings.
@@ -45,11 +49,14 @@ export function openDb(file) {
   /** @type {DatabaseSync | undefined} */
   let native;
   try {
-    if (location !== MEMORY) fs.mkdirSync(path.dirname(location), { recursive: true });
+    if (location !== MEMORY) {
+      fs.mkdirSync(path.dirname(location), { recursive: true, mode: PRIVATE_DIR });
+      protectFiles(location);
+    }
     native = new DatabaseSync(location);
     // First, so that the pragmas below already wait for other processes instead of failing with "database is locked".
     native.exec('PRAGMA busy_timeout = 5000');
-    if (location !== MEMORY) native.exec('PRAGMA journal_mode = WAL');
+    if (location !== MEMORY) useWal(native);
     native.exec('PRAGMA synchronous = NORMAL');
     native.exec('PRAGMA foreign_keys = ON');
   } catch (err) {
@@ -61,6 +68,39 @@ export function openDb(file) {
     );
   }
   return wrap(native, location);
+}
+
+/**
+ * Switch to write-ahead logging. SQLite does not apply `busy_timeout` to this step, so when several processes start
+ * with a new database at the same moment, one of them would fail with "database is locked".
+ * @param {DatabaseSync} native
+ */
+function useWal(native) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      native.exec('PRAGMA journal_mode = WAL');
+      return;
+    } catch (err) {
+      const code = Number(/** @type {{ errcode?: number }} */ (err).errcode) & 0xff; // without the extended part
+      if (code !== SQLITE_BUSY || attempt === WAL_ATTEMPTS) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, WAL_PAUSE_MS); // openDb is synchronous
+    }
+  }
+}
+
+/**
+ * Keep other accounts out of the database. SQLite gives its side files the mode of the main file, so a new database is
+ * created here, empty, with the right one. An existing file is never opened: closing it again would release the locks
+ * that SQLite holds on it in this process.
+ * @param {string} file
+ */
+function protectFiles(file) {
+  try {
+    fs.closeSync(fs.openSync(file, 'wx', PRIVATE_FILE));
+  } catch (err) {
+    if (/** @type {NodeJS.ErrnoException} */ (err).code !== 'EEXIST') throw err;
+    for (const suffix of ['', '-wal', '-shm', '-journal']) makePrivate(`${file}${suffix}`, PRIVATE_FILE);
+  }
 }
 
 /**

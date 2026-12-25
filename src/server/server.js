@@ -19,6 +19,7 @@ import { registerSettingsRoutes } from './routes-settings.js';
 import { sendSignInPage, serveDashboard } from './routes-static.js';
 import { registerStatusRoutes } from './routes-status.js';
 import { registerWorkflowRoutes } from './routes-workflows.js';
+import { createSessions } from './sessions.js';
 import { createEventStream } from './sse.js';
 
 /** @typedef {import('node:http').IncomingMessage} IncomingMessage */
@@ -28,7 +29,9 @@ import { createEventStream } from './sse.js';
 /** @typedef {import('./http.js').RequestContext} RequestContext */
 /** @typedef {{ app: Pick<App, 'services' | 'providers'>, stream: import('./sse.js').EventStream }} RouteDeps */
 
-/** `link` signs a browser in; it contains the token and must only be shown to the person who started AutoForge.
+/**
+ * `link` signs a browser in, again and again; it contains the token and must only be shown to the person who started
+ * AutoForge.
  * @typedef {{ url: string, port: number, token: string, link: string }} ServerInfo */
 
 /** @typedef {{ start(): Promise<ServerInfo>, stop(): Promise<void> }} DashboardServer */
@@ -84,6 +87,7 @@ async function open(app, options) {
   const logger = services.logger.child('server');
   const auth = createAuth({
     token,
+    sessions: createSessions({ db: services.db, clock: services.clock, token }),
     getAllowedHosts() {
       /** @type {{ host: string, allowedHosts?: unknown }} */
       const setting = getSetting(services.settings, 'server');
@@ -157,6 +161,28 @@ function createHandler({ app, auth, stream, logger, stopSignal }) {
     registerProjectRoutes, registerWorkflowRoutes, registerCapabilityRoutes, registerResearchRoutes,
     registerBacklogRoutes,
   ]) register(router, { app, stream });
+  /** Answers being written to each session, among them the event stream, which never ends by itself.
+   * @type {Map<string, Set<ServerResponse>>} */
+  const answersOf = new Map();
+
+  /**
+   * End one session, and what its browser is still receiving in other tabs.
+   * @param {string} id @param {ServerResponse} res
+   */
+  function signOut(id, res) {
+    res.setHeader('Set-Cookie', auth.signOut(id));
+    for (const other of answersOf.get(id) ?? []) if (other !== res) other.destroy();
+  }
+
+  /** @param {string} id @param {ServerResponse} res */
+  function remember(id, res) {
+    const answers = answersOf.get(id) ?? new Set();
+    answersOf.set(id, answers.add(res));
+    res.once('close', () => {
+      answers.delete(res);
+      if (answers.size === 0 && answersOf.get(id) === answers) answersOf.delete(id);
+    });
+  }
 
   /** @param {IncomingMessage} req @param {ServerResponse} res */
   async function answer(req, res) {
@@ -170,7 +196,8 @@ function createHandler({ app, auth, stream, logger, stopSignal }) {
     const isPage = isRead && area !== 'api' && area !== 'hooks';
 
     // Browsers share cookies between all ports of one host name. Built projects are opened as http://localhost:<port>,
-    // so the dashboard itself lives only at 127.0.0.1: a project can then never receive the dashboard's session cookie.
+    // so the dashboard itself lives only at 127.0.0.1, and a project does not receive the session cookie by the way.
+    // One that sends the browser to 127.0.0.1 on purpose still does; sessions.js limits what that is worth.
     const hostHeader = String(req.headers.host ?? '').toLowerCase();
     if (isPage && /^localhost(:\d+)?$/.test(hostHeader)) {
       const port = hostHeader.includes(':') ? hostHeader.slice(hostHeader.indexOf(':')) : '';
@@ -186,20 +213,29 @@ function createHandler({ app, auth, stream, logger, stopSignal }) {
         return;
       }
       // The token must not stay in the address bar, the history or a screenshot.
-      res.writeHead(302, { 'Set-Cookie': auth.cookie, Location: '/', 'Content-Length': 0 });
+      res.writeHead(302, { 'Set-Cookie': auth.signIn(), Location: '/', 'Content-Length': 0 });
       res.end();
       return;
     }
-    if (area !== 'hooks' && !auth.isSignedIn(req)) {
+    const identity = area === 'hooks' ? {} : auth.identify(req);
+    if (!identity) {
       if (!isPage) throw new AuthError('Not signed in. Open the link that AutoForge printed when it started.');
       sendSignInPage(res);
       return;
     }
+    const { session, cookie } = identity;
+    if (cookie) res.setHeader('Set-Cookie', cookie);
+    if (session) remember(session, res);
     if (isPage) {
       await serveDashboard(res, paths.uiDir, segments);
       return;
     }
 
+    if (method === 'POST' && segments.join('/') === 'api/session/logout') {
+      if (session) signOut(session, res); // a program with the token has no session to end
+      sendJson(res, 200, { ok: true });
+      return;
+    }
     const route = router.match(method, segments);
     if (!route) throw new NotFoundError(`${method} /${segments.join('/').slice(0, 200)}`);
     const gone = new AbortController();

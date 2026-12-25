@@ -154,7 +154,7 @@ function isPattern(source) {
   }
 }
 
-/** Brave and Tavily work too, but nothing can store their keys yet; they are shown only when already chosen. */
+/** Brave and Tavily work too, with a key stored on the command line; they are shown only when already chosen. */
 const ENGINES = [
   { id: 'freellmapi', label: 'FreeLLMAPI', hint: 'Uses the search of your FreeLLMAPI server.' },
   { id: 'duckduckgo', label: 'DuckDuckGo', hint: 'Needs no account.' },

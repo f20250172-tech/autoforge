@@ -171,17 +171,20 @@ test('login throttling: parallel guesses are counted before the slow hash', asyn
   assert.equal(results.filter((r) => r.status === 429).length, 7);
 });
 
-test('login throttling: guesses for one user from many addresses are limited too', async (t) => {
-  const { auth } = authOnly(t);
+test('login throttling: above the limit of a user name every address has one attempt per minute', async (t) => {
+  const { auth, clock } = authOnly(t);
   await auth.ensureAdminUser({ ADMIN_USERNAME: 'admin', ADMIN_PASSWORD: 'right-password' });
-  let refused = 0;
-  for (let i = 0; i < 40; i++) {
-    await assert.rejects(auth.login({ username: 'Admin', password: 'wrong', ipKey: `ip${i}` }), (/** @type {any} */ err) => {
-      if (err.status === 429) refused++;
-      return err.status === 401 || err.status === 429;
-    });
-  }
-  assert.equal(refused, 10);
+  /** @param {string} ipKey @param {string} [password] */
+  const attempt = (ipKey, password = 'wrong') => auth.login({ username: 'Admin', password, ipKey })
+    .then(() => 200, (/** @type {any} */ err) => err.status);
+  for (let i = 0; i < 30; i++) assert.equal(await attempt(`ip${i}`), 401);
+  // Now over the limit: one guess more for each address, instead of the four it had left.
+  for (let i = 0; i < 10; i++) assert.deepEqual([await attempt(`ip${i}`), await attempt(`ip${i}`)], [401, 429]);
+  assert.equal(await attempt('owner', 'mistyped'), 401);
+  assert.equal(await attempt('owner', 'right-password'), 429, 'the one attempt is used up');
+  assert.equal(await attempt('owner at another address', 'right-password'), 200);
+  clock.advance(60_000);
+  assert.equal(await attempt('owner', 'right-password'), 200);
 });
 
 test('sessions expire after 12 hours and are cleaned up', async (t) => {

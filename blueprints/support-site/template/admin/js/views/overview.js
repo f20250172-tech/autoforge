@@ -1,5 +1,6 @@
 // @ts-check
 /** Start page: what is waiting, how things run, what happened lately. */
+import { get } from '../api.js';
 import { fill, h, icon } from '../dom.js';
 import { count, dateTime, plural, shortTime } from '../format.js';
 import { card, empty, notice, pill } from '../ui.js';
@@ -40,11 +41,16 @@ function groupVisitors(activity) {
   return lines;
 }
 
-/** What a new owner still has to do; disappears step by step. @param {any} data */
-function setupSteps({ whatsapp, ai }) {
+/**
+ * What a new owner still has to do; disappears step by step.
+ * @param {any} data @param {boolean | null} hasCountry whether a default country code is set; null while not known
+ */
+function setupSteps({ whatsapp, ai }, hasCountry) {
   const steps = [
     { done: whatsapp.ownerConfigured, href: '#/settings', title: 'Enter your WhatsApp number',
       text: 'Alerts about chats, leads and orders go there.' },
+    ...(hasCountry === null ? [] : [{ done: hasCountry, href: '#/settings', title: 'Enter your country code',
+      text: 'Until then the site refuses phone numbers that customers type without one, such as 0555 010 0200.' }]),
     { done: whatsapp.driver !== 'mock', href: '#/whatsapp', title: 'Connect WhatsApp',
       text: 'Until then messages are only simulated. You can try everything out first.' },
     { done: ai.enabled, href: '#/settings', title: 'Add an AI endpoint (optional)',
@@ -71,8 +77,8 @@ function aiState(ai) {
     : 'No answer needed since the site was started.' };
 }
 
-/** @param {any} data */
-function content(data) {
+/** @param {any} data @param {boolean | null} hasCountry */
+function content(data, hasCountry) {
   const { visitors, conversations, interests, orders, whatsapp, ai, activity } = data;
   const most = Math.max(1, ...orders.byStage.map((/** @type {any} */ stage) => stage.count));
   const aiNow = aiState(ai);
@@ -97,7 +103,7 @@ function content(data) {
             entry.link ? h('a', { href: entry.link }, entry.text) : h('span', {}, entry.text),
             h('time', { title: dateTime(entry.at) }, shortTime(entry.at))))))),
       h('div', { class: 'stack' },
-        setupSteps(data),
+        setupSteps(data, hasCountry),
         card('Orders by stage', {}, h('ul', { class: 'bars' }, orders.byStage.map((/** @type {any} */ stage) => (
           h('li', {}, h('span', {}, stage.label), h('meter', {
             min: 0, max: most, value: stage.count, 'aria-hidden': 'true',
@@ -112,14 +118,26 @@ function content(data) {
 
 /** @param {import('../../admin.js').ViewContext} ctx @returns {import('../../admin.js').View} */
 export function overviewView(ctx) {
-  const body = h('div', { class: 'stack' }, content(ctx.overview));
-  let shown = JSON.stringify(ctx.overview);
-  ctx.onOverview((data) => {
-    const key = JSON.stringify(data);
+  /** @type {boolean | null} */
+  let hasCountry = null;
+  let latest = ctx.overview;
+  const body = h('div', { class: 'stack' }, content(latest, hasCountry));
+  let shown = JSON.stringify([latest, hasCountry]);
+  const draw = () => {
+    const key = JSON.stringify([latest, hasCountry]);
     if (key === shown) return;
     shown = key;
-    fill(body, content(data));
+    fill(body, content(latest, hasCountry));
+  };
+  ctx.onOverview((data) => {
+    latest = data;
+    draw();
   });
+  // The country code is a setting and not part of the overview. Without an answer the step is simply not shown.
+  void get('settings', { signal: ctx.signal }).then((settings) => {
+    hasCountry = String(settings.whatsapp.defaultCountry.value ?? '') !== '';
+    draw();
+  }).catch(() => {});
   void ctx.refreshOverview().catch(() => {}); // the numbers may be from the time of the login
   return { title: 'Overview', el: h('div', { class: 'page' }, h('h1', { tabindex: '-1' }, 'Overview'), body) };
 }

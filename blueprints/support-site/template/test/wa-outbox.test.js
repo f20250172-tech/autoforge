@@ -109,7 +109,8 @@ test('outbox: retries after 30 s, 2 min, 10 min and 1 h, then gives up', async (
     assert.deepEqual(await outbox.processOutbox(), { sent: 0, failed: 1 });
     assert.equal(driver.sent.length, i + 1);
     const { status, attempts, next_attempt_at: next, error } = row(id);
-    assert.deepEqual([status, attempts, next, error], ['queued', i + 1, clock.now() + delay, 'Network down']);
+    assert.deepEqual([status, attempts, next, error],
+      ['queued', i + 1, clock.now() + delay, 'Network down. It will be tried again.']);
     clock.advance(delay - 1);
     assert.deepEqual(await outbox.processOutbox(), { sent: 0, failed: 0 }, 'not before the time');
     clock.advance(1);
@@ -117,6 +118,8 @@ test('outbox: retries after 30 s, 2 min, 10 min and 1 h, then gives up', async (
   await outbox.processOutbox();
   assert.equal(driver.sent.length, MAX_ATTEMPTS);
   assert.deepEqual([row(id).status, row(id).attempts, row(id).next_attempt_at], ['failed', 5, null]);
+  assert.equal(row(id).error,
+    'Network down. It was given up after 5 attempts. Send it again from the WhatsApp page.', 'no promise any more');
   assert.deepEqual(statuses, [{ id, status: 'failed' }]);
   clock.advance(24 * 60 * MIN);
   await outbox.processOutbox();
@@ -130,7 +133,8 @@ test('outbox: a later attempt can succeed and clears the error', async (t) => {
   };
   const { id } = add('Hello');
   await outbox.processOutbox();
-  assert.equal(row(id).error, 'fetch failed for Bearer [redacted]', 'unknown errors are retried, without secrets');
+  assert.equal(row(id).error, 'fetch failed for Bearer [redacted]. It will be tried again.',
+    'unknown errors are retried, without secrets');
   driver.behave = () => ({ providerId: 'ok' });
   clock.advance(30 * SEC);
   await outbox.processOutbox();
@@ -363,7 +367,8 @@ test('outbox: delivery states only move forward', async (t) => {
   await outbox.processOutbox();
   assert.equal(outbox.applyStatus({ providerId: 'p2', status: 'failed', error: 'No such number' }), true);
   assert.equal(outbox.applyStatus({ providerId: 'p2', status: 'delivered' }), false, 'failed is final');
-  assert.deepEqual([row(second.id).status, row(second.id).error], ['failed', 'No such number']);
+  assert.deepEqual([row(second.id).status, row(second.id).error],
+    ['failed', 'No such number. It was not delivered. Send it again from the WhatsApp page.']);
 });
 
 test('outbox: a report that arrives before the answer to our request is not lost', async (t) => {
@@ -384,7 +389,8 @@ test('outbox: a report that arrives before the answer to our request is not lost
   };
   const second = add('Hello');
   await outbox.processOutbox();
-  assert.deepEqual([row(second.id).status, row(second.id).error], ['failed', 'Refused']);
+  assert.equal(row(second.id).status, 'failed');
+  assert.match(row(second.id).error, /^Refused\. It was not delivered\./);
 });
 
 test('outbox: a provider id that was used before does not break the row', async (t) => {

@@ -15,12 +15,16 @@ import { runCommand } from '../core/proc.js';
 import { validate } from '../core/schema-validate.js';
 import { deepMerge, getPath, isPlainObject, safeJsonParse } from '../core/util.js';
 import { trimLog } from '../llm/text.js';
-import { parseTap } from './gates.js';
+import { checkpoint } from './checkpoints.js';
+import { redactSecrets, runTestCommand } from './gates.js';
 import { writeProjectFile } from './generate.js';
+import { isProjectFile, listProjectFiles } from './projects.js';
 import { INTAKE_SCHEMA, blueprintConfigMessages, intakeMessages } from './prompts.js';
 import { llmUsageForRun, renderReadme, renderReport } from './report.js';
+import { repairProject, reviewProject } from './repair.js';
+import { withRunCache } from './run-cache.js';
 import { buildUnits, requireStack, writePlan, writeSpec } from './scratch.js';
-import { checkpoint, repairProject, reviewProject, verifyProject } from './verify.js';
+import { checkSecrets, verifyProject } from './verify.js';
 
 /**
  * @typedef {import('../types.js').RunContext<BuildInput>} Ctx
@@ -51,11 +55,12 @@ export function nameFromRequest(request) {
 }
 
 /**
- * @param {Ctx} ctx
+ * @param {Ctx} runCtx
  * @param {BuildInput} input
  * @returns {Promise<BuildOutput>}
  */
-export async function buildHandler(ctx, input) {
+export async function buildHandler(runCtx, input) {
+  const ctx = withRunCache(runCtx);
   if (!input || typeof input.request !== 'string' || input.request.trim().length < 5) {
     throw new ValidationError('A build needs a "request" that describes what to build.');
   }
@@ -222,7 +227,8 @@ async function buildFromScratch(ctx, input, name, options, kind) {
   await ctx.step('scaffold', async () => {
     const files = stack.scaffold({ name: project.name, slug: project.slug, spec });
     for (const [rel, content] of Object.entries(files)) writeProjectFile(project.dir, rel, content);
-    writeProjectFile(project.dir, 'forge.spec.json', `${JSON.stringify({ spec, plan }, null, 2)}\n`);
+    // The specification may repeat a key that was pasted into the request; the project must not carry it on.
+    writeProjectFile(project.dir, 'forge.spec.json', redactSecrets(`${JSON.stringify({ spec, plan }, null, 2)}\n`));
     await checkpoint(project.dir, 'scaffold', ctx.signal);
     return Object.keys(files);
   });
@@ -246,26 +252,30 @@ async function buildFromScratch(ctx, input, name, options, kind) {
   ctx.progress({ phase: 'verify', percent: 78, detail: 'running every check' });
   const first = await ctx.step('verify:initial', () => verifyProject(env));
   ctx.log('info', `verification: ${first.ok ? 'all checks pass' : `score ${first.score}, ${first.failures.length} failure(s)`}`);
-  const repaired = first.ok ? { verify: first, rounds: 0, reverted: 0 } : await repairProject(ctx, env, first, { maxRounds: options.maxRepairRounds });
+  const repaired = first.ok ? { verify: first, rounds: 0, reverted: 0, problems: [] } : await repairProject(ctx, env, first, { maxRounds: options.maxRepairRounds });
 
   ctx.progress({ phase: 'review', percent: 88, detail: 'independent review' });
-  const review = options.maxReviewRounds > 0 ? await reviewProject(ctx, env, repaired.verify, { maxRounds: options.maxReviewRounds }) : { verify: repaired.verify, issues: [], fixed: [], abstained: true };
+  const review = options.maxReviewRounds > 0 ? await reviewProject(ctx, env, repaired.verify, { maxRounds: options.maxReviewRounds }) : { verify: repaired.verify, issues: [], fixed: [], abstained: true, problems: [] };
 
-  ctx.progress({ phase: 'package', percent: 95, detail: 'writing the README and the report' });
-  const final = await ctx.step('verify:final', async () => {
-    writeProjectFile(project.dir, 'README.md', renderReadme({ spec, plan, stack, verified: review.verify.ok }));
-    return verifyProject(env);
-  });
+  ctx.progress({ phase: 'package', percent: 95, detail: 'running every check once more' });
+  const final = await ctx.step('verify:final', () => verifyProject(env));
 
-  let status = /** @type {'verified' | 'unverified'} */ (final.ok ? 'verified' : 'unverified');
+  // A change that could not be undone leaves the project in a state that nobody intended, whatever the checks say.
+  const undoProblems = [...repaired.problems, ...review.problems];
+  let status = /** @type {'verified' | 'unverified'} */ (final.ok && undoProblems.length === 0 ? 'verified' : 'unverified');
   /** @type {string[]} */
-  const notes2 = [];
+  const notes2 = undoProblems.map((problem) => `A rejected change is still in the project. ${problem}`);
+  /** The README names the outcome, so it is written only when the outcome is known. */
+  const writeReadme = () => writeProjectFile(
+    project.dir, 'README.md', redactSecrets(renderReadme({ spec, plan, stack, verified: status === 'verified' })),
+  );
   /** @type {BuildOutput['capability']} */
   let capability;
   if (isCapability && status === 'verified' && input.install !== false) {
     // Incorporate what was built: the capability goes through the same validation pipeline as any other install.
     const installed = await ctx.step('install', async () => {
       try {
+        writeReadme(); // the installed copy gets it too
         const record = await services.capabilities.installFromDir(project.dir, { origin: { projectId: project.id, runId: ctx.runId }, signal: ctx.signal });
         return { ok: true, name: record.name, version: record.version, problem: '' };
       } catch (err) {
@@ -290,8 +300,10 @@ async function buildFromScratch(ctx, input, name, options, kind) {
   }
 
   return ctx.step('package', async () => {
+    writeReadme();
     const usage = llmUsageForRun(services.db, ctx.runId);
     const knownIssues = [
+      ...undoProblems,
       ...final.failures.slice(0, 8).map((f) => `[${f.check}] ${f.title}`),
       ...review.issues.filter((i) => i.severity !== 'low' && !review.fixed.includes(i.file)).map((i) => `Review (${i.severity}) in ${i.file}: ${i.title}`),
     ];
@@ -457,30 +469,36 @@ export async function verifyBlueprintProject(blueprint, projectDir, signal) {
   let testsPassed = null;
   let testsFailed = null;
   for (const spec of blueprint.manifest.verify) {
+    const options = { env: spec.env, timeoutMs: spec.timeoutMs ?? 300_000, signal };
+    // An exit code of 0 proves nothing for a test run: no test may have matched, or all may have been skipped.
+    if (spec.cmd === 'node' && spec.args.includes('--test')) {
+      const run = await runTestCommand(projectDir, spec.args, options);
+      const { summary } = run;
+      testsPassed = (testsPassed ?? 0) + summary.pass;
+      testsFailed = (testsFailed ?? 0) + summary.fail + summary.cancelled;
+      for (const f of summary.failures.slice(0, 10)) failures.push({ check: spec.name, title: f.name, detail: `${f.file}${f.line ? `:${f.line}` : ''}\n${f.error}`, files: f.file ? [f.file] : [] });
+      if (!run.ok && summary.failures.length === 0) {
+        failures.push({ check: spec.name, title: run.problems.join('; '), detail: run.output.slice(-2500), files: [] });
+      }
+      const output = run.ok ? '' : trimLog(`${run.problems.join('\n')}\n\n${run.output}`, 3000);
+      checks.push({ name: spec.name, ok: run.ok, skipped: false, exitCode: run.exitCode, timedOut: run.timedOut, durationMs: run.durationMs, output });
+      continue;
+    }
     const res = await runCommand({
-      cmd: spec.cmd === 'node' ? process.execPath : spec.cmd,
-      args: spec.args,
-      cwd: projectDir,
-      env: spec.env,
-      timeoutMs: spec.timeoutMs ?? 300_000,
-      maxOutputBytes: 600_000,
-      signal,
+      ...options, cmd: spec.cmd === 'node' ? process.execPath : spec.cmd, args: spec.args, cwd: projectDir, maxOutputBytes: 600_000,
     });
     const ok = res.code === 0 && !res.timedOut;
-    if (spec.args.includes('--test')) {
-      const tap = parseTap(res.output, projectDir);
-      if (tap.tests > 0) {
-        testsPassed = (testsPassed ?? 0) + tap.pass;
-        testsFailed = (testsFailed ?? 0) + tap.fail + tap.cancelled;
-      }
-      for (const f of tap.failures.slice(0, 10)) failures.push({ check: spec.name, title: f.name, detail: `${f.file}${f.line ? `:${f.line}` : ''}\n${f.error}`, files: f.file ? [f.file] : [] });
-    }
-    if (!ok && !failures.some((f) => f.check === spec.name)) {
+    if (!ok) {
       failures.push({ check: spec.name, title: res.spawnFailed ? `could not start "${spec.cmd}"` : `"${spec.name}" failed`, detail: trimLog(res.output, 2500), files: [] });
     }
     checks.push({ name: spec.name, ok, skipped: false, exitCode: res.code, timedOut: res.timedOut, durationMs: res.durationMs, output: ok ? '' : trimLog(res.output, 3000) });
   }
-  const ok = checks.length > 0 && checks.every((c) => c.ok);
+  // Judged on its own: a blueprint without verify commands stays unverified even when this passes.
+  const hasCommands = checks.length > 0;
+  const secrets = checkSecrets(projectDir, await listProjectFiles(projectDir));
+  checks.push(secrets.check);
+  failures.push(...secrets.failures);
+  const ok = hasCommands && checks.every((c) => c.ok);
   return { ok, checks, testsPassed, testsFailed, failures, score: ok ? 1 : checks.filter((c) => c.ok).length / Math.max(1, checks.length + 1) };
 }
 
@@ -502,9 +520,7 @@ async function buildFromBlueprint(ctx, input, blueprint, name, options) {
 
   ctx.progress({ phase: 'copy', percent: 10, detail: `copying the ${manifest.title} blueprint` });
   await ctx.step('copy', async () => {
-    await copyDir(templateDir, project.dir, {
-      filter: (rel) => !/(^|\/)(node_modules|data|\.git)(\/|$)/.test(rel) && !/(^|\/)\.env$/.test(rel) && !/\.(db|db-wal|db-shm)$/.test(rel),
-    });
+    await copyDir(templateDir, project.dir, { filter: isProjectFile });
     return true;
   });
   const configPath = resolveInside(project.dir, manifest.configFile);
@@ -579,7 +595,7 @@ async function buildFromBlueprint(ctx, input, blueprint, name, options) {
     ctx.log('warn', `the customised configuration failed verification (${failed.join('; ') || 'no details'}); falling back to the sample content`);
     // Kept next to the real file: the texts are usually fine, and the person can copy what they like.
     const rejectedFile = manifest.configFile.replace(/(\.json)?$/i, '.rejected.json');
-    fs.writeFileSync(resolveInside(project.dir, rejectedFile), `${JSON.stringify(generated.config, null, 2)}\n`, 'utf8');
+    fs.writeFileSync(resolveInside(project.dir, rejectedFile), redactSecrets(`${JSON.stringify(generated.config, null, 2)}\n`), 'utf8');
     const fallback = isPlainObject(input.config) ? deepMerge(structuredClone(defaults), input.config) : structuredClone(defaults);
     fs.writeFileSync(configPath, `${JSON.stringify(fallback, null, 2)}\n`, 'utf8');
     verify = await ctx.step('verify:2', () => verifyBlueprintProject(blueprint, project.dir, ctx.signal));

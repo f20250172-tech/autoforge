@@ -230,11 +230,23 @@ function changeStatus(app, { code, stageAndNote }) {
 
 /** @param {App} app @param {ReplyCommand} parsed */
 async function replyToChat(app, { conversationId, text }) {
-  const { chat } = app.services;
-  if (!chat.getConversation(conversationId)) return `There is no chat ${conversationId}.`;
-  await chat.sendAdminMessage(conversationId, text, { via: 'owner_whatsapp' });
-  return `Your reply was added to chat ${conversationId}. Automatic replies are off there now; `
-    + `"ai on ${conversationId}" turns them on again.`;
+  const { chat, whatsapp } = app.services;
+  const conversation = chat.getConversation(conversationId);
+  if (!conversation) return `There is no chat ${conversationId}.`;
+  const byWhatsapp = conversation.channel === 'whatsapp';
+  const { problem = '', note = '' } = (byWhatsapp && whatsapp?.outlook?.({
+    phone: conversation.wa_phone, userId: conversation.wa_user_id,
+  })) || {};
+  // Nothing is stored either: the chat would say that somebody answered, and the assistant would be silent.
+  if (problem) return `Your reply was NOT sent to chat ${conversationId}. ${problem}`;
+  const message = await chat.sendAdminMessage(conversationId, text, { via: 'owner_whatsapp' });
+  const { deliveryError, waMessageId } = message?.meta ?? {};
+  const row = waMessageId ? app.db.get('SELECT status, error FROM wa_messages WHERE id = ?', waMessageId) : undefined;
+  const failure = deliveryError || (row?.status === 'failed' ? row.error || 'WhatsApp did not take it.' : '');
+  const ai = `Automatic replies are off there now; "ai on ${conversationId}" turns them on again.`;
+  if (failure) return `Your reply was stored in chat ${conversationId}, but NOT sent. ${failure}\n${ai}`;
+  const way = byWhatsapp ? ' and is on its way by WhatsApp' : '';
+  return [`Your reply was added to chat ${conversationId}${way}.`, note, ai].filter(Boolean).join(' ');
 }
 
 /** @param {App} app @param {AiCommand} parsed */

@@ -92,7 +92,7 @@ h1:focus, main:focus { outline: none; }
 .nav-link[aria-current='page'] { background: var(--accent-soft); color: var(--ink); font-weight: 600; }
 .nav-link[aria-current='page'] .icon { color: var(--accent); }
 .count { margin-left: auto; min-width: 1.5rem; padding: 0 0.4rem; border-radius: 999px; background: var(--warn); color: var(--surface); font-size: 0.8125rem; font-weight: 700; text-align: center; }
-.sidebar .theme-button { justify-content: flex-start; }
+.sidebar .theme-button, .sidebar > .btn { justify-content: flex-start; }
 
 .topbar { grid-column: 2; grid-row: 1; display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); min-height: 3.5rem; padding: var(--space-2) var(--space-6); }
 .topbar .brand, .topbar .menu-button { display: none; }

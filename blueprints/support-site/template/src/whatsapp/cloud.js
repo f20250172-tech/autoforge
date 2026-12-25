@@ -29,7 +29,10 @@ const AUTH = new Set([0, 3, 10, 190]);
 
 const TEMPLATE_HINT = 'Check the template in WhatsApp Manager: it needs exactly one variable, {{1}}, in its body.';
 
-/** What the owner can do about it. @type {Readonly<Record<number, string>>} */
+/**
+ * What the owner can do about it. Whether it is tried again is not known here: the outbox adds that.
+ * @type {Readonly<Record<number, string>>}
+ */
 const EXPLANATIONS = Object.freeze({
   0: 'Meta does not accept the access token. Create a new one and save it in the settings.',
   3: 'The access token lacks the permission whatsapp_business_messaging.',
@@ -37,8 +40,8 @@ const EXPLANATIONS = Object.freeze({
   190: 'The WhatsApp access token has expired or is invalid. Create a new one and save it in the settings.',
   100: 'Meta rejected the request. Check the phone number ID and the recipient.',
   368: 'Meta has temporarily blocked this WhatsApp account because of a policy violation.',
-  130429: 'Too many messages were sent at once; it will be tried again.',
-  131000: 'WhatsApp had a problem on its side; it will be tried again.',
+  130429: 'Too many messages were sent at once.',
+  131000: 'WhatsApp had a problem on its side.',
   131009: 'Meta rejected a value in the request.',
   131021: 'The recipient is the business number itself.',
   131026: 'The message cannot be delivered. The number is probably not on WhatsApp.',
@@ -46,10 +49,10 @@ const EXPLANATIONS = Object.freeze({
     + 'dashboard under API Setup, or use a real business number.',
   131031: 'Meta has locked this WhatsApp business account.',
   131047: 'More than 24 hours have passed since this person last wrote, so WhatsApp only allows an approved template.',
-  131048: 'WhatsApp limits this number because messages were reported as spam; it will be tried again.',
-  131049: 'WhatsApp held the message back to protect the recipient from too many messages; it will be tried again.',
+  131048: 'WhatsApp limits this number because messages were reported as spam.',
+  131049: 'WhatsApp held the message back to protect the recipient from too many messages.',
   131051: 'WhatsApp does not support this type of message.',
-  131056: 'Too many messages to the same person in a short time; it will be tried again.',
+  131056: 'Too many messages to the same person in a short time.',
   131058: 'The template hello_world works only with Meta’s test numbers.',
   131062: 'This message cannot be sent to a WhatsApp user name; the phone number is needed.',
   132000: `The number of template variables is wrong. ${TEMPLATE_HINT}`,
@@ -193,6 +196,15 @@ export function createCloudDriver({ settings, fetch, log, isWindowOpen }) {
   return {
     name: 'cloud',
     maxTextLength: 4096,
+    outlook({ phone, userId }) {
+      if (isWindowOpen(phone, userId)) return {};
+      return settings.templateUpdate ? {
+        note: 'This person has not written in the last 24 hours, so it goes out in your approved template.',
+      } : {
+        problem: 'This person has not written to you on WhatsApp in the last 24 hours, so WhatsApp only allows an '
+          + 'approved template. Create one and set WA_CLOUD_TEMPLATE_UPDATE.',
+      };
+    },
     canSend: () => missing.length === 0,
     async start() {
       stopping = new AbortController();

@@ -30,7 +30,8 @@
  * @property {boolean} needsTests whether the plan must contain model-written test files
  */
 
-const GITIGNORE = 'node_modules/\ndata/\n*.log\n.env\n.DS_Store\n';
+/** `/data/` with a leading slash: only the runtime data at the top, `src/data/` is source code. */
+const GITIGNORE = 'node_modules/\n/data/\n*.log\n.env\n.env.*\n!.env.example\n.DS_Store\n';
 
 /** @param {string} slug @param {string} description @param {Record<string, string>} scripts @param {Record<string, unknown>} [extra] */
 function packageJson(slug, description, scripts, extra = {}) {
@@ -139,6 +140,10 @@ const COMMON_RULES = `- Node.js 22 or newer, ES modules ("type": "module" is alr
   node:crypto, node:sqlite, node:test, node:assert/strict …) and relative project files ("./x.js", with the extension).
 - Named exports only. A module must not do any work when it is imported (no listening, no timers, no file writes at
   top level); only the entry file starts things.
+- Never call process.exit() outside the entry file, and never in tests: it would end the test run. Return, throw an
+  Error, or set process.exitCode.
+- The top-level folder data/ holds runtime data and is not part of the project. Files the code needs go to src/ or public/.
+- Never write passwords, API keys or tokens into a file: read them from process.env.
 - Keep every file under 200 lines. Small functions, clear names, input validation at the edges, errors handled.
 - package.json and .gitignore already exist. Do not plan or write them.`;
 

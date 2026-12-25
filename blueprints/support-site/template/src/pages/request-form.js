@@ -90,7 +90,8 @@ ${error('kind')}</fieldset>
 <div class="field"><label for="field-phone">Phone or WhatsApp</label>
 <input id="field-phone" name="phone" type="tel" autocomplete="tel" maxlength="40" value="${value('phone')}" ${
   describe('phone', 'hint')}>
-<p class="hint" id="hint-phone">With country code, for example <span class="nowrap">+1 555 010 0200</span></p>${
+<p class="hint" id="hint-phone">Please include the country code, for example
+<span class="nowrap">+1 555 010 0200</span></p>${
   error('phone')}</div>
 <div class="field"><label for="field-email">E-mail</label>
 <input id="field-email" name="email" type="email" autocomplete="email" maxlength="254" value="${value('email')}" ${

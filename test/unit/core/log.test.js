@@ -287,3 +287,17 @@ test('the default destination is stderr, never stdout', async () => {
   assert.equal(stdout, '');
   assert.match(stderr, /^\d\d:\d\d:\d\d\.\d{3} INFO cli {2}hi\n$/);
 });
+
+test('log files are private, new, rotated and existing ones', { skip: process.platform === 'win32' }, (t) => {
+  const dir = useTempDir(t);
+  const file = path.join(dir, 'deep', 'forge.log');
+  const mode = (target) => (fs.statSync(target).mode & 0o777).toString(8);
+  createLogger({ scope: 'a', stream: null, file }).info('first');
+  assert.deepEqual([mode(path.dirname(file)), mode(file)], ['700', '600']);
+  fs.chmodSync(file, 0o644);
+  fs.writeFileSync(`${file}.1`, '', { mode: 0o644 });
+  createLogger({ scope: 'a', stream: null, file }).info('second');
+  assert.deepEqual([mode(file), mode(`${file}.1`)], ['600', '600']);
+  createLogger({ scope: 'a', stream: null, file, maxFileBytes: 10 }).info('third');
+  assert.deepEqual([mode(file), mode(`${file}.1`)], ['600', '600']);
+});

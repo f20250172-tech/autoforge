@@ -17,6 +17,13 @@ const SEND_LIMIT = { limit: 20, windowMs: 60_000 };
 /** Reading creates a visitor and a conversation for strangers. Generous, because offices share one address. */
 const READ_LIMIT = { limit: 120, windowMs: 60_000 };
 
+/**
+ * New contact details, typed into the chat. The same rule and the same counters as the form (`interest` in
+ * src/api/public.js): whoever may not send another form cannot use the chat instead, to have the business write to
+ * strangers.
+ */
+const CONTACT_LIMIT = { limit: 5, windowMs: 10 * 60_000 };
+
 /** @param {Record<string, any>} body @returns {{ text: string, clientId: string | null }} */
 function readMessage({ text, clientId }) {
   /** @type {Record<string, string>} */
@@ -87,7 +94,12 @@ export function install(app) {
     dropStaleStreams(visitor.id, conversation.id);
     const { chat } = app.services;
     const { inbound, replies } = await chat.handleInbound({
-      conversationId: conversation.id, text, sender: 'visitor', ...(clientId === null ? {} : { clientId }),
+      conversationId: conversation.id,
+      text,
+      sender: 'visitor',
+      ...(clientId === null ? {} : { clientId }),
+      mayStoreContact: () => [ctx.ipKey, `v:${visitor.id.slice(0, 64)}`]
+        .every((key) => limiter.hit(`interest:${key}`, CONTACT_LIMIT).allowed),
     });
     return {
       message: publicMessage(inbound),

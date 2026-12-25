@@ -185,6 +185,22 @@ export function ipRateKey(ip) {
   return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '')).join(':')}::/64`;
 }
 
+/** Rate-limit keys of requests, for code that gets the bare request. @type {WeakMap<IncomingMessage, string>} */
+const addressKeys = new WeakMap();
+
+/** @param {IncomingMessage} req @param {string} key result of `ipRateKey` for the visitor's address */
+export function rememberAddressKey(req, key) {
+  addressKeys.set(req, key);
+}
+
+/**
+ * @param {IncomingMessage} req
+ * @returns {string} the key the router found (it honours TRUST_PROXY), else that of the connection
+ */
+export function addressKeyOf(req) {
+  return addressKeys.get(req) ?? ipRateKey(normalizeIp(req.socket.remoteAddress ?? ''));
+}
+
 /**
  * Irreversible fingerprint of an address for storage.
  * @param {string} ip

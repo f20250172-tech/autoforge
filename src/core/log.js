@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { systemClock } from './clock.js';
+import { PRIVATE_DIR, PRIVATE_FILE, makePrivate } from './paths.js';
 
 /** @typedef {import('../types.js').Clock} Clock */
 /** @typedef {import('../types.js').Logger} Logger */
@@ -141,20 +142,29 @@ function escapeControls(text) {
 
 /** @param {string} file @param {number} maxBytes @returns {Sink} */
 function fileSink(file, maxBytes) {
+  let isProtected = false;
   return ({ ts, level, scope, message, data }) => {
     const line = `${JSON.stringify({ ts, level, scope, message, data: data ?? {} })}\n`;
     // The size is read each time because a CLI command and the daemon may write to the same file.
     const size = fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0;
+    if (!isProtected) {
+      isProtected = true;
+      // Log files of earlier versions could be read by every account.
+      for (const name of [file, ...rotatedNames(file)]) makePrivate(name, PRIVATE_FILE);
+    }
     if (size > 0 && size + Buffer.byteLength(line) > maxBytes) rotate(file);
     try {
-      fs.appendFileSync(file, line);
+      fs.appendFileSync(file, line, { mode: PRIVATE_FILE });
     } catch (err) {
       if (/** @type {NodeJS.ErrnoException} */ (err).code !== 'ENOENT') throw err;
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.appendFileSync(file, line);
+      fs.mkdirSync(path.dirname(file), { recursive: true, mode: PRIVATE_DIR });
+      fs.appendFileSync(file, line, { mode: PRIVATE_FILE });
     }
   };
 }
+
+/** @param {string} file */
+const rotatedNames = (file) => Array.from({ length: KEPT_FILES }, (_, i) => `${file}.${i + 1}`);
 
 /**
  * `file` → `file.1` → `file.2` → `file.3`, dropping the oldest. Only as many files move as needed to free `file.1`,

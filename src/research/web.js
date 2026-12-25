@@ -3,8 +3,9 @@
  * Web access for research: search through several engines, and reading of single pages (ARCHITECTURE.md §9).
  *
  * Everything that comes back is untrusted data. Page addresses may come from a model or from another page, so each
- * one, including every redirect target, is checked against the network guard before it is requested. Search engine
- * addresses come from the program or from the person's settings and are not restricted.
+ * one, including every redirect target, is checked against the network guard, and again when the connection is made
+ * (core/outbound.js). Search engine addresses come from the program or from the person's settings and are not
+ * restricted.
  */
 import dns from 'node:dns/promises';
 import {
@@ -17,6 +18,7 @@ import {
 } from '../core/errors.js';
 import { isProbablyBinary } from '../core/fsx.js';
 import { assertSafeUrl } from '../core/netguard.js';
+import { createPinnedFetch } from '../core/outbound.js';
 import { getSetting } from '../core/settings.js';
 import { clamp, safeJsonParse } from '../core/util.js';
 import { search as searchFreeLlmApi } from '../llm/freellmapi.js';
@@ -30,6 +32,7 @@ import { getAttribute, htmlToText, tokenizeHtml } from './html.js';
  * @typedef {import('../types.js').WebPage} WebPage
  * @typedef {import('../types.js').WebSearchResult} WebSearchResult
  * @typedef {import('../llm/providers.js').ProviderStore} ProviderStore
+ * @typedef {import('../core/outbound.js').PinnedResponse} PinnedResponse
  * @typedef {{ query: string, limit: number, signal: AbortSignal | undefined }} EngineRequest
  */
 
@@ -61,10 +64,11 @@ export const TAVILY_KEY_SECRET = 'research.tavily.key';
  *   fetchImpl?: typeof fetch,
  *   logger: Logger,
  *   lookup?: (host: string) => Promise<string[]>,
- * }} deps `lookup` resolves a host name to its addresses for the network guard (default: the system resolver)
+ * }} deps `lookup` resolves a host name to its addresses for the network guard (default: the system resolver);
+ *   `fetchImpl` replaces every request (tests). Without it, pages are read through connections whose address is checked
  * @returns {WebClient}
  */
-export function createWebClient({ settings, secrets, providers, fetchImpl = fetch, logger, lookup = systemLookup }) {
+export function createWebClient({ settings, secrets, providers, fetchImpl, logger, lookup = systemLookup }) {
   /** @type {Record<string, (request: EngineRequest) => Promise<WebSearchResult[]>>} */
   const engines = {
     async freellmapi({ query, limit, signal }) {
@@ -135,7 +139,7 @@ export function createWebClient({ settings, secrets, providers, fetchImpl = fetc
    */
   function request(url, init, signal) {
     return withDeadline(SEARCH_TIMEOUT_MS, signal, 'The search', async (deadline) => {
-      const response = await fetchImpl(url, {
+      const response = await (fetchImpl ?? fetch)(url, {
         ...init,
         headers: { 'User-Agent': USER_AGENT, Accept: 'application/json', ...init.headers },
         signal: deadline,
@@ -197,10 +201,11 @@ export function createWebClient({ settings, secrets, providers, fetchImpl = fetc
       }
       const maxBytes = Math.max(1, options.maxBytes ?? MAX_BYTES);
       const timeoutMs = options.timeoutMs ?? PAGE_TIMEOUT_MS;
+      const pageFetch = fetchImpl ?? createPinnedFetch({ allowLocal: allowLocal === true });
       return withDeadline(timeoutMs, options.signal, `Reading ${short(url)}`, async (deadline) => {
         let current = await guard(url, allowLocal === true, lookup, deadline);
         for (let hop = 0; ; hop++) {
-          const response = await send(fetchImpl, current, deadline);
+          const response = await send(pageFetch, current, deadline);
           if (!REDIRECTS.has(response.status)) return await readPage(response, current, maxBytes);
           const location = response.headers.get('location');
           discard(response);
@@ -258,10 +263,13 @@ async function systemLookup(host) {
   return (await dns.lookup(host, { all: true })).map((entry) => entry.address);
 }
 
-/** @param {typeof fetch} fetchImpl @param {URL} url @param {AbortSignal} signal @returns {Promise<Response>} */
-async function send(fetchImpl, url, signal) {
+/**
+ * @param {typeof fetch | ReturnType<typeof createPinnedFetch>} pageFetch @param {URL} url @param {AbortSignal} signal
+ * @returns {Promise<PinnedResponse>}
+ */
+async function send(pageFetch, url, signal) {
   try {
-    return await fetchImpl(url.href, {
+    return await pageFetch(url.href, {
       redirect: 'manual',
       headers: {
         'User-Agent': USER_AGENT,
@@ -271,11 +279,12 @@ async function send(fetchImpl, url, signal) {
       signal,
     });
   } catch (err) {
+    if (err instanceof PolicyError) throw err;
     throw fetchError(url, err);
   }
 }
 
-/** @param {Response} response @param {URL} url @param {number} maxBytes @returns {Promise<WebPage>} */
+/** @param {PinnedResponse} response @param {URL} url @param {number} maxBytes @returns {Promise<WebPage>} */
 async function readPage(response, url, maxBytes) {
   if (response.status < 200 || response.status > 299) {
     discard(response);
@@ -331,7 +340,7 @@ function fallbackTitle(url) {
 
 /**
  * Read a body up to `maxBytes` and stop the transfer there.
- * @param {Response} response
+ * @param {PinnedResponse} response
  * @param {number} maxBytes
  * @returns {Promise<{ data: Buffer, truncated: boolean }>}
  */
@@ -353,7 +362,7 @@ async function readCapped(response, maxBytes) {
   }
 }
 
-/** Free the connection of a response whose body is not wanted. @param {Response} response */
+/** Free the connection of a response whose body is not wanted. @param {PinnedResponse} response */
 function discard(response) {
   response.body?.cancel().catch(() => {});
 }

@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { NotFoundError } from '../core/errors.js';
+import { createZip, listFiles } from '../core/fsx.js';
 import { newId, safeJsonParse, slugify } from '../core/util.js';
 
 /**
@@ -14,6 +15,47 @@ import { newId, safeJsonParse, slugify } from '../core/util.js';
  * @typedef {import('../types.js').Project} Project
  * @typedef {import('../types.js').ProjectStore} ProjectStore
  */
+
+/** Left out at any depth. */
+const HIDDEN_NAMES = ['node_modules', '.git'];
+/** Runtime data of the project (databases, uploads). Only at the top: `src/data/prices.js` is a source file. */
+const DATA_DIR = 'data';
+
+/**
+ * The one rule for what belongs to a project: decides which files are listed, checked, exported and downloaded.
+ * Left out are installed packages, the history, runtime data, databases, and files with real settings (`.env`), which
+ * hold passwords and keys. `.env.example` only shows which settings exist and stays.
+ * @param {string} rel POSIX path relative to the project, of a file or a directory
+ * @returns {boolean}
+ */
+export function isProjectFile(rel) {
+  const parts = rel.split('/');
+  if (parts[0] === DATA_DIR || parts.some((part) => HIDDEN_NAMES.includes(part))) return false;
+  return !parts.some((part) => {
+    const name = part.toLowerCase(); // `.ENV` is the same file as `.env` on Windows and macOS
+    if (name === '.env' || (name.startsWith('.env.') && name !== '.env.example')) return true;
+    return /\.db(?:-(?:wal|shm|journal))?$/.test(name);
+  });
+}
+
+/**
+ * Files that belong to a project, sorted, as POSIX-relative paths.
+ * @param {string} dir
+ * @param {{ maxFiles?: number }} [options]
+ * @returns {Promise<string[]>}
+ */
+export function listProjectFiles(dir, options = {}) {
+  return listFiles(dir, { filter: isProjectFile, maxFiles: options.maxFiles });
+}
+
+/**
+ * Pack a project into a ZIP file that can be passed on.
+ * @param {string} dir @param {string} outFile
+ * @returns {Promise<{ files: number, bytes: number }>}
+ */
+export function packProject(dir, outFile) {
+  return createZip(dir, outFile, { filter: isProjectFile });
+}
 
 /** @param {any} row @returns {Project} */
 function toProject(row) {

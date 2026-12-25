@@ -26,6 +26,7 @@ import { canonicalPhone, maskPhone, normalizePhone, phoneVariants, storedPhone }
  * @property {{ type: string, id: number }} [related]
  * @property {number | null} [conversationId]
  * @property {WaTemplate} [template]     send this approved template; `text` is what the admin page shows
+ * @property {number | null} [replaces]  id of an older message that this one makes obsolete, if it was not sent yet
  */
 
 /**
@@ -39,12 +40,16 @@ import { canonicalPhone, maskPhone, normalizePhone, phoneVariants, storedPhone }
  * @property {number} maxTextLength                       longer texts are split into several messages
  * @property {boolean} [paced]                            false: nothing leaves the machine, so no speed limit
  * @property {() => boolean} [canSend]                    default: state is `ready`
+ * @property {(who: { phone: string | null, userId: string | null }) => DeliveryOutlook} [outlook]
+ *   what would become of an answer to this customer now
  * @property {(messageId: string, options?: { typing?: boolean }) => Promise<void>} [markRead]
  * @property {(options: { phone: string }) => Promise<{ code: string }>} [pair]
  * @property {() => Promise<void>} [logout]
  *
  * @typedef {{ state: 'ready' | 'connecting' | 'disconnected' | 'unconfigured' | 'error', detail: string,
  *   canReceive: boolean }} DriverStatus
+ * @typedef {{ problem?: string, note?: string }} DeliveryOutlook   `problem`: it cannot arrive; `note`: it takes
+ *   another way than usual. Both are shown to the owner
  * @typedef {{ to: string | null, userId: string | null, text: string, template: WaTemplate | null,
  *   purpose: OutboundPurpose }} OutgoingMessage   `to` holds digits with country code
  * @typedef {{ providerId: string | null, status?: 'sent' | 'simulated', template?: WaTemplate }} SendResult
@@ -87,6 +92,8 @@ const REFILL_MS = 6000;
 const MAX_TEXT = 20_000;
 const MAX_EARLY_STATUSES = 500;
 const ERASED = 'anonymized';
+const MAX_ERROR = 600;
+const SEND_AGAIN = 'Send it again from the WhatsApp page.';
 const PURPOSES = ['owner_alert', 'customer_update', 'chat_reply', 'test'];
 const RANK = /** @type {Record<string, number>} */ ({ sent: 1, delivered: 2, read: 3 });
 
@@ -126,6 +133,12 @@ function lastSentenceEnd(text) {
   let end = -1;
   for (const match of text.matchAll(/[.!?…。！？](?=\s)/g)) end = match.index + match[0].length;
   return end;
+}
+
+/** What happens next must stay readable however long the explanation is. @param {string} text @param {string} ending */
+function withEnding(text, ending) {
+  const cause = text.trim().slice(0, MAX_ERROR - ending.length - 2);
+  return `${cause}${/[.!?]$/.test(cause) ? '' : '.'} ${ending}`;
 }
 
 /** @param {Row} row @returns {Row} */
@@ -184,6 +197,17 @@ export function createOutbox({ db, clock, log, bus, getDriver, defaultCountry, m
     return { sql: `(${parts.join(' OR ') || '0'})`, params: [...phones, ...(userId ? [userId] : [])] };
   };
 
+  /**
+   * Phone number this WhatsApp user has shown before; Meta leaves it out for people with a user name.
+   * @param {string} userId
+   * @returns {string | null}
+   */
+  const phoneOfUser = (userId) => db.get(
+    "SELECT phone FROM wa_messages WHERE wa_user_id = ? AND direction = 'in' AND phone GLOB '[0-9]*' "
+      + 'ORDER BY id DESC LIMIT 1',
+    userId,
+  )?.phone ?? null;
+
   /** Time of the last message FROM this person. @param {{ phone: string | null, userId: string | null }} who */
   const lastInbound = (who) => {
     const { sql, params } = sameSender(who);
@@ -238,6 +262,7 @@ export function createOutbox({ db, clock, log, bus, getDriver, defaultCountry, m
     const who = { purpose, phone, wa_user_id: userId || null, conversation_id: conversationId };
     const problem = refusal(who);
     const parts = template ? [text.trim()] : splitText(text, getDriver().maxTextLength);
+    if (!problem && input.replaces) dropObsolete(input.replaces);
     const ids = db.tx(() => parts.map((body) => db.run(
       'INSERT INTO wa_messages (direction, phone, wa_user_id, body, kind, template, purpose, status, error, '
         + 'next_attempt_at, related_type, related_id, conversation_id, created_at, updated_at) '
@@ -248,6 +273,12 @@ export function createOutbox({ db, clock, log, bus, getDriver, defaultCountry, m
     ).lastInsertRowid));
     if (problem) for (const id of ids) announce(id, 'failed');
     return /** @type {Row} */ (getMessage(ids[0]));
+  };
+
+  /** A newer update about the same order is on its way; the old one would only confuse. @param {number} id */
+  const dropObsolete = (id) => {
+    const waiting = db.get("SELECT 1 AS ok FROM wa_messages WHERE id = ? AND status = 'queued'", id);
+    if (waiting) giveUp(id, 'Not sent: a newer update about the same order took its place.');
   };
 
   /**
@@ -275,6 +306,12 @@ export function createOutbox({ db, clock, log, bus, getDriver, defaultCountry, m
 
   /** @param {Row} row */
   const keyOf = (row) => (row.phone ? canonicalPhone(row.phone) : `id:${row.wa_user_id}`);
+
+  /** Like `keyOf`, but also finds the number of somebody who is addressed by user id. @param {Row} row */
+  const recipientOf = (row) => {
+    const phone = row.phone ?? (row.wa_user_id ? phoneOfUser(row.wa_user_id) : null);
+    return phone ? canonicalPhone(phone) : `id:${row.wa_user_id}`;
+  };
 
   /** @param {string} key @param {number} now @returns {number} milliseconds until this person may get a message */
   const recipientWait = (key, now) => {
@@ -327,29 +364,41 @@ export function createOutbox({ db, clock, log, bus, getDriver, defaultCountry, m
   const giveUp = (id, error) => {
     db.run(
       "UPDATE wa_messages SET status = 'failed', error = ?, next_attempt_at = NULL, updated_at = ? WHERE id = ?",
-      redactText(error).slice(0, 600), clock.now(), id,
+      redactText(error).slice(0, MAX_ERROR), clock.now(), id,
     );
     announce(id, 'failed');
     return 1;
   };
 
   /**
-   * The oldest due message whose recipient may get one now. One candidate per recipient is enough, and keeps a long
-   * queue for one person from hiding everybody else.
+   * The message that may go out now: of every recipient only the oldest waiting one counts. While it waits for another
+   * attempt, newer messages to the same person wait behind it, or they would read "delivered" before "confirmed" and
+   * the end of a long text before its beginning.
    * @param {boolean} paced
    * @returns {Row | null}
    */
   const nextDue = (paced) => {
     const now = clock.now();
-    const candidates = db.all(
-      'SELECT *, MIN(id) AS first_id FROM wa_messages '
-        + "WHERE direction = 'out' AND status = 'queued' AND (next_attempt_at IS NULL OR next_attempt_at <= ?) "
-        + "GROUP BY COALESCE(phone, 'id:' || wa_user_id) ORDER BY first_id",
-      now,
+    // A row in `sending` was left behind by a crash, or belongs to another process: it is older all the same.
+    const first = db.all(
+      'SELECT MIN(id) AS id, phone, wa_user_id FROM wa_messages '
+        + "WHERE direction = 'out' AND status IN ('queued', 'sending') "
+        + "GROUP BY COALESCE(phone, 'id:' || wa_user_id) ORDER BY 1",
     );
+    /** @type {Set<string>} */
+    const seen = new Set();
     let shortest = Infinity;
-    for (const { first_id: _, ...row } of candidates) {
-      const wait = paced ? recipientWait(keyOf(row), now) : 0;
+    for (const { id, ...who } of first) {
+      const key = recipientOf(who);
+      if (seen.has(key)) continue; // another spelling of the same number
+      seen.add(key);
+      const row = /** @type {Row} */ (getMessage(id));
+      if (row.status !== 'queued') continue;
+      const planned = Math.max(0, (row.next_attempt_at ?? 0) - now);
+      // No first attempt lies in the future, and no pause is longer than the last one, unless the computer's clock was
+      // set back. Waiting for the old time could take hours.
+      const retry = row.attempts === 0 || planned > RETRY_DELAYS_MS[3] ? 0 : planned;
+      const wait = Math.max(retry, paced ? recipientWait(keyOf(row), now) : 0);
       if (wait <= 0) return row;
       shortest = Math.min(shortest, wait);
     }
@@ -417,7 +466,8 @@ export function createOutbox({ db, clock, log, bus, getDriver, defaultCountry, m
     const delays = err?.retryDelaysMs ?? RETRY_DELAYS_MS;
     const who = maskPhone(row.phone) || 'a WhatsApp user';
     if (err?.permanent === true || row.attempts >= MAX_ATTEMPTS) {
-      giveUp(row.id, message);
+      giveUp(row.id, err?.permanent === true ? message
+        : withEnding(message, `It was given up after ${row.attempts} attempts. ${SEND_AGAIN}`));
       log.warn(`WhatsApp message to ${who} failed: ${message}`, { id: row.id, attempts: row.attempts });
       return;
     }
@@ -425,7 +475,7 @@ export function createOutbox({ db, clock, log, bus, getDriver, defaultCountry, m
     const now = clock.now();
     db.run(
       "UPDATE wa_messages SET status = 'queued', error = ?, next_attempt_at = ?, updated_at = ? WHERE id = ?",
-      redactText(message).slice(0, 600), now + delay, now, row.id,
+      withEnding(redactText(message), 'It will be tried again.'), now + delay, now, row.id,
     );
     // A schedule of its own means "too fast for this person": the other messages to them have to wait as well.
     if (err?.retryDelaysMs) useToken(keyOf(row), now, delay);
@@ -517,7 +567,9 @@ export function createOutbox({ db, clock, log, bus, getDriver, defaultCountry, m
     if (status === 'failed') {
       // One of the person's devices may fail after another one has shown the message; that is not a failure.
       if (row.status !== 'sent') return false;
-      giveUp(row.id, update.error || 'WhatsApp could not deliver this message.');
+      // Nothing sends it again by itself: WhatsApp had accepted it, and the person may have seen it after all.
+      giveUp(row.id, withEnding(update.error || 'WhatsApp could not deliver this message.',
+        `It was not delivered. ${SEND_AGAIN}`));
       return true;
     }
     if (!RANK[row.status] || RANK[status] <= RANK[row.status]) return false;
@@ -538,19 +590,7 @@ export function createOutbox({ db, clock, log, bus, getDriver, defaultCountry, m
       db.run('UPDATE wa_messages SET conversation_id = ? WHERE id = ?', conversationId, id);
     },
 
-    /**
-     * Phone number this WhatsApp user has shown before; Meta leaves it out for people with a user name.
-     * @param {string} userId
-     * @returns {string | null}
-     */
-    phoneOfUser(userId) {
-      const row = db.get(
-        "SELECT phone FROM wa_messages WHERE wa_user_id = ? AND direction = 'in' AND phone GLOB '[0-9]*' "
-          + 'ORDER BY id DESC LIMIT 1',
-        userId,
-      );
-      return row?.phone ?? null;
-    },
+    phoneOfUser,
 
     /**
      * Newest reply to this person within the last 24 hours.

@@ -2,6 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import dns from 'node:dns';
+import dnsPromises from 'node:dns/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { CancelledError, ForgeError, LlmUnavailableError, PolicyError } from '../../../src/core/errors.js';
@@ -299,6 +301,27 @@ test('http: local addresses are blocked, also behind a redirect', async (t) => {
   assert.deepEqual(fetched, ['http://93.184.216.34/']);
   w2.services.settings.set('research', { allowLocal: true });
   assert.match((await w2.run([{ id: 'a', type: 'http', url: 'http://127.0.0.1/' }])).error?.message ?? '', /redirects more than 5 times/);
+});
+
+test('http: the address that is connected to is the address that was checked', async (t) => {
+  const w = createWorld(t);
+  let hits = 0;
+  const base = await serve(t, (_req, res) => {
+    hits++;
+    res.end('INTERNAL');
+  });
+  // A hostile DNS server: a public address for the check, this computer for the connection.
+  t.mock.method(dnsPromises, 'lookup', async () => [{ address: '93.184.216.34', family: 4 }]);
+  t.mock.method(dns, 'lookup', (/** @type {string} */ _host, /** @type {any} */ _options, /** @type {any} */ done) => {
+    done(null, [{ address: '127.0.0.1', family: 4 }]);
+  });
+  const url = base.replace('127.0.0.1', 'rebind.example');
+  const refused = await w.run([{ id: 'a', type: 'http', url }]);
+  assert.equal(refused.error?.code, 'E_POLICY');
+  assert.equal(hits, 0);
+  w.services.settings.set('research', { allowLocal: true });
+  const allowed = /** @type {any} */ (await w.run([{ id: 'a', type: 'http', url }]));
+  assert.equal(allowed.output.a.body, 'INTERNAL');
 });
 
 test('http: a redirect to another site drops the headers, a POST becomes a GET', async (t) => {

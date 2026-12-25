@@ -2,7 +2,6 @@
 /** Adding and testing model providers; shared by `forge setup` and `forge providers`. */
 import { ConfigError } from '../core/errors.js';
 import { LLM_ROLES } from '../core/schema.js';
-import { maskSecret } from '../core/util.js';
 import { PROVIDER_PRESETS, defaultRoutesFor, getPreset, normalizeBaseUrl, testProvider } from '../llm/providers.js';
 import { mergeRoutes } from '../llm/router.js';
 import { UsageError } from './args.js';
@@ -71,20 +70,14 @@ export function completeUrl(preset, text) {
 }
 
 /**
- * Test a provider; the key is removed from the result, whatever the server answered.
+ * Test a provider. The result never contains its key.
  * @param {CommandContext} ctx @param {App} app @param {ProviderConfig} provider
  * @returns {Promise<TestResult>}
  */
 export async function checkProvider(ctx, app, provider) {
-  const secret = app.providers.secretOf(provider);
-  const result = await testProvider(provider, secret, { signal: ctx.interruptible() });
+  const result = await testProvider(provider, app.providers.secretOf(provider), { signal: ctx.interruptible() });
   ctx.interruptible().throwIfAborted();
-  if (!secret) return result;
-  const detail = result.detail.replaceAll(secret, maskSecret(secret)).replaceAll(
-    encodeURIComponent(secret),
-    maskSecret(secret),
-  );
-  return { ...result, detail };
+  return result;
 }
 
 /**
@@ -126,7 +119,7 @@ export async function addFromFlags(ctx, app) {
   return { provider: app.providers.get(saved.id) ?? saved, test };
 }
 
-/** A provider without anything secret, for JSON output. @param {App} app @param {ProviderConfig} provider */
+/** A provider without anything secret, for JSON output: header values read `••••`. @param {App} app @param {ProviderConfig} provider */
 export function publicProvider(app, provider) {
   const { secretName, ...rest } = provider;
   const keyHint = secretName ? app.services.secrets.hint(secretName) ?? '' : '';

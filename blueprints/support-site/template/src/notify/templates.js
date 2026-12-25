@@ -6,6 +6,7 @@
  * MAX_QUOTE characters of what a visitor wrote, and never a setting or credential. Payloads may be incomplete
  * (previews, records removed in the meantime): whatever is missing leaves no trace in the text.
  */
+import { REPLIES_PER_DAY, REPLIES_PER_HOUR, SAME_TEXTS, UNSURE_ANSWERS } from '../chat/limits.js';
 import { CANCELLED } from '../config.js';
 import { formatCode } from '../orders.js';
 import { formatMoney, isPlainObject } from '../util.js';
@@ -35,6 +36,14 @@ const KIND_NOUNS = /** @type {Record<string, string>} */ ({
 /** Reasons the chat engine gives for a hand-off, in words. */
 const REASONS = /** @type {Record<string, string>} */ ({
   visitor_request: 'asked for it', assistant: 'the assistant could not help',
+});
+
+/** Why the assistant stopped answering somebody on WhatsApp (chat/limits.js). */
+const STOPPED = /** @type {Record<string, string>} */ ({
+  limit_hour: `it sent ${REPLIES_PER_HOUR} automatic replies to this person within an hour`,
+  limit_day: `it sent ${REPLIES_PER_DAY} automatic replies to this person within 24 hours`,
+  same_text: `the same message came ${SAME_TEXTS} times in a row, perhaps from another program`,
+  not_sure: `it had no answer ${UNSURE_ANSWERS} times in a row`,
 });
 
 /* ----------------------------------------------------------------------------------- text helpers */
@@ -196,6 +205,15 @@ const OWNER = {
   'chat.handoff'(payload, ctx) {
     const conversation = record(payload.conversation);
     const reason = oneLine(payload.reason);
+    if (Object.hasOwn(STOPPED, reason)) {
+      const id = idOf(conversation);
+      return message([
+        `The assistant stopped answering in ${chatTitle(conversation)}: ${STOPPED[reason]}.`,
+        field('From', person(conversation, record(payload.customer))),
+        `Please have a look.${id === null ? '' : ` "ai on ${id}" switches it on again.`}`,
+        adminLink(ctx, 'inbox', id),
+      ]);
+    }
     return message([
       `Someone wants a person in ${chatTitle(conversation)}`,
       field('From', person(conversation, record(payload.customer))),
@@ -235,6 +253,20 @@ const OWNER = {
 
 /* ---------------------------------------------------------------------------------------- customer */
 
+/** Looks like an address: "://", "www.", "@" or "word.word" (not "Dr. Smith"), also with the ideographic full stop. */
+const LINK_LIKE = /:\/\/|\bwww\b|@|[\p{L}\p{N}_-]\s?[.\u3002]\p{L}{2,}/iu;
+
+/**
+ * The name for a greeting. Anybody can type any "name" together with somebody else's address, and the message comes
+ * from the business: one that contains an address or a phone number is left out.
+ * @param {Record<string, any>} customer
+ */
+function greetingName(customer) {
+  const name = oneLine(customer.name, 120);
+  const plain = name.normalize('NFKC');
+  return LINK_LIKE.test(plain) || plain.replace(/\D/g, '').length >= 5 ? '' : name;
+}
+
 /**
  * The message of the order's stage. Starts with the business name, because the sender may be an unknown number.
  * @param {Record<string, any>} payload @param {TemplateContext} ctx @param {string} extra note or title
@@ -248,7 +280,7 @@ function stageMessage(payload, ctx, extra) {
   const link = trackingLink(ctx, order.code);
   const text = ellipsize(fillPlaceholders(template, {
     code: displayCode(order.code),
-    name: oneLine(record(payload.customer).name, 120),
+    name: greetingName(record(payload.customer)),
     business: business.name,
     status: statusLabel(ctx, order.status),
     link,
@@ -266,7 +298,7 @@ const CUSTOMER = {
     const interest = record(payload.interest);
     return message([
       fillPlaceholders('Hi {name}, thank you for contacting {business}.', {
-        name: oneLine(record(payload.customer).name, 120), business: ctx.config.business.name,
+        name: greetingName(record(payload.customer)), business: ctx.config.business.name,
       }),
       fillPlaceholders(`We have received your ${KIND_NOUNS[interest.kind] ?? KIND_NOUNS.inquiry} ({offering}) `
         + 'and will get back to you as soon as we can.', { offering: oneLine(interest.offering_name, 100) }),

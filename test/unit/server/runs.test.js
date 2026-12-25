@@ -15,7 +15,7 @@ import { rawRequest, startWorld, until } from './helpers.js';
 async function openStream(port, token) {
   /** @type {http.IncomingMessage} */
   const res = await new Promise((resolve, reject) => {
-    const headers = { Cookie: `forge_session=${token}` };
+    const headers = { Authorization: `Bearer ${token}` };
     http.get({ host: '127.0.0.1', port, path: '/api/stream', headers, agent: false }, resolve).on('error', reject);
   });
   let text = '';

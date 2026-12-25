@@ -1,6 +1,8 @@
 // @ts-check
-/** forge providers … */
+/** forge providers …, forge secrets … */
+import { NotFoundError } from '../core/errors.js';
 import { LLM_ROLES } from '../core/schema.js';
+import { assertPersonalSecretName, isPersonalSecret } from '../core/secrets.js';
 import { getSetting } from '../core/settings.js';
 import { removeProviderRoutes } from '../llm/router.js';
 import { UsageError, didYouMean } from './args.js';
@@ -13,6 +15,74 @@ import { askForProvider } from './setup.js';
 
 /** @typedef {import('./context.js').Command} Command */
 /** @typedef {import('../types.js').Role} Role */
+
+/** @type {Command[]} */
+const secretCommands = [
+  {
+    name: 'secrets list',
+    summary: 'List the stored secrets, such as those of webhooks',
+    details: 'Values are never shown. The keys of model providers are listed by "providers list".',
+    examples: ['secrets list'],
+    async run(ctx) {
+      const { secrets } = (await ctx.openApp()).services;
+      const list = secrets.list().filter((secret) => isPersonalSecret(secret.name));
+      if (ctx.out.json({ secrets: list })) return 0;
+      ctx.out.table(
+        [
+          { title: 'SECRET', value: (s) => s.name, fixed: true },
+          { title: 'VALUE', value: (s) => s.hint.replace(/^\W+/, '...') },
+        ],
+        list,
+        `No secret is stored. Store one with: ${ctx.cmd('secrets set <name>')}`,
+      );
+      return 0;
+    },
+  },
+  {
+    name: 'secrets set',
+    summary: 'Store a secret, for example for a webhook',
+    details: 'You are asked for the value. It is never taken from the command line, because that is kept in the shell '
+      + 'history. A webhook uses the secret when its "secretRef" is the name given here.',
+    positionals: [{ name: 'name', required: true }],
+    flags: {
+      'value-env': { type: 'string', value: 'NAME', help: 'name of the environment variable that holds the value' },
+    },
+    examples: ['secrets set orders-hook', 'secrets set orders-hook --value-env HOOK_SECRET'],
+    async run(ctx) {
+      const name = ctx.args.name ?? '';
+      assertPersonalSecretName(name);
+      const variable = ctx.flags['value-env'];
+      if (variable === undefined && !ctx.canPrompt) {
+        throw new UsageError('Put the value into an environment variable and add: --value-env NAME');
+      }
+      const value = variable === undefined
+        ? await ctx.prompter().secret('Value')
+        : (Object.hasOwn(ctx.env, variable) ? ctx.env[variable]?.trim() : undefined);
+      // The text is not repeated: somebody may have passed the value itself.
+      if (!value) throw new UsageError('The value is empty. --value-env takes the NAME of a variable, not the value.');
+      (await ctx.openApp()).services.secrets.set(name, value);
+      if (!ctx.out.json({ ok: true, name })) ctx.out.print(`Stored the secret "${name}".`, 'green');
+      return 0;
+    },
+  },
+  {
+    name: 'secrets remove',
+    summary: 'Delete a stored secret',
+    positionals: [{ name: 'name', required: true }],
+    examples: ['secrets remove orders-hook'],
+    async run(ctx) {
+      const name = ctx.args.name ?? '';
+      assertPersonalSecretName(name);
+      const { secrets } = (await ctx.openApp()).services;
+      if (!secrets.has(name)) {
+        throw new NotFoundError(`secret "${name}". List them with: ${ctx.cmd('secrets list')}`);
+      }
+      secrets.delete(name);
+      if (!ctx.out.json({ ok: true, name })) ctx.out.print(`Deleted the secret "${name}".`);
+      return 0;
+    },
+  },
+];
 
 /** @type {Command[]} */
 export const providerCommands = [
@@ -169,4 +239,5 @@ export const providerCommands = [
       return 0;
     },
   },
+  ...secretCommands,
 ];

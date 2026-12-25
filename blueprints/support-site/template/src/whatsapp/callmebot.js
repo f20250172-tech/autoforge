@@ -9,6 +9,8 @@ import { formatPhone } from './phone.js';
 
 const ENDPOINT = 'https://api.callmebot.com/whatsapp.php';
 const TIMEOUT_MS = 20_000;
+const ONLY_OWNER = 'CallMeBot can only write to the owner. Choose another WhatsApp connection to send messages to '
+  + 'customers.';
 
 /** Phrases of the answer page (lower case), what they mean for the owner, and whether trying again can help. */
 const FAILURES = /** @type {const} */ ([
@@ -18,8 +20,8 @@ const FAILURES = /** @type {const} */ ([
   ['permission denied', true, 'CallMeBot refused the message: permission denied for this number.'],
   ['as spam', true, 'CallMeBot treated the message as spam.'],
   ['parameter is missing', true, 'CallMeBot reports a missing phone number, text or API key.'],
-  ['too many requests', false, 'CallMeBot received too many messages; it will be tried again later.'],
-  ['messages left', false, 'The CallMeBot message allowance is used up; it will be tried again later.'],
+  ['too many requests', false, 'CallMeBot received too many messages.'],
+  ['messages left', false, 'The CallMeBot message allowance is used up.'],
   ['there was an error', false, 'CallMeBot reported an error on its side.'],
 ]);
 
@@ -40,6 +42,7 @@ export function createCallmebotDriver({ apiKey, fetch, isOwner }) {
     // The text travels in the address of the request, which servers cut at about 8000 bytes.
     maxTextLength: 1000,
     canSend: () => apiKey !== '',
+    outlook: () => ({ problem: ONLY_OWNER }),
     async start() {
       stopping = new AbortController();
     },
@@ -62,8 +65,7 @@ export function createCallmebotDriver({ apiKey, fetch, isOwner }) {
     },
     async send({ to, text, template, purpose }) {
       if ((purpose !== 'owner_alert' && purpose !== 'test') || !isOwner(to)) {
-        throw new DeliveryError('CallMeBot can only write to the owner. Choose another WhatsApp connection to send '
-          + 'messages to customers.', { permanent: true });
+        throw new DeliveryError(ONLY_OWNER, { permanent: true });
       }
       if (template) throw new DeliveryError('CallMeBot cannot send templates.', { permanent: true });
       const query = new URLSearchParams({ phone: formatPhone(to), text, apikey: apiKey });
@@ -117,7 +119,7 @@ function readAnswer(status, html, text) {
   // is sent later, so repeating it would only produce duplicates.
   const accepted = page.includes('message queued') || page.includes('added into the queue');
   if (status >= 200 && status < 300 && status !== 203 && status !== 208 && accepted) return null;
-  if (status === 503 || status === 429) return new DeliveryError('CallMeBot is busy; it will be tried again later.');
+  if (status === 503 || status === 429) return new DeliveryError('CallMeBot is busy.');
   const excerpt = page.replace(/\s+/g, ' ').trim().slice(0, 160);
   return new DeliveryError(`CallMeBot did not confirm the message (HTTP ${status})${excerpt ? `: ${excerpt}` : ''}`);
 }

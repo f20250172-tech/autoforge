@@ -114,6 +114,18 @@ test('pattern: matches anywhere, handles legacy escapes, reports invalid pattern
   assert.match(messages({ pattern: 5 }, 'x')[0], /^schema error/);
 });
 
+test('pattern: slow ones are not run, and no pattern is run against a very long text', () => {
+  const started = performance.now();
+  assert.match(messages({ pattern: '^(a+)+$' }, `${'a'.repeat(5_000)}!`)[0], /^schema error: "pattern" repeats a group/);
+  assert.ok(performance.now() - started < 1_000);
+  assert.deepEqual(messages({ pattern: '^a*$' }, 'a'.repeat(10_000)), []);
+  assert.deepEqual(messages({ pattern: '^a*$' }, 'a'.repeat(10_001)), [
+    'is too long to be checked against its pattern (10001 characters, at most 10000 are allowed)',
+  ]);
+  assert.deepEqual(messages({ pattern: '\\S' }, `${' '.repeat(50_000)}x`), [], '"not blank" is asked of long texts too');
+  assert.match(messages({ pattern: '\\S' }, ' ')[0], /must match the pattern/);
+});
+
 test('number and array bounds', () => {
   assert.equal(run({ minimum: 1, maximum: 3 }, 1).ok, true);
   assert.equal(run({ minimum: 1, maximum: 3 }, 3).ok, true);

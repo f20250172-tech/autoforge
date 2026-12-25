@@ -137,8 +137,9 @@ describe('versions', () => {
     const viaTools = await services.tools.invoke('cap.greeter.greet', { text: 'hi' }, { workspace: root, services });
     assert.equal(viaTools.workspace, root);
 
-    await registry.installFromDir(greeter(root, '1.1.0'));
-    await registry.installFromDir(greeter(root, '1.10.0'));
+    const origin = { projectId: 'prj_1', runId: 'run_2' };
+    await registry.installFromDir(greeter(root, '1.1.0'), { origin });
+    await registry.installFromDir(greeter(root, '1.10.0'), { origin });
     const states = () => registry.list().map((r) => `${r.version} ${r.status}`);
     assert.deepEqual(states(), ['1.10.0 active', '1.1.0 superseded', '1.0.0 superseded']);
     const version = async () => /** @type {any} */ (await registry.invokeTool('greeter', 'greet', {})).version;
@@ -187,7 +188,7 @@ describe('versions', () => {
     const second = await registry.installFromDir(source);
     assert.equal(second.installedAt, first.installedAt + 1_000);
     assert.deepEqual(await registry.invokeTool('greeter', 'greet', {}), { version: 'new' });
-    assert.deepEqual(fs.readdirSync(path.join(paths.capabilitiesDir, 'greeter')), ['1.0.0'], 'no leftovers');
+    assert.deepEqual(fs.readdirSync(path.join(paths.capabilitiesDir, 'greeter')), ['1.0.0', '1.0.0+1'], 'no other leftovers');
 
     fs.writeFileSync(path.join(source, 'index.js'), 'export const tools = { greet: async () => 5 };');
     await assert.rejects(registry.installFromDir(source), /selfcheck/);
@@ -197,6 +198,69 @@ describe('versions', () => {
     fs.writeFileSync(path.join(source, 'index.js'), NEW_CODE);
     assert.equal((await registry.installFromDir(source)).status, 'active', 'installing an old version activates it');
     assert.equal(registry.get('greeter')?.version, '1.0.0');
+  });
+
+  test('replaced files of the same version are kept, and a rollback brings them back', async (t) => {
+    const { root, registry, paths } = setup(t);
+    const answer = (/** @type {string} */ text) => greeter(root, '1.0.0', {
+      code: `export const tools = { greet: async () => ({ version: '${text}' }) };`,
+    });
+    const version = async () => /** @type {any} */ (await registry.invokeTool('greeter', 'greet', {})).version;
+    const states = () => registry.list().map((r) => `${r.version} ${r.status}`);
+    const origin = { projectId: 'prj_1' };
+    await registry.installFromDir(answer('first'), { origin });
+    await registry.installFromDir(answer('second'), { origin });
+    assert.deepEqual([await version(), states()], ['second', ['1.0.0 active', '1.0.0+1 superseded']]);
+    const back = await registry.rollback('greeter');
+    assert.deepEqual([back.version, back.origin, await version()], ['1.0.0+1', origin, 'first']);
+    assert.equal((await registry.rollback('greeter')).version, '1.0.0', 'and forward again');
+    assert.equal(await version(), 'second');
+
+    for (const text of ['third', 'fourth', 'fifth', 'sixth']) await registry.installFromDir(answer(text), { origin });
+    assert.deepEqual(states(), ['1.0.0 active', '1.0.0+5 superseded', '1.0.0+4 superseded', '1.0.0+3 superseded']);
+    assert.deepEqual(
+      fs.readdirSync(path.join(paths.capabilitiesDir, 'greeter')).sort(), ['1.0.0', '1.0.0+3', '1.0.0+4', '1.0.0+5'],
+    );
+    await registry.rollback('greeter');
+    assert.equal(await version(), 'fifth');
+  });
+
+  test('a capability of another origin is not replaced unless that is asked for', async (t) => {
+    const { root, registry, services } = setup(t);
+    services.projects = { list: () => [{ id: 'prj_A', name: 'CSV Tool' }] };
+    const version = async () => /** @type {any} */ (await registry.invokeTool('greeter', 'greet', {})).version;
+    const before = await registry.installFromDir(greeter(root, '1.0.0'), { origin: { projectId: 'prj_A', runId: 'run_1' } });
+    for (const origin of [{ projectId: 'prj_B' }, {}, undefined]) {
+      for (const number of ['1.0.0', '2.0.0']) {
+        await assert.rejects(registry.installFromDir(greeter(root, number), { origin }), (/** @type {any} */ err) => {
+          assert.equal(err.code, 'E_CONFLICT');
+          assert.match(err.message, /"greeter" \(version 1\.0\.0, from the project "CSV Tool"\)/);
+          assert.match(err.message, origin?.projectId ? /from the project "prj_B"/ : /installed from a folder/);
+          assert.match(err.message, /--replace/);
+          return true;
+        });
+      }
+    }
+    registry.disable('greeter');
+    await assert.rejects(registry.installFromDir(greeter(root, '1.0.0')), { code: 'E_CONFLICT' }, 'also while it is off');
+    await registry.enable('greeter');
+    assert.deepEqual(registry.list(), [before]);
+
+    const other = await registry.installFromDir(
+      greeter(root, '1.0.0', { code: NEW_CODE }), { origin: { projectId: 'prj_B' }, replace: true },
+    );
+    assert.deepEqual([await version(), other.origin], ['new', { projectId: 'prj_B' }]);
+    assert.deepEqual((await registry.rollback('greeter')).origin, { projectId: 'prj_A', runId: 'run_1' });
+    assert.equal(await version(), '1.0.0');
+  });
+
+  test('replacing a capability by the same files makes it belong to the new origin', async (t) => {
+    const { root, registry } = setup(t);
+    const source = greeter(root, '1.0.0');
+    await registry.installFromDir(source, { origin: { projectId: 'prj_A' } });
+    const origin = { projectId: 'prj_B' };
+    assert.deepEqual((await registry.installFromDir(source, { origin, replace: true })).origin, origin);
+    await registry.installFromDir(greeter(root, '1.1.0'), { origin });
   });
 
   test('concurrent installs do not interleave', async (t) => {
@@ -407,6 +471,48 @@ describe('workflow and blueprint capabilities', () => {
     assert.deepEqual(workflows.list().map((w) => w.id), ['mine']);
   });
 
+  test('workflows that start by themselves stay off until a person switches them on', async (t) => {
+    const { root, registry, workflows, logs } = setup(t);
+    const cron = { type: 'schedule', cron: '0 9 * * *' };
+    /** @param {string} version @param {Record<string, any[] | undefined>} triggers */
+    const make = (version, triggers) => writeFiles(path.join(root, `auto-${version}`), {
+      'capability.json': {
+        name: 'flows', version, kind: 'workflow', description: 'd', workflows: Object.keys(triggers).map((id) => `${id}.json`),
+      },
+      ...Object.fromEntries(Object.entries(triggers).map(([id, list]) => [`${id}.json`, {
+        id, name: id, triggers: list, steps: [{ id: 's', type: 'shell', cmd: 'node' }],
+      }])),
+    });
+    const on = () => workflows.list().filter((w) => w.enabled).map((w) => w.id).sort();
+    const first = await registry.installFromDir(make('1.0.0', {
+      byhand: undefined, manual: [{ type: 'manual' }], timed: [cron], hook: [{ type: 'webhook', path: 'go' }],
+      event: [{ type: 'manual' }, { type: 'event', event: 'run.status' }],
+    }));
+    assert.deepEqual(on(), ['byhand', 'manual']);
+    const report = first.validation.checks.at(-1);
+    assert.deepEqual([report?.name, report?.ok], ['automatic workflows', true]);
+    assert.match(report?.detail ?? '', /"timed" starts by itself.*"hook".*webhook "go" needs a secret.*"event"/);
+    assert.match(logs.join(''), /WARN.*"timed" starts by itself and is switched off/);
+    assert.deepEqual(registry.get('flows'), first);
+
+    // The person's decision survives a new version and switching the capability off and on.
+    workflows.setEnabled('timed', true);
+    registry.disable('flows');
+    assert.deepEqual(on(), []);
+    await registry.enable('flows');
+    assert.deepEqual(on(), ['byhand', 'manual', 'timed']);
+    workflows.setEnabled('hook', true); // as an earlier version of AutoForge left it
+    const second = await registry.installFromDir(make('1.1.0', {
+      byhand: [cron], manual: [{ type: 'manual' }], timed: [cron], hook: [{ type: 'webhook', path: 'go' }], added: [cron],
+    }));
+    assert.deepEqual(on(), ['manual', 'timed'], 'a first automatic trigger in an update is not agreed to either');
+    assert.match(second.validation.checks.at(-1)?.detail ?? '', /"byhand".*"hook".*"added"/);
+    registry.disable('flows');
+    const third = await registry.installFromDir(make('1.2.0', { manual: [{ type: 'manual' }], timed: [cron] }));
+    assert.deepEqual(on(), ['manual', 'timed']);
+    assert.deepEqual([third.origin, third.validation.checks.some((c) => c.name === 'automatic workflows')], [{}, false]);
+  });
+
   test('invalid, foreign and failing workflows are refused', async (t) => {
     const { root, registry, workflows } = setup(t);
     workflows.rows.set('a', { id: 'a', name: 'mine', origin: {}, enabled: true });
@@ -497,6 +603,20 @@ describe('loadAll', () => {
     await create().loadAll();
     assert.equal(registry.get('greeter')?.status, 'disabled');
     assert.deepEqual(toolNames(services), []);
+  });
+
+  test('a built capability does not replace one that comes with AutoForge', async (t) => {
+    const { root, paths, registry } = setup(t);
+    fs.cpSync(greeter(root, '1.0.0'), path.join(paths.builtinCapabilitiesDir, 'greeter'), { recursive: true });
+    await registry.loadAll();
+    const install = (/** @type {object} */ options) => registry.installFromDir(greeter(root, '1.0.0', { code: NEW_CODE }), {
+      origin: { projectId: 'prj_C', runId: 'run_C' }, ...options,
+    });
+    await assert.rejects(install({}), { code: 'E_CONFLICT', message: /part of AutoForge.*from the project "prj_C"/ });
+    assert.deepEqual(registry.get('greeter')?.origin, { builtIn: true });
+    await install({ replace: true });
+    assert.deepEqual(await registry.invokeTool('greeter', 'greet', {}), { version: 'new' });
+    assert.deepEqual((await registry.rollback('greeter')).origin, { builtIn: true });
   });
 
   test('one broken capability does not stop the others', async (t) => {

@@ -106,18 +106,23 @@ export function dependencyContext(env, paths, options = {}) {
  * @param {BuildEnv} env
  * @param {PlanFile} file
  * @param {string} content
+ * @param {{ syntaxOk?: boolean }} [known] result of a syntax check made just before; its problem is not repeated here
  * @returns {Promise<string[]>} problems (empty = accepted)
  */
-export async function gateFile(env, file, content) {
+export async function gateFile(env, file, content, known = {}) {
   /** @type {string[]} */
   const problems = [];
   const ext = path.posix.extname(file.path).toLowerCase();
   const lines = content.split('\n').length;
   if (lines > 420) problems.push(`the file has ${lines} lines; keep it under 300 by moving logic into the other planned files or simplifying`);
-  const audit = auditSource(file.path, content, { zeroDependency: env.stack.zeroDependency, knownFiles: env.known });
+  const audit = auditSource(file.path, content, {
+    zeroDependency: env.stack.zeroDependency, knownFiles: env.known, entryFiles: env.stack.entryFiles,
+  });
   problems.push(...audit.problems);
-  const syntax = await checkSyntax(env.projectDir, file.path, { signal: env.signal });
-  if (!syntax.ok) problems.push(`syntax error:\n${syntax.detail}`);
+  const syntax = known.syntaxOk === undefined
+    ? await checkSyntax(env.projectDir, file.path, { signal: env.signal })
+    : { ok: known.syntaxOk, detail: '' };
+  if (!syntax.ok && known.syntaxOk === undefined) problems.push(`syntax error:\n${syntax.detail}`);
   if (file.kind === 'test') problems.push(...testFileProblems(content));
   const isModule = JS_EXT.has(ext) && file.kind === 'source' && !env.stack.entryFiles.includes(file.path) && !file.path.startsWith('public/');
   if (isModule && syntax.ok && audit.ok) {
@@ -132,7 +137,8 @@ export async function gateFile(env, file, content) {
 }
 
 /**
- * Generate one file: up to `maxAttempts` model calls, each followed by the gates; rejected attempts are fed back.
+ * Generate one file: up to `maxAttempts` model calls, each followed by the gates; rejected attempts are fed back and
+ * forgotten by the answer cache, so that a later attempt never gets the same unusable answer again.
  * The best attempt stays on disk even when no attempt passes, so later steps and the final report can see it.
  * @param {BuildEnv} env
  * @param {PlanFile} file
@@ -163,6 +169,8 @@ export async function generateFile(env, file, buildMessages, options = {}) {
       cacheSalt: salt,
     });
     model = result.routedVia ?? `${result.providerId}/${result.model}`;
+    const used = [result];
+    const forget = () => used.forEach((answer) => env.llm.forget?.(answer));
     let parsed = parseSingleFile(result.text, { expectedPath: file.path, finishReason: result.finishReason });
 
     if (!parsed.ok && parsed.reason === 'truncated' && parsed.partial && parsed.partial.trim() !== '') {
@@ -186,11 +194,13 @@ export async function generateFile(env, file, buildMessages, options = {}) {
         continueOnLength: false,
         cacheSalt: `${salt}#cont`,
       });
+      used.push(more);
       const stitched = stitchContinuation(kept, more.text);
-      if (stitched.complete || more.finishReason === 'stop') parsed = { ok: true, path: file.path, content: stitched.content, warnings: ['stitched from a continuation'] };
+      if (stitched.complete) parsed = { ok: true, path: file.path, content: stitched.content, warnings: ['stitched from a continuation'] };
     }
 
     if (!parsed.ok) {
+      forget();
       problems =
         parsed.reason === 'truncated'
           ? ['your answer was cut off before the file ended: write a shorter, simpler file that fits in one answer']
@@ -211,6 +221,7 @@ export async function generateFile(env, file, buildMessages, options = {}) {
       env.log('info', `wrote ${file.path} (${parsed.content.split('\n').length} lines, attempt ${attempt})`, { model });
       return { ok: true, attempts: attempt, problems: [], model };
     }
+    forget();
     env.log('warn', `${file.path} failed its gates (attempt ${attempt}): ${problems[0].split('\n')[0]}`, { model, problems: problems.length });
     feedback = `Your previous version of ${file.path} was rejected by the automatic checks:\n${problems.slice(0, 8).map((p) => `- ${p}`).join('\n')}\nFix every point and write the complete file again.`;
   }
