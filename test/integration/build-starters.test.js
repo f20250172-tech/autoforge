@@ -205,7 +205,34 @@ test('the page calls only addresses that exist', () => {
   assert.equal(read('src/routes.js').trim(), ROUTES, 'the server is right');
   assert.deepEqual(output.verify?.failures.map((f) => f.title), ['the page calls only addresses that exist']);
   const rounds = world.llm.callsMatching({ purpose: 'build.repair', match: /\[tests\]/ }).map((/** @type {any} */ call) => (PAGE_FILE.test(call.messages[1].content) ? 'page' : 'server'));
-  assert.deepEqual(rounds, ['page', 'server'], 'the page once, then the server, and nothing more for a page that stays as it is');
+  assert.deepEqual(rounds, ['page', 'server', 'page', 'page', 'page', 'page'],
+    'the page once, then the server; the rounds that are left belong to the page again, because nothing else fails');
+});
+
+test('a page that is the only failure keeps its repair rounds: put right at the second attempt, the project is verified', TIMEOUT, async (t) => {
+  const world = setup(t, { starters: true });
+  const template = path.join(world.root, 'starters', 'tiny-web', 'template');
+  fs.writeFileSync(path.join(template, 'test', 'foundation', 'page.test.js'), `import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+test('the page calls only addresses that exist', () => {
+  const lines = fs.readFileSync(new URL('../../public/page.js', import.meta.url), 'utf8').split('\\n');
+  const bad = lines.flatMap((line, i) => (line.includes('/api/nowhere') ? ['public/page.js:' + (i + 1) + ': /api/nowhere is no route'] : []));
+  assert.ok(bad.length === 0, ['These addresses do not exist:', ...bad].join('\\n'));
+});
+`);
+  const PAGE_FILE = /path: public\/page\.js/;
+  world.llm.on({ purpose: 'build.plan' }, () => JSON.stringify({ ...PLAN, files: [...PLAN.files, file('public/page.js', 'asset', [], [])] }));
+  let version = 0;
+  // Wrong when it is written and after the first repair, right from the second repair on.
+  world.llm.on({ match: PAGE_FILE }, () => fileAnswer('public/page.js',
+    ++version <= 2 ? `${'// a page\n'.repeat(version)}fetch('/api/nowhere');` : "fetch('/api/guests');"));
+  script(world.llm);
+  const { output, read } = await build(world, { limits: { maxRepairRounds: 6, maxReviewRounds: 0 } });
+  assert.equal(output.status, 'verified', JSON.stringify(output.verify?.failures.map((f) => f.title)));
+  assert.equal(read('public/page.js').trim(), "fetch('/api/guests');");
+  const rounds = world.llm.callsMatching({ purpose: 'build.repair', match: /\[tests\]/ }).length;
+  assert.equal(rounds, 2, 'one round that did not help does not end the repairs when nothing else is failing');
 });
 
 test('pages that the real starter refuses: exactly those files are repaired, each with the complete list of its defects', TIMEOUT, async (t) => {

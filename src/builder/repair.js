@@ -82,8 +82,8 @@ const MAX_NAMED_TARGETS = 6;
  * implicated.
  * @param {BuildEnv} env @param {Failure[]} failures @param {number} max of the files that are only implicated
  * @param {ReadonlySet<string>} [stuck] files that were rewritten for the lines a check names and still show the same
- *   lines: writing them once more alone does not help (a page calls an address that the server lacks), and the other
- *   failures must not wait for them
+ *   lines: the other failures must not wait for them (a page calls an address that the server lacks). They get their
+ *   turn again as soon as nothing else offers a target (`repairProject` empties the set then)
  * @returns {PlanFile[]}
  */
 export function pickRepairTargets(env, failures, max, stuck = new Set()) {
@@ -250,7 +250,12 @@ export async function repairProject(ctx, env, initial, options) {
     }
     if (rounds >= options.maxRounds) break;
     if (best.failures.every((f) => f.check === FITTED_CHECK) && ++fittedRounds > MAX_FITTED_ROUNDS) break;
-    const targets = pickRepairTargets(env, best.failures, 2, stuck);
+    let targets = pickRepairTargets(env, best.failures, 2, stuck);
+    if (targets.length === 0 && stuck.size > 0) {
+      // Nothing else is failing: the rounds that are left belong to the files that were set aside.
+      stuck.clear();
+      targets = pickRepairTargets(env, best.failures, 2, stuck);
+    }
     if (targets.length === 0) break;
     const round = ++rounds;
     const before = best;
@@ -272,8 +277,10 @@ export async function repairProject(ctx, env, initial, options) {
     }));
     incidents.push(...(outcome.incidents ?? []).filter((i) => !outcome.undone || i.kind !== 'test rewritten'));
     if (!outcome.undone && !outcome.problem) incidents.push(...solvedFailures(before, outcome.verify, targets));
-    // A file whose named lines are the same after its rewrite is left alone from now on (see pickRepairTargets).
-    for (const { path: file } of targets) {
+    // A file whose named lines are the same after its rewrite waits while another failure offers a target (see
+    // pickRepairTargets). Not after a round that was undone: then the lines are the same only because the old state
+    // came back, and the rewrite itself may have been right.
+    for (const { path: file } of outcome.undone ? [] : targets) {
       const was = namedLines(before, file);
       if (was.length > 0 && was.join('\n') === namedLines(outcome.verify, file).join('\n')) stuck.add(file);
     }
