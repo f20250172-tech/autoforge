@@ -1,0 +1,278 @@
+// @ts-check
+/**
+ * The owner's day in a real browser: `npm run test:e2e`. Needs Playwright (`npm install --no-save playwright` and
+ * `npx playwright install chromium`); without it the file reports that and succeeds.
+ */
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { after, before, test } from 'node:test';
+import { ADMIN, CookieJar, minimalConfig, startTestApp, waitUntil } from '../helpers.js';
+
+const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 '
+  + 'Safari/537.36';
+const PROBE = '<img src=x onerror=alert(1)>';
+const OWNER = '+44 20 7946 0000';
+
+const config = minimalConfig({
+  business: { name: 'Oak & Co' },
+  offerings: [{ key: 'table', name: 'Tables', priceFrom: 100, leadTime: '3 weeks' }],
+  faq: [{ q: 'Which woods do you use?', a: 'Oak, walnut and ash.' }],
+});
+
+/** @returns {any} */
+function loadPlaywright() {
+  try {
+    return createRequire(import.meta.url)('playwright');
+  } catch {
+    return null;
+  }
+}
+
+const playwright = loadPlaywright();
+if (!playwright) console.log('Admin browser tests skipped: Playwright is not installed.');
+const options = { skip: playwright ? false : 'Playwright is not installed', timeout: 60_000 };
+
+/** @type {any} */
+let browser;
+before(async () => {
+  browser = await playwright?.chromium.launch();
+});
+after(async () => {
+  await browser?.close();
+});
+
+/** @param {import('node:test').TestContext} t @param {{ viewport?: { width: number, height: number } }} [context] */
+async function setUp(t, { viewport = { width: 1280, height: 850 } } = {}) {
+  const site = await startTestApp({ config });
+  t.after(site.close);
+  site.app.settings.setMany({ 'whatsapp.ownerNumber': OWNER, 'whatsapp.autoReply': 'all' });
+  const context = await browser.newContext({ viewport, userAgent: USER_AGENT });
+  t.after(() => context.close());
+  context.setDefaultTimeout(10_000);
+  const page = await context.newPage();
+  /** @type {string[]} */
+  const problems = [];
+  page.on('dialog', (/** @type {any} */ dialog) => {
+    problems.push(`dialog: ${dialog.message()}`);
+    void dialog.dismiss();
+  });
+  page.on('pageerror', (/** @type {Error} */ err) => problems.push(`script error: ${err.message}`));
+  page.on('console', (/** @type {any} */ message) => {
+    if (/Content Security Policy/.test(message.text())) problems.push(message.text());
+  });
+
+  /** @param {string} path @param {any} body @param {CookieJar} [cookieJar] */
+  const visitor = async (path, body, cookieJar = site.jar) => {
+    const res = await site.request('POST', path, { body, cookieJar, headers: { 'user-agent': USER_AGENT } });
+    assert.equal(res.status, 200, res.text);
+    return res.json;
+  };
+  const signIn = async (password = ADMIN.password) => {
+    await page.getByLabel('User name').fill(ADMIN.username);
+    await page.getByLabel('Password').fill(password);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+  };
+  /** @param {string} name */
+  const heading = (name) => page.getByRole('heading', { level: 1, name, exact: true });
+  /** @param {string} name */
+  const menu = (name) => page.locator('.sidebar nav').getByRole('link', { name }).click();
+  return { site, page, problems, visitor, signIn, heading, menu };
+}
+
+/** @param {any} page @param {string} text */
+const toast = (page, text) => page.locator('.toast', { hasText: text }).waitFor();
+
+test('from the first message to the finished order', options, async (t) => {
+  const { site, page, problems, visitor, signIn, heading, menu } = await setUp(t);
+  await visitor('/api/visit', { path: '/' });
+  await page.goto(`${site.url}/admin/`);
+  await signIn('wrong-password');
+  await page.getByText('The user name or password is not correct.').waitFor();
+  await signIn();
+  await heading('Overview').waitFor();
+  assert.match(await page.locator('.kpi', { hasText: 'Visitors today' }).innerText(), /\n1\n/);
+
+  await t.test('a chat appears live, is answered, taken over and handed back', async () => {
+    await menu('Inbox');
+    await page.getByText('No conversations yet').waitFor();
+    await visitor('/api/chat/messages', { text: 'Do you make round tables?' });
+    const row = page.locator('.chat-row');
+    await row.waitFor();
+    assert.equal(await row.locator('.dot').count(), 1, 'unread');
+    await page.locator('.sidebar .badge', { hasText: '1' }).waitFor();
+    await row.click();
+    const log = page.getByRole('log', { name: 'Messages' });
+    await log.getByText('Do you make round tables?').waitFor();
+    await row.locator('.dot').waitFor({ state: 'detached' });
+
+    await page.getByRole('button', { name: 'Take over' }).click();
+    await page.getByRole('button', { name: 'Hand back to assistant' }).waitFor();
+    await page.getByLabel('Reply').fill('Yes, up to 1.60 m.');
+    await page.getByLabel('Reply').press('Shift+Enter');
+    await page.getByLabel('Reply').pressSequentially('Shall I send a drawing?');
+    await page.getByLabel('Reply').press('Enter');
+    await log.getByText('Shall I send a drawing?').waitFor();
+    assert.equal(await page.getByLabel('Reply').inputValue(), '');
+    const seen = await site.request('GET', '/api/chat', { cookieJar: site.jar });
+    assert.equal(seen.json.messages.at(-1).body, 'Yes, up to 1.60 m.\nShall I send a drawing?');
+
+    await visitor('/api/chat/messages', { text: 'Yes please' });
+    await log.getByText('Yes please').waitFor();
+    await page.getByRole('button', { name: 'Hand back to assistant' }).click();
+    await page.getByRole('button', { name: 'Take over' }).waitFor();
+  });
+
+  await t.test('a lead becomes an order and moves two stages', async () => {
+    await visitor('/api/interest', {
+      name: 'Ann Lee', phone: '+15550100200', kind: 'quote', offeringKey: 'table', message: 'Oak, 1.40 m', consent: true,
+    });
+    await menu('Leads');
+    await page.getByRole('link', { name: 'Ann Lee' }).click();
+    await page.getByRole('button', { name: 'Convert to order' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('What is ordered').fill('Round oak table');
+    await dialog.getByLabel('Amount').fill('450.50');
+    await dialog.getByRole('button', { name: 'Create order' }).click();
+    await heading('Round oak table').waitFor();
+
+    await page.getByLabel('Note for the customer').fill('We start on Monday.');
+    assert.equal(await page.getByLabel('Notify the customer on WhatsApp').isChecked(), true);
+    await page.getByRole('button', { name: 'Update order' }).click();
+    await page.locator('.step-current', { hasText: 'Confirmed' }).waitFor();
+    await page.getByRole('button', { name: 'Update order' }).click();
+    await page.locator('.step-current', { hasText: 'In progress' }).waitFor();
+    await page.locator('.history').getByText('We start on Monday.').waitFor();
+  });
+
+  await t.test('WhatsApp shows the messages, and the simulator answers', async () => {
+    await menu('WhatsApp');
+    const table = page.getByRole('table', { name: 'WhatsApp messages' });
+    const update = table.getByRole('row').filter({ hasText: 'We start on Monday.' });
+    await update.getByText('Simulated').waitFor();
+    const phone = page.locator('.phone-screen');
+    await page.getByLabel('Message from this phone').fill('What do you offer?');
+    await page.getByLabel('Message from this phone').press('Enter');
+    await phone.locator('.bubble-site', { hasText: 'Tables' }).waitFor();
+    await page.getByLabel('You, the owner').check();
+    await phone.getByText('Round oak table').first().waitFor();
+    await page.getByRole('button', { name: 'leads', exact: true }).click();
+    await waitUntil(async () => (await phone.locator('.bubble-own').count()) === 1, { timeoutMs: 8000 });
+  });
+
+  await t.test('knowledge base and settings are saved', async () => {
+    await menu('Knowledge base');
+    await page.getByText('From site.config.json', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'New entry' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Question').fill('Do you deliver abroad?');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await dialog.getByText('Enter an answer.').waitFor();
+    await dialog.getByLabel('Answer').fill('Within Europe.');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await page.getByRole('heading', { name: 'Do you deliver abroad?' }).waitFor();
+
+    await menu('Settings');
+    await page.getByRole('switch', { name: 'New chats' }).uncheck();
+    await page.getByRole('button', { name: 'Save notifications' }).click();
+    await toast(page, 'Saved.');
+    assert.equal(site.app.settings.effective('notifications').owner.chatStarted, false);
+
+    const key = page.getByLabel('API key', { exact: true });
+    assert.equal(await key.getAttribute('type'), 'password');
+    await key.fill('sk-test-1234567890');
+    await page.getByRole('button', { name: 'Save AI settings' }).click();
+    await page.getByPlaceholder('saved ••••7890').waitFor();
+    assert.equal(await key.inputValue(), '', 'never filled in again');
+    assert.equal(site.app.settings.effective('ai').apiKey, 'sk-test-1234567890');
+  });
+
+  await t.test('signing out closes the door', async () => {
+    await page.locator('.sidebar').getByRole('button', { name: 'Sign out' }).click();
+    await heading('Sign in').waitFor();
+    assert.equal(await page.evaluate("fetch('api/overview').then((res) => res.status)"), 401);
+  });
+  assert.deepEqual(problems, []);
+  assert.deepEqual(site.errors(), []);
+});
+
+test('a link to an order survives the login and an expired session', options, async (t) => {
+  const { site, page, problems, signIn, heading } = await setUp(t);
+  const { customers, orders } = site.app.services;
+  const { id } = customers.upsertByContact({ name: 'Bob', email: 'bob@example.com' });
+  const order = orders.createOrder({ customerId: id, title: 'Tall shelf', by: 'admin' });
+  await page.goto(`${site.url}/admin/#/orders/${order.id}`);
+  await signIn();
+  await heading('Tall shelf').waitFor();
+  const notify = page.getByLabel('Notify the customer on WhatsApp');
+  assert.equal(await notify.isDisabled(), true);
+  await page.getByText('This customer has no phone number.').waitFor();
+
+  site.app.db.run('DELETE FROM admin_sessions');
+  await page.getByRole('button', { name: 'Save details' }).click();
+  await page.getByText('Your session has ended. Please sign in again.').waitFor();
+  await signIn();
+  await heading('Tall shelf').waitFor();
+  await page.goto(`${site.url}/admin/#/orders/999`);
+  await heading('This order does not exist.').waitFor();
+  assert.deepEqual(problems, []);
+});
+
+test('markup from customers and visitors stays text on every page', options, async (t) => {
+  const { site, page, problems, visitor, signIn, heading } = await setUp(t);
+  await visitor('/api/visit', { path: `/${PROBE}`, referrer: 'javascript:alert(3)', utm: { source: PROBE } });
+  await visitor('/api/chat/messages', { text: `${PROBE} talk to a person` });
+  await visitor('/api/interest', {
+    name: PROBE, phone: '+15550100200', kind: 'order', offeringKey: 'table', message: PROBE, consent: true,
+  });
+  const { services } = site.app;
+  services.orders.updateOrder(1, { title: PROBE });
+  services.orders.setStatus(1, 'confirmed', { note: PROBE, by: 'admin' });
+  services.kb.create({ question: PROBE, answer: PROBE, tags: PROBE });
+  await services.whatsapp.simulateInbound({ from: '+15550100200', text: PROBE, name: PROBE });
+
+  await page.goto(`${site.url}/admin/`);
+  await signIn();
+  await heading('Overview').waitFor();
+  for (const address of ['overview', 'inbox', 'inbox/1', 'inbox/2', 'leads', 'leads/1', 'orders', 'orders/1',
+    'customers', 'customers/1', 'whatsapp', 'kb']) {
+    await page.evaluate((/** @type {string} */ hash) => {
+      /** @type {any} */ (globalThis).location.hash = hash;
+    }, `#/${address}`);
+    await page.locator('#main').getByText(PROBE).first().waitFor();
+    assert.equal(await page.locator('#app img, #app script').count(), 0, address);
+    assert.equal(await page.locator('a[href^="javascript" i]').count(), 0, address);
+  }
+  assert.deepEqual(problems, []);
+});
+
+test('answering from a phone', options, async (t) => {
+  const { site, page, problems, visitor, signIn, heading } = await setUp(t, { viewport: { width: 390, height: 780 } });
+  await visitor('/api/chat/messages', { text: 'Are you open today?' });
+  await page.goto(`${site.url}/admin/#/inbox/1`);
+  await signIn();
+  await page.getByRole('log').getByText('Are you open today?').waitFor();
+  assert.equal(await page.locator('.tabbar').isVisible(), false, 'room for the conversation');
+  await page.getByLabel('Reply').fill('Yes, until six.');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('log').getByText('Yes, until six.').waitFor();
+  await page.getByRole('link', { name: 'Back to all conversations' }).click();
+  await page.locator('.chat-row').waitFor();
+  for (const [name, title] of [['Customers', 'Customers'], ['Settings', 'Settings'], ['WhatsApp', 'WhatsApp']]) {
+    await page.locator('.tabbar').getByRole('button', { name: 'More' }).click();
+    await page.getByRole('dialog').getByRole('link', { name }).click();
+    await heading(title).waitFor();
+    const width = await page.evaluate('document.documentElement.scrollWidth');
+    assert.ok(width <= 390, `${name} is ${width} px wide`);
+  }
+  assert.deepEqual(problems, []);
+});
+
+test('without the live stream the inbox still updates by asking every few seconds', options, async (t) => {
+  const { site, page, visitor, signIn } = await setUp(t);
+  await page.route('**/admin/api/stream', (/** @type {any} */ route) => route.fulfill({ status: 503, body: '' }));
+  await page.goto(`${site.url}/admin/#/inbox`);
+  await signIn();
+  await page.getByText('Reconnecting').waitFor();
+  await visitor('/api/chat/messages', { text: 'Still there?' }, new CookieJar());
+  await page.locator('.chat-row').waitFor();
+});

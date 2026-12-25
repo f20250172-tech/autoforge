@@ -35,7 +35,11 @@ export class UsageError extends ForgeError {
 
 /** Accepted by every command, before or after its name. @type {FlagSpecs} */
 export const GLOBAL_FLAGS = {
-  home: { type: 'string', value: 'dir', help: 'data directory to use (default: FORGE_HOME, or "data" next to AutoForge)' },
+  home: {
+    type: 'string',
+    value: 'dir',
+    help: 'data directory to use (default: FORGE_HOME, or "data" next to AutoForge)',
+  },
   json: { type: 'boolean', help: 'print machine-readable JSON' },
   quiet: { type: 'boolean', short: 'q', help: 'print results only, no progress or hints' },
   debug: { type: 'boolean', help: 'print technical details when something fails' },
@@ -56,7 +60,9 @@ export function editDistance(a, b) {
     for (let j = 1; j <= b.length; j++) {
       const cost = a[i - 1] === b[j - 1] ? 0 : 1;
       d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost);
-      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+      }
     }
   }
   return d[a.length][b.length];
@@ -84,7 +90,10 @@ export function closest(input, candidates) {
   return bestDistance <= Math.max(1, Math.floor(text.length / 3)) ? best : undefined;
 }
 
-/** @param {string} input @param {Iterable<string>} candidates @param {string} [prefix] @returns {string} "" or a sentence */
+/**
+ * @param {string} input @param {Iterable<string>} candidates @param {string} [prefix]
+ * @returns {string} "" or a sentence
+ */
 export function didYouMean(input, candidates, prefix = '') {
   const match = closest(input, candidates);
   return match === undefined ? '' : ` Did you mean "${prefix}${match}"?`;
@@ -99,7 +108,9 @@ function isFlag(token) {
 function lookUp(token, flags) {
   // Word processors and web pages turn "--" into a dash that looks the same.
   if (/^[\u2013\u2014][a-z]/i.test(token)) {
-    throw new UsageError(`"${token.split('=')[0]}" starts with a long dash. Type two hyphens instead: --${token.slice(1).split('=')[0]}`);
+    throw new UsageError(
+      `"${token.split('=')[0]}" starts with a long dash. Type two hyphens instead: --${token.slice(1).split('=')[0]}`,
+    );
   }
   if (!token.startsWith('--')) {
     const found = Object.entries(flags).find(([, spec]) => spec.short === token.slice(1));
@@ -117,7 +128,8 @@ function lookUp(token, flags) {
   if (KEY_FLAGS.has(given.toLowerCase())) {
     throw new UsageError(
       `There is no --${given} option on purpose: command lines are kept in the shell history. `
-        + 'Put the key into an environment variable and pass its name with --key-env, or run the setup without options and type the key there.',
+        + 'Put the key into an environment variable and pass its name with --key-env, or run the setup without '
+        + 'options and type the key there.',
     );
   }
   const names = Object.entries(flags).map(([name, spec]) => (spec.negated ? `no-${name}` : name));
@@ -128,7 +140,9 @@ function lookUp(token, flags) {
 function convert(name, spec, text) {
   if (spec.type === 'integer') {
     const n = Number(text);
-    if (!/^[+-]?\d+$/.test(text.trim()) || !Number.isSafeInteger(n)) throw new UsageError(`--${name} needs a whole number.`);
+    if (!/^[+-]?\d+$/.test(text.trim()) || !Number.isSafeInteger(n)) {
+      throw new UsageError(`--${name} needs a whole number.`);
+    }
     if ((spec.min !== undefined && n < spec.min) || (spec.max !== undefined && n > spec.max)) {
       const range = spec.max === undefined ? `at least ${spec.min}` : `between ${spec.min} and ${spec.max}`;
       throw new UsageError(`--${name} must be ${range}.`);
@@ -140,7 +154,8 @@ function convert(name, spec, text) {
   for (const value of values.length > 0 ? values : ['']) {
     if (spec.choices.includes(value)) continue;
     throw new UsageError(
-      `--${name} does not accept "${value.slice(0, 40)}". Use ${spec.list ? 'any of' : 'one of'}: ${spec.choices.join(', ')}.`
+      `--${name} does not accept "${value.slice(0, 40)}". Use ${spec.list ? 'any of' : 'one of'}: `
+        + `${spec.choices.join(', ')}.`
         + didYouMean(value, spec.choices),
     );
   }
@@ -168,7 +183,9 @@ function readFlag(tokens, index, flags, values) {
   }
   const text = inline ?? next;
   if (text === undefined || (inline === undefined && isFlag(text))) {
-    throw new UsageError(`--${name} needs a value, for example --${name} ${spec.choices?.[0] ?? `<${spec.value ?? 'value'}>`}`);
+    throw new UsageError(
+      `--${name} needs a value, for example --${name} ${spec.choices?.[0] ?? `<${spec.value ?? 'value'}>`}`,
+    );
   }
   const value = convert(name, spec, text);
   values[name] = Array.isArray(value) ? [...new Set([...(values[name] ?? []), ...value])] : value;
@@ -231,7 +248,9 @@ export function parseArgs(tokens, spec) {
     else if (positional.required) throw new UsageError(`Missing <${positional.name}>.`);
   }
   if (words.length > 0) {
-    throw new UsageError(`Unexpected argument "${words[0].slice(0, 60)}". Put text that contains spaces in double quotes.`);
+    throw new UsageError(
+      `Unexpected argument "${words[0].slice(0, 60)}". Put text that contains spaces in double quotes.`,
+    );
   }
   return { flags: values, args };
 }

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { normalizeConfig } from '../src/config.js';
 import {
-  basicPhone, bestKbHit, detectIntent, extractContact, findOrderCodes, formatCode, matchOfferings, priceText, ruleReply,
+  basicPhone, bestKbHit, detectIntent, extractContact, findOrderCodes, matchOfferings, priceText, ruleReply,
 } from '../src/chat/rules.js';
 import { minimalConfig } from './helpers.js';
 
@@ -181,8 +181,9 @@ test('code-shaped tokens', () => {
   assert.deepEqual(detect('where is my order abcdefgh').codes, ['ABCDEFGH']);
   assert.deepEqual(detect('ABCDEFGH', { state: { awaiting: 'order_code' } }).codes, ['ABCDEFGH']);
   assert.equal(detect('ABCDEFGH').intent, 'unknown', 'a word when nobody talks about orders');
-  assert.equal(formatCode('abcd2345'), 'ABCD-2345');
-  assert.equal(formatCode('ABCD-2345'), 'ABCD-2345');
+  const orderExists = (/** @type {string} */ code) => code === 'ABCDEFGH';
+  const known = detect('I just placed abcd-efgh, database', { orderExists });
+  assert.deepEqual([known.intent, known.codes], ['track_order', ['ABCDEFGH']], 'unless there is such an order');
 });
 
 test('contact extraction', () => {

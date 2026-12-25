@@ -23,7 +23,8 @@ import { canonicalPhone, maskPhone, normalizePhone, phoneVariants, samePhone, st
  * @property {'owner' | 'customer' | 'owner_device' | 'ignored' | 'duplicate'} route
  * @property {Row | null} message            the stored `wa_messages` row
  * @property {number | null} conversationId
- * @property {boolean} answered              whether the chat engine (or the owner commands) got the message
+ * @property {boolean} answered              whether an automatic answer is allowed, a person is in charge, or the
+ *   owner commands got the message; false: it is only stored and waits in the inbox
  */
 
 const JOB = 'whatsapp.outbox';
@@ -70,8 +71,6 @@ export function install(app) {
   const lanes = new Map();
   /** Inbound messages already shown as read. @type {Set<string>} */
   const marked = new Set();
-  /** Messages the owner typed on the phone, while the chat module stores them. @type {Map<number, Row>} */
-  const typedOnPhone = new Map();
 
   /** @template T @param {Promise<T>} work @returns {Promise<T>} */
   const track = (work) => {
@@ -109,10 +108,8 @@ export function install(app) {
 
   /** @param {Person} person @returns {Row | null} */
   const findCustomer = ({ phone, userId }) => {
-    for (const variant of phone ? phoneVariants(phone) : []) {
-      const customer = services.customers?.getByPhone(`+${variant}`);
-      if (customer) return customer;
-    }
+    const customer = phone ? services.customers?.getByPhone(`+${phone}`) : null;
+    if (customer) return customer;
     return userId ? db.get('SELECT * FROM customers WHERE wa_user_id = ?', userId) ?? null : null;
   };
 
@@ -204,8 +201,6 @@ export function install(app) {
 
   /** @param {import('./outbox.js').EnqueueInput} input @returns {Row} */
   const enqueue = (input) => {
-    const typed = input.conversationId ? typedOnPhone.get(input.conversationId) : undefined;
-    if (typed && input.purpose === 'chat_reply' && String(input.text).trim() === typed.body.trim()) return typed;
     let { to } = input;
     // The setting holds the number as the owner typed it, perhaps without country code.
     if (to && to === settings().ownerNumber) to = ownerPhone() ?? to;
@@ -249,31 +244,13 @@ export function install(app) {
 
   /**
    * Whoever sends the code of an order proves that it is theirs: its customer gets this number and is opted in.
-   * @param {Row} order @param {string} phone @param {string} name
+   * @param {Row} order @param {Person} person @param {string} name
    */
-  const linkOrder = (order, phone, name) => {
-    const { customers } = services;
-    const customer = customers.get(order.customer_id);
-    if (!customer || customer.anonymized_at) return;
-    if (customer.phone && !samePhone(customer.phone, phone)) {
-      log.info('An order code came from another number than the customer’s; nothing was linked', { order: order.id });
-      return;
-    }
-    if (!customer.phone) {
-      const holder = findCustomer({ phone, userId: null });
-      if (holder && holder.id !== customer.id) {
-        if (isKnown(holder)) {
-          log.info('An order code came from the number of another customer; nothing was linked', { order: order.id });
-          return;
-        }
-      }
-      db.tx(() => {
-        // The holder is only a shell from an earlier WhatsApp message, and a number can belong to one customer.
-        if (holder && holder.id !== customer.id) customers.update(holder.id, { phone: null });
-        customers.update(customer.id, { phone: `+${phone}` });
-      });
-    }
-    customers.upsertByContact({ phone: `+${customer.phone ?? phone}`, name, waOptIn: true, source: 'whatsapp' });
+  const linkOrder = (order, { phone, userId }, name) => {
+    const linked = services.customers.linkWhatsapp(
+      order.customer_id, { phone: phone && `+${phone}`, userId, name }, (/** @type {Row} */ holder) => !isKnown(holder),
+    );
+    if (!linked) log.info('An order code came from somebody else’s number; nothing was linked', { order: order.id });
   };
 
   /** The prefilled messages of the site's WhatsApp links name the business or the site. @param {string} text */
@@ -316,7 +293,7 @@ export function install(app) {
     const displayName = String(name ?? '').trim().slice(0, 120);
     const order = findOrder(text);
     try {
-      if (order && phone) linkOrder(order, phone, displayName);
+      if (order) linkOrder(order, person, displayName);
     } catch (err) {
       log.error(`Could not link a WhatsApp number to an order: ${errorMessage(err)}`, { err });
     }
@@ -347,27 +324,21 @@ export function install(app) {
     const { autoReply } = settings();
     const allowed = autoReply === 'all' || (autoReply === 'customers_only'
       && (known || order !== null || mentionsSite(text) || outbox.recentReply(person) !== null));
-    // With a person in charge the engine only stores the message and alerts the team; it never answers by itself.
-    const human = conversation.mode === 'human';
-    if (!allowed && !human) return result;
-    if (kind !== 'text' && !human) {
-      if (!outbox.recentReply(person, TEXT_ONLY)) {
-        enqueue({
-          to: phone ?? undefined, userId: userId ?? undefined, text: TEXT_ONLY, purpose: 'chat_reply',
-          conversationId: conversation.id,
-        });
-      }
-      return result;
-    }
-    if (!human && message.provider_id) markRead(message.provider_id, { typing: true });
+    const readable = kind === 'text';
+    const human = () => chat.getConversation(conversation.id)?.mode === 'human';
+    if (allowed && readable && !human() && message.provider_id) markRead(message.provider_id, { typing: true });
+    // Always stored in the chat, so that the team sees it. With a person in charge the engine never answers by itself.
     await chat.handleInbound({
       conversationId: conversation.id,
       text: message.body,
       sender: 'customer',
       clientId: message.provider_id ?? undefined,
-      meta: { via: 'whatsapp', waMessageId: message.id },
+      meta: { via: 'whatsapp', waMessageId: message.id, ...(allowed && readable ? {} : { autoReply: false }) },
     });
-    return { ...result, answered: true };
+    if (allowed && !readable && !human() && !outbox.recentReply(person, TEXT_ONLY)) {
+      chat.addBotMessage(conversation.id, TEXT_ONLY);
+    }
+    return { ...result, answered: allowed || human() };
   };
 
   /** The owner answered a customer directly on the phone. @param {Row} message @param {Person} person */
@@ -377,14 +348,8 @@ export function install(app) {
       phone: person.phone ?? undefined, userId: person.userId ?? undefined,
     });
     outbox.linkConversation(message.id, conversation.id);
-    // sendAdminMessage also delivers, but this message is already on the customer's phone: see `enqueue`.
-    typedOnPhone.set(conversation.id, message);
-    try {
-      await chat.sendAdminMessage(conversation.id, message.body, { via: 'owner_device' });
-    } finally {
-      typedOnPhone.delete(conversation.id);
-    }
-    chat.setMode(conversation.id, 'human');
+    // Only recorded, because it is on the customer's phone already; from now on a person is in charge of the chat.
+    await chat.sendAdminMessage(conversation.id, message.body, { via: 'owner_device' });
     return conversation.id;
   };
 
@@ -496,6 +461,7 @@ export function install(app) {
     },
     /** @param {unknown} input */
     normalizePhone: (input) => normalizePhone(input, defaultCountry()),
+    phoneVariants,
     handleInbound,
     handleStatus,
     /** @param {{ from: string, text: string, name?: string }} input */

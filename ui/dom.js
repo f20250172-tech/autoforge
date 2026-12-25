@@ -5,7 +5,7 @@
  */
 import { safeHref } from './markdown.js';
 
-/** @typedef {Node | string | number | null | undefined | false | Child[]} Child */
+/** Something that can be put into an element; lists may be nested. @typedef {Node | string | number | null | undefined | false | any[]} Child */
 
 /**
  * @param {string} tag
@@ -98,6 +98,7 @@ export function syncList(container, items, { key, signature = (item) => JSON.str
       }
       node = fresh;
     }
+    /** @type {Element | null} */
     const expected = previous ? previous.nextElementSibling : container.firstElementChild;
     if (expected !== node) container.insertBefore(node, expected);
     previous = node;

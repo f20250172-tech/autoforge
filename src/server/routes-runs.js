@@ -194,7 +194,7 @@ export function toRunView(run) {
 
 /** First words of a request or question. @param {string} text @returns {string} */
 export function titleFrom(text) {
-  const line = text.trim().split(/\r?\n/, 1)[0].replace(/\s+/g, ' ');
+  const line = text.trim().split('\n', 1)[0].replace(/\s+/g, ' ').trim();
   const chars = [...line]; // not code units: cutting an emoji in half would leave garbage
   if (chars.length <= MAX_TITLE_CHARS) return line;
   const cut = chars.slice(0, MAX_TITLE_CHARS - 1).join('');

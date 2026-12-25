@@ -8,7 +8,8 @@ import { schemaFields } from './schema-fields.js';
 import { button, checkbox, field, textarea, time } from './ui.js';
 
 const KINDS = /** @type {Record<string, string>} */ ({ approval: 'Approval', choice: 'Choice', input: 'Question' });
-const STREAM_REASONS = ['human.requested', 'human.answered', 'run.status'];
+/** Stream topics after which the list of open questions may have changed. */
+export const HUMAN_TOPICS = ['human.requested', 'human.answered', 'run.status'];
 
 /**
  * @param {import('../context.js').Ctx} ctx
@@ -33,7 +34,7 @@ export function humanTaskCard(ctx, task, options = {}) {
         options.showRun ? [' · ', h('a', { href: href(['runs', task.runId]) }, task.runTitle || 'Open the run')] : null,
       ),
     ),
-    task.body ? h('div', { class: options.compact ? 'task-body clamp' : 'task-body' }, renderMarkdown(task.body, { headingOffset: 3 })) : null,
+    task.body ? h('div', options.compact ? { class: 'task-body clamp', tabindex: '0', role: 'group', 'aria-label': 'Details' } : { class: 'task-body' }, renderMarkdown(task.body, { headingOffset: 3 })) : null,
   ]);
 
   /** @param {any} answer @param {string} done */
@@ -96,6 +97,7 @@ function choice(task, send) {
     field('Comment', comment, { optional: true }),
     h('div', { class: 'actions' }, button('Send choice', {
       variant: 'primary',
+      type: 'submit',
       onClick: () => {
         const index = boxes.findIndex((/** @type {any} */ b) => b.input.checked);
         error.hidden = index >= 0;
@@ -118,6 +120,7 @@ function questionForm(task, send) {
     fields.element,
     h('div', { class: 'actions' }, button('Send answer', {
       variant: 'primary',
+      type: 'submit',
       onClick: () => {
         const { ok, value } = fields.read();
         return ok ? send(value, 'Your answer was sent. Work continues.') : undefined;
@@ -125,5 +128,3 @@ function questionForm(task, send) {
     })),
   );
 }
-
-export { STREAM_REASONS as HUMAN_TOPICS };

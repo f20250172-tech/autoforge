@@ -28,7 +28,9 @@ export async function handleRun(ctx, app, run, wait) {
     return 0;
   }
   out.info(`Run id: ${run.id}`);
-  if (findDaemon(ctx)) out.info('AutoForge is already running, so the work happens there. This window shows the progress.');
+  if (findDaemon(ctx)) {
+    out.info('AutoForge is already running, so the work happens there. This window shows the progress.');
+  }
   const final = await followRun(ctx, app, run.id);
   const project = final.projectId ? app.services.projects.get(final.projectId) : undefined;
   if (!out.json({ run: final, project: project ?? null })) printOutcome(ctx, app, final, project);
@@ -40,7 +42,7 @@ export async function handleRun(ctx, app, run, wait) {
 export function printOutcome(ctx, app, run, project) {
   const { out } = ctx;
   if (!isFinished(run)) {
-    out.print(`Not finished: ${statusText(run.status)} (run ${run.id})`);
+    if (!ctx.interruptible().aborted) out.print(`Not finished: ${statusText(run.status)} (run ${run.id})`);
     return;
   }
   out.info();
@@ -62,14 +64,18 @@ export function printOutcome(ctx, app, run, project) {
   }
 }
 
-/** @param {CommandContext} ctx @param {App} app @param {import('../types.js').BuildOutput} output @param {Project} [project] */
+/**
+ * @param {CommandContext} ctx @param {App} app @param {import('../types.js').BuildOutput} output
+ * @param {Project} [project]
+ */
 function printBuild(ctx, app, output, project) {
   const { out } = ctx;
   if (output.workflowId) {
     const workflow = app.services.workflows.get(output.workflowId);
     out.print(`The workflow "${workflow?.name ?? output.workflowId}" is saved.`, 'green');
     out.print(workflow?.enabled === false
-      ? `It would start by itself, so it is switched off until you say so: ${ctx.cmd(`workflow enable ${output.workflowId}`)}`
+      ? 'It would start by itself, so it is switched off until you say so: '
+        + ctx.cmd(`workflow enable ${output.workflowId}`)
       : `Run it with: ${ctx.cmd(`workflow run ${output.workflowId} --wait`)}`);
     return;
   }
@@ -84,7 +90,9 @@ function printBuild(ctx, app, output, project) {
 export function printProject(ctx, project) {
   const { out } = ctx;
   const { verify, run, todo = [], knownIssues = [], reportFile } = project.summary;
-  const tests = verify?.testsPassed == null ? '' : `, ${verify.testsPassed} tests passed${verify.testsFailed ? `, ${verify.testsFailed} failed` : ''}`;
+  const tests = verify?.testsPassed == null
+    ? ''
+    : `, ${verify.testsPassed} tests passed${verify.testsFailed ? `, ${verify.testsFailed} failed` : ''}`;
   const status = {
     verified: `verified - every check ran and passed${tests}`,
     unverified: `NOT verified - something failed or was not checked${tests}`,
@@ -93,7 +101,10 @@ export function printProject(ctx, project) {
     archived: 'removed from the list',
   }[project.status];
   out.print(project.name, 'bold');
-  out.print(`  Status:   ${status}`, project.status === 'verified' ? 'green' : project.status === 'archived' ? undefined : 'yellow');
+  out.print(
+    `  Status:   ${status}`,
+    project.status === 'verified' ? 'green' : project.status === 'archived' ? undefined : 'yellow',
+  );
   out.print(`  Folder:   ${project.dir}`);
   if (reportFile) out.print(`  Report:   ${path.join(project.dir, reportFile)}`);
   if (run?.cmd) {
@@ -108,17 +119,25 @@ export function printProject(ctx, project) {
   }
 }
 
-/** @param {CommandContext} ctx @param {{ answerMd?: string, citations?: Array<{ n: number, title: string, uri: string }> }} output */
+/**
+ * @param {CommandContext} ctx
+ * @param {{ answerMd?: string, citations?: Array<{ n: number, title: string, uri: string }> }} output
+ */
 export function printAnswer(ctx, output) {
   ctx.out.print(cleanText(output.answerMd ?? '').trim() || 'There is no answer.');
   if (!output.citations?.length) return;
   ctx.out.print();
   ctx.out.print('Sources:', 'bold');
-  for (const { n, title, uri } of output.citations) ctx.out.print(`  [${n}] ${oneLine(title)}${uri ? ` - ${oneLine(uri)}` : ''}`);
+  for (const { n, title, uri } of output.citations) {
+    ctx.out.print(`  [${n}] ${oneLine(title)}${uri ? ` - ${oneLine(uri)}` : ''}`);
+  }
 }
 
 /** The daemon reads tools and providers when it starts. @param {CommandContext} ctx @param {string} what */
 export function warnRestart(ctx, what) {
   if (!findDaemon(ctx)) return;
-  ctx.out.warn(`AutoForge is running right now. It will use ${what} after a restart: press Ctrl+C in its window, then run ${ctx.cmd('start')}`);
+  ctx.out.warn(
+    `AutoForge is running right now. It will use ${what} after a restart: press Ctrl+C in its window, then run `
+      + ctx.cmd('start'),
+  );
 }

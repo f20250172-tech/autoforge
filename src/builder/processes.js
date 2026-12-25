@@ -61,7 +61,9 @@ export function createProcessManager(deps) {
   async function launch(projectId, entry, run, dir, name) {
     const { signal } = entry.abort;
     entry.port = await findFreePort();
-    entry.url = `http://${HOST}:${entry.port}`;
+    // The address given to people uses the name "localhost" while the dashboard lives at 127.0.0.1: browsers scope
+    // cookies by host name (not port), so a built project must not share a name with the dashboard.
+    entry.url = `http://localhost:${entry.port}`;
     if (entry.stopRequested) throw new CancelledError(`Starting "${name}" was cancelled.`);
 
     const proc = startProcess({

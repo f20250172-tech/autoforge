@@ -81,7 +81,7 @@ export function hoursEditor(settings) {
   update();
 
   return {
-    element: h('div', { class: 'stack' }, h('fieldset', { class: 'plain' }, h('legend', null, 'When may AutoForge work?'), always, limited), windows),
+    element: h('div', { class: 'stack' }, h('fieldset', { class: 'plain' }, h('legend', null, 'Working hours'), always, limited), windows),
     read() {
       const enabled = limited.input.checked;
       /** @type {any[]} */

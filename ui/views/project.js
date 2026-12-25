@@ -1,0 +1,167 @@
+// @ts-check
+/** One project: start it, read its report and files, download it, add it to AutoForge, delete it. */
+import { path, query } from '../api.js';
+import { append, h, replace } from '../dom.js';
+import { renderMarkdown } from '../markdown.js';
+import { projectStatus } from '../status.js';
+import { askDialog } from '../components/dialog.js';
+import { fileBrowser } from '../components/file-browser.js';
+import { runRow } from '../components/run-row.js';
+import {
+  badge, button, checkbox, emptyState, externalLink, facts, linkButton, notice, pageHeader, section, skeleton, time,
+} from '../components/ui.js';
+
+const REPORT = 'FORGE_REPORT.md';
+
+/** @param {import('../context.js').Ctx} ctx */
+export function projectView(ctx) {
+  const id = ctx.params.id;
+  const loading = h('div');
+  const header = h('div');
+  const status = h('div', { class: 'stack' });
+  const report = h('div', { class: 'card min-text' });
+  const reportSection = section('Build report', {}, report);
+  const browser = fileBrowser(ctx, id);
+  const rest = h('div', { class: 'stack' });
+  const content = h('div', { class: 'stack-large', hidden: true }, status, reportSection, section('Files', {}, browser.element), rest);
+  let reportShown = '';
+  /** @type {any} */
+  let previous = {};
+
+  append(ctx.root, [header, loading, content]);
+  replace(header, pageHeader('Project', { back: { href: '#/projects', text: 'All projects' } }));
+
+  const live = ctx.live(loading, {
+    skeleton: skeleton(4, 'text'),
+    topics: ['run.status'],
+    load: (signal) => ctx.api.get(path`/api/projects/${id}`, signal),
+    update: draw,
+  });
+
+  /** @param {any} data */
+  function draw({ project, files, process, runs }) {
+    ctx.setTitle(project.name);
+    content.hidden = false;
+    /** @param {string} name @param {unknown} value */
+    const changed = (name, value) => {
+      const s = JSON.stringify(value);
+      const isNew = previous[name] !== s;
+      previous[name] = s;
+      return isNew;
+    };
+    if (changed('header', [project, process.running, files.includes('capability.json')])) {
+      replace(header, pageHeader(project.name, {
+        back: { href: '#/projects', text: 'All projects' }, badge: badge(projectStatus(project.status)), intro: project.summary?.description || undefined,
+        actions: actions(project, process, files),
+      }));
+    }
+    if (changed('status', [project, process])) replace(status, running(process), warnings(project));
+    if (changed('files', files)) browser.setFiles(files);
+    if (changed('rest', [project, runs])) replace(rest, runsOf(runs), about(project));
+    const version = `${project.updatedAt}|${files.includes(REPORT)}`;
+    if (version !== reportShown) {
+      reportShown = version;
+      showReport(project, files);
+    }
+  }
+
+  /** @param {any} project @param {string[]} files */
+  async function showReport(project, files) {
+    if (!files.includes(REPORT)) {
+      replace(report, project.status === 'building'
+        ? emptyState('The report is written at the end', 'This project is still being built. The report appears here when it is finished.')
+        : emptyState('No report', 'This project has no build report. The runs below show what happened.'));
+      return;
+    }
+    if (!report.querySelector('.markdown')) replace(report, skeleton(6, 'text'));
+    const file = await ctx.attempt(() => ctx.api.get(path`/api/projects/${id}/file` + query({ path: REPORT }), ctx.signal));
+    if (file) replace(report, renderMarkdown(file.content));
+    else if (!ctx.signal.aborted && !report.querySelector('.markdown')) replace(report, notice('bad', 'The report could not be loaded. You can still open it in the list of files below.'));
+  }
+
+  /** @param {any} process */
+  function running(process) {
+    if (!process.running) return null;
+    return h('div', { class: 'card live-card' },
+      h('p', { class: 'live-title' }, badge({ label: 'Running', tone: 'ok' }), ' Open it at ', process.url ? externalLink(process.url, process.url) : 'an unknown address'),
+      process.recentOutput ? h('details', { dataset: { key: 'output' } }, h('summary', null, 'Messages from the app'), h('pre', { class: 'code-block', tabindex: '0' }, process.recentOutput)) : null);
+  }
+
+  /** @param {any} project @param {any} process @param {string[]} files */
+  function actions(project, process, files) {
+    const start = () => ctx.attempt(async () => {
+      const { url } = await ctx.api.post(path`/api/projects/${id}/start`);
+      ctx.toast(`Started. Open ${url}`);
+      await live.refresh();
+    });
+    const stop = () => ctx.attempt(async () => {
+      await ctx.api.post(path`/api/projects/${id}/stop`);
+      ctx.toast('Stopped.');
+      await live.refresh();
+    });
+    const canRun = project.summary?.run !== null && project.status !== 'building' && project.kind === 'app';
+    return [
+      process.running
+        ? button('Stop', { icon: 'stop', key: 'run', onClick: stop })
+        : canRun ? button('Start', { icon: 'play', variant: 'primary', key: 'run', onClick: start }) : null,
+      linkButton(path`/api/projects/${id}/download`, 'Download ZIP', { icon: 'download', download: true, key: 'download' }),
+      files.includes('capability.json') ? button('Add to AutoForge as a capability', { icon: 'capabilities', key: 'incorporate', onClick: incorporate }) : null,
+      button('Delete', { icon: 'trash', key: 'delete', onClick: () => remove(project) }),
+    ];
+  }
+
+  async function incorporate() {
+    const sure = await askDialog({
+      title: 'Add this project to AutoForge?', confirm: 'Check and add',
+      body: h('p', null, 'AutoForge runs the tests of this project first. If they pass, its tools can be used by later builds and workflows. You can switch it off again under Capabilities.'),
+      onConfirm: async () => {
+        const answer = await ctx.attempt(() => ctx.api.post(path`/api/projects/${id}/incorporate`));
+        if (answer) ctx.toast(`${answer.capability.name} ${answer.capability.version} was added.`);
+        return Boolean(answer);
+      },
+    });
+    if (sure) ctx.navigate('#/capabilities');
+  }
+
+  /** @param {any} project */
+  async function remove(project) {
+    const files = checkbox('Also delete its files from this computer', false, { hint: `The files are in ${project.dir}. This cannot be undone.` });
+    const sure = await askDialog({
+      title: `Delete "${project.name}"?`, confirm: 'Delete', danger: true,
+      body: [h('p', null, 'The project disappears from this list. A running copy is stopped.'), files],
+      onConfirm: async () => {
+        const answer = await ctx.attempt(() => ctx.api.del(path`/api/projects/${id}` + query({ files: files.input.checked ? 1 : '' })));
+        return Boolean(answer);
+      },
+    });
+    if (!sure) return;
+    ctx.toast('The project was deleted.');
+    ctx.navigate('#/projects');
+  }
+}
+
+/** @param {any} project */
+function warnings(project) {
+  const todo = project.summary?.todo ?? [];
+  const issues = project.summary?.knownIssues ?? [];
+  const list = (/** @type {string[]} */ items) => h('ul', null, items.map((t) => h('li', null, t)));
+  return [
+    project.status === 'unverified' ? notice('warn', h('p', null, h('strong', null, 'Not every check passed. '), 'Read the report before you rely on this project.')) : null,
+    project.status === 'failed' ? notice('bad', h('p', null, h('strong', null, 'This build failed. '), 'Open its run below to see why, and to try again.')) : null,
+    todo.length > 0 ? notice('info', h('p', null, h('strong', null, 'Left for you to do')), list(todo)) : null,
+    issues.length > 0 ? notice('warn', h('p', null, h('strong', null, 'Known problems')), list(issues)) : null,
+  ];
+}
+
+/** @param {any[]} runs */
+function runsOf(runs) {
+  return section('Runs of this project', {}, runs.length > 0 ? h('ul', { class: 'rows' }, runs.map(runRow)) : h('p', { class: 'hint' }, 'No runs.'));
+}
+
+/** @param {any} project */
+function about(project) {
+  return section('About', {}, h('blockquote', { class: 'request' }, project.request), facts([
+    ['How it was built', project.blueprint ? `Adapted from the blueprint ${project.blueprint}` : 'Written from scratch'],
+    ['Built', time(project.updatedAt)], ['Models used', (project.summary?.models ?? []).join(', ')], ['Folder', h('code', null, project.dir)],
+  ]));
+}

@@ -20,7 +20,9 @@ function requireCapability(ctx, app) {
   const record = app.services.capabilities.get(name);
   if (record) return record;
   const names = [...new Set(app.services.capabilities.list().map((c) => c.name))];
-  throw new NotFoundError(`capability "${oneLine(name).slice(0, 60)}".${didYouMean(name, names)} List them with: ${ctx.cmd('cap list')}`);
+  throw new NotFoundError(
+    `capability "${oneLine(name).slice(0, 60)}".${didYouMean(name, names)} List them with: ${ctx.cmd('cap list')}`,
+  );
 }
 
 /** @param {CommandContext} ctx @param {CapabilityRecord['validation']} validation */
@@ -80,7 +82,8 @@ export const capabilityCommands = [
   {
     name: 'cap install',
     summary: 'Check and install a capability from a folder',
-    details: 'The folder must contain a capability.json. Its tests run first, with your permissions, so install only what you trust.',
+    details: 'The folder must contain a capability.json. Its tests run first, with your permissions, so install '
+      + 'only what you trust.',
     positionals: [{ name: 'dir', required: true }],
     examples: ['cap install ./my-capability'],
     async run(ctx) {
@@ -88,7 +91,10 @@ export const capabilityCommands = [
       ctx.out.info('Checking the capability...');
       let capability;
       try {
-        capability = await app.services.capabilities.installFromDir(path.resolve(ctx.cwd, ctx.args.dir ?? ''), { signal: ctx.interruptible() });
+        capability = await app.services.capabilities.installFromDir(
+          path.resolve(ctx.cwd, ctx.args.dir ?? ''),
+          { signal: ctx.interruptible() },
+        );
       } catch (err) {
         const report = err instanceof ValidationError ? /** @type {any} */ (err.details.report) : undefined;
         if (report) printChecks(ctx, report);
@@ -102,11 +108,30 @@ export const capabilityCommands = [
       return 0;
     },
   },
-  capabilityAction('enable', 'Switch a capability on', (app, name) => app.services.capabilities.enable(name), (name) => `"${name}" is switched on.`),
-  capabilityAction('disable', 'Switch a capability off', (app, name) => app.services.capabilities.disable(name), (name) => `"${name}" is switched off.`),
-  capabilityAction('rollback', 'Go back to the previous version', (app, name) => app.services.capabilities.rollback(name),
-    (name, record) => `"${name}" is back at version ${record?.version}.`),
-  capabilityAction('remove', 'Uninstall a capability', (app, name) => app.services.capabilities.remove(name), (name) => `Removed "${name}".`),
+  capabilityAction(
+    'enable',
+    'Switch a capability on',
+    (app, name) => app.services.capabilities.enable(name),
+    (name) => `"${name}" is switched on.`,
+  ),
+  capabilityAction(
+    'disable',
+    'Switch a capability off',
+    (app, name) => app.services.capabilities.disable(name),
+    (name) => `"${name}" is switched off.`,
+  ),
+  capabilityAction(
+    'rollback',
+    'Go back to the previous version',
+    (app, name) => app.services.capabilities.rollback(name),
+    (name, record) => `"${name}" is back at version ${record?.version}.`,
+  ),
+  capabilityAction(
+    'remove',
+    'Uninstall a capability',
+    (app, name) => app.services.capabilities.remove(name),
+    (name) => `Removed "${name}".`,
+  ),
   {
     name: 'tools',
     summary: 'List the tools that workflows and agents can use',
@@ -118,7 +143,15 @@ export const capabilityCommands = [
       ctx.out.table(
         [
           { title: 'TOOL', value: (t) => t.name, fixed: true },
-          { title: 'DOES', value: (t) => ({ safe: 'reads', write: 'writes files', exec: 'runs programs', network: 'uses the internet' })[/** @type {'safe'} */ (t.risk)] },
+          {
+            title: 'DOES',
+            value: (t) => ({
+              safe: 'reads',
+              write: 'writes files',
+              exec: 'runs programs',
+              network: 'uses the internet',
+            })[/** @type {'safe'} */ (t.risk)],
+          },
           { title: 'DESCRIPTION', value: (t) => t.description },
         ],
         tools,

@@ -13,7 +13,7 @@ import { researchCommands } from './commands-research.js';
 import { runCommands } from './commands-runs.js';
 import { startCommand } from './commands-start.js';
 import { workflowCommands } from './commands-workflows.js';
-import { createContext } from './context.js';
+import { createContext, readVersion } from './context.js';
 import { doctorCommand } from './doctor.js';
 import { commandHelp, generalHelp, groupHelp } from './help.js';
 import { createOutput } from './output.js';
@@ -61,7 +61,12 @@ export async function main(argv, io, deps = {}) {
   const early = argv.includes('--') ? argv.slice(0, argv.indexOf('--')) : argv;
   let out = createOutput({ ...io, json: early.includes('--json') && early[0] !== 'answer' });
   let isDebugging = early.includes('--debug');
+  let helpCommand = `${io.program ?? 'forge'} --help`;
   try {
+    if (['--version', '-v', 'version'].includes(argv[0])) {
+      if (!out.json({ version: readVersion() })) out.print(readVersion());
+      return 0;
+    }
     const { words, rest, globals } = splitCommand(argv, kindOf);
     const name = words.join(' ');
     const program = io.program ?? 'forge';
@@ -83,13 +88,12 @@ export async function main(argv, io, deps = {}) {
           { hint: `See: ${program} ${name} --help` },
         );
       }
-      if (words.length === 0) throw new UsageError('No command given.', { hint: `See: ${program} --help` });
-      throw new UsageError(`Unknown command "${words[0].slice(0, 40)}".${didYouMean(words[0], FIRST_WORDS)}`, {
-        hint: `See: ${program} --help`,
-      });
+      if (words.length === 0) throw new UsageError('No command given.');
+      throw new UsageError(`Unknown command "${words[0].slice(0, 40)}".${didYouMean(words[0], FIRST_WORDS)}`);
     }
 
-    const parsed = parseCommand(command, rest, program);
+    helpCommand = `${program} ${command.name} --help`;
+    const parsed = parseArgs(rest, command);
     const flags = { ...globals, ...parsed.flags };
     isDebugging = flags.debug === true;
     if (flags.help) {
@@ -107,17 +111,7 @@ export async function main(argv, io, deps = {}) {
       await ctx.close();
     }
   } catch (err) {
-    return report(err, out, isDebugging);
-  }
-}
-
-/** @param {Command} command @param {string[]} tokens @param {string} program */
-function parseCommand(command, tokens, program) {
-  try {
-    return parseArgs(tokens, command);
-  } catch (err) {
-    if (err instanceof UsageError) err.hint ??= `See: ${program} ${command.name} --help`;
-    throw err;
+    return report(err, out, isDebugging, helpCommand);
   }
 }
 
@@ -127,27 +121,33 @@ function showHelp(out, program, words) {
   const command = COMMANDS.get(name);
   const group = name === '' ? [] : commandsIn(name);
   if (name !== '' && !command && group.length === 0) {
-    throw new UsageError(`There is no command "${name.slice(0, 40)}".${didYouMean(name, COMMANDS.keys())}`, {
-      hint: `See: ${program} --help`,
-    });
+    throw new UsageError(`There is no command "${name.slice(0, 40)}".${didYouMean(name, COMMANDS.keys())}`);
   }
-  const lines = command ? commandHelp(command, program) : group.length > 0 ? groupHelp(name, group, program) : generalHelp(SECTIONS, program, GLOBAL_FLAGS);
+  const lines = command
+    ? commandHelp(command, program)
+    : group.length > 0 ? groupHelp(name, group, program) : generalHelp(SECTIONS, program, GLOBAL_FLAGS);
   for (const line of lines) out.print(line);
   return 0;
 }
 
-/** @param {unknown} err @param {import('./output.js').Output} out @param {boolean} isDebugging @returns {number} */
-function report(err, out, isDebugging) {
+/**
+ * @param {unknown} err @param {import('./output.js').Output} out @param {boolean} isDebugging
+ * @param {string} helpCommand
+ * @returns {number} exit code
+ */
+function report(err, out, isDebugging, helpCommand) {
   const isKnown = err instanceof ForgeError;
   const message = errorMessage(err);
   if (isCancelled(err)) {
-    out.error(message);
+    out.error(err instanceof ForgeError ? message : 'Stopped.');
     return 130;
   }
   out.error(isKnown ? `Error: ${message}` : `Unexpected problem: ${message}`);
-  if (err instanceof UsageError && err.hint) out.error(err.hint);
+  if (err instanceof UsageError) out.error(err.hint ?? `See: ${helpCommand}`);
   if (isDebugging && err instanceof Error && err.stack) out.error(err.stack);
   else if (!isKnown) out.error('This is probably a bug in AutoForge. Add --debug to see the technical details.');
-  out.json({ error: isKnown ? { code: err.code, message, details: err.details } : { code: 'E_UNEXPECTED', message, details: {} } });
+  out.json({
+    error: isKnown ? { code: err.code, message, details: err.details } : { code: 'E_UNEXPECTED', message, details: {} },
+  });
   return err instanceof UsageError ? 2 : 1;
 }

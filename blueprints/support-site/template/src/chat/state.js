@@ -19,7 +19,6 @@ import { isPlainObject, safeJsonParse } from '../util.js';
  * @property {PendingInterest | null} pendingInterest
  * @property {CapturedInterest | null} capturedInterest  the last request that was stored, to avoid storing it twice
  * @property {number} contactAsks        how often contact details were asked for; stays after the visitor declined
- * @property {number} lastOwnerAlertAt   epoch ms of the last alert about this conversation, 0 = never
  * @property {boolean} optedOut          the opt-out was already confirmed
  */
 
@@ -28,16 +27,13 @@ const KINDS = ['inquiry', 'quote', 'order'];
 /** The visitor is asked twice at most for contact details. */
 export const MAX_CONTACT_ASKS = 2;
 
-/** The owner hears about waiting visitors at most this often per conversation (SPEC §6 stage 2). */
-export const OWNER_ALERT_INTERVAL_MS = 10 * 60 * 1000;
-
 /** An interest reported again within this time is the same one. */
 export const SAME_INTEREST_MS = 24 * 60 * 60 * 1000;
 
 /** @returns {ConversationState} */
 export function emptyState() {
   return {
-    awaiting: null, pendingInterest: null, capturedInterest: null, contactAsks: 0, lastOwnerAlertAt: 0, optedOut: false,
+    awaiting: null, pendingInterest: null, capturedInterest: null, contactAsks: 0, optedOut: false,
   };
 }
 
@@ -70,7 +66,6 @@ export function readState(raw) {
       kind: kindOf(captured.kind), offeringKey: text(captured.offeringKey) || null, at: count(captured.at),
     } : null,
     contactAsks: count(data.contactAsks),
-    lastOwnerAlertAt: count(data.lastOwnerAlertAt),
     optedOut: data.optedOut === true,
   };
 }
@@ -135,9 +130,4 @@ export function isSameInterest(state, interest, now, { ignoreKind = false } = {}
   if (!last || now - last.at >= SAME_INTEREST_MS) return false;
   const sameOffering = interest.offeringKey === null || interest.offeringKey === last.offeringKey;
   return sameOffering && (ignoreKind || interest.kind === last.kind);
-}
-
-/** @param {ConversationState} state @param {number} now @returns {boolean} */
-export function mayAlertOwner(state, now) {
-  return state.lastOwnerAlertAt === 0 || now - state.lastOwnerAlertAt >= OWNER_ALERT_INTERVAL_MS;
 }

@@ -147,7 +147,9 @@ function describeStep(step, depth) {
       text = `Unknown step type "${s.type ?? '?'}"`;
   }
   if (s.if !== undefined) text += ` — only if ${describeCondition(s.if)}`;
-  return { title: String(s.name || s.id || kind), kind, text, groups };
+  // Placeholders read better as ‹topic› than as {{ inputs.topic }}.
+  const plain = text.replace(/\{\{[^{}]{1,200}\}\}/g, (t) => `‹${operand(t)}›`);
+  return { title: String(s.name || s.id || kind), kind, text: plain, groups };
 }
 
 const COMPARE = /** @type {Record<string, string>} */ ({

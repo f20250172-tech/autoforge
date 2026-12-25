@@ -21,6 +21,8 @@ import { renderCustomer, renderOwner, renderSubject } from './templates.js';
  * @property {(eventType: string, payload?: unknown) => { owner?: string, customer?: string }} preview
  * @property {(message: { text: string, reply?: (text: string) => unknown }) => Promise<string>} handleOwnerCommand
  *   carries out a command and resolves to the answer, which is also passed to `reply` when given; never rejects
+ * @property {(customerId: number, scrub: (text: string) => string) => void} forgetCustomer
+ *   for `customers.anonymize`: remove a person from the e-mails that are still waiting
  */
 
 const MINUTE_MS = 60 * 1000;
@@ -119,8 +121,12 @@ function createEmailQueue(app) {
   };
   /** @param {QueuedEmail[]} queue */
   const write = (queue) => settings.set(EMAILS_KEY, queue.length > 0 ? queue : null);
-  /** @param {string} id @param {QueuedEmail | null} next  null removes it */
-  const replace = (id, next) => write(read().flatMap((item) => (item.id === id ? next ?? [] : item)));
+  /**
+   * Always changes what is stored now: an e-mail may be removed or cleaned (`forgetCustomer`) while one is being sent.
+   * @param {string} id @param {Partial<QueuedEmail> | null} patch  null removes the e-mail
+   */
+  const change = (id, patch) => write(read().flatMap((item) => (
+    item.id !== id ? item : patch === null ? [] : { ...item, ...patch })));
 
   /** Current address; null when the person may no longer be written to. @param {QueuedEmail} item */
   const addressOf = (item) => {
@@ -142,6 +148,21 @@ function createEmailQueue(app) {
     },
 
     /**
+     * A customer was anonymised: drop what was meant for them and clean the rest.
+     * @param {number} customerId @param {(text: string) => string} scrub
+     */
+    forgetCustomer(customerId, scrub) {
+      const queue = read();
+      if (queue.length === 0) return;
+      write(queue.filter((item) => item.customerId !== customerId)
+        .map((item) => {
+          // Together, because only the text may show whom the name in the subject belongs to.
+          const [subject, ...text] = scrub(`${item.subject}\n${item.text}`).split('\n');
+          return { ...item, subject, text: text.join('\n') };
+        }));
+    },
+
+    /**
      * Send what is due.
      * @param {{ signal: AbortSignal }} context @returns {Promise<{ sent: number, failed: number }>}
      */
@@ -160,31 +181,34 @@ function createEmailQueue(app) {
       const longest = EMAIL_DELAYS_MS[EMAIL_DELAYS_MS.length - 1];
       // A time further away than any pause means that the clock was set back.
       const due = fresh.filter(({ nextAt }) => nextAt <= now || nextAt > now + longest);
-      for (const item of due) {
+      for (const { id } of due) {
         if (signal.aborted) break;
+        const item = read().find((queued) => queued.id === id);
+        if (!item) continue;
         const to = addressOf(item);
         if (!to) {
-          replace(item.id, null);
+          change(id, null);
           continue;
         }
         const attempts = item.attempts + 1;
         const nextAt = clock.now() + (EMAIL_DELAYS_MS[attempts - 1] ?? longest);
         // Counted before sending, so that an e-mail which crashes the process is not tried forever.
-        replace(item.id, { ...item, attempts, nextAt });
+        change(id, { attempts, nextAt });
         try {
           await email.send({ to, subject: item.subject, text: item.text, signal });
           if (!app.db.isOpen) break;
-          replace(item.id, null);
+          change(id, null);
           sent++;
         } catch (err) {
           if (!app.db.isOpen) break;
           if (signal.aborted) {
-            replace(item.id, item); // interrupted by the shutdown, not by a problem
+            // Interrupted by the shutdown, not by a problem.
+            change(id, { attempts: item.attempts, nextAt: item.nextAt });
             break;
           }
           failed++;
           const final = err?.permanent === true || attempts >= EMAIL_ATTEMPTS;
-          if (final) replace(item.id, null);
+          if (final) change(id, null);
           const next = final ? 'and was given up' : 'and will be tried again';
           log[final ? 'error' : 'warn'](`An e-mail could not be sent ${next}: ${errorMessage(err)}`, { attempts });
         }
@@ -321,22 +345,11 @@ export function install(app) {
     return { type, id: row.id };
   };
 
-  /**
-   * Whether the owner heard about this conversation so recently that a reminder would be noise. Also looks into the
-   * outbox, because the chat engine may have sent a reminder itself.
-   * @param {number} id
-   */
-  const recentlyAlerted = (id) => {
-    const now = app.clock.now();
-    const alerts = ['chat.started', 'chat.handoff'].flatMap((type) => (
-      ['wa', 'mail'].flatMap((channel) => ledger.get(`${channel}:owner:${type}:${id}`) ?? [])));
-    if (alerts.some((entry) => within(REMINDER_GRACE_MS)(entry, '', now))) return true;
-    const own = alerts.map(({ waId }) => waId).filter((waId) => waId !== null);
-    return app.db.all(
-      "SELECT id FROM wa_messages WHERE related_type = 'conversation' AND related_id = ? AND purpose = 'owner_alert' "
-        + 'AND created_at > ?', id, now - REMINDER_INTERVAL_MS,
-    ).some((row) => !own.includes(row.id));
-  };
+  /** Whether the owner was told about this conversation only a moment ago. @param {number} id */
+  const justAlerted = (id) => ['chat.started', 'chat.handoff'].some((type) => ['wa', 'mail'].some((channel) => {
+    const entry = ledger.get(`${channel}:owner:${type}:${id}`);
+    return entry !== undefined && within(REMINDER_GRACE_MS)(entry, '', app.clock.now());
+  }));
 
   // The bus logs what a listener throws and keeps it away from the emitter.
   bus.on('visitor.new', (payload) => {
@@ -365,16 +378,19 @@ export function install(app) {
   });
 
   // Nobody answers automatically in human mode, so the owner has to hear about it (SPEC §6 stage 2).
-  bus.on('chat.message', async (payload) => {
+  bus.on('chat.message', (payload) => {
     const { conversation, message } = payload;
     if (conversation.mode !== 'human' || message.direction !== 'in' || !switches().owner.handoff) return;
     const related = about('conversation', conversation);
-    await null; // lets the sender of the event finish its own work first, see recentlyAlerted
-    if (!app.db.isOpen || recentlyAlerted(related.id)) return;
+    if (justAlerted(related.id)) return;
     alertOwner('chat.message', withCustomer(payload), related.id, within(REMINDER_INTERVAL_MS), related);
   });
 
   bus.on('interest.created', (payload) => {
+    const { kind, source_channel: channel } = payload.interest;
+    // The form creates the order right after the interest, and the messages about the order say it all (SPEC §14). A
+    // chat only notes the wish; without this message nobody would hear about it.
+    if (kind === 'order' && channel !== 'web_chat' && channel !== 'whatsapp') return;
     const { owner, customer } = switches();
     const related = about('interest', payload.interest);
     if (owner.interest) alertOwner('interest.created', payload, related.id, once, related);
@@ -404,6 +420,8 @@ export function install(app) {
 
   /** @type {NotifyService} */
   const service = {
+    forgetCustomer: emails.forgetCustomer,
+
     async sendTest() {
       const to = ownerNumber();
       if (!to) throw validationError({ ownerNumber: 'Enter your WhatsApp number first.' }, 'No owner number is set.');

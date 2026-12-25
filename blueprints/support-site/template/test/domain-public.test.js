@@ -20,7 +20,10 @@ async function setUp(t, options = {}) {
   t.after(site.close);
   /** @type {{ type: string, payload: any }[]} */
   const events = [];
-  site.app.bus.on('*', (payload, type) => void events.push({ type, payload }));
+  // Other modules emit more (deliveries, chats); only what this API causes matters here.
+  for (const type of ['visitor.new', 'interest.created', 'order.created']) {
+    site.app.bus.on(type, (payload) => void events.push({ type, payload }));
+  }
   /** @param {any} [body] */
   const send = (body = {}) => site.request('POST', '/api/interest',
     { body: { ...FORM, ...body }, cookieJar: site.jar });

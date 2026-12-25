@@ -37,6 +37,11 @@ test('explains the workflows that ship with AutoForge', () => {
   }
 });
 
+test('placeholders are shown as names', () => {
+  const [step] = describeSteps({ steps: [{ id: 'a', type: 'research', question: 'News on {{ inputs.topic }}, {{ now }}?' }] });
+  assert.equal(step.text, 'Researches: News on ‹topic›, ‹now›?');
+});
+
 test('nested steps are kept, and damaged definitions do not throw', () => {
   const [branch] = describeSteps({ steps: [{ id: 'b', type: 'branch', condition: { truthy: 'x' }, then: [{ id: 't', type: 'wait', ms: 60_000 }], else: [{ id: 'e', type: 'set', values: { a: 1 } }] }] });
   assert.deepEqual(branch.groups.map((g) => [g.label, g.steps[0].text]), [['Then', 'Waits 1 min'], ['Otherwise', 'Remembers a']]);

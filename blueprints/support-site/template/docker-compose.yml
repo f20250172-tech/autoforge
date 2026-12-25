@@ -1,0 +1,39 @@
+# Start or update:  docker compose up -d --build
+# Look at the log:  docker compose logs -f        (shows the admin password after the first start)
+# Stop:             docker compose down           (the data stays; "down -v" would DELETE it)
+services:
+  site:
+    build: .
+    image: support-site
+    restart: unless-stopped
+    # Not needed for a named volume, so the container does not even start as root.
+    user: node
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # Fixed inside the container; PORT in .env chooses the port on this computer instead.
+      HOST: 0.0.0.0
+      PORT: "8080"
+      DATA_DIR: /data
+    ports:
+      # Reachable from this computer only; the tunnel or reverse proxy in front makes it public. To open it to the
+      # local network, remove "127.0.0.1:".
+      - "127.0.0.1:${PORT:-8080}:8080"
+    volumes:
+      - site-data:/data
+      # Texts and prices can be edited without a new build: change the file, then "docker compose restart".
+      - ./site.config.json:/app/site.config.json:ro
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # The site ends by itself within 8 seconds.
+    stop_grace_period: 15s
+    logging:
+      options:
+        max-size: 10m
+        max-file: "3"
+
+volumes:
+  site-data:

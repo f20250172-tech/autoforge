@@ -152,43 +152,52 @@ test('digest: a clock that is set back repeats nothing and loses nothing', async
 /** Local time, because the hour is meant in the owner's time zone. @param {number} day @param {number} hour */
 const local = (day, hour, minute = 0) => new Date(2026, 0, day, hour, minute).getTime();
 
-for (const key of ['internal.notifications.dailySummaryHour', 'notifications.dailySummaryHour']) {
-  test(`daily summary at the hour in ${key}`, async (t) => {
-    const s = await setUp(t, { at: local(5, 14), settings: { 'notifications.owner.newVisitor': 'off' } });
-    s.emit('visitor.new');
-    s.clock.set(local(6, 10));
-    assert.deepEqual(await s.run(), [], 'off by default');
+test('daily summary at the chosen hour', async (t) => {
+  const s = await setUp(t, { at: local(5, 14), settings: { 'notifications.owner.newVisitor': 'off' } });
+  s.emit('visitor.new');
+  s.clock.set(local(6, 10));
+  assert.deepEqual(await s.run(), [], 'off by default');
 
-    // Written directly, because the settings module may refuse the public key.
-    s.site.app.db.run('INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)', key, '9', 1);
-    assert.deepEqual(await s.run(), [], 'switched on after nine: tomorrow');
-    s.emit('order.created');
-    s.clock.set(local(7, 8, 59));
-    assert.deepEqual(await s.run(), []);
-    s.clock.set(local(7, 9, 4));
-    const [text, ...others] = await s.run();
-    assert.deepEqual(others, []);
-    assert.match(text, /^Test Shop: daily summary\nNew orders: 1\nhttps:/);
-    assert.deepEqual(await s.run(), []);
-    s.clock.set(local(7, 23));
-    assert.deepEqual(await s.run(), []);
-    s.clock.set(local(8, 9));
-    assert.deepEqual(await s.run(), [], 'nothing happened');
-    s.emit('visitor.new');
-    s.clock.set(local(9, 15)); // the computer was off at nine
-    assert.match((await s.run())[0], /New visitors: 1/);
+  s.site.app.settings.set('notifications.dailySummaryHour', 9);
+  assert.deepEqual(await s.run(), [], 'switched on after nine: tomorrow');
+  s.emit('order.created');
+  s.clock.set(local(7, 8, 59));
+  assert.deepEqual(await s.run(), []);
+  s.clock.set(local(7, 9, 4));
+  const [text, ...others] = await s.run();
+  assert.deepEqual(others, []);
+  assert.match(text, /^Test Shop: daily summary\nNew orders: 1\nhttps:/);
+  assert.deepEqual(await s.run(), []);
+  s.clock.set(local(7, 23));
+  assert.deepEqual(await s.run(), []);
+  s.clock.set(local(8, 9));
+  assert.deepEqual(await s.run(), [], 'nothing happened');
+  s.emit('visitor.new');
+  s.clock.set(local(9, 15)); // the computer was off at nine
+  assert.match((await s.run())[0], /New visitors: 1/);
 
-    s.site.app.db.run('DELETE FROM settings WHERE key = ?', key);
-    await s.run();
-    assert.equal(s.site.app.settings.get(DAILY_KEY, null), null);
-  });
-}
+  s.site.app.settings.set('notifications.dailySummaryHour', null);
+  await s.run();
+  assert.equal(s.site.app.settings.get(DAILY_KEY, null), null);
+});
 
-test('daily summary: nonsense in the setting means off', async (t) => {
+test('daily summary: the hour is checked when it is saved, and nonsense in the database means off', async (t) => {
   const s = await setUp(t);
-  for (const value of [24, -1, 9.5, '9', true, {}]) {
-    s.site.app.settings.set('internal.notifications.dailySummaryHour', value);
+  const { settings, db } = s.site.app;
+  const key = 'notifications.dailySummaryHour';
+  const shown = () => settings.publicView().notifications.dailySummaryHour;
+  assert.deepEqual(shown(), { value: null, source: 'default', secret: false, isSet: false });
+  assert.equal('dailySummaryHour' in settings.effective('notifications'), false);
+  for (const value of [24, -1, 9.5, 'nine', '-1', true, {}, [9]]) {
+    assert.throws(() => settings.set(key, value), { status: 400 }, JSON.stringify(value));
+    db.run('INSERT INTO settings (key, value, updated_at) VALUES (?, ?, 1)', key, JSON.stringify(value));
     await s.run();
-    assert.equal(s.site.app.settings.get(DAILY_KEY, null), null);
+    assert.equal(settings.get(DAILY_KEY, null), null, JSON.stringify(value));
+    settings.set(key, null);
   }
+  settings.set(key, '0');
+  assert.deepEqual(shown(), { value: 0, source: 'admin', secret: false, isSet: true });
+  assert.equal(settings.effective('notifications').dailySummaryHour, 0);
+  settings.set(key, '');
+  assert.equal(shown().value, null);
 });

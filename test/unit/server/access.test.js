@@ -76,7 +76,8 @@ test('only known host names are answered', async (t) => {
     assert.equal(await status(host), 200, host);
   }
   const foreign = [
-    'evil.example', `evil.example:${port}`, 'localhost.evil.example', '127.0.0.1.evil.example', '127.0.0.1@evil.example',
+    'evil.example', `evil.example:${port}`, 'localhost.evil.example', '127.0.0.1.evil.example',
+    '127.0.0.1@evil.example',
     'localhost:80:80', '::1', 'localhost.', '0.0.0.0',
   ];
   for (const host of foreign) assert.equal(await status(host), 403, JSON.stringify(host));
@@ -100,7 +101,9 @@ test('only known host names are answered', async (t) => {
 
 test('other websites cannot change anything', async (t) => {
   const { port, token, services } = await startWorld(t);
-  const send = (/** @type {string} */ method, /** @type {http.OutgoingHttpHeaders} */ headers, target = '/api/backlog') =>
+  const send = (
+    /** @type {string} */ method, /** @type {http.OutgoingHttpHeaders} */ headers, target = '/api/backlog',
+  ) =>
     rawRequest(port, {
       method, path: target, headers: { Cookie: `forge_session=${token}`, ...headers },
       body: method === 'GET' ? undefined : '{"request":"a tool that counts words"}',

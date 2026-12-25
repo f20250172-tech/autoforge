@@ -133,9 +133,13 @@ export function createPrompter({ stdin, stdout, onInterrupt, signal }) {
       options.forEach((option, i) => stdout.write(`  ${i + 1}) ${cleanText(option.label)}\n`));
       const { default: preset, ...rest } = settings;
       for (;;) {
-        const answer = await prompter.ask(question, { ...rest, default: preset === undefined ? undefined : String(preset + 1) });
+        const answer = await prompter.ask(
+          question,
+          { ...rest, default: preset === undefined ? undefined : String(preset + 1) },
+        );
         const byNumber = /^\d+$/.test(answer) ? options[Number(answer) - 1] : undefined;
-        const chosen = byNumber ?? options.find((option) => String(option.value).toLowerCase() === answer.toLowerCase());
+        const isMeant = (/** @type {{ value: T }} */ { value }) => String(value).toLowerCase() === answer.toLowerCase();
+        const chosen = byNumber ?? options.find(isMeant);
         if (chosen) return chosen.value;
         stdout.write(`Please type a number from 1 to ${options.length}.\n`);
       }

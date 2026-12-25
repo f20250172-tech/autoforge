@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Keeps the site running on a Mac while you are signed in, and starts it when you sign in.
+
+  1. Start the site once by hand (sh deploy/start.sh), so that .env exists. Stop it again with Ctrl+C.
+  2. Replace YOUR-NAME below (4 times) with your macOS user name, and the folder if yours is another one.
+     "command -v node" shows where Node.js is: /usr/local/bin/node (installer from nodejs.org) or
+     /opt/homebrew/bin/node (Homebrew).
+  3. cp deploy/com.support-site.plist ~/Library/LaunchAgents/
+     launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.support-site.plist
+
+  Restart: launchctl kickstart -k gui/$(id -u)/com.support-site
+  Stop:    launchctl bootout gui/$(id -u)/com.support-site
+  Folders inside Desktop, Documents and Downloads are protected by macOS; keep the site somewhere else.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.support-site</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/node</string>
+    <string>/Users/YOUR-NAME/support-site/server.js</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>/Users/YOUR-NAME/support-site</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>10</integer>
+  <key>ExitTimeOut</key>
+  <integer>15</integer>
+  <key>StandardOutPath</key>
+  <string>/Users/YOUR-NAME/Library/Logs/support-site.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/YOUR-NAME/Library/Logs/support-site.log</string>
+</dict>
+</plist>

@@ -23,8 +23,10 @@ const MAX_JSON_BYTES = 2_000_000;
  * @returns {Record<string, unknown>}
  */
 export function readJsonObject(ctx, text, what) {
-  const isFile = text.startsWith('@');
-  const source = isFile ? readTextFile(ctx, text.slice(1), what) : text;
+  // The quotes of a POSIX shell are ordinary characters in cmd.exe.
+  const given = text.trim().replace(/^'(.*)'$/s, '$1');
+  const isFile = given.startsWith('@');
+  const source = isFile ? readTextFile(ctx, given.slice(1), what) : given;
   let value;
   try {
     value = JSON.parse(source.replace(/^\uFEFF/, ''));
@@ -45,16 +47,23 @@ export function readTextFile(ctx, name, what) {
     if (fs.statSync(file).size > MAX_JSON_BYTES) throw new ConfigError('it is larger than 2 MB');
     return fs.readFileSync(file, 'utf8');
   } catch (err) {
-    const reason = err.code === 'ENOENT' ? 'the file does not exist' : err.code === 'EISDIR' ? 'it is a folder' : errorMessage(err);
+    const reason = err.code === 'ENOENT'
+      ? 'the file does not exist'
+      : err.code === 'EISDIR' ? 'it is a folder' : errorMessage(err);
     throw new ConfigError(`Cannot read ${file} (${what}): ${reason}.`);
   }
 }
 
 /** @param {CommandContext} ctx @param {HumanTask} task @returns {string[]} the commands that answer a task */
 export function answerCommands(ctx, task) {
-  if (task.kind === 'approval') return [ctx.cmd(`approve ${task.id}`), ctx.cmd(`approve ${task.id} --reject --comment "why"`)];
-  if (task.kind === 'choice') return (task.options ?? []).map((o) => `${ctx.cmd(`answer ${task.id} --choice ${quote(o.value)}`)}   (${o.label})`);
-  const example = Object.fromEntries(Object.keys(task.schema?.properties ?? {}).slice(0, 4).map((name) => [name, '...']));
+  if (task.kind === 'approval') {
+    return [ctx.cmd(`approve ${task.id}`), ctx.cmd(`approve ${task.id} --reject --comment "why"`)];
+  }
+  if (task.kind === 'choice') {
+    return (task.options ?? []).map((o) => `${ctx.cmd(`answer ${task.id} --choice ${quote(o.value)}`)}   (${o.label})`);
+  }
+  const names = Object.keys(task.schema?.properties ?? {}).slice(0, 4);
+  const example = Object.fromEntries(names.map((name) => [name, '...']));
   return [`${ctx.cmd(`answer ${task.id} --json @answer.json`)}   (answer.json holds ${JSON.stringify(example)})`];
 }
 
@@ -126,7 +135,9 @@ async function promptForField(ctx, name, field, required, signal) {
   const label = `${field.title ?? name}${field.description ? ` - ${field.description}` : ''}`;
   const kind = field.enum ? `one of: ${field.enum.join(', ')}` : type && type !== 'string' ? type : '';
   const hint = [kind, required ? '' : 'optional'].filter(Boolean).join(', ');
-  const preset = field.default === undefined ? undefined : typeof field.default === 'string' ? field.default : JSON.stringify(field.default);
+  const preset = field.default === undefined
+    ? undefined
+    : typeof field.default === 'string' ? field.default : JSON.stringify(field.default);
   for (;;) {
     const text = await ctx.prompter().ask(`${label}${hint ? ` (${hint})` : ''}`, { signal, default: preset });
     if (text === '' && !required) return undefined;

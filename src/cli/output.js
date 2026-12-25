@@ -20,6 +20,11 @@ import { formatDuration } from '../core/util.js';
 const STYLES = { bold: 1, dim: 2, red: 31, green: 32, yellow: 33, cyan: 36 };
 const SGR = /\x1b\[\d{1,2}m/g;
 const MIN_COLUMN = 8;
+const WIDE = new RegExp(
+  '[\\u1100-\\u115f\\u2e80-\\ua4cf\\uac00-\\ud7a3\\uf900-\\ufaff\\ufe30-\\ufe6f\\uff00-\\uff60\\uffe0-\\uffe6]'
+    + '|\\p{Extended_Pictographic}',
+  'u',
+);
 /** @type {Array<[RegExp, string]>} */
 const TYPOGRAPHY = [
   [/[\u2013\u2014\u2212]/g, '-'], [/\u2026/g, '...'], [/[\u201c\u201d\u201e]/g, '"'], [/[\u2018\u2019]/g, "'"],
@@ -47,7 +52,7 @@ export function displayWidth(text) {
   let width = 0;
   for (const char of text.replace(SGR, '')) {
     if (/\p{M}/u.test(char)) continue;
-    width += /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6]|\p{Extended_Pictographic}/u.test(char) ? 2 : 1;
+    width += WIDE.test(char) ? 2 : 1;
   }
   return width;
 }
@@ -140,7 +145,10 @@ export function createOutput({ stdout, stderr, env, json = false, quiet = false,
     print(text = '', style) {
       if (!json) write(stdout, text, style);
     },
-    /** Progress, hints and explanations. Not printed with --quiet or --json. @param {string} [text] @param {Style} [style] */
+    /**
+     * Progress, hints and explanations. Not printed with --quiet or --json.
+     * @param {string} [text] @param {Style} [style]
+     */
     info(text = '', style) {
       if (!json && !quiet) write(stdout, text, style);
     },
@@ -161,7 +169,9 @@ export function createOutput({ stdout, stderr, env, json = false, quiet = false,
     jsonLine(value) {
       if (json) stdout.write(`${JSON.stringify(value)}\n`);
     },
-    /** @param {Column[]} columns @param {readonly any[]} rows @param {string} [empty] printed instead of an empty table */
+    /**
+     * @param {Column[]} columns @param {readonly any[]} rows @param {string} [empty] printed instead of an empty table
+     */
     table(columns, rows, empty = 'Nothing here yet.') {
       if (json) return;
       if (rows.length === 0) {

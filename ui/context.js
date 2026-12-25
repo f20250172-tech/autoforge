@@ -14,7 +14,8 @@ import { errorPanel } from './components/ui.js';
  * @property {() => any} status the latest answer of GET /api/status, or null
  * @property {() => Promise<any>} refreshStatus
  * @property {(listener: (status: any) => void) => () => void} onStatus called on every change
- * @property {boolean} setupSkipped
+ * @property {(title: string) => void} setTitle
+ * @property {() => void} skipSetup do not open the setup page by itself again in this browser session
  */
 
 /**

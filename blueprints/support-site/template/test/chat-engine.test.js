@@ -295,26 +295,24 @@ test('hand-off on request and by the model', async (t) => {
   assert.equal(m.events.at(-1)?.payload.reason, 'assistant');
 });
 
-test('human mode: silence, and the owner hears about it at most every 10 minutes', async (t) => {
+test('human mode: silence; the engine leaves alerting the owner to notify', async (t) => {
   const s = await setup(t, { env: { OWNER_WHATSAPP: '+1 555 999 0000' } });
   await s.answer('talk to a person');
-  await s.say('one');
-  assert.equal(s.queued.length, 0, 'the hand-off itself was an alert');
+  // What notify makes of the events: the chat started, somebody wants a person.
+  assert.deepEqual(s.queued.map((m) => m.text.split('\n')[0]), ['New chat #1', 'Someone wants a person in chat #1']);
   s.site.clock.advance(10 * 60_000);
-  await s.say('two');
-  await s.say('three');
-  assert.equal(s.queued.length, 1);
-  assert.equal(s.queued[0].purpose, 'owner_alert');
-  assert.equal(s.queued[0].to, '+1 555 999 0000');
-  assert.match(s.queued[0].text, /two/);
-  s.site.clock.advance(10 * 60_000);
-  await s.say('four');
-  assert.equal(s.queued.length, 2);
-  s.app.settings.set('notifications.owner.handoff', false);
-  s.site.clock.advance(10 * 60_000);
-  await s.say('five');
-  assert.equal(s.queued.length, 2, 'the owner switched it off');
-  assert.equal(s.current().unread_admin, 6);
+  assert.deepEqual((await s.say('two')).replies, []);
+  assert.deepEqual((await s.say('three')).replies, []);
+  assert.equal(s.queued.length, 3);
+  assert.match(s.queued[2].text, /^New message in chat #1, waiting for you\n"two"/);
+  assert.equal(s.current().unread_admin, 3);
+
+  const silent = await setup(t, { env: { OWNER_WHATSAPP: '+1 555 999 0000' } });
+  const { bus } = silent.app;
+  bus.emit = () => {}; // without the events nobody is alerted
+  await silent.answer('talk to a person');
+  await silent.say('hello?');
+  assert.deepEqual(silent.queued, []);
 });
 
 test('an admin who takes over while the model thinks is not talked over', async (t) => {
@@ -488,7 +486,7 @@ test('WhatsApp: the contact is known, so interests are stored without a question
   assert.doesNotMatch(answer.replies[0].body, /e-mail|passed/);
 });
 
-test('WhatsApp: opting out works in both modes and is confirmed once', async (t) => {
+test('WhatsApp: opting out works in every mode and is confirmed once', async (t) => {
   const s = await whatsapp(t);
   const optedIn = () => s.db.get('SELECT wa_opt_in FROM customers WHERE id = 1')?.wa_opt_in;
   s.db.run('UPDATE customers SET wa_opt_in = 1 WHERE id = 1');
@@ -497,8 +495,29 @@ test('WhatsApp: opting out works in both modes and is confirmed once', async (t)
   assert.deepEqual((await s.write('stop')).replies, []);
   s.db.run('UPDATE customers SET wa_opt_in = 1 WHERE id = 1');
   s.chat.setMode(s.conversation.id, 'human');
-  assert.deepEqual((await s.write('Stop.')).replies, []);
+  assert.match((await s.write('Stop.')).replies[0].body, /not send you any more/, 'before the human-mode check');
   assert.equal(optedIn(), 0);
+  assert.equal(s.chat.getConversation(s.conversation.id).mode, 'human');
+  assert.deepEqual((await s.write('stop')).replies, []);
+
+  s.db.run('UPDATE customers SET wa_opt_in = 1 WHERE id = 1');
+  assert.deepEqual((await s.write('stop', { autoReply: false })).replies, [], 'nothing may be answered');
+  assert.equal(optedIn(), 0);
+});
+
+test('WhatsApp: a conversation follows its number, in every spelling, to another customer', async (t) => {
+  const s = await setup(t);
+  s.services.whatsapp.phoneVariants = (/** @type {string} */ digits) => (
+    digits.startsWith('549') ? [digits, `54${digits.slice(3)}`] : [digits, `549${digits.slice(2)}`]);
+  const first = s.chat.getOrCreateWhatsappConversation({ phone: '5491123456789' });
+  assert.equal(first.customer_id, 1);
+  s.db.run("UPDATE customers SET phone = NULL WHERE id = 1");
+  s.db.run("INSERT INTO customers (id, phone, created_at, updated_at) VALUES (5, '541123456789', 1, 1)");
+  const next = s.chat.getOrCreateWhatsappConversation({ phone: '541123456789' });
+  assert.deepEqual([next.id, next.customer_id, next.wa_phone], [first.id, 5, '541123456789']);
+  s.chat.setStatus(first.id, 'closed');
+  s.chat.getOrCreateWhatsappConversation({ phone: '5491123456789' });
+  assert.throws(() => s.chat.setStatus(first.id, 'open'), { status: 409 }, 'it goes on in the newer one');
 });
 
 test('WhatsApp: admin messages are queued; failures are stored, not thrown', async (t) => {

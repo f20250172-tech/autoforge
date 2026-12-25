@@ -26,8 +26,18 @@ const DEMO_REQUEST = [
 /** @type {FlagSpecs} */
 const COMMON = {
   name: { type: 'string', value: 'name', help: 'name of the project' },
-  gate: { type: 'string', list: true, choices: ['spec', 'plan', 'release'], value: 'steps', help: 'stop and ask for your approval after these steps' },
-  config: { type: 'string', value: 'file.json', help: 'settings for the blueprint (business name, phone number, ...); they always win over generated ones' },
+  gate: {
+    type: 'string',
+    list: true,
+    choices: ['spec', 'plan', 'release'],
+    value: 'steps',
+    help: 'stop and ask for your approval after these steps',
+  },
+  config: {
+    type: 'string',
+    value: 'file.json',
+    help: 'settings for the blueprint (business name, phone number, ...); they always win over generated ones',
+  },
   wait: { type: 'boolean', negated: true, help: 'only queue the build and return immediately' },
   priority: { type: 'integer', value: 'n', help: 'higher numbers are built first (default 0)' },
   'outside-hours': { type: 'boolean', help: 'do not wait for the production hours' },
@@ -36,11 +46,41 @@ const COMMON = {
 /** @type {FlagSpecs} */
 const BUILD_FLAGS = {
   ...COMMON,
-  mode: { type: 'string', choices: ['auto', 'blueprint', 'scratch'], value: 'mode', help: 'start from a tested template, from nothing, or let AutoForge decide (default)' },
+  mode: {
+    type: 'string',
+    choices: ['auto', 'blueprint', 'scratch'],
+    value: 'mode',
+    help: 'start from a tested template, from nothing, or let AutoForge decide (default)',
+  },
   blueprint: { type: 'string', value: 'name', help: 'use this template; "forge blueprints" lists them' },
-  kind: { type: 'string', choices: ['app', 'capability', 'workflow'], value: 'kind', help: 'what to build (default app)' },
-  research: { type: 'string', choices: ['on', 'off', 'auto'], value: 'when', help: 'research the topic before building' },
+  kind: {
+    type: 'string',
+    choices: ['app', 'capability', 'workflow'],
+    value: 'kind',
+    help: 'what to build (default app)',
+  },
+  research: {
+    type: 'string',
+    choices: ['on', 'off', 'auto'],
+    value: 'when',
+    help: 'research the topic before building',
+  },
 };
+
+/**
+ * The limits of the build itself, checked before anything is queued.
+ * @param {string} request @returns {string} trimmed
+ */
+export function checkRequest(request) {
+  const text = request.trim();
+  if (text.length < MIN_REQUEST) {
+    throw new UsageError('The description is too short. Say in a sentence or two what to build and for whom.');
+  }
+  if (text.length > MAX_REQUEST) {
+    throw new UsageError(`The description is too long (${text.length} characters, at most ${MAX_REQUEST}).`);
+  }
+  return text;
+}
 
 /**
  * @param {CommandContext} ctx @param {string} request
@@ -48,11 +88,15 @@ const BUILD_FLAGS = {
  */
 async function build(ctx, request) {
   const { flags, out } = ctx;
-  const text = request.trim();
-  if (text.length < MIN_REQUEST) throw new UsageError('The description is too short. Say in a sentence or two what to build and for whom.');
-  if (text.length > MAX_REQUEST) throw new UsageError(`The description is too long (${text.length} characters, at most ${MAX_REQUEST}).`);
-  if (flags.blueprint && flags.mode === 'scratch') throw new UsageError('--blueprint and --mode scratch contradict each other. Use only one of them.');
-  if (flags.blueprint && flags.kind && flags.kind !== 'app') throw new UsageError(`A blueprint always builds an app, so --kind ${flags.kind} cannot be combined with --blueprint.`);
+  const text = checkRequest(request);
+  if (flags.blueprint && flags.mode === 'scratch') {
+    throw new UsageError('--blueprint and --mode scratch contradict each other. Use only one of them.');
+  }
+  if (flags.blueprint && flags.kind && flags.kind !== 'app') {
+    throw new UsageError(
+      `A blueprint always builds an app, so --kind ${flags.kind} cannot be combined with --blueprint.`,
+    );
+  }
 
   /** @type {BuildInput} */
   const input = { request: text };
@@ -64,15 +108,21 @@ async function build(ctx, request) {
   if (flags.gate) input.gates = Object.fromEntries(flags.gate.map((/** @type {string} */ g) => [g, true]));
   if (flags.config) input.config = readJsonObject(ctx, `@${flags.config}`, '--config');
 
-  if (!out.isJson) out.info('Preparing...', 'dim');
+  out.info('Preparing...', 'dim');
   const app = await ctx.openApp({ capabilities: true });
   const { blueprints, engine, llm } = app.services;
   if (flags.blueprint && !blueprints.get(flags.blueprint)) {
     const names = blueprints.list().map((b) => b.manifest.name);
-    throw new ConfigError(`There is no blueprint "${flags.blueprint}".${didYouMean(flags.blueprint, names)} Installed: ${names.join(', ') || 'none'}.`);
+    throw new ConfigError(
+      `There is no blueprint "${flags.blueprint}".${didYouMean(flags.blueprint, names)} Installed: `
+        + `${names.join(', ') || 'none'}.`,
+    );
   }
   if (!llm.status().configured) {
-    out.warn(`No model provider is set up, so only a blueprint with its sample texts can be built. Add one with: ${ctx.cmd('setup')}`);
+    out.warn(
+      'No model provider is set up, so only a blueprint with its sample texts can be built. Add one with: '
+        + ctx.cmd('setup'),
+    );
   }
   if (!findDaemon(ctx)) engine.recoverOrphans();
   const run = engine.createRun({
@@ -91,8 +141,10 @@ export const buildCommands = [
   {
     name: 'build',
     summary: 'Build software from a description',
-    details: 'Describe what you want in plain language. AutoForge writes a specification, plans, writes and tests the code, repairs it and reports what works.\n'
-      + 'When AutoForge is already running (forge start), it does the work and this command shows the progress. Otherwise the work happens right here; Ctrl+C stops it without losing anything.',
+    details: 'Describe what you want in plain language. AutoForge writes a specification, plans, writes and tests '
+      + 'the code, repairs it and reports what works.\n'
+      + 'When AutoForge is already running (forge start), it does the work and this command shows the progress. '
+      + 'Otherwise the work happens right here; Ctrl+C stops it without losing anything.',
     positionals: [{ name: 'request', required: false, rest: true }],
     flags: BUILD_FLAGS,
     examples: [
@@ -103,14 +155,15 @@ export const buildCommands = [
     ],
     async run(ctx) {
       if (ctx.args.request) return build(ctx, ctx.args.request);
-      if (!ctx.canPrompt) throw new UsageError('Missing <request>: say what to build.', { hint: `See: ${ctx.cmd('build --help')}` });
+      if (!ctx.canPrompt) throw new UsageError('Missing <request>: say what to build.');
       return build(ctx, await ctx.prompter().ask('What should be built?'));
     },
   },
   {
     name: 'demo',
     summary: 'Build the demonstration: a business website with support chat',
-    details: 'Builds a complete website from the support-site blueprint: a support chat for every visitor, WhatsApp notifications and replies, order tracking and a customer database.',
+    details: 'Builds a complete website from the support-site blueprint: a support chat for every visitor, '
+      + 'WhatsApp notifications and replies, order tracking and a customer database.',
     flags: COMMON,
     examples: ['demo', 'demo --name "My demo shop"', 'demo --config my-business.json'],
     async run(ctx) {
@@ -133,7 +186,11 @@ export const buildCommands = [
     async run(ctx) {
       const { blueprints } = (await ctx.openApp({ capabilities: true })).services;
       const rows = blueprints.list().map(({ manifest, source }) => ({
-        name: manifest.name, version: manifest.version, title: manifest.title, description: manifest.description, source,
+        name: manifest.name,
+        version: manifest.version,
+        title: manifest.title,
+        description: manifest.description,
+        source,
       }));
       if (ctx.out.json({ blueprints: rows })) return 0;
       ctx.out.table(

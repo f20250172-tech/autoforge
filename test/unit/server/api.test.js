@@ -80,7 +80,8 @@ test('errors have the documented status and never show internals', async (t) => 
     [new errors.ValidationError('x'), 400], [new errors.ConfigError('x'), 400], [new errors.AuthError('x'), 401],
     [new errors.PolicyError('x'), 403], [new errors.NotFoundError('x'), 404], [new errors.ConflictError('x'), 409],
     [new errors.LlmUnavailableError('x', { retryAt: 1 }), 503], [new errors.LlmQuotaError('x'), 503],
-    [new errors.LlmRateLimitError('x'), 503], [new errors.LlmNetworkError('x'), 502], [new errors.LlmAuthError('x'), 502],
+    [new errors.LlmRateLimitError('x'), 503], [new errors.LlmNetworkError('x'), 502],
+    [new errors.LlmAuthError('x'), 502],
     [new errors.LlmInvalidOutputError('x'), 502], [new errors.ForgeError('x'), 500], [new TypeError('x'), 500],
   ]);
   for (const [err, status] of cases) assert.equal(statusOf(err), status, err.name);
@@ -126,14 +127,15 @@ test('providers can be added, tested and removed, and their keys are never shown
     assert.equal(tested.json.ok, true);
 
     // Sending back what was shown keeps the hidden header; a chosen route is not touched by saving again.
-    await api('PUT', '/api/routes', { routes: { ...listed.json.routes, plan: [{ provider: 'freellmapi', model: 'gemini-test' }] } });
+    const plan = [{ provider: 'freellmapi', model: 'gemini-test' }];
+    await api('PUT', '/api/routes', { routes: { ...listed.json.routes, plan } });
     const again = await api('POST', '/api/providers', {
       id: 'freellmapi', label: 'My proxy', options: added.json.provider.options,
     });
     assert.equal(again.json.provider.label, 'My proxy');
     assert.equal(again.json.provider.hasKey, true);
     assert.equal(app.providers.get('freellmapi')?.options.headers?.['X-Extra'], KEY);
-    assert.deepEqual((await api('GET', '/api/providers')).json.routes.plan, [{ provider: 'freellmapi', model: 'gemini-test' }]);
+    assert.deepEqual((await api('GET', '/api/providers')).json.routes.plan, plan);
 
     for (const reply of [added, listed, tested, again]) assert.ok(!reply.text.includes(KEY));
 
@@ -153,7 +155,9 @@ test('a provider that cannot be reached is saved and says why', async (t) => {
   const { api } = await startWorld(t);
   const llm = await startFakeLlmServer();
   await llm.close(); // nothing listens there any more
-  const reply = await api('POST', '/api/providers', { preset: 'custom', label: 'My Server', baseUrl: llm.baseUrl, apiKey: KEY });
+  const reply = await api('POST', '/api/providers', {
+    preset: 'custom', label: 'My Server', baseUrl: llm.baseUrl, apiKey: KEY,
+  });
   assert.equal(reply.status, 200);
   assert.equal(reply.json.provider.id, 'my-server', 'a second custom server must not replace the first');
   assert.equal(reply.json.test.ok, false);
@@ -166,7 +170,8 @@ test('provider input is checked without repeating the key', async (t) => {
   const base = { preset: 'custom', baseUrl: 'http://127.0.0.1:9/v1' };
   for (const body of [
     {}, { preset: 'nope' }, { ...base, apiKey: `${KEY} and more` }, { ...base, apiKey: `${KEY}\n${KEY}` },
-    { ...base, apiKey: { KEY } }, { ...base, enabled: 'yes' }, { ...base, kind: 'mock' }, { ...base, baseUrl: 'ftp://x' },
+    { ...base, apiKey: { KEY } }, { ...base, enabled: 'yes' }, { ...base, kind: 'mock' },
+    { ...base, baseUrl: 'ftp://x' },
     { ...base, baseUrl: `http://user:${KEY}@127.0.0.1:9` }, { ...base, baseUrl: `http://127.0.0.1:9/?key=${KEY}` },
     { ...base, options: { limits: { rpm: 0 } } }, { ...base, options: { headers: { A: '••••' } } },
     { ...base, options: { headers: { A: 1 } } },
@@ -185,10 +190,13 @@ test('routes must be complete and name existing providers', async (t) => {
   const route = { provider: 'local', model: 'm', temperature: 0.3 };
   const saved = await api('PUT', '/api/routes', { routes: { ...none, plan: [route] } });
   assert.deepEqual(saved.json, { routes: { ...none, plan: [route] } });
-  const unknown = await api('PUT', '/api/routes', { routes: { ...none, chat: [route, { provider: 'x', model: 'm' }] } });
+  const chat = [route, { provider: 'x', model: 'm' }];
+  const unknown = await api('PUT', '/api/routes', { routes: { ...none, chat } });
   assert.equal(unknown.status, 400);
   assert.equal(unknown.json.error.details.errors[0].path, 'routes.chat.1.provider');
-  for (const routes of [undefined, [], { plan: [] }, { ...none, plan: [{ provider: 'local' }] }, { ...none, other: [] }]) {
+  for (const routes of [
+    undefined, [], { plan: [] }, { ...none, plan: [{ provider: 'local' }] }, { ...none, other: [] },
+  ]) {
     assert.equal((await api('PUT', '/api/routes', { routes })).status, 400);
   }
   assert.deepEqual((await api('GET', '/api/providers')).json.routes.plan, [route]);
@@ -214,9 +222,12 @@ test('settings are validated and merged over the defaults', async (t) => {
 
   const invalid = {
     'production': [
-      { concurrency: 0 }, { concurrency: 5 }, { concurrency: 1.5 }, { windows: [] }, { windows: null }, { enable: true },
-      { windows: [{ days: [7], start: '09:00', end: '10:00' }] }, { windows: [{ days: [1], start: '9:00', end: '10:00' }] },
-      { windows: [{ days: [1], start: '09:00', end: '24:00' }] }, { windows: [{ days: [], start: '09:00', end: '10:00' }] },
+      { concurrency: 0 }, { concurrency: 5 }, { concurrency: 1.5 }, { windows: [] }, { windows: null },
+      { enable: true },
+      { windows: [{ days: [7], start: '09:00', end: '10:00' }] },
+      { windows: [{ days: [1], start: '9:00', end: '10:00' }] },
+      { windows: [{ days: [1], start: '09:00', end: '24:00' }] },
+      { windows: [{ days: [], start: '09:00', end: '10:00' }] },
     ],
     'server': [{ port: 0 }, { port: '80' }, { host: 'a b' }, { allowedHosts: 'x' }, { allowedHosts: ['http://x'] }],
     'safety': [
@@ -258,14 +269,17 @@ test('usage is summed per local day and per model', async (t) => {
 
   const { json } = await api('GET', '/api/usage?days=3');
   assert.deepEqual(json.today, { calls: 2, okCalls: 1, promptTokens: 20, completionTokens: 10 });
-  assert.deepEqual(json.byDay.map((/** @type {any} */ d) => [d.calls, d.okCalls, d.tokens]), [[0, 0, 0], [1, 1, 15], [2, 1, 30]]);
+  const days = json.byDay.map((/** @type {any} */ d) => [d.calls, d.okCalls, d.tokens]);
+  assert.deepEqual(days, [[0, 0, 0], [1, 1, 15], [2, 1, 30]]);
   const now = new Date();
   const two = (/** @type {number} */ n) => String(n).padStart(2, '0');
   assert.equal(json.byDay[2].day, `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`);
-  assert.deepEqual(json.byModel, [{ model: 'p/m', calls: 2, tokens: 30 }, { model: 'groq/llama', calls: 1, tokens: 15 }]);
+  assert.deepEqual(json.byModel, [
+    { model: 'p/m', calls: 2, tokens: 30 }, { model: 'groq/llama', calls: 1, tokens: 15 },
+  ]);
   assert.equal(json.freellmapi, null);
   assert.equal((await api('GET', '/api/usage')).json.byDay.length, 7);
-  for (const days of ['0', '-1', 'x', '1.5']) assert.equal((await api('GET', `/api/usage?days=${days}`)).status, 400);
+  for (const bad of ['0', '-1', 'x', '1.5']) assert.equal((await api('GET', `/api/usage?days=${bad}`)).status, 400);
 
   const proxy = await startFakeLlmServer(() => ({
     json: { month: '2030-01', requests: 12, tokens: 3400, resetsAt: '2030-02-01', byPlatform: [] },

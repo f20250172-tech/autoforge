@@ -1,0 +1,336 @@
+# WhatsApp
+
+The site can send you alerts, send customers confirmations and order updates, and answer people who write to you on
+WhatsApp. It starts in demo mode, where nothing is sent.
+
+Prices, limits and menu names in this guide were checked in **December 2026**. Meta changes them often: when something
+looks different, Meta's own pages are right.
+
+- [Which connection?](#which-connection)
+- [Demo mode](#demo-mode)
+- [Meta Cloud API, step by step](#meta-cloud-api-step-by-step)
+- [The 24-hour window and templates](#the-24-hour-window-and-templates)
+- [What it costs](#what-it-costs)
+- [Baileys](#baileys)
+- [CallMeBot](#callmebot)
+- [Permission to write to people](#permission-to-write-to-people)
+- [Who gets automatic answers](#who-gets-automatic-answers)
+- [When something does not work](#when-something-does-not-work)
+
+## Which connection?
+
+| | Demo (`mock`) | Meta Cloud API (`cloud`) | Baileys (`baileys`) | CallMeBot (`callmebot`) |
+|---|---|---|---|---|
+| What it is | Messages are only shown in the admin page | WhatsApp's official interface for businesses | Unofficial: the site behaves like a linked WhatsApp Web | A free private service by one developer |
+| Alerts to you | shown only | yes | yes | yes |
+| Messages to customers | shown only | yes | yes | **no** |
+| Answers customers, owner commands | simulator | yes | yes | **no** |
+| Costs | free | 1,000 service messages a month per number are free; more, and every template, is billed | free | free, for personal use only |
+| You need | nothing | Meta developer account, a public https address, a number that is not used in the WhatsApp app | a WhatsApp account on a phone, the package `baileys` | an API key; sign-up is sometimes closed |
+| Risk | none | none when you follow the rules | **WhatsApp may ban the number** | no guarantee that it keeps working |
+| Good for | trying things out | every real business | experiments with a spare number | alerts to yourself |
+
+**Our advice:** start with the demo. For a real business use the Meta Cloud API. Never connect Baileys to a number that you
+cannot afford to lose.
+
+Even without any connection you can put your number into `business.whatsappNumber` in `site.config.json`. The site then
+shows buttons that open a normal WhatsApp chat with you.
+
+Everything below can be entered in the admin page under **Settings**, or in the file `.env`. A value in `.env` wins and locks
+the field in the admin page. The names in capitals are those of `.env`.
+
+## Demo mode
+
+`WHATSAPP_DRIVER=mock`, or leave it empty. The admin page **WhatsApp** lists every message marked *simulated* and has a
+simulator that plays a customer. See [Working with the admin page](ADMIN.md#the-whatsapp-simulator).
+
+## Meta Cloud API, step by step
+
+Allow about an hour. You need:
+
+- a Facebook account and a phone with WhatsApp,
+- the site running at a **public https address** ([docs/DEPLOY.md](DEPLOY.md)), with `PUBLIC_URL` set to it. Meta does not
+  accept self-made certificates. A quick tunnel is good enough for a first test, but its address changes at every start and
+  you would have to change it at Meta each time.
+
+### 1. Create the app
+
+1. Register as a developer at <https://developers.facebook.com/>.
+2. Open <https://developers.facebook.com/apps> and choose **Create App**.
+3. Enter a name and your e-mail address. As use case choose **Connect with customers through WhatsApp**.
+4. Choose or create a business portfolio, then **Create app**.
+
+### 2. Try it with the test number
+
+1. Follow the quickstart to the page **API Setup** (**Start using the API**). Meta creates a free **test number** for you.
+2. Under **To**, add your own number and confirm it with the code that arrives in WhatsApp. A test number can write to
+   **at most 5 numbers**, and only to those on this list.
+3. Choose **Generate access token**.
+4. Copy three things: the **Phone number ID** (not the phone number), the **access token**, and the ID of the account that is
+   shown there (*Messaging account ID*, called *WhatsApp Business Account ID* in older texts).
+
+### 3. Get the app secret
+
+In the menu of the app open **App settings > Basic** and copy the **App secret**. The site uses it to check that messages
+really come from Meta. Without it, anybody who knows the address could send forged messages.
+
+### 4. Enter everything in the site
+
+| Setting | Value |
+|---|---|
+| `WHATSAPP_DRIVER` | `cloud` |
+| `WA_CLOUD_PHONE_NUMBER_ID` | the Phone number ID |
+| `WA_CLOUD_ACCESS_TOKEN` | the access token |
+| `WA_CLOUD_APP_SECRET` | the app secret |
+| `WA_CLOUD_VERIFY_TOKEN` | any long text you make up |
+| `OWNER_WHATSAPP` | your own number with country code, such as `+15550100200` |
+
+Restart the site if you used `.env`.
+
+### 5. Connect the webhook
+
+The webhook is how Meta tells the site about new messages. Do step 4 first: the site must already know the verify token.
+
+1. In the app dashboard open **Use cases > Connect with customers through WhatsApp > Customize > Configuration**. In apps made
+   before December 2025 it is **WhatsApp > Configuration**.
+2. **Callback URL:** the address of your site followed by `/webhooks/whatsapp`, for example
+   `https://shop.example.com/webhooks/whatsapp`. The admin page shows it too.
+3. **Verify token:** the text you made up.
+4. Choose **Verify and save**. If Meta reports an error, see [below](#when-something-does-not-work).
+5. In the list of webhook fields, **subscribe to `messages`**.
+6. Connect your account to the app. This takes one command in a terminal; replace the two parts in capitals. In Windows
+   PowerShell write `curl.exe` instead of `curl`.
+
+   ```
+   curl -X POST "https://graph.facebook.com/v27.0/MESSAGING-ACCOUNT-ID/subscribed_apps" -H "Authorization: Bearer ACCESS-TOKEN"
+   ```
+
+   The answer must be `{"success":true}`. Without this step you may receive test messages from the dashboard but no real
+   ones.
+
+### 6. Test
+
+1. Write `help` from your own phone to the test number. The site answers with the list of commands.
+2. In the admin page open **WhatsApp** and send a test message.
+
+Now you have a working connection to at most 5 phones. For real customers continue.
+
+### 7. Make the token last
+
+The token from the API Setup page **expires within hours**. Create a lasting one:
+
+1. Open <https://business.facebook.com/latest/settings> and go to **System users > Add**.
+2. **Assign assets:** the app (*Manage app*) and the WhatsApp account (*Manage WhatsApp Business accounts*), both with full
+   control.
+3. **Generate token**, choose the app and tick `whatsapp_business_messaging`, `whatsapp_business_management` and
+   `business_management`.
+4. **Token expiration:** Meta recommends 60 days. Then put a reminder into your calendar and make a new token before that day,
+   or WhatsApp stops working. Some businesses are also offered a token that never expires. It is more convenient, but
+   whoever steals it can use it until you revoke it.
+5. Enter the new token in the site.
+
+### 8. Use your real number
+
+1. Add the number on the API Setup page or in WhatsApp Manager. It must belong to you, be able to receive an SMS or a call,
+   and **not be in use with WhatsApp**: a number that is used in the WhatsApp app has to be deleted there first. A new
+   number is the easiest choice.
+2. Copy its **new Phone number ID** into the site. The test number has a different one.
+3. Add a payment method in the settings of the business portfolio. Without one, template messages from a real number are not
+   possible and messages above the free amount are not delivered.
+4. **Switch the app to Live mode (publish it).** In development mode Meta does not pass on all messages. It asks for an app
+   icon, a **privacy policy URL** (use `https://YOUR-ADDRESS/privacy`, which this site already has) and a data deletion URL
+   (the same page explains how people have their data deleted). Read the privacy page before you enter it here: it speaks
+   for your business.
+5. If the number belongs to another account than the test number, repeat the `subscribed_apps` command with the ID of that
+   account.
+
+## The 24-hour window and templates
+
+When a person writes to you, you may answer freely for **24 hours**. Every new message from them starts the 24 hours again.
+Outside this window WhatsApp only allows **templates**: texts that Meta approved before.
+
+| Situation | What the site sends |
+|---|---|
+| Anna writes "Where is my order?", the site answers | free text |
+| Anna wrote this morning; you set her order to "Ready" in the afternoon | free text |
+| Anna wrote last week; you set her order to "Ready" | your **update template** |
+| Anna only used the website form and never wrote on WhatsApp | your **update template** |
+| A visitor starts a chat; you wrote `help` to the site two hours ago | free text |
+| A visitor starts a chat; you have not written for a day | your **owner template** |
+
+Without a template the message is marked *failed* in the admin page, with the reason. There are two ways around templates:
+
+- The site shows customers a "continue on WhatsApp" button after an order (when `business.whatsappNumber` is set). As soon as
+  they send that prepared message, the window is open.
+- Write any command to the site once a day, and your own alerts arrive as free text.
+
+### Create the two templates
+
+Open **WhatsApp Manager > Message templates > Create template**
+(<https://business.facebook.com/latest/whatsapp_manager/message_templates>). The site fills in **exactly one variable**,
+`{{1}}`, with the text of the message. A template must not begin or end with a variable, and needs enough text of its own.
+
+**For customers**
+
+- Category: *Utility*
+- Name: `order_update`
+- Language: *English*
+- Body:
+
+  ```
+  Hello, there is news about your request or order:
+
+  {{1}}
+
+  You can reply to this message if you have a question.
+  ```
+
+- Example for `{{1}}`: `Maple & Oak Workshop: Your order ABCD-2345 is ready.`
+
+**For yourself**
+
+- Category: *Utility*
+- Name: `website_alert`
+- Language: *English*
+- Body:
+
+  ```
+  Alert from your website:
+
+  {{1}}
+
+  Open the admin page to see the details.
+  ```
+
+- Example for `{{1}}`: `New order ABCD-2345, Dining tables, Customer: Anna`
+
+The review can take up to 24 hours. Then enter in the site:
+
+| Setting | Value |
+|---|---|
+| `WA_CLOUD_TEMPLATE_UPDATE` | `order_update` |
+| `WA_CLOUD_TEMPLATE_OWNER` | `website_alert` |
+| `WA_CLOUD_TEMPLATE_LANG` | the code of the language you chose: `en` for *English*, `en_US` for *English (US)* |
+
+Good to know:
+
+- Meta may approve a template as *Marketing* instead of *Utility*, which usually costs more. Look at the category after the
+  approval. You can ask for another review.
+- Inside a template WhatsApp allows no line breaks in the variable, so the site puts the message on one line.
+- New businesses may write to 250 different people per 24 hours outside the window. The limit rises later.
+
+## What it costs
+
+Since **1 October 2026**:
+
+- **Service messages** (free text inside the 24-hour window): the first **1,000 per month and phone number are free**. After
+  that each delivered one is billed. The free amount does not carry over to the next month.
+- **Templates:** every delivered template message is billed, also inside the window.
+- The price depends on the country of the recipient and on the category. See Meta's
+  [price list](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing).
+- Without a payment method, free text beyond the free amount is **not delivered**.
+
+The admin page **WhatsApp** counts this month's messages. Alerts to you count too. To save messages, leave the alert for new
+visitors on *digest* and switch off alerts you do not need.
+
+## Baileys
+
+> **Read this first.** Baileys is not made or allowed by WhatsApp. It connects like WhatsApp Web. WhatsApp's rules forbid
+> unofficial programs and automatic messages, and **the number can be banned without warning**, with all its chats and
+> groups. Use a separate number that you can lose, never your main business number. The makers of this site cannot help
+> with a banned number.
+
+1. In the folder of the site run `npm install baileys`. The site accepts version 7.2.2 or newer; older ones have known
+   security problems. With Docker, remove the `#` in front of `RUN npm install baileys` in the `Dockerfile` instead, and
+   build again.
+2. Set `WHATSAPP_DRIVER=baileys` and restart the site.
+3. In the admin page open **WhatsApp**, enter the number of the WhatsApp account and request a **pairing code**.
+4. On the phone: **WhatsApp > Settings > Linked devices > Link a device > Link with phone number instead**, and enter the
+   code.
+
+What the site does to be careful: it ignores groups, broadcasts and status updates, sends slowly, and by default answers only
+people who are already customers. When you answer a customer on the phone yourself, automatic replies stop in that chat.
+
+If the linked account is your own (the number in `OWNER_WHATSAPP`), write commands into the chat with yourself ("Message
+yourself").
+
+The login is stored in `data/whatsapp-session`. Whoever has this folder can read and write messages of the account.
+
+## CallMeBot
+
+CallMeBot can only write to **you**. Customers get nothing, and commands do not work.
+
+1. Open <https://www.callmebot.com/blog/free-api-whatsapp-messages/> and follow the instructions there: save the number shown
+   on that page as a contact and send it the activation message.
+2. You receive an API key. Set `WHATSAPP_DRIVER=callmebot`, `CALLMEBOT_API_KEY` and `OWNER_WHATSAPP`.
+
+In December 2026 the page said that the bot is full, and showed no number. Then you have to try again another day. The free
+service is for personal use, and your alerts, including names and phone numbers of customers, pass through a third party.
+
+## Permission to write to people
+
+WhatsApp demands that people **agreed** to be contacted (*opt-in*) before you write to them first. Many countries demand it
+too. The site takes care of it like this:
+
+- The form has a consent box with the text from `legal.consentText` in `site.config.json`. It cannot be sent without it. Name
+  WhatsApp in this text, and keep it clear who will write.
+- The chat shows the same sentence when it asks for contact details.
+- The database stores who agreed, and when.
+- Somebody who sends the tracking code of an order on WhatsApp agrees by writing to you.
+- Whoever sends `stop` or `unsubscribe` gets no more updates.
+
+The site never sends updates to customers who did not agree. If you enter a customer by hand, tick the consent only when the
+person really gave it.
+
+WhatsApp also demands that people can reach a human when a program answers. In this site, "talk to a person" always does that,
+so please look into the inbox regularly.
+
+## Who gets automatic answers
+
+`WA_AUTOREPLY` decides whom the assistant answers on WhatsApp:
+
+| Value | Who |
+|---|---|
+| `customers_only` (default) | Known customers, and people whose message contains a tracking code or came from a button of your site |
+| `all` | Everybody. Right for a number that is used for nothing else |
+| `off` | Nobody. Messages still appear in the inbox |
+
+## When something does not work
+
+First look at the page **WhatsApp** in the admin area. It shows the state of the connection and the reason next to every
+failed message. After you fixed the cause, send the message again from there.
+
+### The webhook cannot be verified
+
+- Open `https://YOUR-ADDRESS/healthz` with a phone that is not in your Wi-Fi. If that fails, the site is not reachable from the
+  internet: see [DEPLOY.md](DEPLOY.md).
+- `WHATSAPP_DRIVER` must be `cloud`, otherwise the address answers "not found".
+- The verify token must be exactly the same in both places, without spaces around it.
+
+### I can send, but nothing arrives
+
+- Did you subscribe to the field `messages`, and run the `subscribed_apps` command?
+- Is the app in **Live mode**?
+- Does the log of the site say "wrong signature"? Then the app secret is wrong.
+- Did the address of the site change, for example that of a quick tunnel?
+
+### Error numbers
+
+| Number | Meaning | What to do |
+|---|---|---|
+| 190 | The access token expired or is wrong | Make a new one ([step 7](#7-make-the-token-last)) |
+| 10, 200–299 | The token lacks a permission | Give the system user access to the app **and** the WhatsApp account, then make a new token |
+| 100, 131009 | A value is wrong, often the Phone number ID | Compare it with the API Setup page |
+| 131026 | Cannot be delivered; usually the number is not on WhatsApp | Check the number, or use another way to reach the person |
+| 131030 | The test number may not write to this person | Add the number to the list on the API Setup page (at most 5), or use a real number. For mobile numbers in Argentina, add it without the 9 after the country code |
+| 131047 | Outside the 24-hour window | Set up the [templates](#the-24-hour-window-and-templates) |
+| 131048, 131049 | WhatsApp holds messages back, because people reported spam or got too many messages | Send less. The site tries again by itself |
+| 130429, 131056 | Too many messages at once, or to one person | Nothing. The site tries again by itself |
+| 131058 | The template `hello_world` works only with test numbers | Use your own templates |
+| 132000 | Wrong number of variables in the template | It must contain exactly one, `{{1}}` |
+| 132001 | The template does not exist in this language, or is not approved yet | Compare name and language code letter by letter |
+| 132015, 132016 | Meta paused or disabled the template because of its quality | Change it in WhatsApp Manager, or make a new one |
+| 368, 131031 | Meta blocked the account | See the notice in WhatsApp Manager |
+
+All numbers are explained in Meta's
+[list of error codes](https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes).

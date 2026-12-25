@@ -169,6 +169,16 @@ function createHandler({ app, auth, stream, logger, stopSignal }) {
     const [area] = segments;
     const isPage = isRead && area !== 'api' && area !== 'hooks';
 
+    // Browsers share cookies between all ports of one host name. Built projects are opened as http://localhost:<port>,
+    // so the dashboard itself lives only at 127.0.0.1: a project can then never receive the dashboard's session cookie.
+    const hostHeader = String(req.headers.host ?? '').toLowerCase();
+    if (isPage && /^localhost(:\d+)?$/.test(hostHeader)) {
+      const port = hostHeader.includes(':') ? hostHeader.slice(hostHeader.indexOf(':')) : '';
+      res.writeHead(307, { Location: `http://127.0.0.1${port}${req.url ?? '/'}`, 'Content-Length': 0 });
+      res.end();
+      return;
+    }
+
     const given = query.get('token');
     if (isPage && segments.length === 1 && area === '' && given !== null) {
       if (!auth.isToken(given)) {

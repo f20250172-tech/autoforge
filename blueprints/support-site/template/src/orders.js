@@ -68,6 +68,7 @@ import { HttpError, validationError } from './util.js';
  *   by?: Actor }) => Order} setStatus   `isPublic: false` keeps the event and its note off the tracking page
  * @property {(orderId: number) => OrderEvent[]} listEvents          oldest first, including private ones
  * @property {(code: string) => PublicTracking | null} publicTracking
+ * @property {(code: string) => string} formatCode                   form shown to people: `ABCD-2345`
  */
 
 /** Without characters that are easily confused (0/O, 1/I/L). */
@@ -414,6 +415,7 @@ export function createOrderService(app, { randomCode = generateCode } = {}) {
     },
 
     listEvents,
+    formatCode,
 
     publicTracking(code) {
       const order = getOrderByCode(code);

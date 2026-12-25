@@ -4,6 +4,7 @@ import { ConflictError, NotFoundError } from '../core/errors.js';
 import { RUN_STATUSES } from '../core/schema.js';
 import { formatDuration, sleep } from '../core/util.js';
 import { UsageError } from './args.js';
+import { readVersion } from './context.js';
 import { createEventPrinter, findDaemon, isFinished, statusText } from './follow.js';
 import { answerCommands, promptForAnswer, readJsonObject, showTask } from './human.js';
 import { handleRun } from './outcome.js';
@@ -55,7 +56,10 @@ async function submitAnswer(ctx, app, task, answer) {
   return 0;
 }
 
-/** The run a person knows about; a child run is only continued through it. @param {App} app @param {string} id @returns {Run} */
+/**
+ * The run a person knows about; a child run is only continued through it.
+ * @param {App} app @param {string} id @returns {Run}
+ */
 function topOf(app, id) {
   const run = app.services.engine.getRun(id);
   return run.parentRunId && app.services.engine.findRun(run.parentRunId) ? topOf(app, run.parentRunId) : run;
@@ -114,28 +118,57 @@ export const runCommands = [
       const llm = services.llm.status();
       /** @type {Record<string, number>} */
       const runs = Object.fromEntries(RUN_STATUSES.map((status) => [status, 0]));
-      for (const row of services.db.all('SELECT status, COUNT(*) AS n FROM runs GROUP BY status')) runs[String(row.status)] = Number(row.n);
+      for (const row of services.db.all('SELECT status, COUNT(*) AS n FROM runs GROUP BY status')) {
+        runs[String(row.status)] = Number(row.n);
+      }
       const projects = services.projects.list().filter((p) => p.status !== 'archived').length;
       const tasks = services.engine.listHumanTasks({ status: 'pending' });
       const counts = { runs, projects, humanPending: tasks.length, backlogPending: scheduler.pendingBacklog };
-      if (ctx.out.json({ node: process.version, home: ctx.paths.home, daemon, scheduler, llm, counts })) return 0;
+      if (ctx.out.json({
+        version: readVersion(),
+        node: process.version,
+        home: ctx.paths.home,
+        daemon,
+        scheduler,
+        llm,
+        counts,
+      })) {
+        return 0;
+      }
 
       const { out } = ctx;
-      out.print(daemon ? `AutoForge is running (process ${daemon.pid}, since ${formatTime(daemon.startedAt)}).` : `AutoForge is not running. Start it with: ${ctx.cmd('start')}`, 'bold');
+      out.print(
+        daemon
+          ? `AutoForge is running (process ${daemon.pid}, since ${formatTime(daemon.startedAt)}).`
+          : `AutoForge is not running. Start it with: ${ctx.cmd('start')}`,
+        'bold',
+      );
       out.print(`Data:       ${ctx.paths.home}`);
       out.print(`Models:     ${describeModels(ctx, llm)}`);
       out.print(`Hours:      ${describeHours(ctx, scheduler)}`);
-      out.print(`Runs:       ${RUN_STATUSES.filter((s) => runs[s] > 0).map((s) => `${runs[s]} ${statusText(s)}`).join(', ') || 'none yet'}`);
+      const states = RUN_STATUSES.filter((s) => runs[s] > 0).map((s) => `${runs[s]} ${statusText(s)}`);
+      out.print(`Runs:       ${states.join(', ') || 'none yet'}`);
       out.print(`Projects:   ${projects}`);
       out.print(`Backlog:    ${scheduler.pendingBacklog} waiting`);
-      const live = services.engine.listRuns({ status: ['running', 'waiting_quota', 'waiting_human', 'sleeping'], limit: 5 });
+      const live = services.engine.listRuns({
+        status: ['running', 'waiting_quota', 'waiting_human', 'sleeping'],
+        limit: 5,
+      });
       if (live.length > 0) {
         out.print();
-        for (const run of live) out.print(`  ${oneLine(run.title)} - ${statusText(run.status)}${run.progress.percent ? ` (${Math.round(run.progress.percent)}%)` : ''}`);
+        for (const run of live) {
+          out.print(
+            `  ${oneLine(run.title)} - `
+              + `${statusText(run.status)}${run.progress.percent ? ` (${Math.round(run.progress.percent)}%)` : ''}`,
+          );
+        }
       }
       if (tasks.length > 0) {
         out.print();
-        out.print(`${tasks.length} decision${tasks.length === 1 ? '' : 's'} waiting for you. See: ${ctx.cmd('inbox')}`, 'yellow');
+        out.print(
+          `${tasks.length} decision${tasks.length === 1 ? '' : 's'} waiting for you. See: ${ctx.cmd('inbox')}`,
+          'yellow',
+        );
       }
       return 0;
     },
@@ -173,9 +206,18 @@ export const runCommands = [
     positionals: RUN_ID,
     flags: {
       follow: { type: 'boolean', short: 'f', help: 'keep showing new events until the run ends' },
-      level: { type: 'string', choices: ['debug', 'info', 'warn', 'error'], value: 'level', help: 'least important events to show (default info)' },
+      level: {
+        type: 'string',
+        choices: ['debug', 'info', 'warn', 'error'],
+        value: 'level',
+        help: 'least important events to show (default info)',
+      },
     },
-    examples: ['logs run_01hzx3v9k2abcdefgh12', 'logs run_01hzx3v9k2abcdefgh12 --follow', 'logs run_01hzx3v9k2abcdefgh12 --level debug'],
+    examples: [
+      'logs run_01hzx3v9k2abcdefgh12',
+      'logs run_01hzx3v9k2abcdefgh12 --follow',
+      'logs run_01hzx3v9k2abcdefgh12 --level debug',
+    ],
     async run(ctx) {
       const app = await ctx.openApp();
       const { engine } = app.services;
@@ -189,7 +231,9 @@ export const runCommands = [
       if (!ctx.flags.follow) {
         printer.pump();
         const run = engine.getRun(id);
-        out.info(`\nThe run is ${statusText(run.status)}${run.startedAt && run.finishedAt ? ` after ${formatDuration(run.finishedAt - run.startedAt)}` : ''}.`);
+        const { startedAt, finishedAt } = run;
+        const duration = startedAt && finishedAt ? ` after ${formatDuration(finishedAt - startedAt)}` : '';
+        out.info(`\nThe run is ${statusText(run.status)}${duration}.`);
         return 0;
       }
       const interrupt = ctx.interruptible();
@@ -202,34 +246,51 @@ export const runCommands = [
       }
     },
   },
-  runAction('cancel', 'Stop a run for good', 'The files written so far stay. A cancelled run can be started again with "retry".',
+  runAction('cancel', 'Stop a run for good',
+    'The files written so far stay. A cancelled run can be started again with "retry".',
     (_ctx, app, run) => {
-      if (isFinished(run)) throw new ConflictError(`This run is already ${statusText(run.status)}, so there is nothing to cancel.`);
+      if (isFinished(run)) {
+        throw new ConflictError(`This run is already ${statusText(run.status)}, so there is nothing to cancel.`);
+      }
       return app.services.engine.cancelRun(run.id);
     },
-    (_ctx, run) => (isFinished(run) ? `Cancelled: ${run.title}` : `"${run.title}" stops at its next step.`)),
+    (_ctx, run) => (isFinished(run)
+      ? `Cancelled: ${oneLine(run.title)}`
+      : `"${oneLine(run.title)}" stops at its next step.`)),
   runAction('pause', 'Pause a run', 'A run that is working pauses at its next step.',
     (_ctx, app, run) => app.services.engine.pauseRun(run.id),
-    (ctx, run) => `${run.status === 'paused' ? 'Paused' : 'Pausing at the next step'}: ${run.title}\nContinue with: ${ctx.cmd(`resume ${run.id}`)}`),
-  runAction('resume', 'Continue a paused run', 'With --wait it is continued right here when AutoForge is not running, whatever it was waiting for.',
+    (ctx, run) => {
+      const state = run.status === 'paused' ? 'Paused' : 'Pausing at the next step';
+      return `${state}: ${oneLine(run.title)}\nContinue with: ${ctx.cmd(`resume ${run.id}`)}`;
+    }),
+  runAction('resume', 'Continue a paused run',
+    'With --wait it is continued right here when AutoForge is not running, whatever it was waiting for.',
     (ctx, app, run) => {
-      if (isFinished(run)) throw new ConflictError(`This run is already ${statusText(run.status)}. To do it again, use: ${ctx.cmd(`retry ${run.id}`)}`);
+      if (isFinished(run)) {
+        throw new ConflictError(
+          `This run is already ${statusText(run.status)}. To do it again, use: ${ctx.cmd(`retry ${run.id}`)}`,
+        );
+      }
       if (run.status !== 'paused' && !run.pauseRequested && !ctx.flags.wait) {
         throw new ConflictError(`This run is not paused: it is ${statusText(run.status)}.`);
       }
       return app.services.engine.resumeRun(run.id);
     },
-    (_ctx, run) => `${run.status === 'queued' ? 'Back in the queue' : 'Continuing'}: ${run.title}`, true),
-  runAction('retry', 'Start a failed or cancelled run again', 'Finished steps are kept, so the work continues where it stopped.',
+    (_ctx, run) => `${run.status === 'queued' ? 'Back in the queue' : 'Continuing'}: ${oneLine(run.title)}`, true),
+  runAction('retry', 'Start a failed or cancelled run again',
+    'Finished steps are kept, so the work continues where it stopped.',
     (_ctx, app, run) => app.services.engine.retryRun(run.id),
-    (_ctx, run) => `Back in the queue: ${run.title}`, true),
+    (_ctx, run) => `Back in the queue: ${oneLine(run.title)}`, true),
   {
     name: 'inbox',
     summary: 'List the decisions that wait for you',
     examples: ['inbox'],
     async run(ctx) {
       const { engine } = (await ctx.openApp()).services;
-      const tasks = engine.listHumanTasks({ status: 'pending' }).map((t) => ({ ...t, runTitle: engine.findRun(t.runId)?.title ?? '' }));
+      const tasks = engine.listHumanTasks({ status: 'pending' }).map((t) => ({
+        ...t,
+        runTitle: engine.findRun(t.runId)?.title ?? '',
+      }));
       if (ctx.out.json({ tasks })) return 0;
       if (tasks.length === 0) ctx.out.print('Nothing is waiting for you.');
       for (const task of tasks) {
@@ -249,12 +310,18 @@ export const runCommands = [
       comment: { type: 'string', value: 'text', help: 'what should change, or why' },
       ...WAIT,
     },
-    examples: ['approve task_01hzx3v9k2abcdefgh12', 'approve task_01hzx3v9k2abcdefgh12 --reject --comment "Add a dark mode"'],
+    examples: [
+      'approve task_01hzx3v9k2abcdefgh12',
+      'approve task_01hzx3v9k2abcdefgh12 --reject --comment "Add a dark mode"',
+    ],
     async run(ctx) {
       const app = await ctx.openApp({ capabilities: ctx.flags.wait === true });
       const task = requirePendingTask(ctx, app);
       if (task.kind !== 'approval') {
-        throw new UsageError(`"${task.title}" needs an answer, not an approval.`, { hint: `Use: ${answerCommands(ctx, task)[0]}` });
+        throw new UsageError(
+          `"${task.title}" needs an answer, not an approval.`,
+          { hint: `Use: ${answerCommands(ctx, task)[0]}` },
+        );
       }
       const { reject, comment } = ctx.flags;
       return submitAnswer(ctx, app, task, { approved: reject !== true, ...(comment ? { comment } : {}) });
@@ -263,7 +330,8 @@ export const runCommands = [
   {
     name: 'answer',
     summary: 'Answer a question that waits for you',
-    details: 'In a terminal you can leave out the answer and are asked for it.\nHere, --json followed by an object is the answer; without one it prints machine-readable output, as everywhere.',
+    details: 'In a terminal you can leave out the answer and are asked for it.\nHere, --json followed by an object '
+      + 'is the answer; without one it prints machine-readable output, as everywhere.',
     positionals: [{ name: 'taskId', required: true }],
     flags: {
       choice: { type: 'string', value: 'value', help: 'the option you choose' },
@@ -271,19 +339,27 @@ export const runCommands = [
       comment: { type: 'string', value: 'text', help: 'a remark, together with --choice' },
       ...WAIT,
     },
-    examples: ['answer task_01hzx3v9k2abcdefgh12 --choice blue', 'answer task_01hzx3v9k2abcdefgh12 --json @answer.json', 'answer task_01hzx3v9k2abcdefgh12'],
+    examples: [
+      'answer task_01hzx3v9k2abcdefgh12 --choice blue',
+      'answer task_01hzx3v9k2abcdefgh12 --json @answer.json',
+      'answer task_01hzx3v9k2abcdefgh12',
+    ],
     async run(ctx) {
       const { choice, comment, json } = ctx.flags;
-      const text = typeof json === 'string' ? json.trim().replace(/^'(.*)'$/s, '$1') : undefined; // cmd.exe keeps single quotes
+      const text = typeof json === 'string' ? json : undefined;
       if (choice !== undefined && text !== undefined) throw new UsageError('Use either --choice or --json, not both.');
       const app = await ctx.openApp({ capabilities: ctx.flags.wait === true });
       const task = requirePendingTask(ctx, app);
       if (text !== undefined) return submitAnswer(ctx, app, task, readJsonObject(ctx, text, '--json'));
       if (choice !== undefined) {
-        if (task.kind !== 'choice') throw new UsageError(`"${task.title}" is not a choice.`, { hint: `Use: ${answerCommands(ctx, task)[0]}` });
+        if (task.kind !== 'choice') {
+          throw new UsageError(`"${task.title}" is not a choice.`, { hint: `Use: ${answerCommands(ctx, task)[0]}` });
+        }
         return submitAnswer(ctx, app, task, { value: choice, ...(comment ? { comment } : {}) });
       }
-      if (!ctx.canPrompt) throw new UsageError('The answer is missing.', { hint: `Use: ${answerCommands(ctx, task).join('\n     ')}` });
+      if (!ctx.canPrompt) {
+        throw new UsageError('The answer is missing.', { hint: `Use: ${answerCommands(ctx, task).join('\n     ')}` });
+      }
       showTask(ctx, task);
       return submitAnswer(ctx, app, task, await promptForAnswer(ctx, task));
     },
@@ -298,12 +374,19 @@ function describeModels(ctx, llm) {
   const isBlocked = waits.length === Object.keys(llm.nextAvailableAt).length;
   if (!isBlocked) return `ready, ${today}`;
   const next = Math.min(...waits);
-  return Number.isFinite(next) ? `no free capacity until ${formatWhen(next, ctx.now())}, ${today}` : `not usable, check with: ${ctx.cmd('doctor')}`;
+  return Number.isFinite(next)
+    ? `no free capacity until ${formatWhen(next, ctx.now())}, ${today}`
+    : `not usable, check with: ${ctx.cmd('doctor')}`;
 }
 
 /** @param {CommandContext} ctx @param {import('../types.js').SchedulerStatus} s */
 function describeHours(ctx, s) {
-  if (s.nextWindowStart === null && s.windowEndsAt === null) return s.withinWindow ? 'works at any time' : 'no production hours are set, so nothing starts by itself';
-  if (s.withinWindow) return `inside the production hours${s.windowEndsAt ? ` until ${formatWhen(s.windowEndsAt, ctx.now())}` : ''}`;
-  return `outside the production hours${s.nextWindowStart ? `; they begin at ${formatWhen(s.nextWindowStart, ctx.now())}` : ''}`;
+  if (s.nextWindowStart === null && s.windowEndsAt === null) {
+    return s.withinWindow ? 'works at any time' : 'no production hours are set, so nothing starts by itself';
+  }
+  if (s.withinWindow) {
+    return `inside the production hours${s.windowEndsAt ? ` until ${formatWhen(s.windowEndsAt, ctx.now())}` : ''}`;
+  }
+  return 'outside the production '
+    + `hours${s.nextWindowStart ? `; they begin at ${formatWhen(s.nextWindowStart, ctx.now())}` : ''}`;
 }

@@ -8,9 +8,21 @@ import { createApp } from '../../../src/app.js';
 import { createMockLlm } from '../../../src/llm/mock.js';
 import { createServer } from '../../../src/server/server.js';
 import { makeTempDir, removeTempDir } from '../../helpers/tmp.js';
-import { createMemoryLogger } from '../workflows/helpers.js';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+
+/** A logger that remembers its lines. */
+function createMemoryLogger() {
+  /** @type {string[]} */
+  const lines = [];
+  /** @param {string} level @returns {(message: string) => void} */
+  const at = (level) => (message) => void lines.push(`${level}: ${message}`);
+  /** @type {import('../../../src/types.js').Logger & { lines: string[] }} */
+  const logger = {
+    debug: at('debug'), info: at('info'), warn: at('warn'), error: at('error'), child: () => logger, lines,
+  };
+  return logger;
+}
 
 /**
  * @typedef {{ status: number, headers: http.IncomingHttpHeaders, text: string, buffer: Buffer, json: any }} Reply
@@ -27,7 +39,8 @@ export function rawRequest(port, { method = 'GET', path: target = '/', headers =
     // Node frames a body by itself only for some methods.
     const framed = body === undefined || 'Transfer-Encoding' in headers
       ? headers : { 'Content-Length': Buffer.byteLength(body), ...headers };
-    const req = http.request({ host: '127.0.0.1', port, method, path: target, headers: framed, agent: false }, (res) => {
+    const options = { host: '127.0.0.1', port, method, path: target, headers: framed, agent: false };
+    const req = http.request(options, (res) => {
       /** @type {Buffer[]} */
       const chunks = [];
       res.on('data', (chunk) => chunks.push(chunk));

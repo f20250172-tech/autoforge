@@ -472,6 +472,7 @@ export function createEngine(deps) {
    * @returns {Promise<void>}
    */
   async function execute(runId) {
+    if (shuttingDown) return;
     const now = clock.now();
     const claimed = db.run(
       `UPDATE runs SET status = 'running', locked_by = ?, heartbeat_at = ?, attempt = attempt + 1,
@@ -560,6 +561,8 @@ export function createEngine(deps) {
     for (;;) {
       const run = getRun(runId);
       if (TERMINAL.has(run.status) || run.status === 'waiting_human' || run.status === 'paused') return run;
+      // After shutdown() an interrupted run is back in the queue for the next process; do not start it again here.
+      if (shuttingDown) return run;
       if (run.status === 'running') {
         const mine = active.get(runId);
         if (!mine) return run; // another worker owns it

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- brand colours -->
+  <rect width="32" height="32" rx="8" fill="#0f766e"/>
+  <path d="M9 9.5h14a2.5 2.5 0 0 1 2.5 2.5v7a2.5 2.5 0 0 1-2.5 2.5h-7.5L11 25.5v-4H9A2.5 2.5 0 0 1 6.5 19v-7A2.5 2.5 0 0 1 9 9.5z" fill="#fefefe"/>
+  <path d="M11.5 14h9M11.5 17.2h6" stroke="#0f766e" stroke-width="1.8" stroke-linecap="round"/>
+</svg>

@@ -20,7 +20,7 @@ const deflateRaw = promisify(zlib.deflateRaw);
 
 /** Skipped by `listFiles` and `createZip` unless the caller passes its own list. */
 export const DEFAULT_IGNORE = Object.freeze([
-  'node_modules', '.git', 'data', 'coverage', 'dist', '*.db', '*.db-wal', '*.db-shm',
+  'node_modules', '.git', 'data', 'coverage', 'dist', '*.db', '*.db-wal', '*.db-shm', '.env',
 ]);
 
 /* ------------------------------------------------------------------------------------------------

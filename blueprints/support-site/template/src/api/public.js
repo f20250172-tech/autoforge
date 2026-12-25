@@ -62,7 +62,7 @@ function readVisit(body) {
  * @param {App} app @param {Record<string, unknown>} body
  * @returns {InterestForm}
  */
-function readInterest(app, body) {
+export function readInterest(app, body) {
   const { customers } = app.services;
   /** @type {Record<string, string>} */
   const fields = {};
@@ -120,11 +120,12 @@ function readInterest(app, body) {
 }
 
 /**
- * Store a valid form: customer, enquiry and, for `kind: 'order'`, the order.
+ * Store a valid form: customer, enquiry and, for `kind: 'order'`, the order. The way without JavaScript (src/pages) can
+ * use it as well.
  * @param {App} app @param {Context} ctx @param {InterestForm} form
  */
-function saveInterest(app, ctx, form) {
-  const { visitors, customers, orders } = app.services;
+export function saveInterest(app, ctx, form) {
+  const { visitors, customers, orders, chat } = app.services;
   const { business, offerings } = app.config;
   const visitor = visitors.identify(ctx.req, ctx.res);
   const customer = customers.upsertByContact({
@@ -140,6 +141,7 @@ function saveInterest(app, ctx, form) {
     quantity: form.quantity,
     sourceChannel: 'web_form',
   });
+  chat.formSubmitted(visitor.id, customer.id, { kind: form.kind, offeringKey: form.offeringKey });
   const offering = offerings.find((o) => o.key === form.offeringKey);
 
   /** @type {{ ok: true, interestId: number, orderCode?: string, trackUrl?: string, whatsappLink?: string }} */

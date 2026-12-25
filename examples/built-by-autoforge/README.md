@@ -28,7 +28,7 @@ fields that contain commas, escaped double quotes and line breaks. Options: --fi
 
 Written from scratch in about two and a half minutes, mostly by `gemini-3.5-flash-lite` after the larger model's free
 daily allowance ran out mid-build (AutoForge switched models and carried on). One generated file had a syntax error;
-the gate rejected it and the second attempt passed. 17 tests, all checks passed.
+the gate rejected it and the second attempt passed. 23 tests, all checks passed.
 
 ```bash
 cd csv-to-json

@@ -17,7 +17,8 @@ import { errorMessage, isPlainObject, maskSecret, safeJsonParse, validationError
  *   templateOwner: string, templateUpdate: string, templateLang: string, callmebotApiKey: string }} WhatsappSettings
  * @typedef {{ host: string, port: number, secure: boolean, user: string, pass: string, from: string,
  *   ownerEmail: string }} EmailSettings
- * @typedef {import('./config.js').SiteConfig['notifications']} NotificationSettings
+ * @typedef {import('./config.js').SiteConfig['notifications'] & { dailySummaryHour?: number }} NotificationSettings
+ *   `dailySummaryHour`: local hour 0–23 of the daily summary; the field is missing while the summary is off
  * @typedef {{ ai: AiSettings, whatsapp: WhatsappSettings, email: EmailSettings,
  *   notifications: NotificationSettings }} SettingsSections
  *
@@ -65,7 +66,7 @@ const VARIABLES = /** @type {const} */ ({
 
 const NOTIFICATION_FIELDS = Object.freeze([
   'owner.newVisitor', 'owner.chatStarted', 'owner.interest', 'owner.order', 'owner.handoff',
-  'customer.interestConfirmation', 'customer.orderUpdates',
+  'customer.interestConfirmation', 'customer.orderUpdates', 'dailySummaryHour',
 ]);
 
 const SECTIONS = /** @type {const} */ (['ai', 'whatsapp', 'email', 'notifications']);
@@ -91,6 +92,7 @@ export function createSettings({ db, env, config, bus, clock = Date }) {
 
   /** @param {string} field @returns {any} */
   const notificationDefault = (field) => {
+    if (field === 'dailySummaryHour') return null;
     const [group, name] = field.split('.');
     return /** @type {any} */ (config.notifications)[group][name];
   };
@@ -112,6 +114,11 @@ export function createSettings({ db, env, config, bus, clock = Date }) {
     const field = key.slice('notifications.'.length);
     if (field === 'owner.newVisitor') {
       if (!['instant', 'digest', 'off'].includes(value)) throw new Error('must be "instant", "digest" or "off"');
+    } else if (field === 'dailySummaryHour') {
+      // Form fields deliver text.
+      const hour = typeof value === 'string' && /^\d{1,2}$/.test(value.trim()) ? Number(value) : value;
+      if (!Number.isInteger(hour) || hour < 0 || hour > 23) throw new Error('must be a whole hour between 0 and 23');
+      return hour;
     } else if (typeof value !== 'boolean') {
       throw new Error('must be true or false');
     }
@@ -218,7 +225,8 @@ export function createSettings({ db, env, config, bus, clock = Date }) {
           if (!isPlainObject(target[part])) target[part] = {};
           target = target[part];
         }
-        target[last] = resolve(key).value;
+        const { value } = resolve(key);
+        if (value !== null) target[last] = value;
       }
       return /** @type {any} */ (out);
     },
@@ -235,7 +243,7 @@ export function createSettings({ db, env, config, bus, clock = Date }) {
             value: secret ? maskSecret(String(value)) : value,
             source,
             secret,
-            isSet: value !== '',
+            isSet: value !== '' && value !== null,
           };
         }
       }

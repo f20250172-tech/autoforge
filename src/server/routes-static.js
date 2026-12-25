@@ -38,12 +38,12 @@ const TYPES = {
  */
 export async function serveDashboard(res, uiDir, segments) {
   // A missing asset stays an error: a script that receives HTML fails in a way nobody understands.
-  const isAsset = segments[0] === 'ui' && segments.length > 1 && segments[1] !== '';
-  const file = isAsset ? resolveInside(uiDir, segments.slice(1).join('/')) : path.join(uiDir, 'index.html');
+  const asset = segments[0] === 'ui' ? segments.slice(1).join('/') : '';
+  const file = asset ? resolveInside(uiDir, asset) : path.join(uiDir, 'index.html');
   const data = await fsp.readFile(file).catch((err) => {
     if (!['ENOENT', 'ENOTDIR', 'EISDIR'].includes(err.code)) throw err;
-    throw new NotFoundError(isAsset
-      ? `dashboard file ${segments.slice(1).join('/')}`
+    throw new NotFoundError(asset
+      ? `dashboard file ${asset}`
       : `the dashboard (${file}). AutoForge is not installed completely; download it again`);
   });
   res.setHeader('Cache-Control', 'no-cache'); // an update of AutoForge must show at once

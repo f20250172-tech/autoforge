@@ -1,7 +1,7 @@
 // @ts-check
 /**
- * Test doubles for the WhatsApp tests: a local stand-in for Meta's Graph API, signed webhook notifications, and small
- * fakes of the neighbouring services.
+ * Test doubles for the WhatsApp tests: a local stand-in for Meta's Graph API, signed webhook notifications, small
+ * fakes of the neighbouring services, and a complete shop for the integration tests (`startShop`).
  *
  *   const graph = await startFakeGraph();   t.after(graph.close);
  *   const site = await startTestApp({ clock: true, fetch: globalThis.fetch, env: graph.env });
@@ -10,6 +10,8 @@
  */
 import { createHmac } from 'node:crypto';
 import http from 'node:http';
+import { phoneVariants } from '../src/whatsapp/phone.js';
+import { CookieJar, minimalConfig, startTestApp } from './helpers.js';
 
 export const APP_SECRET = 'app-secret-of-the-tests';
 export const VERIFY_TOKEN = 'verify-token-of-the-tests';
@@ -235,10 +237,15 @@ export function installFakeServices(app) {
   services.customers = {
     get: customer,
     getByPhone: (/** @type {string} */ phone) => (
-      db.get('SELECT * FROM customers WHERE phone = ?', digits(phone)) ?? null
+      phoneVariants(digits(phone)).map((p) => db.get('SELECT * FROM customers WHERE phone = ?', p)).find(Boolean)
+        ?? null
     ),
-    update(/** @type {number} */ id, /** @type {any} */ patch) {
-      if ('phone' in patch) db.run('UPDATE customers SET phone = ? WHERE id = ?', digits(patch.phone) || null, id);
+    linkWhatsapp(/** @type {number} */ id, /** @type {any} */ { phone }, /** @type {(row: any) => boolean} */ isShell) {
+      const known = customer(id);
+      const holder = services.customers.getByPhone(phone);
+      if (known?.phone ? holder?.id !== id : holder && !isShell(holder)) return null;
+      if (holder && holder.id !== id) db.run('UPDATE customers SET phone = NULL WHERE id = ?', holder.id);
+      db.run('UPDATE customers SET phone = COALESCE(phone, ?), wa_opt_in = 1 WHERE id = ?', digits(phone), id);
       return customer(id);
     },
     upsertByContact(/** @type {any} */ { phone, name, waUserId, waOptIn, source }) {
@@ -255,6 +262,7 @@ export function installFakeServices(app) {
     getOrderByCode: (/** @type {string} */ code) => db.get('SELECT * FROM orders WHERE code = ?', code) ?? null,
   };
   services.chat = {
+    getConversation: conversation,
     getOrCreateWhatsappConversation(/** @type {any} */ { phone = null, userId = null }) {
       const found = db.get('SELECT * FROM conversations WHERE wa_phone = ? OR wa_user_id = ?', phone, userId);
       if (found) return found;
@@ -275,14 +283,16 @@ export function installFakeServices(app) {
         });
       }
     },
-    // Like the real one: storing an admin message also delivers it.
-    async sendAdminMessage(/** @type {number} */ id, /** @type {string} */ text, /** @type {any} */ options) {
+    addBotMessage(/** @type {number} */ id, /** @type {string} */ text) {
       const row = conversation(id);
-      const sent = services.whatsapp.enqueue({
+      services.whatsapp.enqueue({
         to: row?.wa_phone ?? undefined, userId: row?.wa_user_id ?? undefined, text, purpose: 'chat_reply',
         conversationId: id,
       });
-      calls.admin.push({ id, text, options, sent });
+    },
+    async sendAdminMessage(/** @type {number} */ id, /** @type {string} */ text, /** @type {any} */ options) {
+      calls.admin.push({ id, text, options });
+      db.run("UPDATE conversations SET mode = 'human' WHERE id = ?", id);
     },
     setMode: (/** @type {number} */ id, /** @type {string} */ mode) => void db.run(
       'UPDATE conversations SET mode = ? WHERE id = ?', mode, id,
@@ -296,4 +306,102 @@ export function installFakeServices(app) {
     },
   };
   return fakes;
+}
+
+// ---- the whole site, for test/int-*.test.js -----------------------------------------------------------------------
+
+/** Number of the shop's owner, and how the settings of `startShop` spell it. */
+export const OWNER = '447911123456';
+
+export const SHOP_CONFIG = minimalConfig({
+  business: { name: 'Oak & Co', hours: 'Mon-Fri 9-17', whatsappNumber: '+1 555 000 1111' },
+  offerings: [
+    { key: 'table', name: 'Tables', priceFrom: 100, leadTime: '2 weeks' },
+    { key: 'desk', name: 'Desks', priceFrom: 80 },
+  ],
+  faq: [{ q: 'Do you deliver?', a: 'Yes, within 50 miles.' }],
+  chat: { greeting: 'Welcome!', handoffMessage: 'A colleague is coming.' },
+});
+
+/**
+ * The real site with all its modules and a fake clock.
+ * @param {import('node:test').TestContext} t
+ * @param {Parameters<typeof startTestApp>[0]} [options] `env` is merged over an owner number and a public address
+ */
+export async function startShop(t, options = {}) {
+  const site = await startTestApp({
+    clock: true,
+    config: SHOP_CONFIG,
+    ...options,
+    env: { OWNER_WHATSAPP: `+${OWNER}`, PUBLIC_URL: 'https://oak.example', ...options.env },
+  });
+  t.after(site.close);
+  const { app } = site;
+  const { visitors, customers, orders, chat, whatsapp } = app.services;
+  /** @type {{ type: string, payload: any }[]} */
+  const events = [];
+  app.bus.on('*', (payload, type) => void events.push({ type, payload }));
+
+  /** Rows of the WhatsApp outbox, oldest first. @param {Record<string, any>} [filter] @returns {any[]} */
+  const outbox = (filter = {}) => (
+    whatsapp.listMessages({ direction: 'out', limit: 100, ...filter }).items.reverse());
+
+  /** A person with a browser of their own. @param {Record<string, string>} [headers] */
+  const visitor = (headers = { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0' }) => {
+    const cookieJar = new CookieJar();
+    let sent = 0;
+    /** @param {string} method @param {string} path @param {unknown} [body] */
+    const call = (method, path, body) => site.request(method, path, { headers, cookieJar, ...(body ? { body } : {}) });
+    return {
+      cookieJar,
+      call,
+      id: () => cookieJar.get('vid') ?? '',
+      visit: (path = '/') => call('POST', '/api/visit', { path }),
+      open: () => call('GET', '/api/chat'),
+      stream: () => site.sse('/api/chat/stream', { headers, cookieJar }),
+      /** @param {string} text @param {string} [clientId] */
+      post: (text, clientId = `m${++sent}`) => call('POST', '/api/chat/messages', { text, clientId }),
+      /** Send a message and return the texts of the answers. @param {string} text @returns {Promise<string[]>} */
+      async say(text) {
+        const res = await this.post(text);
+        if (res.status !== 200) throw new Error(`The chat answered with ${res.status}: ${res.text}`);
+        return res.json.replies.map((/** @type {any} */ m) => m.body);
+      },
+      /** @param {Record<string, any>} [fields] */
+      form: (fields = {}) => call('POST', '/api/interest', {
+        name: 'Ann Lee', phone: '+1 555 010 0200', offeringKey: 'table', kind: 'quote', consent: true, ...fields,
+      }),
+    };
+  };
+
+  return {
+    site,
+    app,
+    visitors,
+    customers,
+    orders,
+    chat,
+    whatsapp,
+    db: app.db,
+    clock: site.clock,
+    events,
+    /** @param {string} type */
+    eventsOf: (type) => events.filter((e) => e.type === type).map((e) => e.payload),
+    outbox,
+    /** First lines of what the owner got. @returns {string[]} */
+    alerts: () => outbox({ purpose: 'owner_alert' }).map((m) => m.body.split('\n')[0]),
+    visitor,
+    /** A WhatsApp message in demo mode. @param {string} from @param {string} text @param {string} [name] */
+    write: (from, text, name) => whatsapp.simulateInbound({ from: `+${from}`, text, name }),
+    /** @param {string} table @returns {number} */
+    count: (table) => Number(app.db.get(`SELECT COUNT(*) AS n FROM ${table}`)?.n),
+    /** Send everything, moving the clock on when the speed limit demands it. */
+    async drain() {
+      await whatsapp.processOutbox();
+      while (whatsapp.listMessages({ status: 'queued' }).total > 0) {
+        site.clock.advance(6000);
+        await whatsapp.processOutbox();
+      }
+    },
+  };
 }

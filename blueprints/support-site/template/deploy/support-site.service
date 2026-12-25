@@ -1,0 +1,33 @@
+# Keeps the site running on Linux and starts it with the computer (systemd, no root rights needed for the site).
+#
+#   1. Start the site once by hand (sh deploy/start.sh), so that .env exists. Stop it again with Ctrl+C.
+#   2. If the folder is not ~/support-site, change WorkingDirectory below.
+#   3. mkdir -p ~/.config/systemd/user
+#      cp deploy/support-site.service ~/.config/systemd/user/
+#      systemctl --user daemon-reload
+#      systemctl --user enable --now support-site
+#      sudo loginctl enable-linger "$USER"      # also run while nobody is signed in
+#
+# Log:     journalctl --user -u support-site -f
+# Restart: systemctl --user restart support-site
+[Unit]
+Description=Website with customer support chat
+# Gives up only after many failures in a row, so a typo in .env does not fill the log for ever.
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+Type=simple
+# %h is your home folder. Settings are read from the file .env in this folder.
+WorkingDirectory=%h/support-site
+# "command -v node" shows where yours is. With nvm write the full path, for example
+# ExecStart=%h/.nvm/versions/node/v24.0.0/bin/node server.js
+ExecStart=/usr/bin/env node server.js
+Restart=on-failure
+RestartSec=5
+# The site ends by itself within 8 seconds.
+TimeoutStopSec=15
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

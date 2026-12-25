@@ -25,6 +25,8 @@ export function logView(ctx, runId) {
   let minLevel = 'info';
   let following = true;
   let dropped = 0;
+  /** Lines up to this id were removed from the page and must not come back. */
+  let droppedTo = 0;
   let loading = false;
   let loadAgain = false;
 
@@ -71,7 +73,7 @@ export function logView(ctx, runId) {
 
   /** @param {any[]} incoming in any order */
   function add(incoming) {
-    const fresh = incoming.filter((e) => typeof e?.id === 'number' && e.id > 0 && !events.has(e.id));
+    const fresh = incoming.filter((e) => typeof e?.id === 'number' && e.id > droppedTo && !events.has(e.id));
     if (fresh.length === 0) return;
     fresh.sort((a, b) => a.id - b.id);
     const inOrder = fresh[0].id > lastId;
@@ -81,6 +83,7 @@ export function logView(ctx, runId) {
       const surplus = [...events.keys()].sort((a, b) => a - b).slice(0, events.size - MAX_LINES);
       for (const id of surplus) events.delete(id);
       dropped += surplus.length;
+      droppedTo = surplus[surplus.length - 1];
     }
     if (!inOrder) {
       redraw();
@@ -104,6 +107,7 @@ export function logView(ctx, runId) {
 
   /** Everything after the last line that was loaded without a gap. */
   let loadedTo = 0;
+  let ready = false;
   async function catchUp() {
     if (loading) {
       loadAgain = true;
@@ -120,8 +124,10 @@ export function logView(ctx, runId) {
           if (page.length < PAGE) break;
         }
       } while (loadAgain);
+      ready = true;
       settle();
     } catch (err) {
+      ready = false;
       ctx.report(err);
       if (events.size === 0 && !ctx.signal.aborted) empty.textContent = 'The log could not be loaded.';
     } finally {
@@ -130,7 +136,10 @@ export function logView(ctx, runId) {
   }
 
   ctx.on('run.event', (event) => {
-    if (event.runId === runId) add([event]);
+    if (event.runId !== runId) return;
+    add([event]);
+    // Without a load in progress there is no gap before this line, so a later reconnect may continue from here.
+    if (!loading && ready) loadedTo = Math.max(loadedTo, event.id);
   });
   ctx.on('reconnected', catchUp);
   catchUp();

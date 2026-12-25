@@ -37,7 +37,6 @@ import { formatMoney } from '../util.js';
  * @property {Offering[]} mentioned    every offering that fits equally well
  */
 
-export const CODE_LENGTH = 8;
 const CODE_SHAPE = /(?<![\p{L}\p{N}_-])([A-Za-z0-9]{4})([- ]?)([A-Za-z0-9]{4})(?![\p{L}\p{N}_]|-\w)/gu;
 const CODE = /^[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{8}$/;
 
@@ -54,16 +53,10 @@ export function normalizeText(text) {
 
 /* --------------------------------------------------------------------------------------- tracking codes */
 
-/** @param {string} code @returns {string} `ABCD-2345` */
-export function formatCode(code) {
-  const bare = code.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
-  return bare.length === CODE_LENGTH ? `${bare.slice(0, 4)}-${bare.slice(4)}` : bare;
-}
-
 /**
  * Tokens shaped like a tracking code. `sure` ones contain a letter and a digit and are taken as codes anywhere.
- * `maybe` ones are only codes when the conversation is about tracking: one real code in eleven has no digit and then
- * looks like the word "database", and eight digits may as well be a phone number.
+ * `maybe` ones are only codes when the conversation is about tracking or such an order exists: one real code in eleven
+ * has no digit and then looks like the word "database", and eight digits may as well be a phone number.
  * @param {string} text
  * @returns {{ sure: string[], maybe: string[] }}
  */
@@ -479,10 +472,12 @@ function smallTalk(flat) {
  * Work out what a message is about.
  * @param {string} text
  * @param {{ channel?: 'web' | 'whatsapp', state?: Partial<ConversationState>, offerings?: readonly Offering[],
- *   normalizePhone?: NormalizePhone }} [context]
+ *   normalizePhone?: NormalizePhone, orderExists?: (code: string) => boolean }} [context]
  * @returns {IntentResult}
  */
-export function detectIntent(text, { channel = 'web', state = {}, offerings = [], normalizePhone } = {}) {
+export function detectIntent(text, {
+  channel = 'web', state = {}, offerings = [], normalizePhone, orderExists = () => false,
+} = {}) {
   const flat = normalizeText(text).toLowerCase().replace(/\s+/g, ' ').trim();
   const bare = flat.replace(/^[\s.!?,'"-]+|[\s.!?,'"-]+$/g, '');
   const awaitingContact = state.awaiting === 'contact';
@@ -497,7 +492,8 @@ export function detectIntent(text, { channel = 'web', state = {}, offerings = []
   /** @type {Omit<IntentResult, 'intent'>} */
   const base = {
     text,
-    codes: aboutTracking || state.awaiting === 'order_code' ? [...sure, ...maybe] : sure,
+    codes: aboutTracking || state.awaiting === 'order_code' ? [...sure, ...maybe]
+      : [...sure, ...maybe.slice(0, 10).filter(orderExists)],
     contact,
     buying: buying?.kind ?? null,
     explicit: buying?.explicit ?? false,

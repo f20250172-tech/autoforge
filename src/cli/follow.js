@@ -223,7 +223,8 @@ function leaveQueued(ctx, app, run) {
   ctx.out.warn(
     findDaemon(ctx)
       ? `Stopped watching. AutoForge keeps working on it; see: ${ctx.cmd(`logs ${run.id} --follow`)}`
-      : `Stopped. The run stays queued and nothing is lost. Continue it with: ${ctx.cmd('start')}  (or cancel it: ${ctx.cmd(`cancel ${run.id}`)})`,
+      : `Stopped. The run stays queued and nothing is lost. Continue it with: ${ctx.cmd('start')}  (or cancel it: `
+        + `${ctx.cmd(`cancel ${run.id}`)})`,
   );
   return run;
 }
@@ -257,7 +258,10 @@ function explainWaiting(ctx, app, run, hasDaemon, explain) {
   const status = scheduler.status();
   if (!status.withinWindow && !run.ignoreWindow) {
     const start = status.nextWindowStart ? ` They begin at ${formatWhen(status.nextWindowStart, now)}.` : '';
-    explain(`Waiting for the production hours.${start} Add --outside-hours to a build to start it right away.`, 'window');
+    explain(
+      `Waiting for the production hours.${start} Add --outside-hours to a build to start it right away.`,
+      'window',
+    );
     return;
   }
   const active = engine.listRuns({ status: ['running'], limit: 1 })[0];

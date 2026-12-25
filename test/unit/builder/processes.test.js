@@ -85,7 +85,7 @@ test('start, status, list, stop', async (t) => {
   assert.deepEqual(manager.status('app'), { running: false });
   const before = Date.now();
   const { port, url, pid } = await manager.start('app');
-  assert.equal(url, `http://127.0.0.1:${port}`);
+  assert.equal(url, `http://localhost:${port}`);
   const answer = await getJson(url);
   assert.equal(answer.pid, pid);
   assert.equal(answer.cwd, path.join(root, 'app'));

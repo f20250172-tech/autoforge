@@ -3,8 +3,10 @@
  * What a command gets to work with: parsed arguments, output, the opened app, prompts and Ctrl+C. Created by
  * `main` for one invocation and closed by it afterwards.
  */
+import fs from 'node:fs';
 import path from 'node:path';
 import { resolvePaths } from '../core/paths.js';
+import { safeJsonParse } from '../core/util.js';
 import { createPrompter } from './prompt.js';
 
 /** @typedef {import('../app.js').App} App */
@@ -22,7 +24,11 @@ import { createPrompter } from './prompt.js';
  * @property {string} [program] how this program is called, for hints; default `forge`
  */
 
-/** @typedef {{ start(): Promise<{ url: string, port: number, token: string, link: string }>, stop(): Promise<void> }} DashboardServer */
+/**
+ * @typedef {object} DashboardServer
+ * @property {() => Promise<{ url: string, port: number, token: string, link: string }>} start
+ * @property {() => Promise<void>} stop
+ */
 
 /**
  * Replaceable parts, for tests.
@@ -56,6 +62,12 @@ import { createPrompter } from './prompt.js';
  * @type {NodeJS.Signals[]}
  */
 const STOP_SIGNALS = process.platform === 'win32' ? ['SIGINT', 'SIGTERM', 'SIGBREAK', 'SIGHUP'] : ['SIGINT', 'SIGTERM'];
+
+/** @returns {string} the version of this installation */
+export function readVersion() {
+  const text = fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8');
+  return String(safeJsonParse(text, /** @type {any} */ ({})).version ?? 'unknown');
+}
 
 /**
  * @param {{ io: Io, deps: CliDeps, out: Output, flags: FlagValues, args: Record<string, string | undefined> }} options
@@ -129,15 +141,16 @@ export function createContext({ io, deps, out, flags, args }) {
       return app;
     },
 
+    /** Leave the app as it is: closing it hangs, and the process is about to end. */
+    abandonApp() {
+      app = null;
+    },
+
     /** Called by `main` when the command has ended. */
     async close() {
       try {
         prompter?.close();
-        if (app) {
-          // app.close() waits for active runs to end by themselves; stopping them first puts them back into the queue.
-          await app.services.engine.shutdown();
-          await app.close();
-        }
+        await app?.close();
       } finally {
         if (listening) for (const name of STOP_SIGNALS) signals.off(name, onStop);
       }

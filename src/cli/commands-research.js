@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ConfigError, ConflictError, NotFoundError } from '../core/errors.js';
-import { UsageError } from './args.js';
+import { checkRequest } from './commands-build.js';
 import { findDaemon } from './follow.js';
 import { handleRun, printAnswer } from './outcome.js';
 import { formatTime, oneLine } from './output.js';
@@ -22,7 +22,9 @@ const ITEM = [{ name: 'id', required: true }];
 function requireItem(ctx, app) {
   const id = ctx.args.id ?? '';
   const item = app.services.backlog.get(id);
-  if (!item) throw new NotFoundError(`backlog item "${oneLine(id).slice(0, 60)}". List them with: ${ctx.cmd('backlog list')}`);
+  if (!item) {
+    throw new NotFoundError(`backlog item "${oneLine(id).slice(0, 60)}". List them with: ${ctx.cmd('backlog list')}`);
+  }
   return item;
 }
 
@@ -40,12 +42,17 @@ export const researchCommands = [
       const isUrl = /^[a-z][a-z0-9+.-]+:\/\//i.test(source);
       const file = path.resolve(ctx.cwd, source);
       if (!isUrl && !fs.existsSync(file)) {
-        throw new ConfigError(`There is no file ${file}. For a web page, give the whole address, starting with https://`);
+        throw new ConfigError(
+          `There is no file ${file}. For a web page, give the whole address, starting with https://`,
+        );
       }
       const { research } = (await ctx.openApp()).services;
       const added = isUrl ? await research.addUrl(source, { collection }) : research.addFile(file, { collection });
       if (ctx.out.json({ source: added })) return 0;
-      ctx.out.print(`Added "${oneLine(added.title)}" to the collection "${added.collection}" (${Math.max(1, Math.round(added.bytes / 1024))} kB).`);
+      ctx.out.print(
+        `Added "${oneLine(added.title)}" to the collection "${added.collection}" `
+          + `(${Math.max(1, Math.round(added.bytes / 1024))} kB).`,
+      );
       return 0;
     },
   },
@@ -53,11 +60,17 @@ export const researchCommands = [
     name: 'research search',
     summary: 'Search the research base',
     positionals: [{ name: 'query', required: true, rest: true }],
-    flags: { collection: { ...COLLECTION, help: 'search only this collection' }, limit: { type: 'integer', min: 1, max: 50, value: 'n', help: 'how many results (default 8)' } },
+    flags: {
+      collection: { ...COLLECTION, help: 'search only this collection' },
+      limit: { type: 'integer', min: 1, max: 50, value: 'n', help: 'how many results (default 8)' },
+    },
     examples: ['research search "opening hours"'],
     async run(ctx) {
       const { research } = (await ctx.openApp()).services;
-      const hits = research.search(ctx.args.query ?? '', { collection: ctx.flags.collection, limit: ctx.flags.limit ?? 8 });
+      const hits = research.search(
+        ctx.args.query ?? '',
+        { collection: ctx.flags.collection, limit: ctx.flags.limit ?? 8 },
+      );
       if (ctx.out.json({ hits })) return 0;
       if (hits.length === 0) ctx.out.print('Nothing found.');
       hits.forEach((hit, i) => {
@@ -78,7 +91,10 @@ export const researchCommands = [
       collection: COLLECTION,
       wait: { type: 'boolean', help: 'show the progress and the answer' },
     },
-    examples: ['research ask "Which permits does a home bakery need?" --wait', 'research ask "Compare SQLite and PostgreSQL for a small shop" --depth deep'],
+    examples: [
+      'research ask "Which permits does a home bakery need?" --wait',
+      'research ask "Compare SQLite and PostgreSQL for a small shop" --depth deep',
+    ],
     async run(ctx) {
       const question = (ctx.args.question ?? '').trim();
       const { depth, collection, wait } = ctx.flags;
@@ -100,7 +116,9 @@ export const researchCommands = [
     async run(ctx) {
       const notes = (await ctx.openApp()).services.research.listNotes({ limit: ctx.flags.limit ?? 5 });
       if (ctx.out.json({ notes })) return 0;
-      if (notes.length === 0) ctx.out.print(`No answers yet. Ask something with: ${ctx.cmd('research ask "..." --wait')}`);
+      if (notes.length === 0) {
+        ctx.out.print(`No answers yet. Ask something with: ${ctx.cmd('research ask "..." --wait')}`);
+      }
       for (const note of notes) {
         ctx.out.print(`${formatTime(note.createdAt)}  ${oneLine(note.question)}`, 'bold');
         printAnswer(ctx, note);
@@ -119,13 +137,20 @@ export const researchCommands = [
     },
     examples: ['backlog add "A page that shows the weather for my town" --priority 5'],
     async run(ctx) {
-      const request = (ctx.args.request ?? '').trim();
-      if (request.length < 5) throw new UsageError('The description is too short. Say in a sentence or two what to build and for whom.');
+      const request = checkRequest(ctx.args.request ?? '');
       const { backlog } = (await ctx.openApp()).services;
-      const item = backlog.add({ title: ctx.flags.title ?? oneLine(request).slice(0, 80), input: { request }, priority: ctx.flags.priority ?? 0 });
+      const item = backlog.add({
+        title: ctx.flags.title ?? oneLine(request).slice(0, 80),
+        input: { request },
+        priority: ctx.flags.priority ?? 0,
+      });
       if (ctx.out.json({ item })) return 0;
       ctx.out.print(`Added to the backlog: ${item.title} (${item.id})`);
-      ctx.out.info(findDaemon(ctx) ? 'AutoForge builds it when it is its turn.' : `It is built once AutoForge is running: ${ctx.cmd('start')}`);
+      ctx.out.info(
+        findDaemon(ctx)
+          ? 'AutoForge builds it when it is its turn.'
+          : `It is built once AutoForge is running: ${ctx.cmd('start')}`,
+      );
       return 0;
     },
   },
@@ -171,7 +196,9 @@ export const researchCommands = [
     async run(ctx) {
       const app = await ctx.openApp();
       const item = requireItem(ctx, app);
-      if (item.status !== 'pending') throw new ConflictError(`This item is already ${item.status}; only waiting items can be skipped.`);
+      if (item.status !== 'pending') {
+        throw new ConflictError(`This item is already ${item.status}; only waiting items can be skipped.`);
+      }
       const updated = app.services.backlog.update(item.id, { status: 'skipped' });
       if (!ctx.out.json({ item: updated })) ctx.out.print(`Skipped: ${item.title}`);
       return 0;

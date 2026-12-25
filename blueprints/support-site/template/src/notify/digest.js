@@ -135,12 +135,7 @@ export function createDigest(app, { sendOwner, overflow, clearOverflow }) {
   };
 
   /** @returns {number | null} local hour 0–23, null = off */
-  const dailyHour = () => {
-    // The second key is for as long as the settings module does not know the first one and refuses to store it.
-    const value = settings.get('notifications.dailySummaryHour', null)
-      ?? settings.get('internal.notifications.dailySummaryHour', null);
-    return Number.isInteger(value) && value >= 0 && value <= 23 ? value : null;
-  };
+  const dailyHour = () => settings.effective('notifications').dailySummaryHour ?? null;
 
   /** @returns {boolean} whether a daily summary was sent */
   const daily = () => {

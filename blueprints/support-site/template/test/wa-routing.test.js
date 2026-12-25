@@ -51,7 +51,8 @@ test('routing: customers_only stores strangers without answering, also the secon
     const result = await receive(text);
     assert.deepEqual([result.route, result.answered], ['customer', false], text);
   }
-  assert.deepEqual(fakes.calls.chat, []);
+  assert.deepEqual(fakes.calls.chat.map((c) => [c.text, c.meta.autoReply]),
+    [['Dinner tonight?', false], ['Hello??', false], ['Where are you', false]], 'visible in the inbox');
   assert.equal(whatsapp.listMessages({ direction: 'in' }).total, 3);
   assert.deepEqual([fakes.customers().length, fakes.customers()[0].source], [1, 'whatsapp']);
   assert.equal(fakes.conversations().length, 1);
@@ -126,9 +127,7 @@ test('routing: an order code never takes over somebody else’s contact', async 
   assert.deepEqual([fakes.customer(known)?.phone, fakes.customer(third)?.phone], ['33698765432', null]);
 
   // Words of eight letters are no codes, and codes inside longer tokens do not count.
-  const before = fakes.calls.chat.length;
-  await receive('Suddenly xABCD2345x', { from: '33611111111' });
-  assert.equal(fakes.calls.chat.length, before);
+  assert.equal((await receive('Suddenly xABCD2345x', { from: '33611111111' })).answered, false);
 });
 
 test('routing: the same person under another spelling of the number', async (t) => {
@@ -191,12 +190,13 @@ test('routing: other kinds than text are answered once', async (t) => {
   await receive('', { kind: 'audio' });
   assert.equal(outgoing().length, 1);
   assert.match(outgoing()[0].body, /only read text messages/);
-  assert.equal(fakes.calls.chat.length, 0);
+  assert.deepEqual(fakes.calls.chat.map((c) => [c.text, c.meta.autoReply]),
+    [['[image]', false], ['[image] see this', false], ['[audio]', false]]);
 
   // A person has taken over: they see what arrived, and the robot stays silent.
   site.app.services.chat.setMode(1, 'human');
   await receive('see this', { kind: 'image' });
-  assert.equal(fakes.calls.chat[0].text, '[image] see this');
+  assert.equal(fakes.calls.chat.length, 4);
   assert.equal(outgoing().length, 1);
 
   // Strangers get no answer to pictures either.
@@ -238,22 +238,16 @@ test('routing: late notifications do not open the window again', async (t) => {
 });
 
 test('routing: an answer typed on the phone is stored, not sent again, and stops the robot', async (t) => {
-  const { fakes, receive, outgoing, site } = await setup(t);
+  const { fakes, receive, outgoing } = await setup(t);
   fakes.addCustomer({ phone: ANN });
   await receive('Is the table ready?');
   const result = await receive('Yes, come by at 5 ', { fromOwnerDevice: true });
   assert.equal(result.route, 'owner_device');
   assert.deepEqual(outgoing().map((m) => [m.body, m.status, m.phone]), [['Yes, come by at 5', 'sent', ANN]]);
-  const [call] = fakes.calls.admin;
-  assert.deepEqual(
-    [call.text, call.options, call.sent.id], ['Yes, come by at 5', { via: 'owner_device' }, result.message.id],
-  );
+  assert.deepEqual(fakes.calls.admin,
+    [{ id: result.conversationId, text: 'Yes, come by at 5', options: { via: 'owner_device' } }]);
   assert.equal(fakes.conversation(result.conversationId)?.mode, 'human');
   assert.equal(outgoing()[0].conversation_id, result.conversationId);
-
-  // The same words sent from the inbox later are a real message.
-  await site.app.services.chat.sendAdminMessage(result.conversationId, 'Yes, come by at 5', {});
-  assert.equal(outgoing().length, 2);
 });
 
 test('routing: private chats of the owner’s phone stay private', async (t) => {

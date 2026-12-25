@@ -438,6 +438,9 @@ export function createLlmRouter(deps) {
 
   /** @type {LlmRouter['complete']} */
   async function complete(request) {
+    // Providers and routes may have been changed by another process (the CLI while the daemon runs): re-reading
+    // them costs three small queries, nothing next to a model call.
+    reload();
     const role = request.role;
     const list = routesFor(role);
     if (list.length === 0) {

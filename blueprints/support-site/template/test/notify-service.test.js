@@ -212,16 +212,34 @@ test('human mode: one reminder per conversation in ten minutes', async (t) => {
   s.site.clock.advance(MINUTE);
   assert.equal(await say(3), 1);
 
-  // Somebody else (the chat engine) has put a reminder into the outbox already.
-  s.site.app.db.run("INSERT INTO wa_messages (id, direction, phone, body, purpose, status, related_type, related_id, "
-    + "created_at, updated_at) VALUES (9000, 'out', '1', 'x', 'owner_alert', 'sent', 'conversation', 5, ?, 1)",
-  s.site.clock.now());
-  assert.equal(await say(5), 0);
-  s.site.clock.advance(10 * MINUTE);
-  assert.equal(await say(5), 1);
-
   s.site.app.settings.set('notifications.owner.handoff', false);
   assert.equal(await say(4), 0);
+});
+
+test('human mode: the reminder also goes out by e-mail, as rarely', async (t) => {
+  const s = await setUp(t, { owner: '' });
+  const email = fakeEmail(s.site);
+  const human = { ...conversation, mode: 'human' };
+  for (const minutes of [0, 9, 10]) {
+    s.emit('chat.message', { conversation: human, message: question });
+    s.site.clock.advance(minutes === 0 ? 9 * MINUTE : MINUTE);
+  }
+  await waitUntil(() => email.sent.length === 2);
+  await s.site.app.jobs.runNow('notify.emails');
+  assert.deepEqual(email.sent.map(({ subject }) => subject),
+    Array(2).fill('New message in chat #12, waiting for you – Test Shop'));
+  assert.deepEqual(s.take(), []);
+});
+
+test('interest.created of kind order: silent for the form, whose order is announced, but not for a chat', async (t) => {
+  const s = await setUp(t);
+  s.emit('interest.created', { interest: { ...interest, kind: 'order', source_channel: 'web_form' }, customer });
+  s.emit('interest.created', { interest: { ...interest, id: 6, kind: 'order' }, customer });
+  assert.deepEqual(s.take(), []);
+  for (const [id, channel] of [[7, 'web_chat'], [8, 'whatsapp']]) {
+    s.emit('interest.created', { interest: { ...interest, id, kind: 'order', source_channel: channel }, customer });
+    assert.deepEqual(s.take().map((m) => m.purpose), ['owner_alert', 'customer_update'], String(channel));
+  }
 });
 
 test('visitor.new: off and digest send nothing at once', async (t) => {
@@ -423,6 +441,23 @@ test('e-mail: messages queued while one is being sent are neither lost nor sent 
   await waitUntil(() => s.site.app.settings.get('internal.notify.emails', null) === null);
   assert.deepEqual(email.sent.map(({ subject }) => subject),
     ['New chat #12 – Test Shop', 'New chat #13 – Test Shop', 'New chat #14 – Test Shop']);
+});
+
+test('e-mail: a customer who is anonymised while the queue is being worked off leaves nothing in it', async (t) => {
+  const s = await setUp(t, { owner: '' });
+  const email = fakeEmail(s.site);
+  const scrub = (/** @type {string} */ text) => text.replaceAll('Jane', '-');
+  email.problem = () => {
+    s.site.app.services.notify.forgetCustomer(customer.id, scrub);
+    throw new SmtpError('451 try later', { code: 'E_REFUSED' });
+  };
+  s.emit('chat.started', { conversation, message: question });
+  s.emit('order.created', { order, customer: { ...customer, email: 'jane@example.org' } });
+  await s.site.app.jobs.runNow('notify.emails');
+  const queue = s.site.app.settings.get('internal.notify.emails', []);
+  assert.deepEqual(queue.map((/** @type {any} */ item) => [item.to, item.attempts]),
+    [['owner@example.com', 1], ['owner@example.com', 1]]);
+  assert.doesNotMatch(JSON.stringify(queue), /Jane/);
 });
 
 test('e-mail: stopping the site interrupts a hanging server and keeps the message for the next start', async (t) => {

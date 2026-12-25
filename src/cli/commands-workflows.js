@@ -25,7 +25,9 @@ function requireWorkflow(ctx, app) {
   const workflow = app.services.workflows.get(id);
   if (workflow) return workflow;
   const ids = app.services.workflows.list().map((w) => w.id);
-  throw new NotFoundError(`workflow "${oneLine(id).slice(0, 60)}".${didYouMean(id, ids)} List them with: ${ctx.cmd('workflow list')}`);
+  throw new NotFoundError(
+    `workflow "${oneLine(id).slice(0, 60)}".${didYouMean(id, ids)} List them with: ${ctx.cmd('workflow list')}`,
+  );
 }
 
 /** @param {WorkflowTrigger} trigger */
@@ -42,7 +44,9 @@ const startsByItself = (definition) => (definition.triggers ?? []).some((t) => t
 function printSteps(ctx, steps, indent) {
   for (const step of steps) {
     const title = step.name ?? (step.type === 'human' ? step.title : '');
-    ctx.out.print(`${indent}- ${step.id} [${step.type === 'human' ? 'you' : step.type}]${title ? `: ${oneLine(title)}` : ''}`);
+    ctx.out.print(
+      `${indent}- ${step.id} [${step.type === 'human' ? 'you' : step.type}]${title ? `: ${oneLine(title)}` : ''}`,
+    );
     if (step.type === 'foreach') printSteps(ctx, step.steps, `${indent}    `);
     if (step.type === 'branch') {
       printSteps(ctx, step.then, `${indent}    `);
@@ -59,7 +63,7 @@ function printDefinition(ctx, definition) {
   const { out } = ctx;
   out.print(`${definition.name} (${definition.id})`, 'bold');
   if (definition.description) out.print(oneLine(definition.description));
-  out.print(`Starts: ${(definition.triggers?.length ? definition.triggers : [/** @type {WorkflowTrigger} */ ({ type: 'manual' })]).map(describeTrigger).join(', ')}`);
+  out.print(`Starts: ${(definition.triggers ?? []).map(describeTrigger).join(', ') || 'by hand'}`);
   const inputs = Object.entries(definition.inputs?.properties ?? {});
   if (inputs.length > 0) {
     out.print('Input:');
@@ -72,7 +76,10 @@ function printDefinition(ctx, definition) {
   printSteps(ctx, definition.steps, '  ');
 }
 
-/** @param {CommandContext} ctx @param {App} app @param {WorkflowDefinition} definition @param {{ byModel?: boolean }} [options] */
+/**
+ * @param {CommandContext} ctx @param {App} app @param {WorkflowDefinition} definition
+ * @param {{ byModel?: boolean }} [options]
+ */
 function saveDefinition(ctx, app, definition, options = {}) {
   const { workflows } = app.services;
   const existing = workflows.get(definition.id);
@@ -104,7 +111,10 @@ function switchCommand(enabled) {
       if (ctx.out.json({ workflow: app.services.workflows.get(id) })) return 0;
       ctx.out.print(`"${id}" is switched ${enabled ? 'on' : 'off'}.`);
       if (enabled && startsByItself(definition)) {
-        ctx.out.info(`It starts by itself: ${(definition.triggers ?? []).filter((t) => t.type !== 'manual').map(describeTrigger).join(', ')}.`);
+        ctx.out.info(
+          'It starts by itself: '
+            + `${(definition.triggers ?? []).filter((t) => t.type !== 'manual').map(describeTrigger).join(', ')}.`,
+        );
         if (!findDaemon(ctx)) ctx.out.info(`That only works while AutoForge is running: ${ctx.cmd('start')}`);
       }
       return 0;
@@ -127,7 +137,10 @@ export const workflowCommands = [
         [
           { title: 'WORKFLOW', value: (w) => w.id, fixed: true },
           { title: 'ON', value: (w) => (w.enabled ? 'yes' : 'no') },
-          { title: 'STARTS', value: (w) => (w.definition.triggers ?? [{ type: 'manual' }]).map(describeTrigger).join(', ') },
+          {
+            title: 'STARTS',
+            value: (w) => (w.definition.triggers ?? [{ type: 'manual' }]).map(describeTrigger).join(', '),
+          },
           { title: 'NEXT', value: (w) => formatTime(upcoming.find((u) => u.workflowId === w.id)?.at ?? NaN) || '-' },
           { title: 'NAME', value: (w) => w.name },
         ],
@@ -166,7 +179,11 @@ export const workflowCommands = [
       const input = ctx.flags.input === undefined ? undefined : readJsonObject(ctx, ctx.flags.input, '--input');
       const app = await ctx.openApp({ capabilities: true });
       const { id, enabled } = requireWorkflow(ctx, app);
-      if (!enabled) throw new ConflictError(`The workflow "${id}" is switched off. Switch it on first: ${ctx.cmd(`workflow enable ${id}`)}`);
+      if (!enabled) {
+        throw new ConflictError(
+          `The workflow "${id}" is switched off. Switch it on first: ${ctx.cmd(`workflow enable ${id}`)}`,
+        );
+      }
       const run = app.services.workflows.start(id, input, {
         trigger: 'cli', priority: ctx.flags.priority, ignoreWindow: ctx.flags['outside-hours'] === true,
       });
@@ -179,7 +196,9 @@ export const workflowCommands = [
     details: 'Shows the workflow. It is stored only with --save, and stays switched off if it would start by itself.',
     positionals: [{ name: 'description', required: true, rest: true }],
     flags: { save: { type: 'boolean', help: 'store the workflow' } },
-    examples: ['workflow generate "Every weekday at 9, summarise the news about solar power and ask me before saving it" --save'],
+    examples: [
+      'workflow generate "Every weekday at 9, summarise the news about solar power and ask me before saving it" --save',
+    ],
     async run(ctx) {
       const app = await ctx.openApp({ capabilities: true });
       const { llm, tools, workflows } = app.services;
@@ -225,7 +244,12 @@ export const workflowCommands = [
       app.services.workflows.remove(id);
       if (ctx.out.json({ ok: true })) return 0;
       ctx.out.print(`Removed the workflow "${id}".`);
-      if (origin.builtIn) ctx.out.info('It came with AutoForge and is added again at the next start. To keep it from running, use "workflow disable" instead.');
+      if (origin.builtIn) {
+        ctx.out.info(
+          'It came with AutoForge and is added again at the next start. To keep it from running, use "workflow '
+            + 'disable" instead.',
+        );
+      }
       return 0;
     },
   },

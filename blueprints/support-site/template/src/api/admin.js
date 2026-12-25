@@ -1,34 +1,27 @@
 // @ts-check
 /**
- * STUB: Admin JSON API.
- *
- * Not implemented yet: `install` does nothing, so that the rest of the site can run. Contract from SPEC.md:
- *
- * SPEC §5
- *   `POST login`, `POST logout`, `GET me`, `GET overview`, `GET stream` (SSE),
- *   `GET conversations`, `GET conversations/:id`, `POST conversations/:id/messages`, `POST conversations/:id/mode`,
- *   `POST conversations/:id/status`, `POST conversations/:id/read`,
- *   `GET interests`, `GET interests/:id`, `PATCH interests/:id`, `POST interests/:id/convert`,
- *   `GET orders`, `POST orders`, `GET orders/:id`, `PATCH orders/:id`, `POST orders/:id/status`,
- *   `GET customers`, `GET customers/:id`, `PATCH customers/:id`, `GET customers/:id/export`, `DELETE customers/:id`,
- *   `GET whatsapp/status`, `GET whatsapp/messages`, `POST whatsapp/test`, `POST whatsapp/simulate-inbound`,
- *   `POST whatsapp/retry/:id`, `POST whatsapp/pair`, `POST whatsapp/logout`,
- *   `GET kb`, `POST kb`, `PATCH kb/:id`, `DELETE kb/:id`,
- *   `GET settings`, `PUT settings`, `POST password`,
- *   `GET export/:entity.csv` (`customers` \| `interests` \| `orders`), `POST backup`.
- *
- *   List endpoints accept `limit` (≤ 100), `offset`, and their filters, and return `{ items, total }`.
- *
- * Building blocks:
- *   Protect every route with `...app.services.auth.guard`. `POST login`, `POST logout`, `GET me` and `POST password` exist
- *   already (src/auth.js); registering a route twice is an error. Record changes with
- *   `app.services.auth.audit(action, target, detail, ctx.admin.id)`.
+ * Admin JSON API (SPEC §5 "Admin API"). This file only puts the parts together; `login`, `logout`, `me` and
+ * `password` belong to src/auth.js.
  */
+import * as conversations from './admin-conversations.js';
+import * as customers from './admin-customers.js';
+import * as data from './admin-data.js';
+import * as orders from './admin-orders.js';
+import * as overview from './admin-overview.js';
+import * as settings from './admin-settings.js';
+import * as stream from './admin-stream.js';
+import { adminRoutes } from './admin-util.js';
+import * as whatsapp from './admin-whatsapp.js';
 
 /** @typedef {import('../app.js').App} App */
 
+const PARTS = [overview, stream, conversations, orders, customers, whatsapp, settings, data];
+
 /**
- * Will register the routes above.
- * @param {App} _app
+ * Registers every route below `/admin/api/` except the account routes.
+ * @param {App} app
  */
-export function install(_app) {}
+export function install(app) {
+  const routes = adminRoutes(app);
+  for (const part of PARTS) part.register(app, routes);
+}

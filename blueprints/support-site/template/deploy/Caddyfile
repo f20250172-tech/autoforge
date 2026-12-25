@@ -1,0 +1,19 @@
+# For a server or computer with your own domain that is reachable from the internet on ports 80 and 443.
+# Caddy (https://caddyserver.com) gets and renews the https certificate by itself.
+#
+#   1. Point the domain (DNS "A" record) to the address of this server.
+#   2. Replace shop.example.com below.
+#   3. In .env: PUBLIC_URL=https://shop.example.com and TRUST_PROXY=1, keep HOST=127.0.0.1; restart the site.
+#   4. Run in this folder: sudo caddy run --config Caddyfile
+#      As a service: copy the content to /etc/caddy/Caddyfile and run: sudo systemctl reload caddy
+#
+# TRUST_PROXY=1 is safe here: Caddy replaces forwarding headers that visitors send.
+
+shop.example.com {
+	encode zstd gzip
+
+	reverse_proxy 127.0.0.1:8080 {
+		# Hand on every chat message immediately.
+		flush_interval -1
+	}
+}

@@ -1,0 +1,26 @@
+# Render.com. Copy this file to the top folder of your repository, then in Render: New > Blueprint.
+#
+# THIS IS NOT FREE. It needs a paid instance and a paid disk; see https://render.com/pricing for the current prices.
+# Render's free web services cannot have a disk: they lose the database (customers, orders, chats, admin password)
+# whenever they restart, and they stop after 15 minutes without visitors. For a throw-away demo only, change "plan" to
+# "free" and delete the "disk" block.
+services:
+  - type: web
+    name: support-site
+    runtime: docker
+    plan: starter
+    healthCheckPath: /healthz
+    disk:
+      name: site-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      # Render asks for these values when it creates the service.
+      - key: PUBLIC_URL        # https://<name>.onrender.com or your own domain
+        sync: false
+      - key: ADMIN_PASSWORD    # at least 8 characters
+        sync: false
+      - key: TRUST_PROXY
+        value: "1"
+      - key: PORT
+        value: "8080"

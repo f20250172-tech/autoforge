@@ -26,19 +26,25 @@ function requireProject(ctx, app) {
   const project = projects.get(name) ?? projects.getBySlug(name) ?? projects.getBySlug(name.toLowerCase());
   if (project) return project;
   const slugs = projects.list().filter((p) => p.status !== 'archived').map((p) => p.slug);
-  throw new NotFoundError(`project "${oneLine(name).slice(0, 60)}".${didYouMean(name, slugs)} List them with: ${ctx.cmd('projects')}`);
+  throw new NotFoundError(
+    `project "${oneLine(name).slice(0, 60)}".${didYouMean(name, slugs)} List them with: ${ctx.cmd('projects')}`,
+  );
 }
 
 /** @param {Project} project */
 function requireFolder(project) {
-  if (!fs.existsSync(project.dir)) throw new ConfigError(`The folder of "${project.name}" does not exist any more: ${project.dir}`);
+  if (!fs.existsSync(project.dir)) {
+    throw new ConfigError(`The folder of "${project.name}" does not exist any more: ${project.dir}`);
+  }
 }
 
 /** @param {CommandContext} ctx @param {string | undefined} out @param {string} slug @returns {string} */
 function zipTarget(ctx, out, slug) {
   if (out === undefined) return path.resolve(ctx.cwd, `${slug}.zip`);
   const file = path.resolve(ctx.cwd, out);
-  if (/[\\/]$/.test(out) || fs.statSync(file, { throwIfNoEntry: false })?.isDirectory()) return path.join(file, `${slug}.zip`);
+  if (/[\\/]$/.test(out) || fs.statSync(file, { throwIfNoEntry: false })?.isDirectory()) {
+    return path.join(file, `${slug}.zip`);
+  }
   // Never replaces a document because of a slip in the name.
   return file.toLowerCase().endsWith('.zip') ? file : `${file}.zip`;
 }
@@ -88,7 +94,9 @@ export const projectCommands = [
       if (verify) {
         out.print();
         out.print('Checks:', 'bold');
-        for (const check of verify.checks) out.print(`  [${check.skipped ? 'skipped' : check.ok ? 'ok' : 'FAILED'}] ${oneLine(check.name)}`);
+        for (const check of verify.checks) {
+          out.print(`  [${check.skipped ? 'skipped' : check.ok ? 'ok' : 'FAILED'}] ${oneLine(check.name)}`);
+        }
       }
       if (models?.length) out.print(`\nWritten by: ${models.join(', ')}${llmCalls ? ` (${llmCalls} calls)` : ''}`);
       if (project.lastRunId) out.print(`Last run:   ${project.lastRunId}`);
@@ -113,7 +121,9 @@ export const projectCommands = [
       const { url, port, pid } = await processes.start(project.id);
       if (!ctx.out.json({ url, port, pid })) ctx.out.print(`Running at ${url}`, 'green');
       ctx.out.info('Press Ctrl+C to stop it.');
-      while (!interrupt.aborted && processes.status(project.id).running) await sleep(ctx.pollMs, interrupt).catch(() => {});
+      while (!interrupt.aborted && processes.status(project.id).running) {
+        await sleep(ctx.pollMs, interrupt).catch(() => {});
+      }
       if (!interrupt.aborted) {
         ctx.out.error(`"${project.name}" ended by itself. Start it by hand in ${project.dir} to see its messages.`);
         return 1;
@@ -128,7 +138,13 @@ export const projectCommands = [
     summary: 'Pack a project into a ZIP file',
     details: 'Installed packages, databases and the history are left out.',
     positionals: PROJECT,
-    flags: { out: { type: 'string', value: 'file.zip', help: 'where to save it (default: <project>.zip in the current folder)' } },
+    flags: {
+      out: {
+        type: 'string',
+        value: 'file.zip',
+        help: 'where to save it (default: <project>.zip in the current folder)',
+      },
+    },
     examples: ['export reading-list', 'export reading-list --out backup/reading-list.zip'],
     async run(ctx) {
       const app = await ctx.openApp();
@@ -139,7 +155,9 @@ export const projectCommands = [
       if (ctx.out.json({ file, files, bytes })) return 0;
       ctx.out.print(`Saved ${files} files (${Math.max(1, Math.round(bytes / 1024))} kB) to ${file}`);
       if (fs.existsSync(path.join(project.dir, '.env'))) {
-        ctx.out.warn('The ZIP contains the file .env, which may hold passwords or keys. Remove it before you share the ZIP.');
+        ctx.out.warn(
+          'The ZIP contains the file .env, which may hold passwords or keys. Remove it before you share the ZIP.',
+        );
       }
       return 0;
     },
@@ -154,12 +172,20 @@ export const projectCommands = [
       const app = await ctx.openApp({ capabilities: true });
       const project = requireProject(ctx, app);
       if (!fs.existsSync(path.join(project.dir, 'capability.json'))) {
-        throw new ConfigError(`"${project.name}" is not a capability (it has no capability.json). Build one with: ${ctx.cmd('build "..." --kind capability')}`);
+        throw new ConfigError(
+          `"${project.name}" is not a capability (it has no capability.json). Build one with: `
+            + ctx.cmd('build "..." --kind capability'),
+        );
       }
       ctx.out.info(`Checking "${project.name}"...`);
       const origin = { projectId: project.id, ...(project.lastRunId ? { runId: project.lastRunId } : {}) };
-      const capability = await app.services.capabilities.installFromDir(project.dir, { origin, signal: ctx.interruptible() });
-      if (!ctx.out.json({ capability })) ctx.out.print(`Installed ${capability.name} ${capability.version}. See: ${ctx.cmd('tools')}`, 'green');
+      const capability = await app.services.capabilities.installFromDir(
+        project.dir,
+        { origin, signal: ctx.interruptible() },
+      );
+      if (!ctx.out.json({ capability })) {
+        ctx.out.print(`Installed ${capability.name} ${capability.version}. See: ${ctx.cmd('tools')}`, 'green');
+      }
       warnRestart(ctx, 'it');
       return 0;
     },
@@ -178,7 +204,11 @@ export const projectCommands = [
       const project = requireProject(ctx, app);
       const deleteFiles = ctx.flags['delete-files'] === true;
       const [live] = app.services.engine.listRuns({ projectId: project.id, status: LIVE, limit: 1 });
-      if (live) throw new ConflictError(`"${project.name}" is still being worked on. Cancel that first: ${ctx.cmd(`cancel ${live.id}`)}`);
+      if (live) {
+        throw new ConflictError(
+          `"${project.name}" is still being worked on. Cancel that first: ${ctx.cmd(`cancel ${live.id}`)}`,
+        );
+      }
       const what = deleteFiles
         ? `Delete "${project.name}" and everything in ${project.dir}? This cannot be undone.`
         : `Remove "${project.name}" from the list? Its files stay in ${project.dir}.`;
@@ -190,9 +220,13 @@ export const projectCommands = [
         }
       }
       app.services.projects.archive(project.id, { deleteFiles });
-      if (ctx.out.json({ ok: true, id: project.id, filesDeleted: deleteFiles && !fs.existsSync(project.dir) })) return 0;
+      if (ctx.out.json({ ok: true, id: project.id, filesDeleted: deleteFiles && !fs.existsSync(project.dir) })) {
+        return 0;
+      }
       ctx.out.print(`Removed "${project.name}".`);
-      if (deleteFiles && fs.existsSync(project.dir)) ctx.out.warn(`The folder was not deleted because it is outside the projects folder: ${project.dir}`);
+      if (deleteFiles && fs.existsSync(project.dir)) {
+        ctx.out.warn(`The folder was not deleted because it is outside the projects folder: ${project.dir}`);
+      }
       return 0;
     },
   },

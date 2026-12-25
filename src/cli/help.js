@@ -28,16 +28,22 @@ function columns(rows) {
   const left = Math.min(34, Math.max(...rows.map(([name]) => name.length)));
   return rows.flatMap(([name, text]) => {
     const lines = wrap(text, WIDTH - left - 4);
-    const first = name.length > left ? [`  ${name}`, `  ${' '.repeat(left)}  ${lines[0]}`] : [`  ${name.padEnd(left)}  ${lines[0]}`];
+    const first = name.length > left
+      ? [`  ${name}`, `  ${' '.repeat(left)}  ${lines[0]}`]
+      : [`  ${name.padEnd(left)}  ${lines[0]}`];
     return [...first, ...lines.slice(1).map((line) => `  ${' '.repeat(left)}  ${line}`)];
   });
 }
 
 /** @param {string} name @param {FlagSpec} spec @returns {[string, string]} */
 function flagRow(name, spec) {
-  const value = spec.type === 'boolean' ? '' : ` ${spec.type === 'json' ? "'{...}'" : `<${spec.value ?? (spec.type === 'integer' ? 'n' : 'value')}>`}`;
+  const value = spec.type === 'boolean'
+    ? ''
+    : ` ${spec.type === 'json' ? "'{...}'" : `<${spec.value ?? (spec.type === 'integer' ? 'n' : 'value')}>`}`;
   const short = spec.short ? `-${spec.short}, ` : '';
-  const choices = spec.choices ? ` (${spec.choices.join(', ')}${spec.list ? '; separate several with commas' : ''})` : '';
+  const choices = spec.choices
+    ? ` (${spec.choices.join(', ')}${spec.list ? '; separate several with commas' : ''})`
+    : '';
   return [`${short}--${spec.negated ? 'no-' : ''}${name}${value}`, spec.help + choices];
 }
 
