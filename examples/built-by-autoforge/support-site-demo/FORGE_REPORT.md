@@ -2,9 +2,9 @@
 
 **Verified** — every check listed below ran and passed.
 
-- Built: 2026-12-25 22:05 UTC
+- Built: 2026-12-25 23:02 UTC
 - Mode: customised from the tested blueprint `support-site@1.0.0`
-- Model calls: 1 successful, 4 failed and retried elsewhere, about 5,212 tokens
+- Model calls: 1 successful, 3 failed and retried elsewhere, about 5,238 tokens
 - Models that wrote this project: gemini/gemini-flash-lite-latest (1)
 
 ## Request
@@ -15,11 +15,11 @@
 
 | Check | Result | Time |
 |---|---|---|
-| tests | passed | 49.6 s |
-| smoke | passed | 2.4 s |
-| secrets | passed | 0.3 s |
+| tests | passed | 35.8 s |
+| smoke | passed | 0.9 s |
+| secrets | passed | 0.1 s |
 
-Tests: 909 passed, 0 failed.
+Tests: 920 passed, 0 failed.
 
 ## What you still need to do
 

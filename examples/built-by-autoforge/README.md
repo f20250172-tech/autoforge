@@ -38,11 +38,12 @@ node bin/cli.js --help
 
 ## `support-site-demo/`
 
-The demonstration: `node bin/forge.js demo`, run again on 2026-12-25 after the four review rounds, with a free Google
-Gemini model (`gemini-flash-lite-latest`; the larger free models had used up their daily allowance or were
-overloaded, and AutoForge moved on to the next model by itself after four failed calls). AutoForge copied the tested
+The demonstration: `node bin/forge.js demo`, run again on 2026-12-25 on the final code, after the four review rounds
+and the confirmation pass, with a free Google Gemini model (`gemini-flash-lite-latest`; the larger free models had
+used up their daily allowance or were overloaded, and AutoForge moved on to the next model by itself after three
+failed calls). AutoForge copied the tested
 `support-site` blueprint, let the model write the texts, colours and order stages for an imaginary candle studio,
-refused to invent contact details, ran the site's 909 tests, its end-to-end smoke check and the secret scan, and
+refused to invent contact details, ran the site's 920 tests, its end-to-end smoke check and the secret scan, and
 reported "verified" after about two minutes.
 
 - `FORGE_REPORT.md`: the report AutoForge wrote.
