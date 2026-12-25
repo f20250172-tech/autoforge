@@ -37,17 +37,21 @@ template/
     events.js             in-process event bus
     jobs.js               interval jobs registry (outbox worker, digests, cleanup, backups)
     visitors.js           visitor identification + page views
-    customers.js          customers, merge by phone/email, timeline, anonymise
+    customers.js          customers: matching, links between records, merging, timeline, export, anonymise
     orders.js             interests (leads), orders, stages, tracking codes
     kb.js                 knowledge base articles + search
-    chat/                 engine.js, rules.js, ai.js, state.js
+    backup.js             database backups
+    chat/                 engine.js, rules.js, limits.js (reply limits), ai.js, state.js, routes.js
     whatsapp/             index.js (manager), phone.js, outbox.js, mock.js, cloud.js, callmebot.js, baileys.js, webhook.js
-    notify/               index.js (event → messages), templates.js, digest.js, owner-commands.js
+    notify/               index.js (event → messages), recipients.js (who may get a message about a request),
+                          alerts.js (alert budgets), confirmations.js (limits), templates.js, digest.js,
+                          owner-commands.js
     email/                smtp.js (optional channel)
-    pages/                render.js (layout + escaping), home.js, track.js, privacy.js, seo.js
-    api/                  public.js, admin.js
+    pages/                index.js, render.js (layout + escaping), home.js, request-form.js, track.js, privacy.js,
+                          seo.js, theme.js
+    api/                  public.js, admin.js and one admin-*.js per area
   public/                 css/site.css, js/site.js, js/chat-widget.js, favicon.svg
-  admin/                  index.html, admin.css, admin.js
+  admin/                  index.html, admin.css, admin.js, js/ (views and helpers)
   scripts/                smoke.js, backup.js, set-admin-password.js, tunnel.js (opens the tunnel and starts the site)
   test/                   helpers.js, *.test.js, e2e/*.e2e.js
   Dockerfile  docker-compose.yml  .dockerignore
@@ -152,7 +156,7 @@ tests: in-memory or temp-dir database, port 0, injected clock and fetch, no time
 | `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL` ★ | *(empty)*, *(empty)*, `auto` | any OpenAI-compatible endpoint (FreeLLMAPI: `http://localhost:3001/v1`); empty = rule-based replies only |
 | `WHATSAPP_DRIVER` ★ | `mock` | `mock` \| `cloud` \| `baileys` \| `callmebot` |
 | `OWNER_WHATSAPP` ★ | *(empty)* | owner's number for alerts and owner commands |
-| `WA_DEFAULT_COUNTRY` ★ | *(empty)* | country calling code (digits) applied to local numbers without one |
+| `WA_DEFAULT_COUNTRY` ★ | *(empty)* | country calling code (digits) that completes local numbers; empty = numbers without `+`, `00` or `011` are refused (section 15) |
 | `WA_AUTOREPLY` ★ | `customers_only` | `customers_only` \| `all` \| `off` — who gets automatic WhatsApp replies |
 | `WA_CLOUD_PHONE_NUMBER_ID`, `WA_CLOUD_ACCESS_TOKEN`, `WA_CLOUD_APP_SECRET`, `WA_CLOUD_VERIFY_TOKEN` ★ | | Meta Cloud API credentials |
 | `WA_CLOUD_API_VERSION`, `WA_CLOUD_API_BASE` ★ | `v27.0`, `https://graph.facebook.com` | Graph API version and base URL (the base is overridable so tests and the smoke script can point at a local fake) |
@@ -169,23 +173,33 @@ All timestamps are epoch milliseconds (INTEGER); JSON columns hold valid JSON; b
 
 | Table | Columns (PK first) |
 |---|---|
-| `visitors` | `id` TEXT (random 128-bit, the cookie value is this id), `first_seen`, `last_seen`, `visits`, `landing_path`, `referrer`, `utm` JSON, `ua`, `ip_hash`, `is_bot`, `customer_id` NULL |
+| `visitors` | `id` TEXT (random 128-bit, the cookie value is this id), `first_seen`, `last_seen`, `visits`, `landing_path`, `referrer`, `utm` JSON, `ua`, `ip_hash` (salted; for IPv6 of the /64 network, like the rate limits), `is_bot`, `customer_id` NULL |
 | `page_views` | `id` INTEGER, `visitor_id`, `path`, `referrer`, `ts` |
-| `customers` | `id` INTEGER, `name`, `phone` (digits with country code) UNIQUE NULL, `wa_user_id` (WhatsApp business-scoped user id) UNIQUE NULL, `email` (lower case) UNIQUE NULL, `wa_opt_in`, `wa_opt_in_at`, `wa_opt_out_at`, `notes`, `source`, `anonymized_at` NULL, `created_at`, `updated_at` |
+| `customers` | `id` INTEGER, `name`, `phone` (digits with country code) UNIQUE NULL, `wa_user_id` (WhatsApp business-scoped user id) UNIQUE NULL, `email` (lower case) UNIQUE NULL, `wa_opt_in`, `wa_opt_in_at`, `wa_opt_out_at`, `notes`, `source`, `anonymized_at` NULL, `phone_confirmed_at` NULL, `email_confirmed_at` NULL, `created_at`, `updated_at` |
 | `conversations` | `id` INTEGER, `channel` (`web`\|`whatsapp`), `visitor_id` NULL, `customer_id` NULL, `wa_phone` NULL, `wa_user_id` NULL, `status` (`open`\|`pending_human`\|`closed`), `mode` (`ai`\|`human`), `state` JSON, `unread_admin`, `last_message_at`, `last_inbound_at`, `created_at`, `updated_at` |
 | `messages` | `id` INTEGER, `conversation_id`, `direction` (`in`\|`out`), `sender` (`visitor`\|`customer`\|`bot`\|`admin`\|`system`), `body`, `meta` JSON, `client_id` NULL (dedupe), `created_at` |
-| `interests` | `id` INTEGER, `customer_id`, `visitor_id` NULL, `conversation_id` NULL, `kind` (`inquiry`\|`quote`\|`order`), `offering_key` NULL, `offering_name`, `message`, `quantity` NULL, `status` (`new`\|`contacted`\|`qualified`\|`converted`\|`lost`), `source_channel` (`web_form`\|`web_chat`\|`whatsapp`\|`admin`), `order_id` NULL, `note`, `created_at`, `updated_at` |
-| `orders` | `id` INTEGER, `code` TEXT UNIQUE, `customer_id`, `interest_id` NULL, `title`, `details`, `amount` NULL, `currency`, `status` (stage key or `cancelled`), `eta` NULL, `created_at`, `updated_at` |
+| `interests` | `id` INTEGER, `customer_id`, `visitor_id` NULL, `conversation_id` NULL, `kind` (`inquiry`\|`quote`\|`order`), `offering_key` NULL, `offering_name`, `message`, `quantity` NULL, `status` (`new`\|`contacted`\|`qualified`\|`converted`\|`lost`), `source_channel` (`web_form`\|`web_chat`\|`whatsapp`\|`admin`), `order_id` NULL, `note`, `contact_phone` NULL, `contact_email` NULL, `contact_wa_user_id` NULL, `contact_bound`, `contact_name`, `contact_consent`, `created_at`, `updated_at` |
+| `orders` | `id` INTEGER, `code` TEXT UNIQUE, `customer_id`, `interest_id` NULL, `title`, `details`, `amount` NULL, `currency`, `status` (stage key or `cancelled`), `eta` NULL, `contact_phone` NULL, `contact_email` NULL, `contact_wa_user_id` NULL, `contact_bound`, `contact_name`, `contact_consent`, `created_at`, `updated_at` |
 | `order_events` | `id` INTEGER, `order_id`, `status`, `note`, `is_public`, `created_by` (`system`\|`admin`\|`owner_whatsapp`), `created_at` |
 | `wa_messages` | `id` INTEGER, `direction`, `phone` NULL, `wa_user_id` NULL (at least one of the two), `body`, `kind` (`text`\|`template`), `template` JSON NULL, `purpose` (`owner_alert`\|`customer_update`\|`chat_reply`\|`test`\|`inbound`), `status` (`queued`\|`sending`\|`sent`\|`delivered`\|`read`\|`failed`\|`simulated`\|`received`), `provider_id` NULL UNIQUE, `error` NULL, `attempts`, `next_attempt_at`, `related_type` NULL, `related_id` NULL, `conversation_id` NULL, `created_at`, `updated_at` |
-| `customer_identities` | (`customer_id`, `kind`, `value`), `added_at` — former and additional names and addresses (section 15) |
-| `customer_claims` | `customer_id`, `claimed_at` — an address of this customer was typed by somebody without proof (section 15) |
+| `customer_identities` | (`customer_id`, `kind` (`name`\|`phone`\|`email`\|`wa_user_id`), `value`), `active`, `added_at` — former and additional names and addresses; `active` = 1: a second address of a merged customer, which goes on finding them (section 15) |
+| `customer_claims` | `customer_id`, `claimed_at` — somebody without proof typed only addresses that this customer has (section 15) |
+| `customer_links` | (`customer_id`, `other_id`) with `customer_id` < `other_id`, `created_at` — two records that are possibly one person |
 | `kb_articles` | `id` INTEGER, `question`, `answer`, `tags`, `enabled`, `source` (`config`\|`admin`), `created_at`, `updated_at` |
 | `settings` | `key` TEXT, `value` JSON, `updated_at` |
 | `admin_users` | `id` INTEGER, `username` UNIQUE, `password_hash`, `created_at`, `last_login_at` |
 | `admin_sessions` | `token_hash` TEXT, `admin_id`, `csrf_token`, `created_at`, `expires_at`, `ua` |
+| `admin_devices` | `token_hash` TEXT, `admin_id`, `created_at`, `last_used_at` — browsers in which this admin signed in before (section 15) |
 | `audit_log` | `id` INTEGER, `admin_id` NULL, `action`, `target`, `detail` JSON, `ts` |
 | `event_log` | `id` INTEGER, `type`, `payload` JSON, `ts` (feeds digests and the activity feed) |
+
+`phone_confirmed_at` is set when the owner enters the number or the person writes from it on WhatsApp,
+`email_confirmed_at` when the owner enters the address. NULL means that only a visitor typed it.
+
+`contact_*` in `interests` and `orders` hold the name and the addresses that came with this very request (phone in
+digits, e-mail in lower case). While `contact_bound` is 1, messages about it go to these addresses and to no others; 0
+means that no addresses were stored with it or that the owner released it. `contact_consent` is 1 when the person agreed
+to WhatsApp messages with this request. The rule is in section 15, "Where messages about a request go".
 
 Order tracking codes: 8 characters from an unambiguous alphabet (`ABCDEFGHJKMNPQRSTUVWXYZ23456789`), shown as
 `XXXX-XXXX`, generated with `crypto.randomInt`, unique. Input is accepted case-insensitively with or without the dash.
@@ -196,22 +210,33 @@ Each is attached as `app.services.<name>`. Methods are synchronous unless marked
 
 **visitors** — `identify(req, res) → visitor` (reads or sets the `vid` cookie: HttpOnly, SameSite=Lax, 1 year, Secure
 when the request is HTTPS), `recordVisit(visitor, { path, referrer, utm }) → { isNew }` (emits `visitor.new` once per
-new non-bot visitor), `get(id)`, `list({ limit, offset })`, `linkCustomer(visitorId, customerId)`.
+new non-bot visitor), `get(id)`, `list({ limit, offset })`, `linkCustomer(visitorId, customerId)` (does nothing for a
+browser that belongs to a living customer, or when the customer is marked in `customer_claims`).
 
-**customers** — `upsertByContact({ name?, phone?, email?, waOptIn?, source }) → customer` (match by phone, then
-e-mail; fills empty fields, never overwrites a non-empty name with an empty one; setting `waOptIn: true` stamps
-`wa_opt_in_at`), `get(id)`, `getByPhone(phone)`, `find({ q?, limit?, offset? }) → { items, total }`,
-`update(id, patch)`, `timeline(id) → entries[]` (page views, messages, interests, orders, order events, WhatsApp
-messages merged newest first), `exportData(id)`, `anonymize(id)` (removes name, phone, e-mail, notes; keeps order
-records).
+**customers** — `upsertByContact({ name?, phone?, email?, waUserId?, waOptIn?, source }, { actingCustomerId?, trusted?,
+createNew? }) → customer | null` (matches by phone, then WhatsApp user id, then e-mail; what it may change is in
+section 15; `createNew: false` returns null and stores nothing when a new customer would have been needed),
+`matches(contact) → [{ customer, further }]` (who has these addresses, without storing anything), `get(id)`,
+`getByPhone(phone)`, `find({ q?, limit?, offset? }) → { items, total }` (also finds typed names and addresses of
+enquiries and orders, and former or second addresses), `update(id, patch)`, `linked(id) → customers[]` (possibly the
+same person), `merge(id, into) → customer`, `unconfirmed(customer) → ('phone' | 'email')[]` (typed by a visitor, never
+confirmed), `consentFor(request) → 'agreed' | 'stopped' | 'none'`, `timeline(id) → entries[]` (page views, messages,
+interests, orders, order events, WhatsApp messages merged newest first), `exportData(id)`,
+`anonymize(id, { together?, keep? })` (removes name, phone, e-mail, notes; keeps order records; `together`: linked
+records to delete as well, `keep`: linked records that stay exactly as they are).
 
-**orders** — `stages() → [{ key, label, customerMessage }]`,
-`createInterest({ customerId, visitorId?, conversationId?, kind, offeringKey?, message, quantity?, sourceChannel }) → interest`
-(emits `interest.created`; the same customer + offering + kind within 24 h from chat updates the existing row),
-`getInterest(id)`, `listInterests({ status?, q?, limit?, offset? }) → { items, total }`, `updateInterest(id, patch)`,
-`createOrder({ customerId, interestId?, title, details?, amount?, eta?, by }) → order` (status = first stage, writes
-the first `order_events` row, marks the interest `converted`, emits `order.created`),
-`getOrder(id)`, `getOrderByCode(code)`, `listOrders({ status?, q?, limit?, offset? })`, `updateOrder(id, patch)`,
+**orders** — `stages() → [{ key, label, customerMessage }]`, `createInterest({ customerId, visitorId?, conversationId?,
+kind, offeringKey?, message, quantity?, contact?, sourceChannel }) → interest` (emits `interest.created`; the same
+customer + offering + kind within 24 h from the same chat updates the existing row; requests from different chats are
+never joined), `getInterest(id)`, `listInterests({ status?, q?, limit?, offset? }) → { items, total }`,
+`updateInterest(id, patch)`, `createOrder({ customerId, interestId?, title, details?, amount?, eta?, contact?, by }) →
+order` (status = first stage, writes the first `order_events` row, marks the interest `converted`, emits
+`order.created`; without `contact` it takes over the `contact_*` columns of its interest). `contact` is
+`{ name?, phone?, email?, waUserId?, consent? }` and binds the record to exactly these addresses; an empty object binds
+it to none. `getOrder(id)`, `getOrderByCode(code)` (these two and `getInterest` add `contact_wa`, the result of
+`customers.consentFor`), `listOrders({ status?, q?, limit?, offset? })`, `updateOrder(id, patch)`
+(`contactBound: false` releases the order; it cannot be bound again), `addSender(id, { phone?, userId? })` (somebody
+sent the code of this order from WhatsApp, section 15),
 `setStatus(id, statusKey, { note?, notifyCustomer?, by }) → order` (validates the key, appends an event, emits
 `order.status`), `publicTracking(code) → { code, title, status, statusLabel, stageIndex, stages: [{ key, label,
 reachedAt }], events: [{ label, note, at }], eta, cancelled } | null` (public-safe fields only).
@@ -222,20 +247,24 @@ reachedAt }], events: [{ label, note, at }], eta, cancelled } | null` (public-sa
 **chat** — `getOrCreateWebConversation(visitor) → conversation` (stores the greeting as the first bot message),
 `getOrCreateWhatsappConversation({ phone?, userId?, name? }) → conversation`, `getConversation(id)`,
 `listConversations({ status?, channel?, q?, limit?, offset? })`, `listMessages(conversationId, { afterId?, limit? })`,
-`async handleInbound({ conversationId, text, sender, clientId?, meta? }) → { inbound, replies }` (the engine, §6),
+`async handleInbound({ conversationId, text, sender, clientId?, meta?, mayStoreContact? }) → { inbound, replies }` (the
+engine, §6),
 `async sendAdminMessage(conversationId, text, { adminId?, via }) → message` (delivers to the visitor by SSE or to the
 customer by WhatsApp; switches the conversation to `human` mode), `addBotMessage(conversationId, text, meta?)`,
 `setMode(conversationId, mode)`, `setStatus(conversationId, status)`, `markRead(conversationId)`.
 
 **whatsapp** — `status() → { driver, state: 'ready'|'connecting'|'disconnected'|'unconfigured'|'error', detail,
-canReceive, ownerConfigured }`, `enqueue({ to?, userId?, text, purpose, related?, conversationId?, template? }) → waMessage`
-(`to` = phone, `userId` = WhatsApp user id; stores `queued`; the outbox worker sends), `async processOutbox() → { sent, failed }`, `listMessages(filter)`,
-`async simulateInbound({ from, text, name? })` (mock driver), `isWindowOpen(phone) → boolean`,
-`async handleInbound({ from?, userId?, text, name?, providerId?, fromOwnerDevice?, kind? })` (called by drivers and the webhook),
-`async restart()` (re-read settings and reconnect), driver-specific `pair({ phone })` / `logout()` for Baileys.
+canReceive, ownerConfigured }`, `enqueue({ to?, userId?, text, purpose, related?, conversationId?, template?, replaces?
+}) → waMessage` (`to` = phone, `userId` = WhatsApp user id; stores `queued`; the outbox worker sends),
+`async processOutbox() → { sent, failed }`, `listMessages(filter)`, `async simulateInbound({ from, text, name? })`
+(mock driver), `isWindowOpen(phone) → boolean`, `async handleInbound({ from?, userId?, text, name?, providerId?,
+fromOwnerDevice?, kind? })` (called by drivers and the webhook), `ownerTextLength()` (characters that reach the owner
+in one piece now), `phoneProblem(input)` (what to tell somebody whose number was refused), `async restart()` (re-read
+settings and reconnect), driver-specific `pair({ phone })` / `logout()` for Baileys.
 
 **notify** — subscribes to bus events and turns them into WhatsApp (and e-mail) messages (§7);
-`async sendTest() → waMessage`, `preview(eventType, payload) → { owner?, customer? }`.
+`async sendTest() → waMessage`, `preview(eventType, payload) → { owner?, customer? }`, `mayExplain()` (whether one more
+message of the owner that is no command may be answered), `mergeCustomer(fromId, intoId)`, `forgetCustomer(id, scrub)`.
 
 **settings** — `get(key, fallback)`, `set(key, value)`, `effective(section) → object` (env over DB over default),
 `publicView() → object` (secrets masked).
@@ -273,24 +302,39 @@ config. All dynamic text is HTML-escaped.
 | `GET /webhooks/whatsapp`, `POST /webhooks/whatsapp` | Meta Cloud API verification and notifications (§8) |
 
 Errors are `{ error: { code, message, fields? } }` with a fitting status (400 validation, 401, 403, 404, 413, 429,
-500). Rate limits (per visitor id and per IP, sliding window, in memory): chat messages 20/min, interest form
-5/10 min, tracking lookups 30/min, visit 60/min, admin login 5/min. Bodies are JSON only, ≤ 64 KB (the WhatsApp webhook route alone accepts up to 3 MB and keeps the raw bytes for signature checks).
+500). Rate limits (per visitor id and per IP, sliding window, in memory): chat messages 20/min, interest form 5/10 min,
+tracking lookups 30/min, visit 60/min, admin login 5/min (more on the login in section 15). Rejected forms have a wider
+limit of their own, 30/10 min. Bodies are JSON only, ≤ 64 KB (the WhatsApp webhook route alone accepts up to 3 MB and
+keeps the raw bytes for signature checks).
 
 ### Admin API (`/admin/api/*`; session cookie + `X-CSRF-Token` header on every non-GET)
 
-`POST login`, `POST logout`, `GET me`, `GET overview`, `GET stream` (SSE),
+`POST login`, `POST logout`, `POST logout-everywhere`, `GET me`, `GET overview`, `GET stream` (SSE),
 `GET conversations`, `GET conversations/:id`, `POST conversations/:id/messages`, `POST conversations/:id/mode`,
 `POST conversations/:id/status`, `POST conversations/:id/read`,
 `GET interests`, `GET interests/:id`, `PATCH interests/:id`, `POST interests/:id/convert`,
 `GET orders`, `POST orders`, `GET orders/:id`, `PATCH orders/:id`, `POST orders/:id/status`,
-`GET customers`, `GET customers/:id`, `PATCH customers/:id`, `GET customers/:id/export`, `DELETE customers/:id`,
+`GET customers`, `GET customers/:id`, `PATCH customers/:id`, `GET customers/:id/export`,
+`POST customers/:id/merge`, `DELETE customers/:id`,
 `GET whatsapp/status`, `GET whatsapp/messages`, `POST whatsapp/test`, `POST whatsapp/simulate-inbound`,
-`POST whatsapp/retry/:id`, `POST whatsapp/pair`, `POST whatsapp/logout`,
+`POST whatsapp/retry/:id`, `POST whatsapp/pair`, `POST whatsapp/logout`, `POST whatsapp/reconnect`,
 `GET kb`, `POST kb`, `PATCH kb/:id`, `DELETE kb/:id`,
-`GET settings`, `PUT settings`, `POST password`,
+`GET settings`, `PUT settings`, `GET connection`, `POST password`,
 `GET export/:entity.csv` (`customers` \| `interests` \| `orders`), `POST backup`.
 
 List endpoints accept `limit` (≤ 100), `offset`, and their filters, and return `{ items, total }`.
+
+- `POST orders` takes `customerId` with an optional `sendTo: { phone, email, whatsappAccount }` (the addresses the
+  owner saw; an empty one was left out), or `customer: { name, phone, email, waOptIn }`. It answers `409` before
+  anything is stored: `customer_exists` when typed details belong to a record with further addresses or to several
+  records (`error.details.matches`; repeat with `confirmCustomerId`), `contact_changed` when an address in `sendTo` is
+  no longer the one on the record (`error.details.customer`).
+- `PATCH orders/:id` also accepts `contactBound: false` (release; audit action `order.contact_released`).
+  `GET orders/:id` returns `released`: where messages would go after a release, or null when a release changes nothing.
+- The `notify` object of orders, enquiries and customers is `{ whatsapp, email, reason, whatsappTo, emailTo,
+  emailReason }`. `GET customers/:id` also returns `unconfirmed` and `linked`.
+- `POST customers/:id/merge` takes `{ into }`; the record in the address disappears. `DELETE customers/:id` accepts
+  `?together=<ids>&keep=<ids>`, only for records that are linked to this one.
 
 ## 6. Chat engine
 
@@ -298,19 +342,25 @@ List endpoints accept `limit` (≤ 100), `offset`, and their filters, and return
 
 1. **Store** the inbound message (idempotent on `clientId` / provider id), update `last_inbound_at`; first inbound
    message of a conversation emits `chat.started`.
-2. **Human mode** — when `mode = human`: no automatic reply; admins are notified through SSE and the owner by
-   WhatsApp at most once per 10 minutes per conversation.
+2. **Human mode and reply limits** — when `mode = human`: no automatic reply; admins are notified through SSE and the
+   owner by WhatsApp at most once per 10 minutes per conversation. On WhatsApp a person also gets only a limited number
+   of automatic replies; how a stop is announced and how it ends is in section 15. Opt-out and opt-in are handled before
+   these checks, so both words work in every state of the chat.
 3. **Deterministic intents** (`rules.js`, language-light keyword rules, tested):
-   - *opt-out* (WhatsApp only: `stop`, `unsubscribe`) → clear `wa_opt_in`, remember it (`customers.wa_opt_out_at`),
-     confirm once; *opt-in* (`start`, `subscribe`) from somebody who had opted out → consent again, confirm;
+   - *opt-out* (WhatsApp only: `stop`, `unsubscribe`, and whole sentences that say it, section 15) → clear `wa_opt_in`,
+     remember it (`customers.wa_opt_out_at`), confirm once; *opt-in* (`start`, `subscribe`) from somebody who had opted
+     out → consent again, confirm. At most 6 such confirmations per chat in 24 hours; the wish itself is always carried
+     out. Unclear wording gets "Send STOP to end all updates.", together with the answer of the rules to whatever else
+     the message asks;
    - *hand-off* (`human`, `agent`, `person`, `representative`, `talk to someone`, `call me`) → `mode = human`,
      `status = pending_human`, reply `chat.handoffMessage`, emit `chat.handoff`;
    - *order tracking* — a token shaped like a tracking code, or tracking words (`track`, `where is my order`,
      `order status`): with a code → reply with stage and latest public note (unknown code → say so and ask to
      re-check); without → ask for the code (`state.awaiting = 'order_code'`);
-   - *awaited contact details* — when `state.awaiting = 'contact'`: extract phone / e-mail / name from the message;
-     with a usable phone or e-mail → upsert the customer, link visitor and conversation, create the pending
-     interest, confirm; otherwise ask once more, then drop the request politely.
+   - *contact details* — an e-mail address or a phone number (which digits count: section 15), asked for or not:
+     upsert the customer, link visitor and conversation when nobody is linked yet, create the pending interest, confirm.
+     When details were asked for (`state.awaiting = 'contact'`) and the message has none, ask once more, then drop the
+     request politely.
 4. **AI reply** (when an endpoint is configured): one chat-completion call (12 s timeout, `AI_MODEL`) with a system
    prompt built from the business block, offerings, the 4 best knowledge-base matches, the conversation's last 10
    messages and strict rules (answer only from the provided facts; never invent prices, stock or policies; keep it
@@ -323,7 +373,8 @@ List endpoints accept `limit` (≤ 100), `offset`, and their filters, and return
    person or a call-back.
 6. **Interest capture** — when stage 4 reported an interest or the rules detect buying intent (order, buy, quote,
    price for, interested in, book) with or without a named offering: if the customer's contact is known → create
-   the interest (emits `interest.created`); else remember it in `state.pendingInterest`, set
+   the interest (emits `interest.created`; without an address given in this chat it is announced to the owner, but the
+   customer gets no message about it, section 15); else remember it in `state.pendingInterest`, set
    `state.awaiting = 'contact'` and append a short request for name and WhatsApp number or e-mail including the
    consent text.
 
@@ -335,36 +386,70 @@ Replies are stored as `bot` messages, pushed over SSE (web) or queued on WhatsAp
 `notify` listens to bus events and enqueues messages according to `notifications` in the config (overridable in
 admin settings):
 
-| Event | Owner (WhatsApp → `OWNER_WHATSAPP`) | Customer (needs phone + opt-in) |
+| Event | Owner (WhatsApp → `OWNER_WHATSAPP`) | Customer (WhatsApp needs a number and consent) |
 |---|---|---|
-| `visitor.new` | `instant`: one alert per visitor, at most 1/min and 30/day (overflow joins the digest); `digest`: hourly summary (visitors, chats, interests, orders) only when non-zero; `off` | — |
+| `visitor.new` | `instant`: one alert per visitor, at most 1/min and 30/day (overflow joins the digest); `digest`: hourly summary (visitors, chats, interests, orders) only when non-zero; `off`. A summary is also sent when confirmations were held back, whatever this is set to | — |
 | `chat.started` | visitor's first message + admin link | — |
-| `chat.handoff` | "wants a person" + admin link | — |
-| `interest.created` | name, contact, offering, message, admin link | confirmation (`interestConfirmation`) |
-| `order.created` | code, title, customer, admin link | confirmation with tracking link |
+| `chat.handoff` | "wants a person", why the assistant stopped, or that contact details were not stored + admin link | — |
+| `interest.created` | name, `Requested by` when another name was typed, contact, offering, message, admin link | confirmation (`interestConfirmation`) |
+| `order.created` | code, title, customer, `Requested by` when another name was typed, admin link | confirmation with tracking link |
 | `order.status` | — | the stage's `customerMessage` + note + tracking link (`orderUpdates`, and `notifyCustomer` not false) |
+
+**Who gets it** — a message to a customer about an enquiry or order goes to the addresses that came with that very
+request (`notify/recipients.js`; section 15, "Where messages about a request go").
 
 **Alert budgets** (`notify/alerts.js`) — a burst of events must never become a burst of messages on the owner's phone,
 and no visitor may be able to silence the alerts that matter. Three budgets that do not use each other up:
-(a) news about chats (`chat.started`, enquiries noted in a chat): 12 in 10 minutes, then a pause of 30 minutes for these
-only, announced once, and at most 200 in 24 hours; when a pause ends, one message lists the chats still waiting for a
-person; (b) hand-offs and human-mode reminders are never dropped: beyond 12 in 10 minutes they are bundled into one
-message at most every 10 minutes that lists the waiting chats with links (one chat counts once per 10 minutes);
-(c) orders and enquiries from the form: 200 in 24 hours, beyond that one message per hour that lists them with codes and
-links, never dropped. The state holds times and record numbers only and survives a restart; the job `notify.bundles`
-sends what is due. **Confirmation ceiling** — confirmations to customers for new enquiries and orders (not status
-updates, and not for records the team entered) are limited to 20 per hour and 100 per day for the whole site; held-back
-ones are logged and counted in the next summary to the owner. **Names in messages** — a typed name that contains a
+
+- (a) *News about chats* (`chat.started`, enquiries noted in a chat, contact details that were not stored): 12 in 10
+  minutes, then a pause of 30 minutes for these only, announced once. At most 200 in 24 hours; then the pause lasts
+  until 12 of the 200 are older than a day. When a pause ends, one message lists the enquiries noted meanwhile that are
+  still *new*, and the chats that still wait for a person. In the long pause after 200 alerts such enquiries come with
+  the hourly list of (c) instead.
+- (b) *Hand-offs and human-mode reminders* are never dropped. One by one: up to 12 chats in 10 minutes and 60 alerts in
+  24 hours. Beyond either they are bundled into one message with links, at first at most every 10 minutes, after 3
+  bundles every 30 and after 3 more every 60 minutes; 3 hours without a bundle start this over. Known customers and
+  WhatsApp chats come first in the list, and chats somebody has taken care of are left out.
+- (c) *Orders, and enquiries from the form*: 200 in 24 hours, beyond that one message per hour that lists them with
+  codes and links, orders first, never dropped.
+
+Hard bounds for any 24 hours: (a) 268, (b) 100, (c) 224 messages. A bundle is written for the length that arrives in
+one piece now (`whatsapp.ownerTextLength()`: 950 characters when a template would be used or the 24-hour window closes
+within 2 hours); what does not fit follows with the next bundle, and only what was listed in a message that a channel
+accepted counts as announced. The state holds times and record numbers only and survives a restart; the job
+`notify.bundles` (every 30 seconds) sends what is due. The price is paid by whoever asks for a person during a flood:
+the owner may hear of it up to an hour late.
+
+**Limits for confirmations** (`notify/confirmations.js`) — anybody can type somebody else's address, and the
+confirmation goes there. Confirmations of new enquiries and orders together: 5 per hour and 10 per 24 hours per
+requesting internet address (on WhatsApp: per sender), 3 per 24 hours per phone number or e-mail address. For the whole
+site: 20 per hour and 100 per 24 hours for enquiries, and a separate 100 per 24 hours for orders, so that enquiries
+cannot use up the share of orders. Status updates and records the team entered or converted are not limited. Held back
+means:
+
+- an *enquiry*: no confirmation is sent, also not later; the next summary says how many;
+- an *order*: the confirmation waits and is sent as soon as there is room, checked every 30 seconds. The next summary
+  names the orders that wait. It is no longer sent when a status update went out in the meantime. After 3 days without
+  room it is given up, and the summary names the order, so that the owner can write to the customer.
+
+People behind one shared address (an office, a mobile network) pay for this, and so do all visitors of a site behind a
+proxy without `TRUST_PROXY`, because they look like one. State: `internal.notify.confirmations`, record numbers and
+times only.
+
+**Names in messages** — a message about a bound enquiry or order greets with the name typed with it (`contact_name`),
+never with `customers.name`: whoever only typed the address must not learn a name from it. A typed name that contains a
 link, something like a domain or an e-mail address, or five or more digits is not repeated in any message to a customer.
 
 Templates live in `notify/templates.js`, are plain text, ≤ 1 000 characters, and render placeholders with missing
 values as empty strings. E-mail (when SMTP is configured) mirrors owner alerts to `OWNER_EMAIL` and customer
-confirmations/updates to customers with an e-mail address.
+confirmations/updates to customers. A waiting e-mail is tried 3 times and dropped after 24 hours; e-mails to one address
+keep their order. E-mails about a bound request keep the address they were written for.
 
 **Owner commands** — inbound WhatsApp messages from `OWNER_WHATSAPP` are commands, never customer chat:
 `help`; `orders` (open orders); `leads` (new interests); `status <code> <stage key | label prefix | number> [note]`;
 `reply <conversation id> <text>`; `ai on|off <conversation id>`. Unknown input → the help text. Every command
-answers with a short confirmation or a precise error.
+answers with a short confirmation or a precise error. Messages that are no commands, pictures included, get at most 10
+answers per hour and 40 per 24 hours: the owner's phone may have an away message of its own.
 
 ## 8. WhatsApp
 
@@ -376,8 +461,18 @@ status, error? })`.
 - **Outbox** — `enqueue` validates and normalises the number, stores the row, and the worker (every 5 s and right
   after enqueue) sends due rows. Failures retry with back-off (30 s, 2 min, 10 min, 1 h; 5 attempts) unless the
   error is permanent (invalid number, not on WhatsApp, template missing, outside the 24-hour window without a
-  template, authentication). Customer messages are only sent to customers with `wa_opt_in = 1`, except replies
-  inside a conversation the customer started. At most 1 message per second leaves the process, and at most one every 6 seconds to the same recipient after a burst of 5.
+  template, authentication). Messages to customers are only sent with consent: `wa_opt_in = 1` on the record that holds
+  the number, or consent given with the enquiry or order the message is about (`contact_wa = 'agreed'`) when the address
+  is the one of that request. Replies inside a conversation the customer started need none. At most 1 message per second
+  leaves the process, and at most one every 6 seconds to the same recipient after a burst of 5.
+- **Order in the outbox** — only messages that belong together wait for each other: replies in one conversation, updates
+  about one order, parts of one text. Everything else passes a message that is waiting for another attempt. A newer
+  status update replaces an unsent one and takes over its public notes; when they do not fit into one message, both are
+  sent in order (`enqueue({ replaces })`).
+- **No connection** — the whole queue pauses for 60 seconds per try, no attempts are counted, and messages are given up
+  after 24 hours.
+- **Long texts** are split at the length the driver can deliver now (`maxTextLengthFor`), also when a template with its
+  1 000 characters has to be used; each part is a billed message.
 - **mock** (default) — nothing leaves the machine; rows become `simulated`; `simulateInbound` feeds the same path
   as a real message so the whole flow can be demonstrated and tested from the admin "WhatsApp" page.
 - **cloud** — Meta WhatsApp Cloud API (facts verified in `docs/research/whatsapp-cloud-api-facts.md` of the
@@ -429,8 +524,9 @@ status, error? })`.
   rendering), stores its session under `DATA_DIR/whatsapp-session`, reconnects with back-off, and applies the
   safety rules below.
 - **Inbound routing** (`handleInbound`): owner number → owner commands; otherwise find/create the customer by
-  phone and the WhatsApp conversation; a message containing an order tracking code links that order's customer to
-  this phone and sets opt-in, **unless that person asked to stop before** (then the number is linked and the question
+  phone and the WhatsApp conversation; a message containing an order tracking code brings the updates of this order to
+  the sender when it came without a number, and links the order's customer to this phone and sets opt-in when the rules
+  of section 15 allow it, **unless that person asked to stop before** (then the number is linked and the question
   answered, but updates stay off until `start`, the consent box of a form, or the admin records consent); then, depending on `WA_AUTOREPLY` (`customers_only` = only numbers already known as
   customers or carrying a tracking code / site reference; `all`; `off`), pass the text to the chat engine.
 - **Personal-number safety (Baileys)** — never reply in group chats or to status broadcasts; default
@@ -444,14 +540,16 @@ status, error? })`.
 ## 9. Security and privacy
 
 - Admin: scrypt-hashed passwords, random 256-bit session tokens stored hashed, cookie `HttpOnly; SameSite=Lax`
-  (+ `Secure` on HTTPS), 12-hour expiry, CSRF token header on every state-changing request, login throttling,
-  audit log of admin actions.
+  (+ `Secure` on HTTPS), 12-hour expiry, CSRF token header on every state-changing request, login throttling
+  that knows the browsers an admin used before (section 15), sign-out everywhere, audit log of admin actions.
 - Every response: `Content-Security-Policy` (`default-src 'self'`; no inline scripts), `X-Content-Type-Options`,
   `Referrer-Policy`, `X-Frame-Options: DENY`, `Permissions-Policy`; HSTS when served over HTTPS.
 - Input validation on every endpoint, bound SQL parameters only, HTML escaping everywhere, static files confined to
   their directory, request bodies capped, per-IP and per-visitor rate limits, honeypot on the public form.
 - IP addresses are stored only as salted hashes. WhatsApp messages to customers require consent. The privacy page
-  states what is stored. Admins can export or anonymise a customer.
+  states what is stored. Admins can export, merge or anonymise a customer.
+- A customer record may have been created by a stranger with somebody else's address. Being on the record is therefore
+  never enough to receive messages about a request from the public (section 15).
 - `TRUST_PROXY` controls whether forwarding headers are believed. The server never fetches user-supplied URLs.
 
 ## 10. Front end
@@ -464,9 +562,9 @@ status, error? })`.
   indicator, delivery state and an inline retry for failed sends; state survives page navigation.
 - Interest form: inline validation, offering preselected from the card that was clicked, consent checkbox, success
   panel with tracking link and the "continue on WhatsApp" button.
-- Admin app: single page with hash routes — Overview, Inbox (live), Leads, Orders (stage stepper, status update
-  with customer notification toggle), Customers (timeline), WhatsApp (status, simulator in mock mode, outbox),
-  Knowledge base, Settings. Works on a phone.
+- Admin app: single page with hash routes — Overview, Inbox (live), Leads, Orders (stage stepper, status update with
+  customer notification toggle, where updates go), Customers (timeline, possibly the same person), WhatsApp (status,
+  simulator in mock mode, outbox), Knowledge base, Settings. Works on a phone.
 
 ## 11. Operations
 
@@ -499,8 +597,9 @@ Playwright is installed and exits successfully with a "skipped" notice when it i
 - `App` also exposes `limiter`, `dataDir`, `rootDir`, `version`, `publicUrl`, `requestInfo`, `onStart(fn)`,
   `onStop(fn)` (use these hooks for anything that must start/stop with the server, e.g. WhatsApp drivers, workers).
   Job timers only run after `app.start()`.
-- `src/auth.js` already registers `POST /admin/api/login`, `POST /admin/api/logout`, `GET /admin/api/me` and
-  `POST /admin/api/password`; `api/admin.js` must not register them again (duplicate routes throw at start-up).
+- `src/auth.js` already registers `POST /admin/api/login`, `POST /admin/api/logout`,
+  `POST /admin/api/logout-everywhere`, `GET /admin/api/me` and `POST /admin/api/password`; `api/admin.js` must not
+  register them again (duplicate routes throw at start-up).
 - `pages/index.js` mounts the static files (`/assets/*` from `public/`, `/admin/*` from `admin/`) and sets the HTML
   error page; nothing else serves them.
 - Tables are STRICT (wrong value types are errors; `orders.eta` is epoch milliseconds). Customers, conversations and
@@ -509,7 +608,9 @@ Playwright is installed and exits successfully with a "skipped" notice when it i
   form, any letter case.
 - Testimonials are `{ quote, name, role }`.
 - `customers.anonymize` also scrubs the person's data from `event_log` payloads and replaces the phone / user id in
-  `wa_messages` with the placeholder `anonymized`.
+  `wa_messages` with the placeholder `anonymized`. It clears the `contact_*` addresses and the typed name of the
+  person's enquiries and orders, and removes the person's addresses from requests of other customers; `contact_bound`
+  stays.
 - `/healthz` reports `whatsapp` as the driver state string from `app.services.whatsapp.status().state`.
 
 ## 14. Integration decisions (binding; they settle questions raised while the modules were built in parallel)
@@ -521,13 +622,16 @@ Playwright is installed and exits successfully with a "skipped" notice when it i
   sends nothing for `interest.created`; the owner alert and the customer confirmation come from `order.created`.
   An order wish noted in a chat (`source_channel` `web_chat` or `whatsapp`) has no order yet, so its
   `interest.created` messages are sent.
-- **The same form twice is one request.** An identical form from the same visitor within 10 minutes (a retry after a
-  lost answer, a double click, a reloaded confirmation page) gets the first answer again; nothing is stored or
-  announced twice.
+- **The same form twice is one request.** An identical form, including the typed name, phone number and e-mail address,
+  from the same visitor within 10 minutes (a retry after a lost answer, a double click, a reloaded confirmation page)
+  gets the first answer again; nothing is stored or announced twice. With another name or address it is a request of
+  its own, because at a shared computer it may be another person. Somebody who sends an order again to add a forgotten
+  phone number therefore creates a second order.
 - **Messages without an automatic reply still reach the inbox.** When `WA_AUTOREPLY` does not allow an answer,
   `whatsapp.handleInbound` calls `chat.handleInbound({ …, meta: { autoReply: false } })`: the message is stored,
   `unread_admin` rises and the events fire, but nothing is answered.
-- **Opt-out wins over human mode.** `stop` / `unsubscribe` on WhatsApp is processed before the human-mode check.
+- **Opt-out and opt-in win over human mode.** `stop` / `unsubscribe` and `start` on WhatsApp are processed before the
+  human-mode check and the reply limits.
 - **Conversations follow the customer.** When a WhatsApp number is linked to another customer (tracking-code
   linking), the existing WhatsApp conversation for that number is re-linked to that customer.
 - **One person, one customer.** `whatsapp` exposes `phoneVariants(digits) → string[]` (the known spelling variants of
@@ -535,7 +639,7 @@ Playwright is installed and exits successfully with a "skipped" notice when it i
   `upsertByContact` match on any variant.
 - **Exports carry no visitor ids.** `customers.exportData` replaces visitor ids (cookie values) with labels.
 - Further services: `customers.linkWhatsapp(id, sender, isShell)`, `customers.recordOptOut(id)`,
-  `chat.formSubmitted(visitorId, customerId, interest)`, `notify.forgetCustomer(customerId, scrub)`,
+  `chat.formSubmitted(visitorId, customerId, interest)`,
   `backupDatabase({ dataDir, keep, now })` in `src/backup.js`.
 - Service additions that exist and may be used: `whatsapp.normalizePhone(raw)`, `whatsapp.phoneVariants(digits)`,
   `whatsapp.retry(id)`, `whatsapp.handleStatus(update)`, `whatsapp.status().usage` (this month's free-form and
@@ -557,56 +661,156 @@ Playwright is installed and exits successfully with a "skipped" notice when it i
 
 ## 15. Decisions after the independent review (binding; where they differ from earlier sections, these apply)
 
-The review and its findings are in `docs/reviews/` of the AutoForge repository.
+The review, its findings and the check of the fixes are in `docs/reviews/` of the AutoForge repository. Every rule below
+says why it exists and who pays for it. Whoever changes one should know both.
+
+**The starting point.** Nothing in a form or a web chat proves who sent it. Anybody can type anybody's address, before
+or after the real person does. A WhatsApp message proves the number it comes from, and nothing else that its text
+mentions. What the owner enters counts as proved.
 
 **Who a customer is**
-- `customers.upsertByContact(contact, { actingCustomerId, trusted })`. `actingCustomerId`: the customer the current
-  visitor or conversation is already linked to. `trusted`: the caller proves the address itself (the admin area, or a
-  WhatsApp message from that very number). An existing record is extended (an empty phone, e-mail or user id filled,
-  consent recorded) only when `trusted` is true or the matched record is the acting customer. Anonymous input that
-  matches a record through one address and brings another one becomes a separate customer that holds only the
-  addresses nobody else has, with a note for the owner ("Gave the e-mail address of customer #12; possibly the same
-  person."). Consent is recorded only for an address the record itself holds.
-- `customer_claims (customer_id, claimed_at)` marks a customer whose address was typed by somebody without proof.
-  For a marked customer an acting link no longer permits extension, `linkWhatsapp` attaches no new address, and
+- `customers.upsertByContact(contact, { actingCustomerId, trusted, createNew })`. `actingCustomerId`: the customer the
+  current visitor or conversation is already linked to. `trusted`: the caller proves the address itself (the admin
+  area, or a WhatsApp message from that very number). An existing record is extended (an empty name, phone, e-mail or
+  user id filled) only when `trusted` is true or the matched record is the acting customer. Anonymous input that
+  matches a record through one address and brings another one becomes a separate customer that holds only the addresses
+  nobody else has. Stored details are never replaced by what a visitor types. *Why:* otherwise a stranger who knows an
+  address could add an own number to somebody's record, or learn the name on it. *Who pays:* an honest customer who
+  adds a second address on another device has two records, until the owner merges them.
+- **Possibly the same person.** Two records whose addresses were typed together get a row in `customer_links`; a
+  separate customer made for this reason also gets a note, and so does the record it matched ("Gave the e-mail address
+  of customer #12; possibly the same person."). At most 5 such automatic lines are written per record; the links are
+  complete. *Why:* the owner can judge it, the site cannot. *Who pays:* the owner, who has to look.
+- **Merging** (`customers.merge(id, into)`) is for the owner only and cannot be undone. Visitors, chats, enquiries,
+  orders, former details, marks and links move to `into`, and record `id` disappears. The kept record wins where both
+  have a value; the second phone, e-mail or user id is remembered as `active` and goes on finding the customer. The
+  merged record has the consent that belongs to the number it keeps; a "stop" on either record survives unless the
+  person agreed later, and a "stop" that belongs to the kept number survives in any case. Consent and "stop" of the
+  other number stay with the requests that came with that number. Records whose data was deleted cannot be merged. *Who
+  pays:* a person merged by mistake. The dialog therefore shows both records and marks what was never confirmed.
+- `customer_claims (customer_id, claimed_at)` marks a customer when somebody without proof typed only addresses that
+  are on file already, so that the request was stored with that customer. For a marked customer an acting link no
+  longer permits extension, `linkWhatsapp` attaches no new address to a record without a number, and
   `visitors.linkCustomer` links no further browsers. A browser or web chat that belongs to a living customer is never
-  moved to another customer by typed details.
-- `customer_identities (customer_id, kind name|phone|email|wa_user_id, value, added_at)` remembers every former and
-  additional detail of a customer. `anonymize` removes all of them everywhere, also from chats, enquiries, orders and
-  notes of other customers where the person is named, and `exportData` lists them.
-- `customers.wa_opt_out_at`: set by "stop"; only the person's own word switches updates on again (section 8).
-- **Delivery binding.** `interests` and `orders` carry `contact_phone`, `contact_email` and `contact_bound`. A message
-  to a customer about a bound enquiry or order goes only to an address that was typed with that very request and
-  that the customer record holds. Requests from the form and from chats are bound; orders the team enters are not; the
-  owner can release an order in the admin area. Sending the tracking code of a bound order from WhatsApp makes that
-  sender the order's contact, under the rules of `linkWhatsapp`.
+  moved to another customer by typed details. *Why:* the stranger's browser, or a tracking code in the stranger's
+  hands, would otherwise count as proof afterwards. *Who pays:* a returning customer in a new browser, whose browser is
+  not linked and whose number is not added.
+- `phone_confirmed_at`, `email_confirmed_at`: an address without this time, and for a phone without any WhatsApp message
+  from it, is shown as "typed by a visitor, never confirmed". It is only a mark, because nearly all honest web customers
+  have it.
+- `customer_identities (customer_id, kind, value, active, added_at)` remembers every former and additional detail of a
+  customer. `exportData` lists them.
+- **Deleting.** `anonymize` removes all details of the person from the person's own records, chats and messages. In
+  records of other customers a phone number, e-mail address or user id of the person is removed unless it belongs to
+  somebody else by now. A name is removed there only where the same text or chat (in notes: the same line) also
+  contains an address of the person, and only in exactly this spelling; order titles, order notes and outgoing messages
+  lose an address, never a name. *Why:* a name is free text from a form, and somebody called "Thank you" must not blank
+  these words everywhere. *Who pays:* the deleted person, whose bare name can stay in a text of somebody else.
+- **Linked records when deleting.** For each linked record the owner chooses in the admin area: delete it as well
+  (`together`), take this person's addresses out of it (neither list), or keep it exactly as it is (`keep`).
+  `exportData` names linked records by number only (`possiblySamePerson`), because the person gets this file and the
+  other record may belong to somebody else. *Why:* the linked record may be a duplicate of the person, or the real
+  owner of the address on a record that a stranger made. *Who pays:* a customer whose address is taken out of their
+  record by a wrong choice gets no more updates there.
+
+**Where messages about a request go**
+- A message about a bound enquiry or order goes to every address that came with that very request, whichever record
+  holds it, and to no other (`notify/recipients.js`). This covers confirmations and every status update, whoever
+  triggers it.
+  - The form passes the name and the addresses typed in it, with consent when a phone number was typed.
+  - A web chat passes the addresses given in that chat. The first details in a chat that belongs to nobody yet are the
+    visitor's own claim. Later ones count when they are on the record of the chat's customer; others may be a
+    colleague's and are only noted for the team. A wish in a chat where no address was typed is announced to the owner,
+    and the customer gets no message about it.
+  - A chat on WhatsApp passes the number and user id the person writes from, not an e-mail address in the text.
+  - An order made from an enquiry takes over its addresses.
+  - An order the team enters is bound to the addresses typed or shown in the dialog.
+
+  *Why:* a record that a stranger prepared would otherwise receive the real customer's orders. *Who pays:* a regular
+  customer who types only the e-mail address gets no WhatsApp updates for this order, unless they send its tracking
+  code or the owner releases the order.
+- **Consent belongs to a number**, not to a record. WhatsApp needs consent given with the request (`contact_consent`)
+  or on the record that holds the number, and nothing is sent when that record has asked to stop. The consent box of a
+  form, or a number typed in the chat after the consent text was shown, records consent for this very number on
+  whichever record holds it and clears an earlier "stop" there. *Who pays:* somebody who said "stop" and whose number a
+  stranger then types into the form gets updates again and has to say "stop" once more. The limit of 3 confirmations a
+  day per recipient keeps this small.
+- **Questions to the owner.** When typed details belong to a record that names further addresses, or to several
+  records, the admin area asks before anything is stored. For a customer from the list it shows where the confirmation
+  goes, with a ticked box for every address that was never confirmed, and asks again when the record has changed
+  meanwhile. *Why:* a stranger may have prepared the record. *Who pays:* the owner, with one more click in these cases
+  only.
+- **The owner corrects an address** of a customer: the customer's enquiries and orders that came with the old address
+  follow to the new one, or lose it when it was removed. *Why:* the old one is wrong, or belongs to somebody else by
+  now.
+- **Release.** The owner can release an order. From then on the customer's record counts first, and the addresses that
+  came with the order fill what the record lacks, so a release never takes a way away. It cannot be taken back, because
+  the site cannot know whom the owner has told what.
+- **Tracking code sent on WhatsApp.** An order that came without a phone number and without a WhatsApp user id gets the
+  sender as its contact (`orders.addSender`), also when `linkWhatsapp` does not touch the customer's record. Whoever
+  knows the code sees the same on the tracking page. No other order changes, and an earlier "stop" is not overridden.
+- `customers.wa_opt_out_at`: set by "stop", or when the owner takes the consent away. The person's own word (`start`,
+  the consent of a form or chat) or the owner recording the consent switches updates on again (section 8).
 
 **Numbers**
 - Without `WA_DEFAULT_COUNTRY`, a number typed by a person is accepted only with `+`, `00` or `011` in front; with it,
   national numbers are completed. Numbers that WhatsApp itself reports are complete. The owner's number follows the
   same rule. Internally numbers are passed with `+`; "digits exactly as on file" are accepted only by internal lookups.
-- In a chat, digits without `+` or an international prefix count as a phone number only when a number was asked for
-  or a phone word stands near; digits after invoice, ticket, case, serial, reference, tracking, account, customer
-  number or `#` never count.
+  *Why:* a wrong guess sends somebody's order to a stranger. *Who pays:* people who dial as they do at home on a site
+  whose owner left the setting empty; they are asked for the country code.
+- After a country code from the list in `whatsapp/phone.js` one trunk zero is dropped (`+44 07911 …`). Italy (39) and
+  Ivory Coast (225) are not on it: there the zero belongs to the number.
+- A refused number gets the reason: `tel:` in front and an extension behind it are named (`phoneProblem`), in the form
+  and in the admin area.
+- In a chat, digits without `+` or an international prefix count as a phone number only when a number was asked for,
+  when a phone word stands near, or, with a default country, when they are a valid number of that country, look like
+  one that is dialled, and a wish is stated or a name or comma stands directly before them. Digits after words for
+  documents and things (invoice, receipt, ticket, case, serial, reference, tracking, account, customer, order, booking,
+  reservation, PO, VAT, ISBN, policy, membership, parcel, price …) or `#` never count. "I called you about …" announces
+  no number; "I called you from …" does. *Who pays:* somebody whose number is missed is asked for it once more.
 
 **Chat and WhatsApp**
-- Automatic replies on WhatsApp: at most 15 per hour and 40 per day per person; the third identical message in a row
-  and the third "not sure" answer in a row end them. Then the message is stored, the chat waits for a person and the
-  owner is told once. Messages from the owner's own number that are not commands get at most 10 answers per hour.
-- Chat and form share one limit for new contact details (5 per 10 minutes per address and per visitor). Over it the
-  request is still stored, without consent, and nothing is sent to the address.
-- Opt-out also understands "stop contacting me", "remove me from your list", "don't message me again", "no more
-  messages"; unclear wording gets "Send STOP to end all updates."
-- Outbox: per recipient only the oldest waiting message is sent, so nothing overtakes a message that is being retried
-  and the parts of a long text stay in order; a newer status update of the same order replaces an older unsent one
-  (`enqueue({ replaces })`). Delivery texts promise a retry only when one is scheduled. The e-mail queue follows the
-  same two rules. `whatsapp.outlook(person)` tells whether a message could be delivered now (24-hour window, template,
-  connection); the owner command `reply` uses it and reports honestly.
+- **Reply limits.** Automatic replies on WhatsApp: at most 15 per hour and 40 per 24 hours per person. The third
+  identical message in a row within 30 minutes and the third "not sure" answer in a row end them as well. The person
+  reads `chat.handoffMessage` once (on top of the limit), the chat waits for a person and the owner is told.
+  - A stop because of identical messages or of the hourly limit ends by itself: when another text arrives, or after 3
+    hours, in both cases only while the limits leave room. The daily limit and "not sure" wait for the team.
+  - While the assistant is stopped by a limit, a repetition of the text that caused the stop is silent. Any other
+    message alerts the owner at most once per 10 minutes per chat; a request for a person and a wish to buy each have
+    such an alert of their own.
+  - A chat that somebody of the team took over (an answer, `ai off`) never goes back to the assistant by itself.
+
+  *Why:* every reply counts as a service message, and the other side may be a program. *Who pays:* a customer who sends
+  many short messages waits for the team.
+- **Opt-out** also understands sentences such as "stop contacting me", "remove me from your list", "don't message me
+  again", "no more messages", with emoji and politeness around them. A question is never an opt-out unless it is a
+  request ("can you stop messaging me?"). Calls are not messages. When the message also asks for something else, or
+  mentions WhatsApp or texts in another sentence, the answer is "Send STOP to end all updates." *Why:* the updates of
+  somebody who waits for an order must not end by mistake. *Who pays:* somebody who means it but words it with a second
+  wish has to send STOP.
+- **Too many contact details.** Chat and form share one limit for new contact details (5 per 10 minutes per address and
+  per visitor). Over it the form answers `429`. The chat then creates no customer: when the chat already belongs to a
+  customer, the wish is stored and the details are a note on it; when all typed addresses are on file, the wish is
+  stored without consent and without a confirmation; otherwise the chat waits for the team (`pending_human`, hand-off
+  reason `contact_limit`) while the assistant goes on answering. One conversation creates at most 3 customer records;
+  after that new details become a note, or make the chat wait, in the same way. *Who pays:* honest visitors of one
+  shared connection beyond the limit; their chat is announced to the owner.
+- `whatsapp.outlook(person)` tells whether a message could be delivered now (24-hour window, template, connection); the
+  owner command `reply` uses it and reports honestly. Delivery texts promise a retry only when one is scheduled.
 
 **Access**
-- Login: 5 attempts per minute per address; when a user name has 30 failures in the window, each address still gets
-  one attempt per minute, so an attack cannot lock out the owner.
+- **Login.** 5 attempts per minute per address, for everybody. A browser in which this admin signed in before has the
+  cookie `admin_device` (HttpOnly, 180 days from the last sign-in, at most 10 browsers per admin; it opens nothing by
+  itself). When a user name has 30 failed attempts from unknown browsers in a minute, known browsers go on (10 failures
+  per minute each, then they count as unknown), and all others together get 10 more attempts a minute: at most 40
+  guesses a minute by unknown browsers, however many addresses take part. At most 4 password checks run at once, one
+  place is kept for known browsers; whoever finds no place gets `429` at once, and that attempt is not counted. *Why:*
+  a limit per address alone lets many addresses guess without end, and a limit per user name alone lets anybody lock
+  the owner out. *Who pays:* an owner in a new browser during an attack shares the 10 attempts with the attacker and
+  may be refused.
+- "Sign out everywhere" (`POST /admin/api/logout-everywhere`) ends all sessions of the admin and makes all browsers
+  unknown. Changing the password does the same for all browsers but the current one; `npm run set-password` does it for
+  all.
 - Live connections: at most 30 open visitor streams per address (`429` beyond), 2 000 in all; the admin stream has
   its own allowance of 20.
 - A session is created only if the password hash is still the one that was checked.
-

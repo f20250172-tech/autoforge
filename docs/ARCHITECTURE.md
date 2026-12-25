@@ -26,7 +26,8 @@ engineering rules are in [`CONTRIBUTING.md`](../CONTRIBUTING.md).
 5. **Local, private, dependency-free.** One Node.js process, one SQLite file, zero runtime npm dependencies.
    The dashboard binds to loopback. Generated code runs in child processes inside its project directory.
 6. **Honest reporting.** A check that did not run is `skipped`, a project is `verified` only if every check ran
-   and passed, and every report lists what is not done.
+   and passed and no serious review finding about real code is open (section 11), and every report lists what is not
+   done.
 
 ## 2. System overview
 
@@ -63,14 +64,14 @@ src/types.d.ts            shared types (contract)
 src/app.js                composition root: createApp() builds the Services container
 src/core/                 db, schema, settings, secrets, paths, log, errors, util, clock, events,
                           schema-validate, template, cron, fsx, proc
-src/llm/                  client, providers, router, limiter, cache, ledger, structured, continuation,
-                          tokens, freellmapi, mock
+src/llm/                  client, providers, probe, model-gone, router, text, freellmapi, mock
 src/engine/               engine, context, human tasks
 src/tools/                registry, policy, builtin tools
 src/agent/                protocol (file/edit blocks), loop (JSON actions), context packing
 src/research/             kb (research base), web (search + fetch), html-to-text, researcher (run kind)
 src/capabilities/         registry, host (child-process runner), manifest schemas, blueprints (library)
-src/builder/              pipeline + phases, stacks, prompts, checks, checkpoints, projects, processes, report
+src/builder/              pipeline + phases, stacks, prompts, gates, test runner + guard, fitted-code check, commands,
+                          repair, adjudicate, secrets, checkpoints, projects, processes, report
 src/workflows/            store, validation, interpreter (run kind), triggers, generator
 src/scheduler/            scheduler loop, production windows, backlog, daemon lock
 src/server/               http server, auth, routes, SSE
@@ -103,7 +104,7 @@ it; it receives higher-level collaborators through the `Services` container at c
 | `schema-validate.js` | `validate(schema, value) → ValidationResult`, `assertValid(schema, value, what)`, `applyDefaults(schema, value)` | supports exactly the `JsonSchema` subset in `types.d.ts`; error paths are dotted (`steps.2.id`) |
 | `template.js` | `renderString(tpl, scope)`, `resolveTemplates(value, scope)`, `evaluateCondition(cond, scope)` | `{{ path }}` lookups with optional filter `| json`; a string that is exactly one `{{ … }}` resolves to the raw value (object, array, number); unknown paths render as empty string (or `undefined` raw); no code evaluation |
 | `cron.js` | `parseCron(expr)`, `nextCronTime(expr, afterMs) → ms`, `isWithinWindows(windows, ms)`, `nextWindowStart(windows, ms)`, `currentWindowEnd(windows, ms)` | 5-field cron (`*`, lists, ranges, steps, names `mon`/`jan`), local time zone, DST-safe by stepping through calendar minutes; windows per `ProductionWindow` incl. wrap past midnight |
-| `fsx.js` | `resolveInside(root, rel)`, `toPosix(p)`, `writeFileAtomic(file, data)`, `readTextIfExists(file, maxBytes?)`, `listFiles(root, { ignore?, maxFiles? })`, `copyDir(src, dst, { filter? })`, `removeDir(dir)`, `dirSize(dir)`, `isProbablyBinary(buf)`, `createZip(rootDir, outFile, { ignore? })` | `resolveInside` rejects absolute paths, `..` escapes, NUL bytes, Windows drive/UNC tricks and symlinks that leave the root (checks the real path of the deepest existing ancestor) with `PolicyError`; `listFiles` returns sorted POSIX-relative paths and skips `node_modules`, `.git`, `data`, `coverage`, `dist`, `*.db`, `*.db-wal`, `*.db-shm` by default; `createZip` writes a standard deflate ZIP using `node:zlib` (no dependencies) readable by Windows Explorer / `unzip` |
+| `fsx.js` | `resolveInside(root, rel)`, `toPosix(p)`, `writeFileAtomic(file, data)`, `readTextIfExists(file, maxBytes?)`, `listFiles(root, { ignore?, filter?, maxFiles? })`, `copyDir(src, dst, { filter? })`, `removeDir(dir)`, `dirSize(dir)`, `isProbablyBinary(buf)`, `createZip(rootDir, outFile, { ignore?, filter? })` | `resolveInside` rejects absolute paths, `..` escapes, NUL bytes, Windows drive/UNC tricks and symlinks that leave the root (checks the real path of the deepest existing ancestor) with `PolicyError`; `listFiles` returns sorted POSIX-relative paths and skips `node_modules`, `.git`, `data`, `coverage`, `dist`, `*.db`, `*.db-wal`, `*.db-shm`, `.env` by default; `ignore` and `filter` replace this list (what belongs to a built project is decided in `builder/projects.js`, section 18); `createZip` writes a standard deflate ZIP using `node:zlib` (no dependencies) readable by Windows Explorer / `unzip` |
 | `proc.js` | `runCommand(options) → CommandResult`, `startProcess(options) → ManagedProcess`, `which(cmd)`, `killTree(pid)`, `findFreePort()`, `waitForPort(port, { host?, timeoutMs?, signal? })`, `sanitizedEnv(extra?)` | no shell on POSIX; on Windows resolves `.cmd`/`.bat` shims and quotes arguments safely; kills the whole process tree on timeout/abort (POSIX: detached group + `kill(-pid)`; Windows: `taskkill /T /F`); caps output; never throws for a non-zero exit (returns it) — `spawnFailed` reports a missing executable; child env is an allowlist (PATH, HOME/USERPROFILE, temp dirs, SystemRoot, ComSpec, PATHEXT, APPDATA, LOCALAPPDATA, LANG/LC_*, proxy variables, `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`) plus `CI=1`, `NO_COLOR=1`, npm noise switches, plus `extra` |
 
 ## 5. LLM gateway (`src/llm`)
@@ -135,30 +136,38 @@ Files and responsibilities:
   in the research notes for FreeLLMAPI). Reads `X-Routed-Via` (percent-decoded), `Retry-After` (seconds or HTTP
   date) and `x-ratelimit-*` headers. Sends `X-FreeLLM-Task-Type` for provider kind `freellmapi`. Never logs keys.
 - `providers.js` — provider presets (FreeLLMAPI, Ollama, LM Studio and direct free providers), CRUD over
-  `llm_providers`, `discoverModels(provider)` via `GET /models`, `testProvider(provider)` (models listing first —
-  it spends no quota — then optionally a one-token completion), and default routes per provider kind.
+  `llm_providers`, `discoverModels(provider)` via `GET /models`, `testProvider(provider)` (the models listing only; it
+  spends no quota), and default routes per provider kind.
+- `probe.js` — finds out which models really answer (section 18): `testWithModels` asks up to six models one tiny
+  question each, `applyProbe` brings the routes in line with the result.
+- `model-gone.js` — recognises answers that say that the provider does not offer a model, as opposed to "not now".
 - `router.js` — `createLlmRouter(deps) → LlmRouter`. For each request: resolve the role's routes → skip routes
   that are disabled, cooling down or out of budget → acquire the provider's concurrency slot and pacing slot →
   attempt → record in the ledger → on success reset the route state; on failure classify:
   - `auth` → mark the route disabled (`disabled_reason`) until providers are edited; try the next route;
   - `rate_limited` / `quota` / `server_error` / `timeout` / `network` / `empty` → cool the route down
-    (`Retry-After` when given, else exponential back-off 5 s → 15 min, quota 1 h) and try the next route;
-  - `context` / `bad_request` → do not cool down; `context` is rethrown immediately (the prompt must shrink);
-    `bad_request` tries the next route once, then rethrows.
-  When no route is left it throws `LlmUnavailableError` with the earliest `retryAt`. It never sleeps for more than
-  a few seconds itself; long waits are the engine's job.
-- `limiter.js` — per-provider concurrency semaphore and minimum spacing (60 000 / rpm) plus daily budgets
-  (`rpd`, `tpd`, and the global `llm.defaults.dailyCallCap` / `dailyTokenCap`) computed from the ledger.
-- `ledger.js` — writes `llm_calls`; `usageSince(ms)`, `usageByDay(days)`, `usageByModel(sinceMs)`.
-- `cache.js` — `llm_cache`: key = sha256 of `{ role, messages, temperature, maxTokens, jsonMode, stop, cacheSalt }`
-  (not the route, so a resumed run reuses an answer regardless of which model produced it); LRU-trimmed to 200 MB.
-- `continuation.js` — when `finishReason === 'length'`, asks the same route to continue (assistant partial +
-  "continue exactly where you stopped, do not repeat") up to 3 times and stitches the pieces, removing an
-  overlapping repeated prefix.
-- `structured.js` — `extractJson(text)` (fenced block or first balanced value; tolerates leading prose, trailing
-  commas, comments, smart quotes, a truncated tail is rejected not guessed) and the `completeJson` repair loop that
-  feeds validation errors back.
-- `tokens.js` — `estimateTokens(text)` (≈ chars / 3.6, conservative) and `fitMessages(messages, budget)`.
+    (`Retry-After` when given, else exponential back-off that starts at 5 s, for `rate_limited` at 20 s and for
+    `timeout` at 2 min, up to 15 min; `empty` 2 s, `quota` 1 h) and try the next route;
+  - `model_gone` (the provider does not offer the model) → the route rests for 24 hours; try the next route;
+  - `context` / `bad_request` → do not cool down; try the next route. When no route is left and none is worth waiting
+    for, `context` is rethrown (the prompt must shrink), else `bad_request`.
+  When no route is left it throws `LlmUnavailableError` with the earliest `retryAt`. It never waits
+  longer than 15 seconds at a time itself; long waits are the engine's job.
+  The router also does the following:
+  - *Pacing and budgets*: a concurrency limit per provider and minimum spacing (60 000 / rpm), plus daily budgets
+    (`rpd`, `tpd`, and the global `llm.defaults.dailyCallCap` / `dailyTokenCap`) computed from the ledger.
+  - *Ledger*: every request is a row in `llm_calls`.
+  - *Cache* (`llm_cache`): key = sha256 of role, messages, temperature, output limit, JSON mode, stop words and
+    `cacheSalt` (not the route, so a resumed run reuses an answer regardless of which model produced it); trimmed to
+    200 MB, least recently used first.
+  - *Continuation*: when `finishReason === 'length'`, it asks the same route to continue (assistant partial +
+    "continue exactly where it stopped") up to 3 times and stitches the pieces, removing an overlapping repeated
+    prefix.
+  - *`completeJson`*: validates the answer against a schema and feeds validation errors back, at most `maxRepairs` times
+    (default 2).
+- `text.js` — `extractJson(text)` (fenced block or first balanced value; tolerates leading prose, trailing commas,
+  comments, smart quotes, a truncated tail is rejected not guessed), `estimateTokens(text)`, and the removal of
+  `<think>` blocks.
 - `freellmapi.js` — extras for the proxy: `listModels({ ready, supportsTools, minContext })`, `getUsage()`,
   `search(query, limit)`, `health()`; all degrade to `null`/`[]` on failure.
 - `mock.js` — `createMockLlm()` for tests: scripted responses per role/purpose/predicate, failure injection,
@@ -224,29 +233,25 @@ line (built-ins cover `sudo`, recursive deletes of `/` or `~` or a drive root, `
 
 ## 8. Agent toolkit (`src/agent`)
 
-- `protocol.js` — the **output protocol** models use to deliver files, and its tolerant parser:
+- `protocol.js` — the **output protocol** models use to deliver files, and its tolerant parsers. A file travels as plain
+  text, one complete file per answer:
 
-  ```
-  <<<FILE: relative/path.ext>>>
+  ````
+  relative/path.js
+  ```js
   …complete file content…
-  <<<END FILE>>>
-
-  <<<EDIT: relative/path.ext>>>
-  <<<SEARCH>>>
-  exact lines that exist in the file
-  <<<REPLACE>>>
-  the lines that replace them
-  <<<END EDIT>>>
-
-  <<<DELETE: relative/path.ext>>>
   ```
+  END_OF_FILE
+  ````
 
-  `parseBlocks(text) → { files, edits, deletes, problems }`, `applyBlocks(workspace, blocks) → { written, edited,
-  deleted, failures }`, `protocolInstructions(kind)` (prompt text), `findElisions(content)` (detects "rest of the
-  code unchanged" style placeholders). The parser also accepts the common markdown fallback (a path line followed
-  by a fenced block), strips one accidental outer code fence, normalises `\r\n`, and reports — never guesses — on
-  ambiguous or truncated blocks. Edit application requires a unique match, first exact, then
-  whitespace-insensitive per line; a failed edit is reported with the closest lines so the model can retry.
+  `parseSingleFile(text, { expectedPath, finishReason })` reads it (the body lies between the first opening and the
+  last closing fence, so fences inside the file are harmless) and reports, never guesses, on a truncated answer or
+  another file. `parseDispute(text)` recognises an objection to a test (section 18), `stitchContinuation(kept, text)`
+  joins the rest of a cut-off file, `findPlaceholders(code)` detects "rest of the code unchanged" style placeholders.
+  `parseFileBlocks` (several small files) and `parseSearchReplace` (edits) are tested and available, but the builder
+  asks for complete files only. `applyEdit(original, search, replace)` is behind the tool `fs.patch`: it needs exactly
+  one match, first exact, then with normalised white space, then with another indentation, and a refusal names the
+  closest lines.
 - `loop.js` — `runAgent({ llm, tools, toolNames, toolCtx, role, goal, context?, maxSteps, signal, runId, onStep })`
   → `{ status: 'done' | 'max_steps' | 'failed', result, steps }`: a ReAct loop over a **text JSON protocol**
   (one JSON object per turn: `{ "thought", "tool", "input" }` or `{ "thought", "final" }`), independent of native
@@ -285,9 +290,27 @@ A **capability** is a directory with a `capability.json` (`CapabilityManifest`).
 Install pipeline (`installFromDir`): manifest schema → entry exists and parses (`node --check`) → `test` command
 passes → every `selfcheck` invocation succeeds → copy to `<home>/capabilities/<name>/<version>/` → mark `active`,
 previous version `superseded` → register. Any failure leaves the active version untouched and returns the report.
-`rollback` re-activates the previous version. Built-in capabilities in `<root>/capabilities` are installed on
+`rollback` re-activates the previous version (after a replacement by another origin: the version that was in use,
+section 18). Built-in capabilities in `<root>/capabilities` are installed on
 first start and when their version increases. Built-in blueprints in `<root>/blueprints/*/blueprint.json` are
 registered directly.
+
+**Rule for blueprint authors: tests that can be counted.** At least one command under `verify` in `blueprint.json` must
+run tests whose number AutoForge can see. An exit code of 0 proves nothing: no test may have matched, or all may have
+been skipped. `builder/commands.js` finds the test runs behind a command, and `builder/test-run.js` runs them under
+guard. These forms count:
+
+- `node --test <files>`;
+- `npm test`, `npm run <script>` (also with `pnpm` or `yarn run`) or `node --run <script>`, when the script in
+  `package.json` is such a command, directly or through another script. Several commands joined with `&&`, `NAME=value`
+  or `cross-env` in front, and `pre…`/`post…` scripts (npm, pnpm and yarn only) are understood.
+
+A script that needs a shell (pipes, `$VAR`, `;`), options that lead to another `package.json` (`--prefix`,
+`--workspace`) and other test runners are run and must exit with 0, but their tests are not counted. When every command
+passes and no passing test was counted, the check `counted tests` is reported as not run and the project stays
+unverified. The price: a blueprint with another test runner can never be verified on that runner alone. The guards
+apply to every counted run: skipped, todo and cancelled tests, a `process.exit()` and a test file without any executed
+assertion are failures. The tests must pass with any valid configuration (section 17).
 
 "Incorporating" something AutoForge built is exactly this pipeline, started by the builder (`kind: 'capability'`
 builds), by `forge incorporate <project>` or from the dashboard.
@@ -299,8 +322,8 @@ Run kind `build`, input `BuildInput`, output `BuildOutput`. `pipeline.js` orches
 
 1. **Intake** — normalise the request, choose the mode. `auto` uses `blueprints.match()` (keywords) confirmed by a
    `fast` model call when a model is available; a confident match → blueprint mode, else scratch mode.
-2. **Research** (optional) — search the research base for the request's key topics; in mode `on`, or in `auto`
-   when the spec model flags unknowns, run a child `research` run. Findings are passed to the next phases.
+2. **Research** (optional) — search the research base for the request's key topics (modes `auto` and `on`); in mode `on`
+   also run a child `research` run. Findings are passed to the next phases.
 3. **Spec** (scratch) — `plan` role produces a `Spec` (JSON, schema-validated): features with testable acceptance
    criteria, data model, interfaces, non-goals, assumptions, chosen stack. Optional human gate `gates.spec`.
 4. **Plan** (scratch) — `plan` role produces a `Plan`: a file manifest (small files, explicit exports, dependency
@@ -313,25 +336,30 @@ Run kind `build`, input `BuildInput`, output `BuildOutput`. `pipeline.js` orches
    then the file itself with the `code` role. Every file is one model call that returns the whole file in a fixed
    shape (path line, fenced block, end marker; never inside JSON). Each result passes gates at once: right path,
    complete (one continuation when the model was cut off), no placeholders, syntax check, import audit (no
-   packages that are not installed), import test. A file that fails is asked for again, up to three attempts.
+   packages that are not installed), import test, no answers written into the code for the inputs of its tests. A file
+   that fails is asked for again, up to three attempts. Rules of thumb (number of assertions, skip/todo, more lines than
+   a file should have) are advice: they cost at most one more request and never fail a file.
    Then the unit's tests run. If they fail while other planned files are still missing (a page the server will
    serve, a module loaded at run time) the unit is only re-checked after generation; a first live build showed
-   that repairing at once "fixes" code that was right. A unit that really fails is settled: up to three repairs
-   as exact search/replace edits with the tests read-only, then one rewrite from scratch, then an independent
-   model decides whether the code or a test contradicts the specification; only then may that test be rewritten.
-7. **Verify** (`verify.js`, `gates.js`) — syntax of every file, the whole test suite (TAP output is parsed; a run
-   with no tests, with skipped tests or cut off by a time limit is not a pass), and a smoke run: servers are
-   started on a free port and probed, command-line tools are run with their help flag.
+   that repairing at once "fixes" code that was right. A unit that really fails is settled: up to three repairs, each
+   the complete corrected file with the tests read-only, then one rewrite from scratch, then an independent
+   model decides whether the code or a test contradicts the specification; only then may that test be rewritten. A
+   model that doubts a test can ask for this decision at once (section 18).
+7. **Verify** (`verify.js`, `gates.js`, `test-run.js`) — the final checks are `syntax` (every file), `files` (every
+   planned file exists, is not empty and has no placeholder), `tests` (the whole suite; a run with no tests, with
+   skipped tests or cut off by a time limit is not a pass), `no answers fitted to tests`, `smoke` (servers are started
+   on a free port and probed, command-line tools are run with their help flag) and `secrets`.
 8. **Repair with regression control** — while checks fail and budget remains: failures are mapped to files, the
-   `code` role proposes edits, they are applied and everything is verified again. A git checkpoint is taken
-   before each round and restored when the result is worse.
+   `code` role writes up to two of them again, and everything is verified again. A safe point is taken before each
+   round and restored when the result is worse.
 9. **Review** — the `review` role reads the code against the specification and a fixed checklist. Its findings go
-   through the repair path and are kept only if the checks stay green; a reviewer that fails or times out counts
-   as "no opinion", never as approval.
+   through the repair path, and a fix is kept only when it changes the code and the checks do not get worse. A serious
+   finding about code that really exists blocks `verified` until it is resolved. A reviewer that gives no usable answer
+   counts as "no opinion", never as approval.
 10. **Package** (`report.js`) — README with run instructions and the build report `FORGE_REPORT.md`: what was
     built, each check with its real result, which models wrote it and how many calls failed over, known issues,
     and what the person must still do. Optional gate `gates.release`. Status becomes `verified` only if every
-    check ran and passed.
+    check ran and passed, no change that should have been undone is left, and no serious review finding is open.
 11. **Register** — update the project row; for `kind: 'capability'` run the capability install pipeline; for
     `kind: 'workflow'` save the validated workflow definition.
 
@@ -347,10 +375,13 @@ and says that customisation was skipped. A blueprint has to pass its checks with
 with its sample; `test/integration/blueprint-configs.test.js` guards this for `support-site`.
 
 Supporting files: `stacks.js` (stack templates `node-web`, `node-cli`, `static-site`, `forge-capability`: guidance
-text, scaffold, conventions, run spec), `prompts.js` (messages and schemas of every phase), `gates.js` (syntax
-check, source audit, test-file checks, TAP parser, test runner, smoke run), `projects.js` (`ProjectStore`),
-`processes.js` (`ProcessManager`: starts and stops built projects on a free port and waits for health; they are
-given the address `http://localhost:<port>`, see section 15), `report.js`, `pipeline.js` (the run handlers).
+text, scaffold, conventions, run spec), `prompts.js` (messages and schemas of every phase), `gates.js` (syntax check,
+source audit, advice about files, smoke run), `test-run.js` with `test-guard.js` and `test-reporter.js` (test runner
+and its guards), `commands.js` (test runs behind blueprint commands), `fitted.js` (code fitted to tests), `repair.js`
+(repair loop and review), `adjudicate.js` (decision about a doubted test), `secrets.js` (secret scan),
+`checkpoints.js`, `projects.js` (`ProjectStore`), `processes.js` (`ProcessManager`: starts and stops built projects on
+a free port and waits for health; they are given the address `http://localhost:<port>`, see section 15), `report.js`,
+`pipeline.js` (the run handlers).
 
 ## 12. Workflows (`src/workflows`)
 
@@ -388,6 +419,7 @@ Stored in the `settings` table; defaults live in `core/settings.js` (`DEFAULT_SE
 |---|---|
 | `server` | `{ "host": "127.0.0.1", "port": 4317 }` |
 | `llm.routes` | `{ "plan": [], "code": [], "review": [], "fast": [], "chat": [] }` (filled when a provider is added) |
+| `llm.autoRoutes` | none; the chains that AutoForge chose itself, per provider and role, to tell them from an order chosen by a person |
 | `llm.defaults` | `{ "temperature": { "plan": 0.2, "code": 0.1, "review": 0.1, "fast": 0.2, "chat": 0.5 }, "maxTokens": { "plan": 8000, "code": 12000, "review": 6000, "fast": 2000, "chat": 1500 }, "cacheEnabled": true, "dailyCallCap": null, "dailyTokenCap": null }` |
 | `production` | `{ "enabled": false, "windows": [{ "days": [0,1,2,3,4,5,6], "start": "09:00", "end": "15:00" }], "concurrency": 1 }` |
 | `builder.defaults` | `{ "gates": { "spec": false, "plan": false, "release": false }, "maxRepairRounds": 6, "maxReviewRounds": 2, "maxFiles": 40, "research": "auto" }` |
@@ -423,7 +455,10 @@ Stored in the `settings` table; defaults live in `core/settings.js` (`DEFAULT_SE
   is evaluated in the main process, and capability tools run in child processes.
 - API keys are encrypted at rest, masked everywhere, sent only to their provider, and never placed in a child
   process environment or a prompt.
-- Generated projects are scanned for hard-coded secrets before packaging.
+- Generated projects are scanned for hard-coded secrets before packaging. In program files every likely credential is a
+  finding and makes the project unverified; in tests and fixtures only values that identify themselves or come from the
+  request are, and others are a note in the report (section 18).
+- What a provider repeats of a key is masked before it is stored or shown, however it is encoded.
 - This is not a hostile-code sandbox: generated code runs with the user's OS permissions inside its project
   directory. Treat requests to AutoForge like running a script you asked someone to write.
 
@@ -454,13 +489,13 @@ After the product was complete, reviewers who had not written it attacked it and
 applies.
 
 **Honest verification (section 11)**
-- `builder/test-run.js` and `builder/test-guard.js` run the tests of a built project. The runner writes its report
-  to a file outside the project, so nothing the project prints can change the result, and every test process is
-  started with a preload that turns `process.exit()` into a failure and writes a note when the process has ended by
-  itself; a file whose process started but never finished does not count. Zero tests, skipped, todo and cancelled
-  tests are failures. Blueprint checks that run `node --test` go through the same guards.
-- `verifyProject` has two more checks: `files` (every planned file exists and passes its static gates again; a file
-  that failed its gates three times can never end in a verified project) and `secrets` (the detector of the
+- `builder/test-run.js` and `builder/test-guard.js` run the tests of a built project. The runner writes its report to a
+  file outside the project, so nothing the project prints can change the result, and every test process is started with
+  a preload that turns `process.exit()` into a failure and writes a note when the process has ended by itself; a file
+  whose process started but never finished does not count. Zero tests, skipped, todo and cancelled tests are failures.
+  Blueprint checks that run `node --test`, directly or through a script of `package.json`, go through the same guards.
+- `verifyProject` has two more checks: `files` (every planned file exists, is not empty and contains no placeholder) and
+  `secrets` (the detector of the
   `secret-scan` capability; a finding makes the project unverified and is listed masked).
 - `builder/checkpoints.js`: a safe point is taken in its own durable step before files are rewritten and stored
   with the run. It holds a git commit when git works (hooks and signing switched off) and always the previous
@@ -470,13 +505,12 @@ applies.
   document must end with `</html>`. The README is written after the final decision and never claims more than the
   status.
 - One function (`listProjectFiles` / `packProject` in `builder/projects.js`) decides what belongs to a project for
-  listing, verification, export and download: without `node_modules`, `.git`, the top-level `data` folder,
-  databases, and `.env` files at any depth (`.env.example` stays). Generated `.gitignore` files use `/data/`.
+  listing, verification, export and download; what it leaves out is under "Second round" below. Generated `.gitignore`
+  files leave out the same names.
 
 **Model gateway (section 5)**
 - Build calls put the run id and the run's retry counter into the cache key (`builder/run-cache.js`): a resumed run
-  gets its answers back, a retried or new run asks again. An answer that structured-output validation or a file
-  gate rejects is removed from the cache (`LlmRouter.forget`).
+  gets its answers back, a retried or new run asks again. What happens to rejected answers is under "Second round".
 - A "request too large" error moves on to the next route without a cool-down and is raised only when every usable
   route refused the prompt. Continuation requests are recorded and counted in the daily budget one by one, and the
   client reports the blank lines it strips (`leading`), so the seam of a continued answer keeps its line breaks.
@@ -514,4 +548,99 @@ applies.
   `FORGE_PROJECTS` says otherwise; the default installation keeps `projects/` next to AutoForge.
 - The data folder is created with mode 0700 and the database, its side files, the log, the key file and the token
   file with 0600 where the platform has modes; existing ones are tightened at start.
+
+### Second round
+
+The fixes were checked by reviewers again, and three defects were found by letting free models build through AutoForge.
+Again, where an earlier sentence says otherwise, this part applies.
+
+**When a project counts as verified**
+- *Review findings.* The reviewer has to quote the code a finding is about. A finding is confirmed only when that quote
+  is found in the file the reviewer was shown (`quotesRealCode` in `builder/repair.js`); others are listed as remarks
+  and block nothing. A confirmed finding of high severity that no fix resolved makes a from-scratch project unverified,
+  whatever the checks say, and a capability is then not installed automatically. The report and the README name it. The
+  fix must change the code, not only comments or layout, and must not make the checks worse. The price: a wrong finding
+  that quotes real code blocks an honest build. The person can read the report and still add the capability by hand.
+- *No reviewer.* When no model can be reached for the review, the build waits once until one may answer and asks again;
+  then it goes on without a review, and the report says so.
+- *Code fitted to its own tests* (`builder/fitted.js`). In the first live builds a model made a wrong test pass with
+  `text === "<the text of the test>" ? 10 : count(text)`. Such code is now found without a model: a text that the tests
+  use as an input, that the program itself uses for nothing but recognising it, and that the specification does not
+  mention (when it does, only a count that is written into the code is reported). It is refused at generation, counts
+  as a failure in the unit repair, and is the final check `no answers fitted to tests`. What cannot be told apart from
+  honest code (`n === 17`, single short words, regular expressions, texts joined from pieces) is not reported, so the
+  check does not prove that there is none.
+- *Certain checks only.* The final checks hold what is certain; rules of thumb about files and tests are advice at
+  generation time.
+- *Tests that check nothing.* The guard counts executed assertions. A test file whose tests ran none fails the check
+  `tests`, unless it may check something in a way that cannot be counted (a direct `assert(x)`, an own `throw`, a
+  worker, a snapshot). A test file at fault is written again instead of the program. `test-reporter.js` compares
+  registered with reported tests, and `process.reallyExit()` is refused like `process.exit()`.
+- *Blueprints* need at least one counted, passing test run (section 10).
+- *Cut-off files.* A continuation that starts the file again replaces the first part, and one that begins with a
+  sentence to the reader is refused and asked for once more. An HTML page with two doctypes or two `<html>` elements
+  fails the syntax check.
+
+**A doubted test.** A model that is asked to repair or rewrite a file may answer `TEST_CONTRADICTS_SPEC: <reason>`
+instead of code; the prompt forbids it to special-case the inputs of a test. The objection goes to an independent
+decision by the `review` role (`builder/adjudicate.js`), in the unit repair, the project repair and the review fix.
+Only a test found at fault is written again. An objection that is rejected, or that nobody could decide, leaves the
+test as it is, and the file has to be repaired. The price: one more request per objection.
+
+**Answers inside a run.** Rejected answers stay in the cache of their run (`keepRejected`), and every further attempt
+has its own cache key and tells the model why the one before was rejected. A step that was interrupted by a used-up
+quota therefore does not pay again for the attempts it had already made. Callers without a run cache drop rejected
+answers, but only after all attempts have failed.
+
+**Models that are no longer offered**
+- `LlmModelGoneError` (`E_LLM_MODEL_GONE`): `llm/model-gone.js` decides from status, code and text, and in doubt says
+  no, because the model then rests for 24 hours. The ledger status is `model_gone`, `status()` reports
+  `modelGone: true`, and the dashboard, `forge providers routes` and `forge doctor` say so. When every model is gone, a
+  waiting run looks for new routes every hour. The price: when a provider answers this by mistake, the model is not
+  asked for a day; a provider test in which it answers ends the rest at once.
+- Saving or testing a provider sends one tiny request to each of up to six models that would be used, one after another
+  (`llm/probe.js`; FreeLLMAPI gets one for `auto`). Models that are gone leave the routes. In a chain that AutoForge
+  chose itself, models that answer come first; an order chosen by a person is kept. The requests count against the
+  allowance of the provider and can take two minutes.
+
+**What leaves a project.** `isProjectFile` and the filter in `builder/projects.js` leave out: `node_modules` and `.git`
+at any depth, the top-level `data` folder, databases (`*.db`, `*.db3`, `*.sqlite`, `*.sqlite3` with their `-wal`,
+`-shm` and `-journal` files, and every file with the SQLite header, whatever its name), and settings files (every name
+that begins with `.env`, and `.npmrc`). Templates such as `.env.example`, `.env.sample` and `.env.template` stay.
+`forge export` names the databases and settings files it left out; the dashboard download does not.
+
+**The secret scan** (`capabilities/secret-scan/detect.js`, `builder/secrets.js`)
+- A *finding* makes the project unverified: provider key formats, private keys, JSON Web Tokens, literal `Bearer` and
+  `Basic` values, passwords in addresses, and random-looking values behind a name such as `apiKey`, `secret` or
+  anything that ends in `_KEY` or `Key`. Every random-looking value of the person's request that turns up in the
+  project is a finding as well.
+- A *note* in the report blocks nothing: in tests and fixtures only provider key formats, private keys and values from
+  the request are findings, everything else there is a note.
+- Placeholders, references to environment variables, UUIDs, hashes under a name that says so, and public, site and
+  cache keys are neither. Example files (`.env.example`) are not scanned.
+- Credentials from the request are masked in the report, the README and `forge.spec.json`, and blanked in the
+  configuration of a blueprint, with an open point for the person.
+
+**Redaction in every spelling** (`core/redact.js`). Provider answers are searched for the key and the header values as
+they are, after each of up to five layers of decoding (JSON escapes, percent, HTML entities), and in base64. Values
+shorter than 12 characters, plain words and dates are masked only where they are used as a key; otherwise the
+placeholder key "ollama" would blank ordinary sentences. The price: a real key shorter than 12 characters stays
+readable when a server repeats it without a word for a key next to it, and so does a key that the server itself cuts
+off.
+
+**Outbound answers.** `core/outbound.js` reads compressed bodies as tolerantly as `fetch`: an empty body that announces
+compression is an empty text, not an error. When an answer really cannot be read, the error names the status, and a
+`POST` or `PATCH` is not marked as worth repeating, because the server has already acted on it.
+
+**Rollback after a replacement.** `origin.replacedVersion` names the version of another origin that was in use before.
+The first rollback returns to it and clears the mark; later ones walk down the version numbers. The copy it leads to is
+not tidied away.
+
+**Also changed**
+- `core/safe-pattern.js` refuses a repetition with a minimum of 2 or more whose part can be empty (`(a?){30}`; write
+  `a{0,30}`), and long fixed text behind an unanchored repetition.
+- `research/visibility.js` also counts closed dialogs, popovers, `content-visibility: hidden`, `datalist`, and the
+  content of `canvas`, `video`, `audio` and `object` (with `data`) as hidden.
+- Deleting a project says what happened to its files: they are deleted only below the projects folder, or in the former
+  default folder `<root>/projects` when the folder carries the project's own name.
 

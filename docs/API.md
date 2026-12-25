@@ -26,8 +26,9 @@ The dashboard can start builds and run generated code, so every request is authe
   holds only a hash of the id. A session ends 30 days after its last use; the cookie is renewed while it is used.
 - API requests need that cookie or `Authorization: Bearer <token>`; otherwise `401`. A session id is not accepted as
   a Bearer token, nor the token as a cookie.
-- `POST /api/session/logout` → `{ ok: true }` ends the session of the request, including its open event streams, and
-  deletes the cookie. With a Bearer token there is no session to end, and nothing happens.
+- `POST /api/session/logout` → `{ ok: true }` ends the session of the request, including its open event streams in
+  other tabs, and deletes the cookie. Other browsers stay signed in, and the sign-in link goes on working. With a Bearer
+  token there is no session to end, and nothing happens. Without either, the answer is `401`.
 - To end all sessions at once and make the old link useless, delete `<home>/dashboard.token` and restart AutoForge.
 - The `Host` header must be `127.0.0.1`, `localhost` or `[::1]` (any port) unless the host is listed in the
   setting `server.allowedHosts`; otherwise `403`. This blocks DNS-rebinding.
@@ -56,18 +57,26 @@ The dashboard can start builds and run generated code, so every request is authe
 | Method + path | Body → response |
 |---|---|
 | `GET /api/providers` | → `{ providers: Array<ProviderConfig & { hasKey: boolean, keyHint: string }>, presets: ProviderPreset[], routes: RoutesByRole }` (keys are never returned; the values of `options.headers` read `••••`) |
-| `POST /api/providers` | `{ preset?, id?, label?, baseUrl?, apiKey?, options?, enabled? }` → `{ provider, test: ProviderTest }` — saves (insert or update; a header value of `••••` keeps the stored one), tests the connection and the models, stores discovered models, and adds routes for roles that have none |
-| `POST /api/providers/:id/test` | → `ProviderTest`; adjusts the routes as described below |
+| `POST /api/providers` | `{ preset?, id?, label?, baseUrl?, apiKey?, options?, enabled? }` → `{ provider, test: ProviderTest }` — saves (insert or update; a header value of `••••` keeps the stored one), tests the connection and the models, stores discovered models, and adjusts the routes as described below |
+| `POST /api/providers/:id/test` | → `ProviderTest`; stores discovered models and adjusts the routes as described below |
 | `DELETE /api/providers/:id` | → `{ ok: true }` (also removes its routes) |
 | `PUT /api/routes` | `{ routes: RoutesByRole }` → `{ routes }` (every route must name an existing provider) |
 
 `ProviderTest` is `{ ok, detail, models, latencyMs, probe }`. `ok` is about the connection and the key. `probe` is null
-when the connection failed or the provider is switched off, otherwise `{ answered, summary, models: Array<{ model, state,
-text }>, keyProblem }`: up to six models that would be used got one tiny request each, one after another and with at most
-20 seconds for each, so these two requests can take two minutes. `state` is `answers`, `gone`, `no_allowance`, `busy`,
-`slow` or `failed`; `text` is one line for a person. Models that are `gone` are taken out of the routes. In a chain that was chosen
-automatically, models that answer are put first; an order chosen by a person stays. FreeLLMAPI gets one request, for
-its model `auto`. In `RouterStatus.routes`, `modelGone` marks a model that its provider no longer offers.
+when the connection failed or the provider is switched off, otherwise `{ answered, summary, models: Array<{ model,
+state, text }>, keyProblem }`: up to six models that would be used got one tiny request each, one after another and
+with at most 20 seconds for each, so these two requests can take two minutes. `state` is `answers`, `gone`,
+`no_allowance`, `busy`, `slow` or `failed`; `text` is one line for a person. The requests count against the allowance
+of the provider, and fewer are made when a daily limit leaves less. `keyProblem` is set when the key was refused only
+when a model was used; then `ok` is false. When no model answers for another reason, `ok` stays true, `answered` is
+false and `summary` says so.
+
+Models that are `gone` are taken out of the routes of the provider. In a chain that was chosen automatically, models
+that answer are put first; an order chosen by a person stays. Roles that have no model yet get the provider's models.
+FreeLLMAPI gets one request, for its model `auto`.
+
+In `RouterStatus.routes`, `modelGone: true` marks a model that its provider no longer offers; `lastError` holds the
+provider's sentence. Such a model is not asked for 24 hours, unless a test in which it answers ends that rest.
 
 ### Settings
 
@@ -92,7 +101,7 @@ part of this; they are changed together with the provider.
 | Method + path | Body → response |
 |---|---|
 | `GET /api/runs?status=a,b&kind=&projectId=&limit=&offset=` | → `{ runs: Run[] }` newest first |
-| `POST /api/runs` | `{ kind: "build" \| "research", title?, input, priority?, ignoreWindow? }` → `{ run }`. `build`: `input` is a `BuildInput`. `research`: `{ question, depth? }`. A missing title is derived from the input. |
+| `POST /api/runs` | `{ kind: "build" \| "research", title?, input, priority?, ignoreWindow? }` → `{ run }`. `build`: `input` is a `BuildInput`. `research`: `{ question, depth?, collection?, urls? }`. A missing title is derived from the input. |
 | `GET /api/runs/:id` | → `{ run, steps: Array<{ key, status, attempt, startedAt, finishedAt }>, humanTasks: HumanTask[], children: Run[], project: Project \| null }` |
 | `GET /api/runs/:id/events?after=<eventId>&limit=` | → `{ events: RunEvent[] }` oldest first (default limit 500) |
 | `POST /api/runs/:id/cancel` \| `pause` \| `resume` \| `retry` | → `{ run }` |
@@ -109,13 +118,13 @@ part of this; they are changed together with the provider.
 | Method + path | Body → response |
 |---|---|
 | `GET /api/projects` | → `{ projects: Array<Project & { running: { port, url } \| null }> }` (archived projects are left out; they can still be read by id) |
-| `GET /api/projects/:id` | → `{ project, files: string[], process: { running, port?, url?, startedAt?, recentOutput? }, runs: Run[] }` (`files`: project-relative paths, at most 2 000, without `node_modules`, `.git`, `data`) |
+| `GET /api/projects/:id` | → `{ project, files: string[], process: { running, port?, url?, startedAt?, recentOutput? }, runs: Run[] }` (`files`: project-relative paths, at most 2 000; the same files are left out as in the download) |
 | `GET /api/projects/:id/file?path=` | → `{ path, content, truncated }` (text files, at most 400 kB; `400` for binary files and paths outside the project) |
 | `POST /api/projects/:id/start` | → `{ port, url, pid }` (`409` with the project's own message when it cannot start) |
 | `POST /api/projects/:id/stop` | → `{ ok: true }` |
-| `GET /api/projects/:id/download` | → `application/zip` attachment of the project directory (without `node_modules`, `.git`, databases, the top-level `data` folder and `.env` files) |
-| `POST /api/projects/:id/incorporate` | → `{ capability: CapabilityRecord }` — installs a project that has a `capability.json` through the validation pipeline. `409` when a capability of that name came from another project, from a folder or with AutoForge; the message names both and says how to replace it. Workflows of the capability that start by themselves are saved switched off (listed in `validation.checks`, name `automatic workflows`) |
-| `DELETE /api/projects/:id?files=1` | → `{ ok: true }` (archives; with `files=1` also deletes the directory) |
+| `GET /api/projects/:id/download` | → `application/zip` attachment of the project directory without `node_modules`, `.git`, the top-level `data` folder, databases (`*.db`, `*.db3`, `*.sqlite`, `*.sqlite3` with their `-wal`, `-shm` and `-journal` files, and every file with the SQLite header) and settings files (every name that begins with `.env`, except templates such as `.env.example`, `.env.sample` and `.env.template`; `.npmrc`). The answer does not say what was left out; `404` when the files are gone |
+| `POST /api/projects/:id/incorporate` | `{ replace? }` → `{ capability: CapabilityRecord }` — installs a project that has a `capability.json` through the validation pipeline. `409` when a capability of that name came from another project, from a folder or with AutoForge; the message names both and says how to replace it; with `replace: true` it is replaced. Workflows of the capability that start by themselves are saved switched off (listed in `validation.checks`, name `automatic workflows`) |
+| `DELETE /api/projects/:id?files=1` | → `{ ok: true, filesDeleted, dir, message }` — stops the project and archives it. With `files=1` it also deletes the directory, unless that lies outside AutoForge's project folders. `filesDeleted` is true only when deletion was asked for and the directory is gone, `dir` is its path, and `message` says in a sentence what happened to the files |
 
 ### Workflows
 
@@ -127,7 +136,7 @@ part of this; they are changed together with the provider.
 | `PUT /api/workflows/:id` | `{ definition?, enabled? }` → `{ workflow }` |
 | `DELETE /api/workflows/:id` | → `{ ok: true }` |
 | `POST /api/workflows/:id/run` | `{ input? }` → `{ run }` |
-| `POST /hooks/:workflowId/<path>` | any JSON → `202 { runId }` — webhook trigger; when the trigger has a `secretRef`, the header `X-Forge-Secret` must match |
+| `POST /hooks/:workflowId/<path>` | any JSON → `202 { runId }` — webhook trigger; when the trigger has a `secretRef`, the header `X-Forge-Secret` must match, otherwise `401` |
 
 A workflow whose webhook has no `secretRef` cannot be switched on when it contains a `shell`, `tool`, `agent`, `build` or
 `workflow` step (`400`; it can be saved switched off). Store the secret first, see Secrets.
@@ -153,7 +162,7 @@ was in use then (`origin.replacedVersion`); otherwise `rollback` goes to the nex
 | `POST /api/research/sources` | `{ url }` or `{ title, text, collection? }` → `{ source }` |
 | `DELETE /api/research/sources/:id` | → `{ ok: true }` |
 | `GET /api/research/notes` | → `{ notes: KbNote[] }` |
-| `POST /api/research/ask` | `{ question, depth? }` → `{ run }` (a research run; its output has `answerMd` and `citations`) |
+| `POST /api/research/ask` | `{ question, depth?, collection?, urls? }` → `{ run }` (a research run; its output has `answerMd` and `citations`) |
 
 ### Backlog (continuous production)
 
@@ -161,14 +170,14 @@ was in use then (`origin.replacedVersion`); otherwise `rollback` goes to the nex
 |---|---|
 | `GET /api/backlog` | → `{ items: BacklogItem[] }` |
 | `POST /api/backlog` | `{ title?, request, mode?, priority? }` → `{ item }` (a build request that the scheduler starts when it is idle inside a production window) |
-| `PATCH /api/backlog/:id` | `{ title?, priority?, status?: "pending" \| "skipped" }` → `{ item }` |
+| `PATCH /api/backlog/:id` | `{ title?, priority?, status?: "pending" \| "skipped" }` → `{ item }` (`409` for a new `status` while its run is going) |
 | `DELETE /api/backlog/:id` | → `{ ok: true }` |
 
 ### Usage
 
 | Method + path | Response |
 |---|---|
-| `GET /api/usage?days=7` | `{ today: { calls, okCalls, promptTokens, completionTokens }, byDay: Array<{ day: "YYYY-MM-DD", calls, okCalls, tokens }>, byModel: Array<{ model, calls, tokens }>, freellmapi: { month, requests, tokens, resetsAt } \| null }` |
+| `GET /api/usage?days=7` (1 to 366) | `{ today: { calls, okCalls, promptTokens, completionTokens }, byDay: Array<{ day: "YYYY-MM-DD", calls, okCalls, tokens }>, byModel: Array<{ model, calls, tokens }>, freellmapi: { month, requests, tokens, resetsAt } \| null }` |
 
 ### Static files
 

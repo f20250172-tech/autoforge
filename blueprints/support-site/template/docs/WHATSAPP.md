@@ -14,6 +14,7 @@ looks different, Meta's own pages are right.
 - [Baileys](#baileys)
 - [CallMeBot](#callmebot)
 - [Permission to write to people](#permission-to-write-to-people)
+- [What is sent where](#what-is-sent-where)
 - [Who gets automatic answers](#who-gets-automatic-answers)
 - [When something does not work](#when-something-does-not-work)
 
@@ -95,6 +96,18 @@ their number the way they dial it at home, such as `(604) 555-0100`. With the de
 it the site cannot know which country is meant, so it **refuses** every number that does not begin with `+`, `00` or `011`
 and asks for the country code. It never guesses: a wrong guess would send the order of your customer to a stranger. The same
 is true for your own number.
+
+| Somebody types | Without `WA_DEFAULT_COUNTRY` | With `WA_DEFAULT_COUNTRY=44` |
+|---|---|---|
+| `+44 7911 123456`, `0044 7911 123456` | accepted | accepted |
+| `+44 07911 123456` (the zero is a common mistake) | accepted, without the zero | accepted, without the zero |
+| `07911 123456` | refused, the site asks for the country code | accepted as `+44 7911 123456` |
+| `tel:+44…`, or a number with an extension | refused, the message says why | refused, the message says why |
+
+In a chat not every row of digits is a phone number. It counts with `+` or `00` in front, when the site has asked for a number,
+or when a word such as "call me" or "my number" stands near it. With the default country a local number also counts when it
+is left with a name or a wish, such as "I want to order a table. Ann Lee, 07911 123456". Numbers of invoices, bookings, parcels
+and the like never count.
 
 ### 5. Connect the webhook
 
@@ -286,26 +299,57 @@ too. The site takes care of it like this:
 - The form has a consent box with the text from `legal.consentText` in `site.config.json`. It cannot be sent without it. Name
   WhatsApp in this text, and keep it clear who will write.
 - The chat shows the same sentence when it asks for contact details.
-- The database stores who agreed, and when.
+- The database stores which number agreed, and when. The consent counts for this number only, not for another one of the same
+  person.
 - Somebody who sends the tracking code of an order on WhatsApp agrees by writing to you, unless they asked to stop before.
   When the order came without a number, its updates go to this number from then on.
 - Whoever sends `stop` or `unsubscribe`, or says it in a sentence such as "stop contacting me", "please remove me from your
   list", "don't message me again" or "no more messages", gets no more updates. When a message mentions stopping but is not
-  clear, the answer is "Send STOP to end all updates". That goes for questions such as "No more updates?", for "Stop
-  calling me", and for messages that also ask for something else. The site remembers this: a tracking code sent later is still
-  answered, but it does not switch the updates back on. Only the person's own word does: `start` on WhatsApp, the consent
-  box of the form, or you ticking the consent on their customer page after they told you so.
+  clear, the answer is "Send STOP to end all updates". That goes for questions such as "No more updates?", for "Stop calling
+  me", and for messages that also ask for something else. The site remembers this: a tracking code sent later is still
+  answered, but it does not switch the updates back on. Only the person's own word does: `start` on WhatsApp (`subscribe`,
+  `resume` and `opt in` work too), the consent box of the form, or you ticking the consent on their customer page after they
+  told you so.
 
-Confirmations and updates go only to a number that came with the enquiry or order itself: typed in the form, given in the
-chat, or the one that wrote to you. Another number on the customer's record gets nothing, because a stranger may have typed
-it. The page of the order shows where updates go, and you can switch to the addresses of the customer's record there
-(see [ADMIN.md](ADMIN.md#move-an-order-and-tell-the-customer)). Orders you enter yourself use the customer's record.
+`stop` and `start` always work, also while you are in charge of the chat or the assistant has stopped. The site confirms them
+at most 6 times in 24 hours per chat, so that a program cannot play with them. After that the wish is still carried out, but
+without an answer.
+
+One weakness remains: the form cannot know who fills it in. When a stranger types the number of somebody who had said `stop`,
+the ticked box counts as consent again. That person has to say `stop` once more.
 
 The site never sends updates to customers who did not agree. If you enter a customer by hand, tick the consent only when the
 person really gave it.
 
 WhatsApp also demands that people can reach a human when a program answers. In this site, "talk to a person" always does that,
 so please look into the inbox regularly.
+
+## What is sent where
+
+Anybody can type somebody else's number into the form. So a message about an enquiry or an order goes to the addresses that
+came with this very enquiry or order, and to no others, even when the customer's record holds more:
+
+| The request came | WhatsApp messages go to | E-mails go to |
+|---|---|---|
+| from the form | the number typed in it | the address typed in it |
+| from the chat on the website | the number the visitor gave in this chat | the address the visitor gave in this chat |
+| from WhatsApp | the number that wrote | nobody |
+| from you (**New order**) | the number you entered, or that the dialog showed | the address you entered, or that the dialog showed |
+
+- WhatsApp also needs consent: given with the request, or on the record that holds this number. No confirmation and no
+  update goes to a number whose owner has said `stop`.
+- An order that came without a phone number gets one when somebody sends its tracking code on WhatsApp. From then on the
+  updates of this order, and of no other, go to the sender.
+- A lead that you convert to an order keeps its addresses.
+- When you correct the number of a customer, the messages about the orders that came with the old number follow.
+- The page of an order shows where its updates go and why not. There you can also release the order, so that it uses the
+  addresses on the customer's record (see [ADMIN.md](ADMIN.md#move-an-order-and-tell-the-customer)).
+
+The price of this rule: a regular customer who types only an e-mail address into the form gets no WhatsApp messages about
+this order, although you have their number.
+
+A site sends only a limited number of confirmations to one number and for one visitor; see
+[ADMIN.md](ADMIN.md#alerts).
 
 ## Who gets automatic answers
 
@@ -320,9 +364,21 @@ so please look into the inbox regularly.
 In every case the assistant knows when to stop, because each reply counts as a service message and the other side may be a
 program too. One person gets at most 15 automatic replies in an hour and 40 in 24 hours. It stops earlier when the same
 message arrives three times within half an hour, or after three answers in a row that were only "I'm not sure". The person is
-told once that your team takes over, the chat waits for you, and you get an alert.
-[ADMIN.md](ADMIN.md#chats) explains when the assistant goes on by itself. Your own answers and updates about orders do not
-count.
+told once that your team takes over, the chat waits for you, and you get an alert. Your own answers and updates about orders
+do not count.
+
+How a stop ends:
+
+| Why it stopped | How it ends |
+|---|---|
+| The same message three times | When the person writes something else, or after 3 hours |
+| 15 replies in an hour | When the person writes something else and there is room again, or after 3 hours |
+| 40 replies in 24 hours, or three times "I'm not sure" | Not by itself: answer, or choose **Hand back to assistant** (`ai on 12` from your phone) |
+
+A chat that you have answered or taken over never goes back to the assistant by itself. While the assistant is stopped by a
+limit, you get an alert when the person writes, at most one every 10 minutes per chat, and an extra one when they ask for a
+person or want to order. The same text again causes no alert. The price: a customer who sends many short messages has to
+wait for you, so look at these alerts.
 
 ## When something does not work
 
