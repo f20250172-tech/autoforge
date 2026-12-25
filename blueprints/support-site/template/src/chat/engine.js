@@ -1,62 +1,956 @@
 // @ts-check
 /**
- * STUB: Chat conversations and the reply engine (with rules.js, ai.js, state.js).
+ * Chat conversations and the reply engine (SPEC §4 "chat", §6). Owns the tables conversations and messages.
  *
- * Not implemented yet: `install` does nothing, so that the rest of the site can run. Contract from SPEC.md:
+ * `handleInbound` stores a message, decides on an answer (rules → model → rules) and delivers it. Messages of one
+ * conversation are handled strictly one after the other. Everything after the model call happens in one go, without
+ * another `await`, so an admin who takes over in the meantime is noticed and never talked over.
  *
- * SPEC §4
- *   **chat** — `getOrCreateWebConversation(visitor) → conversation` (stores the greeting as the first bot message),
- *   `getOrCreateWhatsappConversation({ phone?, userId?, name? }) → conversation`, `getConversation(id)`,
- *   `listConversations({ status?, channel?, q?, limit?, offset? })`, `listMessages(conversationId, { afterId?, limit? })`,
- *   `async handleInbound({ conversationId, text, sender, clientId?, meta? }) → { inbound, replies }` (the engine, §6),
- *   `async sendAdminMessage(conversationId, text, { adminId?, via }) → message` (delivers to the visitor by SSE or to the
- *   customer by WhatsApp; switches the conversation to `human` mode), `addBotMessage(conversationId, text, meta?)`,
- *   `setMode(conversationId, mode)`, `setStatus(conversationId, status)`, `markRead(conversationId)`.
- *
- * SPEC §6
- *   `handleInbound` runs these stages in order and stops at the first that produces replies:
- *
- *   1. **Store** the inbound message (idempotent on `clientId` / provider id), update `last_inbound_at`; first inbound
- *      message of a conversation emits `chat.started`.
- *   2. **Human mode** — when `mode = human`: no automatic reply; admins are notified through SSE and the owner by
- *      WhatsApp at most once per 10 minutes per conversation.
- *   3. **Deterministic intents** (`rules.js`, language-light keyword rules, tested):
- *      - *opt-out* (WhatsApp only: `stop`, `unsubscribe`) → clear `wa_opt_in`, confirm once;
- *      - *hand-off* (`human`, `agent`, `person`, `representative`, `talk to someone`, `call me`) → `mode = human`,
- *        `status = pending_human`, reply `chat.handoffMessage`, emit `chat.handoff`;
- *      - *order tracking* — a token shaped like a tracking code, or tracking words (`track`, `where is my order`,
- *        `order status`): with a code → reply with stage and latest public note (unknown code → say so and ask to
- *        re-check); without → ask for the code (`state.awaiting = 'order_code'`);
- *      - *awaited contact details* — when `state.awaiting = 'contact'`: extract phone / e-mail / name from the message;
- *        with a usable phone or e-mail → upsert the customer, link visitor and conversation, create the pending
- *        interest, confirm; otherwise ask once more, then drop the request politely.
- *   4. **AI reply** (when an endpoint is configured): one chat-completion call (12 s timeout, `AI_MODEL`) with a system
- *      prompt built from the business block, offerings, the 4 best knowledge-base matches, the conversation's last 10
- *      messages and strict rules (answer only from the provided facts; never invent prices, stock or policies; keep it
- *      under 80 words; offer a person when unsure). The model is asked for JSON
- *      `{ "reply": string, "interest": null | { "offeringKey": string|null, "summary": string }, "needsHuman": boolean }`;
- *      output is parsed tolerantly (fenced or bare JSON; plain text is treated as the reply). Timeouts, errors and empty
- *      answers fall through to stage 5 — the visitor always gets an answer.
- *   5. **Rule-based reply** — greeting/thanks/bye, opening hours, contact/location, offerings list, price/lead time of a
- *      mentioned offering, best knowledge-base match above a score threshold; otherwise a helpful fallback offering a
- *      person or a call-back.
- *   6. **Interest capture** — when stage 4 reported an interest or the rules detect buying intent (order, buy, quote,
- *      price for, interested in, book) with or without a named offering: if the customer's contact is known → create
- *      the interest (emits `interest.created`); else remember it in `state.pendingInterest`, set
- *      `state.awaiting = 'contact'` and append a short request for name and WhatsApp number or e-mail including the
- *      consent text.
- *
- *   Replies are stored as `bot` messages, pushed over SSE (web) or queued on WhatsApp (channel `whatsapp`), and a
- *   `typing` event brackets the AI call. The engine never throws to the caller for model or delivery problems.
- *
- * Building blocks:
- *   Use `app.fetch` for the AI call and `app.settings.effective('ai')` for its endpoint.
+ * Rows are returned as stored, with the JSON columns `state` and `meta` parsed.
  */
+import { asId, cleanText, customerSearch, likePattern, paging } from '../customers.js';
+import {
+  clamp, errorMessage, formatDateTime, HttpError, isPlainObject, safeJsonParse, validationError,
+} from '../util.js';
+import { clipText, createAi } from './ai.js';
+import { basicPhone, detectIntent, formatCode, ruleReply } from './rules.js';
+import {
+  askForContact, dropContactRequest, emptyState, interestCaptured, isSameInterest, MAX_CONTACT_ASKS, mayAlertOwner,
+  readState,
+} from './state.js';
 
 /** @typedef {import('../app.js').App} App */
+/** @typedef {import('../db.js').Row} Row */
+/** @typedef {import('../customers.js').Customer} Customer */
+/** @typedef {import('./rules.js').IntentResult} IntentResult */
+/** @typedef {import('./state.js').ConversationState} ConversationState */
+/** @typedef {import('./state.js').InterestKind} InterestKind */
 
 /**
- * Will attach `app.services.chat`.
- * @param {App} _app
+ * @typedef {'web' | 'whatsapp'} Channel
+ * @typedef {'open' | 'pending_human' | 'closed'} ConversationStatus
+ * @typedef {'ai' | 'human'} ConversationMode
+ * @typedef {'visitor' | 'customer' | 'bot' | 'admin' | 'system'} Sender
+ *
+ * @typedef {{ id: number, channel: Channel, visitor_id: string | null, customer_id: number | null,
+ *   wa_phone: string | null, wa_user_id: string | null, status: ConversationStatus, mode: ConversationMode,
+ *   state: ConversationState, unread_admin: number, last_message_at: number | null, last_inbound_at: number | null,
+ *   created_at: number, updated_at: number }} Conversation row of `conversations` with `state` parsed
+ * @typedef {{ id: number, conversation_id: number, direction: 'in' | 'out', sender: Sender, body: string,
+ *   meta: Record<string, any>, client_id: string | null, created_at: number }} Message row with `meta` parsed.
+ *   `meta` of messages we sent: `replyTo` (inbound message), `via`, `adminId`, `waMessageId`, `deliveryError`
+ * @typedef {Conversation & { customer_name: string | null, customer_phone: string | null,
+ *   customer_email: string | null, last_message: { id: number, direction: 'in' | 'out', sender: Sender, body: string,
+ *   created_at: number } | null }} ConversationListItem   `last_message.body` is shortened to one line
+ *
+ * @typedef {{ conversationId: number, text: string, sender?: 'visitor' | 'customer', clientId?: string | null,
+ *   meta?: Record<string, any> }} InboundInput
+ *   `meta.providerId`: id of a WhatsApp message, makes repeated deliveries harmless;
+ *   `meta.autoReply: false`: only store the message and tell the owner
+ * @typedef {{ inbound: Message, replies: Message[], duplicate: boolean }} InboundResult
+ *   `duplicate`: the message was known already; `replies` are the ones given at that time
+ *
+ * @typedef {object} ChatService
+ * @property {(visitor: { id: string, customer_id?: number | null }) => Conversation} getOrCreateWebConversation
+ * @property {(person: { phone?: string | null, userId?: string | null, name?: string }) => Conversation}
+ *   getOrCreateWhatsappConversation
+ * @property {(id: number) => Conversation | null} getConversation
+ * @property {(options?: { status?: string, channel?: string, q?: string, limit?: unknown, offset?: unknown }) =>
+ *   { items: ConversationListItem[], total: number }} listConversations   latest activity first
+ * @property {(conversationId: number, options?: { afterId?: unknown, limit?: unknown }) => Message[]} listMessages
+ *   oldest first; without `afterId` the newest `limit` messages (default 200, at most 500)
+ * @property {(input: InboundInput) => Promise<InboundResult>} handleInbound
+ *   rejects only for wrong arguments (unknown conversation, no text)
+ * @property {(conversationId: number, text: string, options?: { adminId?: number | null, via?: string }) =>
+ *   Promise<Message>} sendAdminMessage
+ *   a WhatsApp message that cannot be queued is stored with `meta.deliveryError`. `via: 'owner_device'` records a
+ *   message the owner already sent from the phone, without sending it again
+ * @property {(conversationId: number, text: string, meta?: Record<string, any>) => Message} addBotMessage
+ * @property {(conversationId: number, mode: ConversationMode) => Conversation} setMode
+ * @property {(conversationId: number, status: ConversationStatus) => Conversation} setStatus
+ * @property {(conversationId: number) => Conversation} markRead
+ * @property {() => import('./ai.js').AiStatus} aiStatus   for the admin page
  */
-export function install(_app) {}
+
+const MAX_TEXT = 4000;
+const PREVIEW_CHARS = 140;
+const HISTORY = 10;
+const STATUSES = ['open', 'pending_human', 'closed'];
+const MODES = ['ai', 'human'];
+
+const ASK_PERSON = 'If you prefer a person, just say "talk to a person".';
+
+/** SSE channel of one conversation. @param {number} id */
+export const conversationChannel = (id) => `conversation:${id}`;
+
+/**
+ * What a visitor may see of a message: `meta` can name admins and delivery problems.
+ * @param {Message} message
+ */
+export function publicMessage({ id, direction, sender, body, client_id, created_at }) {
+  return { id, direction, sender, body, client_id, created_at };
+}
+
+/** @param {Conversation} conversation */
+export function publicConversation({ id, mode, status }) {
+  return { id, mode, status };
+}
+
+/** @param {Row} row @returns {Conversation} */
+const toConversation = (row) => /** @type {any} */ ({ ...row, state: readState(row.state) });
+
+/** @param {Row} row @returns {Message} */
+const toMessage = (row) => /** @type {any} */ ({ ...row, meta: safeJsonParse(row.meta, {}) });
+
+/** @param {string[]} parts @returns {string} */
+const paragraphs = (...parts) => parts.filter(Boolean).join('\n\n');
+
+/**
+ * @param {App} app
+ * @param {{ aiTimeoutMs?: number }} [options] for tests
+ * @returns {ChatService & { close: () => Promise<void>, resetAi: () => void }}
+ */
+export function createChatService(app, { aiTimeoutMs } = {}) {
+  const { db, clock, bus, config, log, services } = app;
+  const { offerings, chat } = config;
+  const ai = createAi(app, { timeoutMs: aiTimeoutMs });
+
+  /* ------------------------------------------------------------------------------------------ storage */
+
+  /** @param {unknown} id @returns {Conversation | null} */
+  const getConversation = (id) => {
+    const row = db.get('SELECT * FROM conversations WHERE id = ?', asId(id));
+    return row ? toConversation(row) : null;
+  };
+
+  /** @param {unknown} id @returns {Conversation} */
+  const need = (id) => {
+    const conversation = getConversation(id);
+    if (!conversation) throw new HttpError(404, 'This conversation does not exist.');
+    return conversation;
+  };
+
+  /** @param {number} id @param {Record<string, import('../db.js').SqlValue>} values trusted column names */
+  const write = (id, values) => {
+    db.run(
+      `UPDATE conversations SET ${Object.keys(values).map((c) => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ?`,
+      ...Object.values(values), clock.now(), id,
+    );
+  };
+
+  /** @param {number} id @param {(state: ConversationState) => ConversationState} change */
+  const changeState = (id, change) => write(id, { state: JSON.stringify(change(need(id).state)) });
+
+  /**
+   * @param {number} conversationId
+   * @param {{ direction: 'in' | 'out', sender: Sender, body: string, meta?: Record<string, any>,
+   *   clientId?: string | null }} message
+   * @returns {Message}
+   */
+  const insertMessage = (conversationId, { direction, sender, body, meta = {}, clientId = null }) => db.tx(() => {
+    const now = clock.now();
+    const { lastInsertRowid } = db.run(
+      'INSERT INTO messages (conversation_id, direction, sender, body, meta, client_id, created_at) '
+        + 'VALUES (?, ?, ?, ?, ?, ?, ?)',
+      conversationId, direction, sender, body, JSON.stringify(meta), clientId, now,
+    );
+    write(conversationId, { last_message_at: now });
+    return getMessage(lastInsertRowid);
+  });
+
+  /** @param {number} id @returns {Message} */
+  const getMessage = (id) => toMessage(/** @type {Row} */ (db.get('SELECT * FROM messages WHERE id = ?', id)));
+
+  /**
+   * A closed conversation can be continued only while the person has not started another one: the widget and WhatsApp
+   * show the newest, so an answer in the old one would never be seen.
+   * @param {Conversation} conversation
+   */
+  const assertCurrent = ({ id, status, visitor_id: visitor, wa_phone: phone, wa_user_id: user }) => {
+    if (status !== 'closed') return;
+    const newer = db.get(
+      "SELECT id FROM conversations WHERE status <> 'closed' AND id <> :id "
+        + 'AND (visitor_id = :visitor OR wa_phone = :phone OR wa_user_id = :user) ORDER BY id DESC LIMIT 1',
+      { id, visitor, phone, user },
+    );
+    if (newer) {
+      throw new HttpError(409, `This conversation is closed and continues in conversation #${newer.id}.`);
+    }
+  };
+
+  /** @param {Channel} channel @param {Record<string, import('../db.js').SqlValue>} person @returns {number} id */
+  const createConversation = (channel, person) => {
+    const now = clock.now();
+    const columns = Object.keys(person);
+    return db.run(
+      `INSERT INTO conversations (channel, state, created_at, updated_at, ${columns.join(', ')}) `
+        + `VALUES (?, ?, ?, ?, ${columns.map(() => '?').join(', ')})`,
+      channel, JSON.stringify(emptyState()), now, now, ...Object.values(person),
+    ).lastInsertRowid;
+  };
+
+  /**
+   * The same message delivered again, possibly after its conversation was closed and another one was opened.
+   * @param {Conversation} conversation @param {string | null} clientId @returns {Message | null}
+   */
+  const findDuplicate = (conversation, clientId) => {
+    if (clientId === null) return null;
+    const row = db.get(
+      'SELECT * FROM messages WHERE client_id = :clientId AND conversation_id IN (SELECT id FROM conversations '
+        + 'WHERE id = :id OR visitor_id = :visitor OR wa_phone = :phone OR wa_user_id = :user) ORDER BY id LIMIT 1',
+      {
+        clientId, id: conversation.id, visitor: conversation.visitor_id, phone: conversation.wa_phone,
+        user: conversation.wa_user_id,
+      },
+    );
+    return row ? toMessage(row) : null;
+  };
+
+  /** @param {Message} inbound @returns {Message[]} */
+  const repliesTo = (inbound) => db.all(
+    "SELECT * FROM messages WHERE conversation_id = ? AND id > ? AND json_extract(meta, '$.replyTo') = ? ORDER BY id",
+    inbound.conversation_id, inbound.id, inbound.id,
+  ).map(toMessage);
+
+  /* ----------------------------------------------------------------------------------------- delivery */
+
+  /** @param {Conversation} conversation @param {string} event @param {unknown} data */
+  const push = (conversation, event, data) => {
+    if (conversation.channel === 'web') app.sse.channel(conversationChannel(conversation.id)).send(event, data);
+  };
+
+  /** @param {number} id */
+  const pushMode = (id) => {
+    const conversation = need(id);
+    push(conversation, 'mode', { mode: conversation.mode, status: conversation.status });
+  };
+
+  /**
+   * Store a message of ours and bring it to the person.
+   * @param {Conversation} conversation
+   * @param {{ sender: 'bot' | 'admin', body: string, meta: Record<string, any>, deliver?: boolean }} message
+   * @returns {Message}
+   */
+  const send = (conversation, { sender, body, meta, deliver = true }) => {
+    let message = insertMessage(conversation.id, { direction: 'out', sender, body, meta });
+    if (conversation.channel === 'web') {
+      push(conversation, 'message', publicMessage(message));
+    } else if (deliver) {
+      /** @type {Record<string, any>} */
+      const outcome = {};
+      try {
+        const address = conversation.wa_phone ? { to: `+${conversation.wa_phone}` }
+          : { userId: conversation.wa_user_id };
+        const queued = services.whatsapp.enqueue({
+          ...address, text: body, purpose: 'chat_reply', conversationId: conversation.id,
+        });
+        if (queued?.id) outcome.waMessageId = queued.id;
+      } catch (err) {
+        log.error(`A chat reply could not be handed to WhatsApp: ${errorMessage(err)}`, {
+          conversation: conversation.id, err,
+        });
+        outcome.deliveryError = errorMessage(err);
+      }
+      if (Object.keys(outcome).length > 0) {
+        const all = JSON.stringify({ ...message.meta, ...outcome });
+        db.run('UPDATE messages SET meta = ? WHERE id = ?', all, message.id);
+        message = getMessage(message.id);
+      }
+    }
+    bus.emit('chat.message', { conversation: need(conversation.id), message });
+    return message;
+  };
+
+  /* ---------------------------------------------------------------------------------------- customers */
+
+  /** @param {string} raw @returns {string | null} */
+  const normalizePhone = (raw) => {
+    const normalize = services.whatsapp?.normalizePhone ?? services.customers?.normalizePhone;
+    if (typeof normalize !== 'function') return basicPhone(raw, app.settings.effective('whatsapp').defaultCountry);
+    try {
+      const phone = normalize(raw);
+      const digits = typeof phone === 'string' ? phone.replace(/^\+/, '') : '';
+      return /^\d{7,15}$/.test(digits) ? digits : null;
+    } catch {
+      return null; // that is how it may refuse a number
+    }
+  };
+
+  /** The person behind a conversation, if there is a way to reach them. @param {Conversation} conversation */
+  const reachableCustomer = (conversation) => {
+    const id = conversation.customer_id
+      ?? (conversation.visitor_id ? services.visitors?.get(conversation.visitor_id)?.customer_id : null);
+    const customer = id ? /** @type {Customer | null} */ (services.customers.get(id)) : null;
+    return customer && (customer.phone || customer.email || customer.wa_user_id) ? customer : null;
+  };
+
+  /**
+   * Store contact details a visitor gave and link them to the conversation.
+   * @param {Conversation} conversation @param {import('./rules.js').Contact} contact
+   * @param {{ consent: boolean }} options `consent`: the consent text was shown before
+   * @returns {Customer}
+   */
+  const saveContact = (conversation, contact, { consent }) => {
+    const { id, channel, visitor_id: visitorId } = conversation;
+    const web = channel === 'web';
+    // On WhatsApp the address is the one the person writes from, whatever else the text mentions.
+    const phone = web ? contact.phone : conversation.wa_phone;
+    const name = contact.name || conversation.state.pendingInterest?.name;
+    const customer = services.customers.upsertByContact({
+      ...(name ? { name } : {}),
+      ...(phone ? { phone: `+${phone}` } : {}),
+      ...(!web && conversation.wa_user_id ? { waUserId: conversation.wa_user_id } : {}),
+      ...(contact.email ? { email: contact.email } : {}),
+      ...(web && phone && consent ? { waOptIn: true } : {}),
+      source: web ? 'web_chat' : 'whatsapp',
+    });
+    if (conversation.customer_id !== customer.id) write(id, { customer_id: customer.id });
+    if (visitorId) services.visitors?.linkCustomer(visitorId, customer.id);
+    return customer;
+  };
+
+  /** @param {Conversation} conversation @param {Customer} customer
+   *  @param {{ kind: InterestKind, offeringKey: string | null, message: string }} interest */
+  const storeInterest = (conversation, customer, { kind, offeringKey, message }) => {
+    services.orders.createInterest({
+      customerId: customer.id,
+      visitorId: conversation.visitor_id,
+      conversationId: conversation.id,
+      kind,
+      offeringKey,
+      message,
+      sourceChannel: conversation.channel === 'web' ? 'web_chat' : 'whatsapp',
+    });
+    changeState(conversation.id, (state) => interestCaptured(state, { kind, offeringKey }, clock.now()));
+  };
+
+  /* ------------------------------------------------------------------------------------------ answers */
+
+  /**
+   * @typedef {{ text: string, handoff?: 'visitor_request' | 'assistant' | 'error' }} Answer
+   *   `handoff`: give the conversation to a person after this answer
+   */
+
+  /** Nothing may be promised that was not stored. @type {Answer} */
+  const COULD_NOT_SAVE = Object.freeze({
+    text: "Thank you! I couldn't save your request just now, so I'm passing this chat to our team directly.",
+    handoff: /** @type {const} */ ('error'),
+  });
+
+  /** @param {Conversation} conversation @returns {Answer | null} null: stay silent */
+  const optOut = (conversation) => {
+    const customer = reachableCustomer(conversation);
+    const wasIn = Boolean(customer?.wa_opt_in);
+    if (customer && wasIn) services.customers.update(customer.id, { waOptIn: false });
+    if (conversation.state.optedOut && !wasIn) return null;
+    changeState(conversation.id, (state) => ({ ...state, optedOut: true, awaiting: null }));
+    const { name } = config.business;
+    return { text: `Done: ${name} will not send you any more updates here. You can still write to us.` };
+  };
+
+  /** Go back to what was open before the order was discussed. @param {Conversation} conversation */
+  const orderSettled = (conversation) => {
+    if (conversation.state.awaiting !== 'order_code') return;
+    changeState(conversation.id, (state) => ({ ...state, awaiting: state.pendingInterest ? 'contact' : null }));
+  };
+
+  /** @param {Conversation} conversation @param {IntentResult} result @returns {Answer} */
+  const trackOrder = (conversation, { codes }) => {
+    /** @type {any} */
+    let order = null;
+    try {
+      for (const code of codes.slice(0, 3)) order ??= services.orders.publicTracking(code);
+    } catch (err) {
+      log.error(`Order tracking failed in the chat: ${errorMessage(err)}`, { err });
+      return { text: `I can't look up orders at the moment. Please try again later. ${ASK_PERSON}` };
+    }
+    if (order) {
+      orderSettled(conversation);
+      const code = formatCode(order.code);
+      const note = [...(order.events ?? [])].filter((e) => e.note).sort((a, b) => b.at - a.at)[0]?.note ?? '';
+      const eta = order.cancelled ? '' : formatDateTime(order.eta, config.business.locale, { dateStyle: 'medium' });
+      return {
+        text: [
+          `Order ${code} (${order.title}): ${order.statusLabel}.`,
+          note && `Latest note: ${note}`,
+          eta && `Expected: ${eta}`,
+          `All details: ${app.publicUrl}/track?code=${code}`,
+        ].filter(Boolean).join('\n'),
+      };
+    }
+    const asked = conversation.state.awaiting === 'order_code';
+    changeState(conversation.id, (state) => ({ ...state, awaiting: 'order_code' }));
+    const typed = codes.find((code) => asked || /\d/.test(code));
+    if (typed) {
+      return {
+        text: `I can't find an order with the code ${formatCode(typed)}. Please check it and send it again: it has 8 `
+          + `letters and digits, like ABCD-2345. ${ASK_PERSON}`,
+      };
+    }
+    return {
+      text: 'Sure! Please send me your tracking code. It has 8 letters and digits, like ABCD-2345, and is in your '
+        + `order confirmation. ${ASK_PERSON}`,
+    };
+  };
+
+  /**
+   * The visitor was asked for a tracking code and sent something that is not one.
+   * @param {Conversation} conversation @param {IntentResult} result @returns {Answer | null} null: go on normally
+   */
+  const withoutCode = (conversation, { intent, text }) => {
+    if (intent === 'unknown' && /(?=\S*\d)[A-Za-z0-9-]{5,}/.test(text)) {
+      return {
+        text: `That doesn't look like a tracking code. It has 8 letters and digits, like ABCD-2345. ${ASK_PERSON}`,
+      };
+    }
+    orderSettled(conversation);
+    if (/\b(?:lost|don'?t have|do not have|haven'?t|forgot|no code|can'?t find|cannot find|never (?:got|received))\b/i
+      .test(text.replace(/\u2019/g, "'"))) {
+      return { text: 'No problem, our team can look up your order for you. Just say "talk to a person".' };
+    }
+    return null;
+  };
+
+  /** @param {number} limit @param {Message} inbound @param {string} [filter] @returns {Message[]} oldest first */
+  const messagesBefore = (inbound, limit, filter = '') => db.all(
+    `SELECT * FROM messages WHERE conversation_id = ? AND id <= ? ${filter} ORDER BY id DESC LIMIT ?`,
+    inbound.conversation_id, inbound.id, limit,
+  ).map(toMessage).reverse();
+
+  /** @param {Conversation} conversation @param {IntentResult} result @param {Message} inbound @returns {Answer} */
+  const takeContact = (conversation, { contact }, inbound) => {
+    const { pendingInterest: pending, capturedInterest: captured, contactAsks } = conversation.state;
+    try {
+      const customer = saveContact(conversation, contact, { consent: contactAsks > 0 });
+      const thanks = `Thank you${contact.name ? `, ${contact.name}` : ''}!`;
+      if (!pending && captured && isSameInterest(conversation.state, captured, clock.now())) {
+        return { text: `${thanks} I've noted your contact details.` };
+      }
+      const said = messagesBefore(inbound, 3, "AND direction = 'in'").map((m) => m.body).join('\n');
+      const interest = pending ?? { kind: /** @type {const} */ ('inquiry'), offeringKey: null, message: said };
+      storeInterest(conversation, customer, interest);
+      const about = offerings.find((o) => o.key === interest.offeringKey)?.name;
+      // Only what was just typed is repeated: stored details of a customer are nobody else's business.
+      const way = conversation.channel === 'web' && contact.phone ? ` on +${contact.phone}`
+        : contact.email ? ` at ${contact.email}` : ' here';
+      return {
+        text: `${thanks} I've passed your request${about ? ` about "${about}"` : ''} to our team. `
+          + `We'll get back to you${way}.`,
+      };
+    } catch (err) {
+      log.error(`Contact details from the chat could not be stored: ${errorMessage(err)}`, {
+        conversation: conversation.id, err,
+      });
+      return COULD_NOT_SAVE;
+    }
+  };
+
+  /**
+   * Contact details were asked for and the message has none.
+   * @param {Conversation} conversation @param {IntentResult} result
+   * @returns {Answer | null} null: the message asks something else, which deserves an answer first
+   */
+  const withoutContact = (conversation, { intent, text, contact }) => {
+    const { contactAsks, pendingInterest: pending } = conversation.state;
+    const { id } = conversation;
+    if (intent === 'decline') {
+      changeState(id, dropContactRequest);
+      return { text: "No problem! I'm still here if you have any questions." };
+    }
+    const newName = Boolean(contact.name && pending && !pending.name);
+    if (pending && newName) {
+      changeState(id, (state) => ({ ...state, pendingInterest: { ...pending, name: contact.name } }));
+    }
+    const onlyName = !text.includes('?') && ['unknown', 'greeting', 'ack'].includes(intent);
+    if (newName && onlyName && !contact.badPhone) {
+      return {
+        text: `Thank you, ${contact.name}! Which WhatsApp number (with country code) or e-mail address can we use?`,
+      };
+    }
+    if (contact.badPhone) {
+      // Does not count as another question: the visitor is trying to answer.
+      return {
+        text: "I can't use that number. Please send it with the country code, for example +1 555 010 0200, or send an "
+          + 'e-mail address.',
+      };
+    }
+    if (intent === 'ack') {
+      return { text: 'Great! Please send your name and a WhatsApp number (with country code) or an e-mail address.' };
+    }
+    if (intent !== 'unknown' || text.includes('?')) return null;
+    if (contactAsks >= MAX_CONTACT_ASKS) {
+      changeState(id, dropContactRequest);
+      return {
+        text: "No problem, let's leave it there. If you'd like us to get back to you, send your number or e-mail any "
+          + `time. ${ASK_PERSON}`,
+      };
+    }
+    // "In oak, two metres long": more about the request itself.
+    const message = paragraphs(pending?.message ?? '', text);
+    changeState(id, (state) => askForContact(state, {
+      kind: pending?.kind ?? 'inquiry', offeringKey: pending?.offeringKey ?? null, message: clipText(message, 1500),
+    }));
+    return {
+      text: 'Got it. So that our team can get back to you, please send a WhatsApp number (with country code) or an '
+        + 'e-mail address.',
+    };
+  };
+
+  /**
+   * A second, shorter request below an answer; after that the matter is dropped.
+   * @param {Conversation} conversation @param {IntentResult} result
+   */
+  const remindOfContact = (conversation, { intent, offering, text }) => {
+    const { contactAsks, pendingInterest: pending } = conversation.state;
+    // "A walnut table, 2 m" after "Get a quote" says what the quote is for.
+    const pendingInterest = pending && intent === 'offering' ? {
+      ...pending,
+      offeringKey: pending.offeringKey ?? offering?.key ?? null,
+      message: clipText(paragraphs(pending.message, text), 1500),
+    } : pending;
+    if (contactAsks >= MAX_CONTACT_ASKS || !pendingInterest) {
+      changeState(conversation.id, dropContactRequest);
+      return '';
+    }
+    changeState(conversation.id, (state) => askForContact(state, pendingInterest));
+    return "If you'd like us to follow up, just send a WhatsApp number (with country code) or an e-mail address.";
+  };
+
+  /**
+   * Stage 6: the visitor wants something.
+   * @param {Conversation} conversation
+   * @param {{ kind: InterestKind, offeringKey: string | null, message: string }} wanted
+   * @param {IntentResult} result
+   * @param {{ guessed: boolean, mayAsk: boolean }} options `guessed`: only the model says so
+   * @returns {{ note: string, failed?: boolean }} text to add to the answer
+   */
+  const captureInterest = (conversation, wanted, result, { guessed, mayAsk }) => {
+    const { state, channel } = conversation;
+    const now = clock.now();
+    const repeated = isSameInterest(state, wanted, now, { ignoreKind: guessed });
+    if (repeated && (guessed || !result.explicit)) return { note: '' };
+    const last = state.capturedInterest;
+    const interest = {
+      ...wanted,
+      // "Yes, I'd like to order": it is about what was discussed before.
+      offeringKey: wanted.offeringKey ?? state.pendingInterest?.offeringKey
+        ?? (last && isSameInterest(state, last, now) ? last.offeringKey : null),
+    };
+    const { contact } = result;
+    try {
+      const given = contact.phone || contact.email;
+      const customer = given
+        ? saveContact(conversation, contact, { consent: state.contactAsks > 0 }) : reachableCustomer(conversation);
+      if (customer) {
+        storeInterest(conversation, customer, interest);
+        return { note: repeated ? '' : "I've passed your request to our team. They will get back to you." };
+      }
+    } catch (err) {
+      log.error(`An interest from the chat could not be stored: ${errorMessage(err)}`, {
+        conversation: conversation.id, err,
+      });
+      return { note: '', failed: true };
+    }
+    if (channel === 'whatsapp' || !mayAsk) return { note: '' };
+    if (state.awaiting === 'contact') {
+      if (state.contactAsks >= MAX_CONTACT_ASKS) {
+        changeState(conversation.id, dropContactRequest);
+        return { note: '' };
+      }
+      changeState(conversation.id, (s) => askForContact(s, interest));
+      return { note: "Just send your name and a WhatsApp number or an e-mail address, and we'll follow up on this." };
+    }
+    if (state.contactAsks >= MAX_CONTACT_ASKS && !result.explicit) return { note: '' };
+    changeState(conversation.id, (s) => askForContact(s, interest));
+    return {
+      note: 'Would you like us to follow up? Please send your name and a WhatsApp number (with country code) or an '
+        + `e-mail address. By sending them you agree: "${config.legal.consentText}"`,
+    };
+  };
+
+  /** @param {string} text @returns {import('./rules.js').KbHit[]} */
+  const searchKb = (text) => {
+    try {
+      return services.kb?.search(text, 4) ?? [];
+    } catch (err) {
+      log.error(`The knowledge base search failed: ${errorMessage(err)}`, { err });
+      return [];
+    }
+  };
+
+  /** @param {Conversation} conversation @param {Message} inbound @param {import('./rules.js').KbHit[]} kbHits */
+  const askModel = async (conversation, inbound, kbHits) => {
+    if (!ai.available()) return null;
+    const history = messagesBefore(inbound, HISTORY + 1).slice(0, -1);
+    push(conversation, 'typing', { active: true });
+    try {
+      return await ai.reply({ conversation, history, text: inbound.body, kbHits });
+    } finally {
+      push(conversation, 'typing', { active: false });
+    }
+  };
+
+  /**
+   * Stages 3 to 6 of SPEC §6.
+   * @param {Conversation} conversation @param {Message} inbound
+   * @returns {Promise<Answer | null>} null: no answer
+   */
+  const decide = async (conversation, inbound) => {
+    const { channel, state } = conversation;
+    const result = detectIntent(inbound.body, { channel, state, offerings, normalizePhone });
+    if (result.intent === 'opt_out') return optOut(conversation);
+    if (result.intent === 'handoff') {
+      if (channel === 'web' && (result.contact.phone || result.contact.email)) {
+        try {
+          saveContact(conversation, result.contact, { consent: state.contactAsks > 0 });
+        } catch (err) {
+          log.warn(`Contact details could not be stored: ${errorMessage(err)}`, { conversation: conversation.id });
+        }
+      }
+      return { text: chat.handoffMessage, handoff: 'visitor_request' };
+    }
+    if (result.intent === 'track_order') return trackOrder(conversation, result);
+    if (state.awaiting === 'order_code') {
+      const answer = withoutCode(conversation, result);
+      if (answer) return answer;
+    }
+    if (result.intent === 'contact') return takeContact(need(conversation.id), result, inbound);
+    if (state.awaiting === 'contact') {
+      const answer = withoutContact(conversation, result);
+      if (answer) return answer;
+    }
+
+    const kbHits = searchKb(inbound.body);
+    const answer = await askModel(conversation, inbound, kbHits);
+    // Read again: an admin may have taken over, or written, while the model was thinking.
+    const current = need(conversation.id);
+    if (current.mode === 'human') return null;
+
+    const text = answer?.reply ?? ruleReply(result, { config, kb: kbHits });
+    const needsHuman = answer?.needsHuman === true;
+    let note = '';
+    if (result.buying || answer?.interest) {
+      const captured = captureInterest(current, {
+        kind: result.buying ?? 'inquiry',
+        offeringKey: result.offering?.key ?? answer?.interest?.offeringKey ?? null,
+        message: answer?.interest?.summary || clipText(inbound.body, 1500),
+      }, result, { guessed: !result.buying, mayAsk: !needsHuman });
+      if (captured.failed) return { ...COULD_NOT_SAVE, text: paragraphs(text, COULD_NOT_SAVE.text) };
+      note = captured.note;
+    } else if (current.state.awaiting === 'contact' && !['greeting', 'thanks', 'bye', 'ack'].includes(result.intent)) {
+      note = needsHuman ? '' : remindOfContact(current, result);
+    }
+    if (needsHuman) return { text: paragraphs(text, note, chat.handoffMessage), handoff: 'assistant' };
+    return { text: paragraphs(text, note) };
+  };
+
+  /** @param {Conversation} conversation @param {string} reason */
+  const handOff = (conversation, reason) => {
+    // The hand-off itself alerts the owner, so the next message does not have to.
+    changeState(conversation.id, (state) => ({ ...state, awaiting: null, lastOwnerAlertAt: clock.now() }));
+    write(conversation.id, { mode: 'human', status: 'pending_human' });
+    pushMode(conversation.id);
+    bus.emit('chat.handoff', { conversation: need(conversation.id), reason });
+  };
+
+  /**
+   * Tell the owner that somebody is waiting for a person (stage 2). Admins see the message live through `chat.message`.
+   * @param {Conversation} conversation @param {Message} inbound
+   */
+  const alertOwner = (conversation, inbound) => {
+    try {
+      const { ownerNumber } = app.settings.effective('whatsapp');
+      if (!ownerNumber || !app.settings.effective('notifications').owner.handoff) return;
+      if (!mayAlertOwner(conversation.state, clock.now())) return;
+      const name = reachableCustomer(conversation)?.name;
+      services.whatsapp.enqueue({
+        to: ownerNumber,
+        text: `New message in chat #${conversation.id}${name ? ` from ${name}` : ''}:\n`
+          + `${clipText(inbound.body, 500)}\n\nAnswer: ${app.publicUrl}/admin/`,
+        purpose: 'owner_alert',
+        related: { type: 'conversation', id: conversation.id },
+        conversationId: conversation.id,
+      });
+      changeState(conversation.id, (state) => ({ ...state, lastOwnerAlertAt: clock.now() }));
+    } catch (err) {
+      log.error(`The owner could not be alerted about a chat message: ${errorMessage(err)}`, { err });
+    }
+  };
+
+  /** @param {Message} inbound @returns {Promise<Message[]>} the answers that were sent */
+  const respond = async (inbound) => {
+    const conversation = need(inbound.conversation_id);
+    if (conversation.mode === 'human' || inbound.meta.autoReply === false) {
+      // An opt-out counts even while a person is answering; the confirmation is left to that person.
+      if (detectIntent(inbound.body, { channel: conversation.channel }).intent === 'opt_out') {
+        const customer = reachableCustomer(conversation);
+        if (customer?.wa_opt_in) services.customers.update(customer.id, { waOptIn: false });
+      }
+      if (conversation.mode === 'human') alertOwner(conversation, inbound);
+      return [];
+    }
+    /** @type {Answer | null} */
+    let answer;
+    try {
+      answer = await decide(conversation, inbound);
+    } catch (err) {
+      log.error(`The chat engine failed: ${errorMessage(err)}`, { conversation: conversation.id, err });
+      answer = { text: `Sorry, something went wrong on my side. ${ASK_PERSON}` };
+    }
+    if (!answer) return [];
+    const reply = send(conversation, { sender: 'bot', body: answer.text, meta: { replyTo: inbound.id } });
+    if (answer.handoff) handOff(conversation, answer.handoff);
+    return [reply];
+  };
+
+  /** @param {InboundInput} input @param {string} body @returns {Promise<InboundResult>} */
+  const receive = async ({ conversationId, sender, clientId, meta }, body) => {
+    const conversation = need(conversationId);
+    const details = isPlainObject(meta) ? meta : {};
+    const key = cleanText(clientId ?? details.providerId, 300) || null;
+    const known = findDuplicate(conversation, key);
+    if (known) return { inbound: known, replies: repliesTo(known), duplicate: true };
+
+    const inbound = db.tx(() => {
+      const message = insertMessage(conversation.id, {
+        direction: 'in',
+        sender: sender === 'customer' || sender === 'visitor' ? sender
+          : conversation.channel === 'web' ? 'visitor' : 'customer',
+        body,
+        meta: details,
+        clientId: key,
+      });
+      write(conversation.id, {
+        last_inbound_at: message.created_at,
+        unread_admin: conversation.unread_admin + 1,
+        ...(conversation.status === 'closed' ? { status: 'open' } : {}),
+      });
+      return message;
+    });
+    const event = { conversation: need(conversation.id), message: inbound };
+    if (conversation.last_inbound_at === null) bus.emit('chat.started', event);
+    bus.emit('chat.message', event);
+
+    try {
+      return { inbound, replies: await respond(inbound), duplicate: false };
+    } catch (err) {
+      log.error(`A chat message was stored but could not be answered: ${errorMessage(err)}`, { err });
+      return { inbound, replies: repliesTo(inbound), duplicate: false };
+    }
+  };
+
+  /** Last piece of work per conversation; never rejects. @type {Map<number, Promise<void>>} */
+  const queues = new Map();
+
+  /** @template T @param {number} id @param {() => Promise<T>} work @returns {Promise<T>} */
+  const inOrder = (id, work) => {
+    const result = (queues.get(id) ?? Promise.resolve()).then(work);
+    const settled = result.then(() => {}, () => {}).then(() => {
+      if (queues.get(id) === settled) queues.delete(id);
+    });
+    queues.set(id, settled);
+    return result;
+  };
+
+  /** @param {string} text @returns {string} */
+  const messageText = (text) => {
+    const body = cleanText(text, MAX_TEXT, { multiline: true });
+    if (!body) throw validationError({ text: 'Enter a message.' });
+    return body;
+  };
+
+  /* ------------------------------------------------------------------------------------------ service */
+
+  return {
+    getConversation,
+
+    getOrCreateWebConversation(visitor) {
+      return db.tx(() => {
+        const customerId = visitor.customer_id ?? null;
+        const row = db.get(
+          "SELECT * FROM conversations WHERE visitor_id = ? AND channel = 'web' AND status <> 'closed' "
+            + 'ORDER BY id DESC LIMIT 1',
+          visitor.id,
+        );
+        if (row) {
+          // The visitor may have filled in the form on the page in the meantime.
+          if (row.customer_id === null && customerId !== null) write(row.id, { customer_id: customerId });
+          return need(row.id);
+        }
+        const id = createConversation('web', { visitor_id: visitor.id, customer_id: customerId });
+        insertMessage(id, { direction: 'out', sender: 'bot', body: chat.greeting, meta: { greeting: true } });
+        return need(id);
+      });
+    },
+
+    getOrCreateWhatsappConversation({ phone, userId, name }) {
+      const digits = String(phone ?? '').replace(/\D/g, '') || null;
+      const user = cleanText(userId, 200) || null;
+      if (!digits && !user) throw validationError({ phone: 'A phone number or a WhatsApp user id is required.' });
+
+      // With "+", because stored digits always include the country code and must not get another one.
+      /** @type {number | null} */
+      let customerId = null;
+      try {
+        const known = (digits && services.customers.getByPhone(`+${digits}`)) || (user
+          && db.get('SELECT id FROM customers WHERE wa_user_id = ?', user));
+        customerId = (known || services.customers.upsertByContact({
+          ...(name ? { name } : {}),
+          ...(digits ? { phone: `+${digits}` } : {}),
+          ...(user ? { waUserId: user } : {}),
+          source: 'whatsapp',
+        }))?.id ?? null;
+      } catch (err) {
+        // The conversation matters more than the customer record; the next message tries again.
+        log.warn(`No customer record for a WhatsApp contact: ${errorMessage(err)}`);
+      }
+
+      return db.tx(() => {
+        const row = db.get(
+          "SELECT * FROM conversations WHERE channel = 'whatsapp' AND status <> 'closed' "
+            + 'AND (wa_phone = ? OR wa_user_id = ?) ORDER BY id DESC LIMIT 1',
+          digits, user,
+        );
+        if (!row) {
+          return need(createConversation('whatsapp', { wa_phone: digits, wa_user_id: user, customer_id: customerId }));
+        }
+        /** @type {Record<string, import('../db.js').SqlValue>} */
+        const values = {};
+        if (row.wa_phone === null && digits) values.wa_phone = digits;
+        if (row.wa_user_id === null && user) values.wa_user_id = user;
+        if (row.customer_id === null && customerId !== null) values.customer_id = customerId;
+        if (Object.keys(values).length > 0) write(row.id, values);
+        return need(row.id);
+      });
+    },
+
+    listConversations(options = {}) {
+      const { limit, offset } = paging(options);
+      /** @type {string[]} */
+      const where = [];
+      /** @type {string[]} */
+      const params = [];
+      for (const column of /** @type {const} */ (['status', 'channel'])) {
+        const value = options[column];
+        if (typeof value !== 'string' || value === '') continue;
+        where.push(`c.${column} = ?`);
+        params.push(value);
+      }
+      const q = cleanText(options.q, 200);
+      if (q) {
+        const customer = customerSearch(q, 'cu');
+        where.push(`(${customer.sql} OR c.wa_phone LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM messages x `
+          + "WHERE x.conversation_id = c.id AND x.body LIKE ? ESCAPE '\\'))");
+        params.push(...customer.params, likePattern(q), likePattern(q));
+      }
+      const from = 'FROM conversations c LEFT JOIN customers cu ON cu.id = c.customer_id '
+        + `${where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''}`;
+      const rows = db.all(
+        `SELECT c.*, cu.name AS customer_name, cu.phone AS customer_phone, cu.email AS customer_email ${from} `
+          + 'ORDER BY c.last_message_at DESC, c.id DESC LIMIT ? OFFSET ?',
+        ...params, limit, offset,
+      );
+      const items = rows.map((row) => {
+        const last = db.get(
+          'SELECT id, direction, sender, body, created_at FROM messages WHERE conversation_id = ? '
+            + 'ORDER BY id DESC LIMIT 1',
+          row.id,
+        );
+        const preview = last ? { ...last, body: clipText(last.body.replace(/\s+/g, ' '), PREVIEW_CHARS) } : null;
+        return /** @type {any} */ ({ ...toConversation(row), last_message: preview });
+      });
+      return { items, total: Number(db.get(`SELECT COUNT(*) AS n ${from}`, ...params)?.n) };
+    },
+
+    listMessages(conversationId, { afterId, limit } = {}) {
+      const wanted = Math.trunc(Number(limit ?? 200));
+      const max = Number.isFinite(wanted) ? clamp(wanted, 1, 500) : 200;
+      const after = Math.trunc(Number(afterId ?? NaN));
+      if (Number.isFinite(after)) {
+        return db.all(
+          'SELECT * FROM messages WHERE conversation_id = ? AND id > ? ORDER BY id LIMIT ?',
+          asId(conversationId), after, max,
+        ).map(toMessage);
+      }
+      return db.all(
+        'SELECT * FROM messages WHERE conversation_id = ? ORDER BY id DESC LIMIT ?', asId(conversationId), max,
+      ).map(toMessage).reverse();
+    },
+
+    async handleInbound(input) {
+      const body = messageText(input.text);
+      const { id } = need(input.conversationId);
+      return inOrder(id, () => receive(input, body));
+    },
+
+    async sendAdminMessage(conversationId, text, { adminId = null, via = 'admin' } = {}) {
+      const body = messageText(text);
+      const conversation = need(conversationId);
+      assertCurrent(conversation);
+      // Before sending, so that a model answer in progress is dropped from here on.
+      changeState(conversation.id, (state) => ({ ...state, awaiting: null }));
+      write(conversation.id, { mode: 'human', status: 'open', unread_admin: 0 });
+      if (conversation.mode !== 'human' || conversation.status !== 'open') pushMode(conversation.id);
+      return send(need(conversation.id), {
+        sender: 'admin',
+        body,
+        meta: { via, ...(adminId === null ? {} : { adminId }) },
+        deliver: via !== 'owner_device',
+      });
+    },
+
+    addBotMessage(conversationId, text, meta = {}) {
+      return send(need(conversationId), { sender: 'bot', body: messageText(text), meta });
+    },
+
+    setMode(conversationId, mode) {
+      if (!MODES.includes(mode)) throw validationError({ mode: `Must be one of: ${MODES.join(', ')}.` });
+      const conversation = need(conversationId);
+      // Back to the assistant means that nobody is waiting for a person any more.
+      const status = mode === 'ai' && conversation.status === 'pending_human' ? 'open' : conversation.status;
+      if (mode !== conversation.mode || status !== conversation.status) {
+        write(conversation.id, { mode, status });
+        pushMode(conversation.id);
+      }
+      return need(conversation.id);
+    },
+
+    setStatus(conversationId, status) {
+      if (!STATUSES.includes(status)) throw validationError({ status: `Must be one of: ${STATUSES.join(', ')}.` });
+      const conversation = need(conversationId);
+      if (status !== conversation.status) {
+        assertCurrent(conversation);
+        write(conversation.id, { status });
+        pushMode(conversation.id);
+      }
+      return need(conversation.id);
+    },
+
+    markRead(conversationId) {
+      const conversation = need(conversationId);
+      if (conversation.unread_admin > 0) write(conversation.id, { unread_admin: 0 });
+      return need(conversation.id);
+    },
+
+    aiStatus: ai.status,
+    resetAi: ai.reset,
+
+    async close() {
+      ai.close();
+      while (queues.size > 0) await Promise.all(queues.values());
+    },
+  };
+}
+
+/**
+ * Attaches `app.services.chat`.
+ * @param {App} app
+ */
+export function install(app) {
+  const { close, resetAi, ...service } = createChatService(app);
+  app.services.chat = service;
+  app.bus.on('settings.changed', ({ section }) => {
+    if (section === 'ai') resetAi();
+  });
+  app.onStop(close);
+}

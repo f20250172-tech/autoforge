@@ -1,0 +1,44 @@
+{
+  "name": "site-checker",
+  "version": "1.0.0",
+  "kind": "tool",
+  "title": "Site checker",
+  "description": "Crawls a locally running website and reports broken pages, links, scripts, styles and images, missing titles and duplicate ids.",
+  "keywords": ["website", "broken links", "crawl", "html"],
+  "entry": "index.js",
+  "tools": [
+    {
+      "name": "check",
+      "description": "Crawl the same-origin pages of a site starting at baseUrl and report problems: pages that do not answer with a 2xx status, broken links, scripts, styles and images, pages without a <title>, and duplicate ids. Only http://127.0.0.1 and http://localhost targets, unless allowRemote is true.",
+      "risk": "network",
+      "timeoutMs": 120000,
+      "inputSchema": {
+        "type": "object",
+        "required": ["baseUrl"],
+        "additionalProperties": false,
+        "properties": {
+          "baseUrl": { "type": "string", "minLength": 1, "description": "Where to start, e.g. http://127.0.0.1:3000/" },
+          "maxPages": { "type": "integer", "minimum": 1, "maximum": 500, "description": "How many pages to read at most (default 30)" },
+          "timeoutMs": { "type": "integer", "minimum": 100, "maximum": 60000, "description": "Time limit for each request in milliseconds (default 10000)" },
+          "allowRemote": { "type": "boolean", "description": "Allow targets other than this computer (default false)" }
+        }
+      }
+    }
+  ],
+  "test": { "cmd": "node", "args": ["--test", "test/site-checker.test.js"], "timeoutMs": 60000 },
+  "selfcheck": [
+    {
+      "tool": "check",
+      "input": { "baseUrl": "http://127.0.0.1:1/", "timeoutMs": 2000 },
+      "expect": {
+        "type": "object",
+        "required": ["pagesChecked", "ok", "problems"],
+        "properties": {
+          "pagesChecked": { "const": 0 },
+          "ok": { "const": false },
+          "problems": { "type": "array", "minItems": 1, "maxItems": 1 }
+        }
+      }
+    }
+  ]
+}

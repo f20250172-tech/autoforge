@@ -1,0 +1,153 @@
+// @ts-check
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { findSecrets, looksRandom } from '../detect.js';
+import { tools } from '../index.js';
+
+// Every sample is put together at run time: complete ones in this file would be findings of this and other scanners.
+const RANDOM = [
+  'q7Zt', 'R2mX', '9vKd', 'L4wN', 'b8Yc', 'T1pG', 'h6Js', 'F3eQ', 'u5Va', 'M0rB', 'x9Co', 'W2iD',
+].join('');
+const HEX = ['3f9a', '1c7e', 'b204', 'd85f', '6e1b', '90ac', '47d2', 'f38e'].join('');
+const r = (/** @type {number} */ n) => RANDOM.repeat(2).slice(0, n);
+
+/** @param {import('node:test').TestContext} t @param {Record<string, string | Buffer>} files */
+function workspace(t, files) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
+  for (const [name, content] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    fs.writeFileSync(path.join(dir, name), content);
+  }
+  return dir;
+}
+
+test('recognises well-known key formats and never shows a whole secret', () => {
+  /** @type {Array<[string, string]>} */
+  const samples = [
+    ['aws-access-key', `AKIA${'Q7ZTR2MX9VKDL4WN'}`],
+    ['github-token', `ghp_${r(36)}`],
+    ['github-token', `github_pat_${r(22)}_${r(48)}`],
+    ['gitlab-token', `glpat-${r(20)}`],
+    ['slack-token', `xoxb-${'8264019375'}-${r(24)}`],
+    ['slack-webhook', `https://hooks.slack.com/services/T${'0A1B2C3D4'}/B${'5E6F7G8H9'}/${r(24)}`],
+    ['stripe-key', `sk_live_${r(24)}`],
+    ['stripe-webhook-secret', `whsec_${r(32)}`],
+    ['google-api-key', `AIza${r(35)}`],
+    ['anthropic-key', `sk-ant-api03-${r(40)}`],
+    ['openrouter-key', `sk-or-v1-${HEX}${HEX}`],
+    ['openai-key', `sk-proj-${r(48)}`],
+    ['openai-key', `sk-${r(48)}`],
+    ['groq-key', `gsk_${r(52)}`],
+    ['huggingface-token', `hf_${r(34)}`],
+    ['npm-token', `npm_${r(36)}`],
+    ['sendgrid-key', `SG.${r(22)}.${r(43)}`],
+    ['telegram-bot-token', `${'829104637'}:AA${r(33)}`],
+    ['meta-access-token', `EAA${r(80)}`],
+    ['hard-coded-secret', HEX],
+    ['hard-coded-secret', r(24)],
+  ];
+  for (const [kind, secret] of samples) {
+    for (const text of [`const apiKey = '${secret}';`, `{ "client_secret": "${secret}" }`]) {
+      const hits = findSecrets(text, 'a.js');
+      assert.deepEqual(hits.map((h) => h.kind), [kind], text);
+      assert.ok(!hits[0].preview.includes(secret.slice(0, 12)), hits[0].preview);
+    }
+  }
+});
+
+test('finds private keys, passwords in URLs and unquoted values in settings files', () => {
+  const header = `-----BEGIN RSA ${'PRIVATE'} KEY-----`;
+  const pem = findSecrets(`${header}\nMII${r(60)}\n`, 'key.pem');
+  assert.deepEqual(pem, [{ index: 0, kind: 'private-key', preview: header }]);
+  assert.equal(findSecrets(`{"private_key": "${header}\\nMII${r(60)}\\n"}`, 'account.json')[0].kind, 'private-key');
+  assert.deepEqual(findSecrets(`if (text.startsWith('${header}')) return;`, 'a.js'), []);
+
+  const [url] = findSecrets(`postgres://app:${r(12)}@db.internal/x`, 'a.js');
+  assert.deepEqual(url, { index: 0, kind: 'password-in-url', preview: 'postgres://app:••••@' });
+
+  assert.equal(findSecrets(`SMTP_PASSWORD=${r(20)}`, '.env').length, 1);
+  assert.equal(findSecrets(`x:\n  auth-token: ${r(20)} # note`, 'ci/deploy.yml').length, 1);
+  assert.equal(findSecrets(`token = ${r(20)}`, 'a.js').length, 0, 'an identifier in code is not a value');
+});
+
+test('ignores placeholders, references and ordinary text', () => {
+  const lines = [
+    "apiKey: 'your-key-here-0a1b2c3d4e'", `const token = 'sk-${'x'.repeat(40)}'`, `AKIA${'IOSFODNN7EXAMPLE'}`,
+    "secret: 'EXAMPLE7f3a9c1e5b2d8f4a'", "password = '${DB_PASSWORD_9f3a1c}'", 'api_key: "{{ secrets.API_KEY_1a2b }}"',
+    "token: 'process.env.TOKEN_1A2B3C4D'", "apiKey = '<api-key-1a2b3c4d5e6f>'", "secret = 'changeme-1a2b3c4d5e6f7a'",
+    "class: 'sk-loading-spinner-container-large-2'", "tokenUrl: 'https://auth.test/a1B2c3D4e5F6g7'",
+    "passwordField: 'login-password-input-2'", "const password = 'Secret-pass-12345';",
+    'postgres://user:password@localhost/db',
+    `sk-${'1234567890'}abcdefABCDEF1234`, "tokenType: 'application/x-www-form'", 'http://localhost:3000/@user',
+    `"integrity": "sha512-${r(40)}"`, "secretFile: './config/a1B2c3D4e5F6'", `sha = '${HEX}'`,
+  ];
+  for (const line of lines) {
+    assert.deepEqual(findSecrets(line, 'a.js'), [], line);
+    assert.deepEqual(findSecrets(line, 'a.yml'), [], line);
+  }
+});
+
+test('generated values count as random, names do not', () => {
+  for (const value of [HEX, r(16), r(40), '5d41402abc4b2a76b9719d911017c592']) {
+    assert.equal(looksRandom(value), true, value);
+  }
+  for (const value of [
+    'MyVerySecretPassword2024', 'abcdefghijklmnopqrst', '2024120112301530', 'session-cookie-name-v2',
+  ]) {
+    assert.equal(looksRandom(value), false, value);
+  }
+});
+
+test('scans a workspace: locations, skipped files and folders', async (t) => {
+  const key = `ghp_${r(36)}`;
+  const dir = workspace(t, {
+    'src/a.js': `// one\r\n// two\r\nconst t = '${key}';\nconst u = 'fine';\n\nconst v = '${key}';\n`,
+    'utf16.txt': Buffer.from(`\uFEFFtoken ${key}`, 'utf16le'),
+    'node_modules/x/index.js': key,
+    '.git/config': key,
+    '.env.example': `KEY=${key}`,
+    'config.example.json': `{"token":"${key}"}`,
+    '.env': `API_KEY=${key}\n`,
+    'image.png': Buffer.concat([Buffer.from([0x89, 0x50, 0, 0]), Buffer.from(key)]),
+    'huge.txt': `${key}\n${'a'.repeat(1024 * 1024)}`,
+  });
+  const result = await tools.scan({}, { workspace: dir });
+  const places = result.findings.map((f) => `${f.file}:${f.line}`);
+  assert.deepEqual(places, ['.env:1', 'src/a.js:3', 'src/a.js:6', 'utf16.txt:1']);
+  assert.equal(result.filesScanned, 3);
+  assert.equal(result.filesSkipped, 2);
+  assert.equal(result.complete, true);
+  assert.ok(!JSON.stringify(result).includes(key));
+
+  const part = await tools.scan({ dir: 'src' }, { workspace: dir });
+  assert.deepEqual(part.findings.map((f) => f.file), ['src/a.js', 'src/a.js'], 'paths stay relative to the project');
+  const limited = await tools.scan({ maxFiles: 1 }, { workspace: dir });
+  assert.equal(limited.complete, false);
+  assert.equal(limited.filesScanned + limited.filesSkipped, 1);
+});
+
+test('stays inside the workspace', async (t) => {
+  const dir = workspace(t, { 'a.txt': 'x' });
+  for (const bad of ['..', '../..', '/', 'a/../../b', '..\\..']) {
+    await assert.rejects(tools.scan({ dir: bad }, { workspace: dir }), /inside the project/, bad);
+  }
+  await assert.rejects(tools.scan({ dir: 'missing' }, { workspace: dir }), /no folder/);
+  await assert.rejects(tools.scan({ dir: 'a.txt' }, { workspace: dir }), /no folder/);
+  await assert.rejects(tools.scan({}, { workspace: null }), /needs a workspace/);
+  if (process.platform === 'win32') return; // creating links needs a privilege there
+  fs.symlinkSync(os.tmpdir(), path.join(dir, 'link'));
+  await assert.rejects(tools.scan({ dir: 'link' }, { workspace: dir }), /inside the project/);
+  assert.equal((await tools.scan({}, { workspace: dir })).filesScanned, 1);
+});
+
+test('stays fast on long lines', () => {
+  const started = performance.now();
+  for (const piece of ['a', 'token', 'token=', 'sk-', 'a://b:', '-----BEGIN ', 'secret_', '"api_key":"']) {
+    findSecrets(piece.repeat(Math.ceil(1_000_000 / piece.length)), '.env');
+  }
+  assert.ok(performance.now() - started < 20_000, `${performance.now() - started} ms`);
+});

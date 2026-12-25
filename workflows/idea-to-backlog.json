@@ -1,0 +1,61 @@
+{
+  "id": "idea-to-backlog",
+  "name": "Idea to backlog",
+  "description": "Proposes three things worth building for a theme and lets a person pick one. The output is a request text that is ready for the build backlog.",
+  "triggers": [{ "type": "manual" }],
+  "inputs": {
+    "type": "object",
+    "required": ["theme"],
+    "properties": {
+      "theme": { "type": "string", "minLength": 2, "description": "Area or problem to find ideas for" }
+    }
+  },
+  "steps": [
+    {
+      "id": "propose",
+      "name": "Propose three ideas",
+      "type": "llm",
+      "role": "plan",
+      "prompt": "Propose exactly three clearly different software projects for this theme: {{ inputs.theme }}\n\nEach must be useful to one person or a small team, run on an ordinary computer and be small enough for a first version within a day. Give each a short title and a request: two to four sentences that tell a developer what to build, for whom, and the most important features.",
+      "json": {
+        "type": "object",
+        "required": ["ideas"],
+        "properties": {
+          "ideas": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "object",
+              "required": ["title", "request"],
+              "properties": {
+                "title": { "type": "string", "minLength": 3, "maxLength": 120 },
+                "request": { "type": "string", "minLength": 20 }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "choose",
+      "name": "Choose one idea",
+      "type": "human",
+      "kind": "choice",
+      "title": "Which idea should be built?",
+      "body": "**{{ steps.propose.output.ideas.0.title }}**\n{{ steps.propose.output.ideas.0.request }}\n\n**{{ steps.propose.output.ideas.1.title }}**\n{{ steps.propose.output.ideas.1.request }}\n\n**{{ steps.propose.output.ideas.2.title }}**\n{{ steps.propose.output.ideas.2.request }}",
+      "options": [
+        { "value": "{{ steps.propose.output.ideas.0.request }}", "label": "{{ steps.propose.output.ideas.0.title }}" },
+        { "value": "{{ steps.propose.output.ideas.1.request }}", "label": "{{ steps.propose.output.ideas.1.title }}" },
+        { "value": "{{ steps.propose.output.ideas.2.request }}", "label": "{{ steps.propose.output.ideas.2.title }}" }
+      ]
+    },
+    {
+      "id": "remember",
+      "name": "Remember the choice",
+      "type": "set",
+      "values": { "chosen": "{{ steps.choose.output.value }}" }
+    }
+  ],
+  "output": "{{ vars.chosen }}"
+}

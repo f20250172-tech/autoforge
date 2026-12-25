@@ -1,0 +1,51 @@
+{
+  "id": "daily-research-digest",
+  "name": "Daily research digest",
+  "description": "Researches a topic every morning and, once a person approves the digest, keeps it in the research base. Switch it on after setting your topic in the schedule trigger.",
+  "triggers": [
+    { "type": "manual" },
+    { "type": "schedule", "cron": "0 9 * * *", "input": { "topic": "free and open large language models" } }
+  ],
+  "inputs": {
+    "type": "object",
+    "required": ["topic"],
+    "properties": {
+      "topic": { "type": "string", "minLength": 3, "description": "What to research, in plain language" }
+    }
+  },
+  "steps": [
+    {
+      "id": "research",
+      "name": "Research the topic",
+      "type": "research",
+      "question": "What is new and noteworthy about {{ inputs.topic }}? Today is {{ now }}.",
+      "depth": "quick"
+    },
+    {
+      "id": "review",
+      "name": "Review the digest",
+      "type": "human",
+      "kind": "approval",
+      "title": "Keep today's digest on {{ inputs.topic }}?",
+      "body": "{{ steps.research.output.answerMd }}"
+    },
+    {
+      "id": "save",
+      "name": "Save to the research base",
+      "type": "tool",
+      "if": { "eq": ["{{ steps.review.output.approved }}", true] },
+      "tool": "kb.add",
+      "input": {
+        "title": "Digest: {{ inputs.topic }} ({{ now }})",
+        "text": "{{ steps.research.output.answerMd }}",
+        "collection": "digests"
+      }
+    }
+  ],
+  "output": {
+    "topic": "{{ inputs.topic }}",
+    "digest": "{{ steps.research.output.answerMd }}",
+    "approved": "{{ steps.review.output.approved }}",
+    "sourceId": "{{ steps.save.output.sourceId }}"
+  }
+}

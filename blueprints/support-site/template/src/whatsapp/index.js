@@ -1,99 +1,545 @@
 // @ts-check
 /**
- * STUB: WhatsApp manager: outbox, driver selection, inbound routing.
- *
- * Not implemented yet: `install` does nothing, so that the rest of the site can run. Contract from SPEC.md:
- *
- * SPEC §4
- *   **whatsapp** — `status() → { driver, state: 'ready'|'connecting'|'disconnected'|'unconfigured'|'error', detail,
- *   canReceive, ownerConfigured }`, `enqueue({ to?, userId?, text, purpose, related?, conversationId?, template? }) → waMessage`
- *   (`to` = phone, `userId` = WhatsApp user id; stores `queued`; the outbox worker sends), `async processOutbox() → { sent, failed }`, `listMessages(filter)`,
- *   `async simulateInbound({ from, text, name? })` (mock driver), `isWindowOpen(phone) → boolean`,
- *   `async handleInbound({ from?, userId?, text, name?, providerId?, fromOwnerDevice?, kind? })` (called by drivers and the webhook),
- *   `async restart()` (re-read settings and reconnect), driver-specific `pair({ phone })` / `logout()` for Baileys.
- *
- * SPEC §8
- *   `whatsapp/index.js` owns the outbox and selects one driver. Drivers implement
- *   `{ name, async start(handlers), async stop(), status(), async send({ to, text, template? }) → { providerId } }` and
- *   call `handlers.onInbound({ from, text, name?, providerId?, fromOwnerDevice? })` / `handlers.onStatus({ providerId,
- *   status, error? })`.
- *
- *   - **Outbox** — `enqueue` validates and normalises the number, stores the row, and the worker (every 5 s and right
- *     after enqueue) sends due rows. Failures retry with back-off (30 s, 2 min, 10 min, 1 h; 5 attempts) unless the
- *     error is permanent (invalid number, not on WhatsApp, template missing, outside the 24-hour window without a
- *     template, authentication). Customer messages are only sent to customers with `wa_opt_in = 1`, except replies
- *     inside a conversation the customer started. At most 1 message per second leaves the process, and at most one every 6 seconds to the same recipient after a burst of 5.
- *   - **mock** (default) — nothing leaves the machine; rows become `simulated`; `simulateInbound` feeds the same path
- *     as a real message so the whole flow can be demonstrated and tested from the admin "WhatsApp" page.
- *   - **cloud** — Meta WhatsApp Cloud API (facts verified in `docs/research/whatsapp-cloud-api-facts.md` of the
- *     AutoForge repository; the driver follows them exactly):
- *     - *Send*: `POST {base}/{version}/{PHONE_NUMBER_ID}/messages`, `Authorization: Bearer <token>`, JSON
- *       `{ messaging_product: "whatsapp", recipient_type: "individual", to: "+<digits>", type: "text",
- *       text: { preview_url: false, body } }` (body ≤ 4096 chars; longer text is split on paragraph boundaries).
- *       The number is always sent **with a leading `+` and country code** (without the plus Meta prepends the business
- *       number's own country code). When only a WhatsApp user id is known the message uses `recipient: "<id>"` instead
- *       of `to`. Success: `messages[0].id`. Templates: `type: "template"`, `template: { name, language: { code },
- *       components: [{ type: "body", parameters: [{ type: "text", text }] }] }`; parameter text is sanitised (no
- *       new-lines or tabs, no run of more than 4 spaces, ≤ 1000 chars).
- *     - *Errors*: `{ error: { message, type, code, error_data: { details }, fbtrace_id } }`. Permanent (no retry):
- *       190 (token expired/invalid), 100 and 131009 (bad parameter), 131026 (undeliverable / not on WhatsApp), 131030
- *       (recipient not in the test number's allowed list), 131047 (outside the 24-hour window), 131051, 131058,
- *       132000 / 132001 / 132015 (template problems), 368. Retry with back-off: 130429 (throughput), 131056 (pair rate
- *       limit: wait 4^n seconds), 131048 / 131049, 131000, 2, any 5xx and network errors. Every failure stores Meta's
- *       `details` text in `wa_messages.error` in plain words the owner can act on.
- *     - *Webhook handshake*: `GET` with `hub.mode=subscribe`, `hub.verify_token`, `hub.challenge` → 200 and the
- *       challenge as plain text when the token matches (constant-time), otherwise 403.
- *     - *Webhook notifications*: `POST` (raw body up to 3 MB). When the app secret is configured the
- *       `X-Hub-Signature-256: sha256=<hex>` header must equal HMAC-SHA256(raw body, app secret) (constant-time) or the
- *       request is rejected with 401; without a configured secret notifications are accepted and the admin page warns.
- *       The handler answers 200 immediately and processes asynchronously. It walks `entry[].changes[]` with
- *       `field == "messages"`, and for each `value`:
- *       `messages[]` — sender is `from` (digits) and/or `from_user_id` (**`from` and `contacts[].wa_id` may be absent**
- *       for people with usernames), display name from `contacts[].profile.name`, id `id`, `timestamp` (string, unix
- *       seconds); text is `text.body` for `type: "text"`, `interactive.button_reply.title` / `interactive.list_reply.title`
- *       for `type: "interactive"`, `button.text` for `type: "button"`; any other type gets one polite "I can only read
- *       text messages" reply. Messages are de-duplicated by id (Meta retries for up to 7 days).
- *       `statuses[]` — `{ id, status: sent|delivered|read|failed|played, errors? }` update the matching `wa_messages` row,
- *       never moving backwards (`sent < delivered < read`; `failed` is final and stores the error text).
- *     - *Window and cost rules*: free-form text is only allowed within 24 hours of the person's last message
- *       (`isWindowOpen` = last inbound from that number/user id < 24 h ago). Outside it the driver sends the configured
- *       template (`WA_CLOUD_TEMPLATE_UPDATE` for customers, `WA_CLOUD_TEMPLATE_OWNER` for owner alerts) with the message
- *       text as its single body parameter, or fails the row permanently with a clear explanation when no template is
- *       configured. Since 1 Oct 2026 Meta bills free-form replies beyond 1 000 service messages per month per number and
- *       all template messages; the admin WhatsApp page shows this month's counts so the owner can stay inside the
- *       free tier.
- *     - After a successful reply the driver marks the inbound message read; while the AI is composing it sends the
- *       read + typing indicator (`{ messaging_product, status: "read", message_id, typing_indicator: { type: "text" } }`).
- *   - **callmebot** — owner alerts only (free personal gateway, `GET https://api.callmebot.com/whatsapp.php?phone=+<digits>&text=…&apikey=…`);
- *     refuses customer messages with a clear error. The service answers HTTP 2xx even for failures, so the driver reads
- *     the response text: success only when it contains "message queued"; known failure phrases (invalid key, paused,
- *     not activated, spam, too many requests) are stored as the error. Its sign-up is sometimes closed ("bot is full").
- *   - **baileys** — optional, unofficial WhatsApp-Web link (package `baileys` ≥ 7.2.2; older versions have known
- *     security advisories and are refused). Loaded with dynamic `import('baileys')` only when selected; if the package
- *     is not installed the status explains how to install it (`npm install baileys`). Uses pairing-code login (no QR
- *     rendering), stores its session under `DATA_DIR/whatsapp-session`, reconnects with back-off, and applies the
- *     safety rules below.
- *   - **Inbound routing** (`handleInbound`): owner number → owner commands; otherwise find/create the customer by
- *     phone and the WhatsApp conversation; a message containing an order tracking code links that order's customer to
- *     this phone and sets opt-in; then, depending on `WA_AUTOREPLY` (`customers_only` = only numbers already known as
- *     customers or carrying a tracking code / site reference; `all`; `off`), pass the text to the chat engine.
- *   - **Personal-number safety (Baileys)** — never reply in group chats or to status broadcasts; default
- *     `customers_only`; when the account owner answers a customer manually from their phone (a `fromMe` message not
- *     sent by this app), store it as an admin message and switch that conversation to `human` mode; messages typed in
- *     the "message yourself" chat are owner commands.
- *   - **Site → WhatsApp link** — when `business.whatsappNumber` is set, pages and the form confirmation show
- *     `https://wa.me/<number>?text=…` links with a prefilled message that carries the tracking code, so the customer's
- *     first message opens the 24-hour window, proves opt-in and links the phone to the order.
- *
- * Building blocks:
- *   Start the driver in `app.onStart(...)`, stop it in `app.onStop(...)`; run the worker with `app.jobs.every(...)` and
- *   `app.jobs.runNow(...)`. Until this module exists `/healthz` reports `whatsapp: 'unconfigured'`.
+ * WhatsApp service: owns the outbox, runs the selected driver and decides what happens to incoming messages
+ * (SPEC §4 "whatsapp" and §8).
  */
+import path from 'node:path';
+import { errorMessage, HttpError, newId, validationError } from '../util.js';
+import { createBaileysDriver } from './baileys.js';
+import { createCallmebotDriver } from './callmebot.js';
+import { createCloudDriver } from './cloud.js';
+import { createMockDriver } from './mock.js';
+import { createOutbox, WINDOW_MS } from './outbox.js';
+import { canonicalPhone, maskPhone, normalizePhone, phoneVariants, samePhone, storedPhone } from './phone.js';
 
 /** @typedef {import('../app.js').App} App */
+/** @typedef {import('../db.js').Row} Row */
+/** @typedef {import('./outbox.js').WaDriver} WaDriver */
+/** @typedef {import('./outbox.js').InboundMessage} InboundMessage */
+/** @typedef {{ phone: string | null, userId: string | null }} Person */
 
 /**
- * Will attach `app.services.whatsapp`.
- * @param {App} _app
+ * @typedef {object} InboundResult
+ * @property {'owner' | 'customer' | 'owner_device' | 'ignored' | 'duplicate'} route
+ * @property {Row | null} message            the stored `wa_messages` row
+ * @property {number | null} conversationId
+ * @property {boolean} answered              whether the chat engine (or the owner commands) got the message
  */
-export function install(_app) {}
+
+const JOB = 'whatsapp.outbox';
+const WORKER_MS = 5000;
+/** Meta's monthly allowance of free-form messages per business number (since October 2026). */
+const FREE_SERVICE_MESSAGES = 1000;
+const TEXT_ONLY = 'Sorry, I can only read text messages. Please type your message and I will be happy to help.';
+/** Kinds that nobody expects an answer to. */
+const SILENT_KINDS = new Set(['reaction', 'system']);
+/** Alphabet of the order codes (SPEC §3), with or without the dash. */
+const ORDER_CODE = /(?<![A-Za-z0-9])([A-HJ-NP-Z2-9]{4})-?([A-HJ-NP-Z2-9]{4})(?![A-Za-z0-9])/gi;
+const MAX_CODES = 10;
+const MAX_MARKED = 500;
+
+/** Changing one of the others (auto-reply, owner number …) needs no new connection. */
+const CONNECTION_FIELDS = /** @type {const} */ ([
+  'driver', 'cloudPhoneNumberId', 'cloudAccessToken', 'cloudAppSecret', 'cloudVerifyToken', 'cloudApiVersion',
+  'cloudApiBase', 'templateOwner', 'templateUpdate', 'templateLang', 'callmebotApiKey',
+]);
+
+/**
+ * Attaches `app.services.whatsapp`.
+ * @param {App} app
+ */
+export function install(app) {
+  const { db, clock, bus, services } = app;
+  const log = app.log.child({ module: 'whatsapp' });
+  const settings = () => app.settings.effective('whatsapp');
+  const defaultCountry = () => settings().defaultCountry;
+  const ownerPhone = () => {
+    const { ownerNumber, defaultCountry: country } = settings();
+    return normalizePhone(ownerNumber, country);
+  };
+
+  let started = false;
+  let stopped = false;
+  /** @type {NodeJS.Immediate | null} */
+  let nudge = null;
+  /** @type {{ timer: NodeJS.Timeout, at: number } | null} */
+  let wake = null;
+  /** Work that must finish before the database closes. @type {Set<Promise<unknown>>} */
+  const pending = new Set();
+  /** Last work per sender: messages of one person are handled in order. @type {Map<string, Promise<unknown>>} */
+  const lanes = new Map();
+  /** Inbound messages already shown as read. @type {Set<string>} */
+  const marked = new Set();
+  /** Messages the owner typed on the phone, while the chat module stores them. @type {Map<number, Row>} */
+  const typedOnPhone = new Map();
+
+  /** @template T @param {Promise<T>} work @returns {Promise<T>} */
+  const track = (work) => {
+    const guarded = work.then(() => {}, () => {}).finally(() => pending.delete(guarded));
+    pending.add(guarded);
+    return work;
+  };
+
+  const runWorker = () => {
+    if (started && !stopped) void app.jobs.runNow(JOB);
+  };
+
+  /** Deferred, because the caller may be inside a database transaction that is not complete yet. */
+  const nudgeWorker = () => {
+    if (!started || stopped || nudge) return;
+    nudge = setImmediate(() => {
+      nudge = null;
+      runWorker();
+    });
+  };
+
+  /** @param {number} ms */
+  const wakeIn = (ms) => {
+    if (!started || stopped || ms >= WORKER_MS) return;
+    const at = Date.now() + ms;
+    if (wake && wake.at <= at) return;
+    if (wake) clearTimeout(wake.timer);
+    const timer = setTimeout(() => {
+      wake = null;
+      runWorker();
+    }, Math.max(ms, 5));
+    timer.unref();
+    wake = { timer, at };
+  };
+
+  /** @param {Person} person @returns {Row | null} */
+  const findCustomer = ({ phone, userId }) => {
+    for (const variant of phone ? phoneVariants(phone) : []) {
+      const customer = services.customers?.getByPhone(`+${variant}`);
+      if (customer) return customer;
+    }
+    return userId ? db.get('SELECT * FROM customers WHERE wa_user_id = ?', userId) ?? null : null;
+  };
+
+  const outbox = createOutbox({
+    db, clock, log, bus, defaultCountry, wakeIn,
+    getDriver: () => driver,
+    mayWriteTo: (person) => Boolean(findCustomer(person)?.wa_opt_in),
+    onSent: (row) => showAsRead(row),
+  });
+  app.jobs.every(JOB, WORKER_MS, ({ signal }) => outbox.processOutbox({ signal }));
+
+  /** @param {string | null} phone @param {string | null} [userId] */
+  const isWindowOpen = (phone, userId = null) => {
+    const last = outbox.lastInbound({ phone, userId });
+    return last !== null && clock.now() - last.created_at < WINDOW_MS;
+  };
+
+  // ---- driver ----------------------------------------------------------------------------------------------------
+
+  /** Replaceable, so that tests can hand a driver its fakes. @type {Record<string, () => WaDriver>} */
+  const drivers = {
+    mock: () => createMockDriver(),
+    cloud: () => createCloudDriver({ settings: settings(), fetch: app.fetch, log, isWindowOpen }),
+    callmebot: () => createCallmebotDriver({
+      apiKey: settings().callmebotApiKey, fetch: app.fetch, isOwner: (phone) => samePhone(phone, ownerPhone()),
+    }),
+    baileys: () => createBaileysDriver({
+      sessionDir: app.dataDir && path.join(app.dataDir, 'whatsapp-session'), log, clock,
+      isOwnMessage: outbox.isOwnMessage,
+    }),
+  };
+  const connection = () => {
+    const current = settings();
+    return JSON.stringify(CONNECTION_FIELDS.map((field) => current[field]));
+  };
+  /** @type {WaDriver} */
+  let driver = drivers[settings().driver]();
+  let connectedWith = connection();
+  /** Starts, restarts and stops one after the other. @type {Promise<void>} */
+  let lifecycle = Promise.resolve();
+
+  const handlers = {
+    onInbound: (/** @type {InboundMessage} */ message) => handleInbound(message),
+    onStatus: (/** @type {import('./outbox.js').StatusUpdate} */ update) => handleStatus(update),
+  };
+
+  /** @param {() => Promise<void>} step */
+  const inOrder = (step) => {
+    lifecycle = lifecycle.then(step).catch((err) => {
+      log.error(`The WhatsApp connection could not be changed: ${errorMessage(err)}`, { err });
+    });
+    return lifecycle;
+  };
+
+  const restart = () => inOrder(async () => {
+    if (stopped) return;
+    await driver.stop();
+    connectedWith = connection();
+    driver = drivers[settings().driver]();
+    if (started) await driver.start(handlers);
+    nudgeWorker();
+  });
+
+  /** @param {import('./outbox.js').StatusUpdate} update */
+  const handleStatus = (update) => {
+    if (!db.isOpen) return false;
+    return outbox.applyStatus(update);
+  };
+
+  /** @param {string} id @param {{ typing?: boolean }} [options] */
+  const markRead = (id, options) => {
+    if (!driver.markRead || marked.has(id)) return;
+    marked.add(id);
+    const oldest = marked.values().next().value;
+    if (marked.size > MAX_MARKED && oldest !== undefined) marked.delete(oldest);
+    void track(driver.markRead(id, options).catch((err) => {
+      log.debug(`Could not mark a WhatsApp message as read: ${errorMessage(err)}`);
+    }));
+  };
+
+  /** Blue ticks once a reply is on its way. @param {Row} row */
+  const showAsRead = (row) => {
+    if (row.purpose !== 'chat_reply') return;
+    const last = outbox.lastInbound({ phone: row.phone, userId: row.wa_user_id });
+    if (last?.provider_id) markRead(last.provider_id);
+  };
+
+  // ---- outgoing --------------------------------------------------------------------------------------------------
+
+  /** @param {import('./outbox.js').EnqueueInput} input @returns {Row} */
+  const enqueue = (input) => {
+    const typed = input.conversationId ? typedOnPhone.get(input.conversationId) : undefined;
+    if (typed && input.purpose === 'chat_reply' && String(input.text).trim() === typed.body.trim()) return typed;
+    let { to } = input;
+    // The setting holds the number as the owner typed it, perhaps without country code.
+    if (to && to === settings().ownerNumber) to = ownerPhone() ?? to;
+    if (!to && !input.userId && input.purpose === 'owner_alert') {
+      to = ownerPhone() ?? undefined;
+      if (!to) throw validationError({ to: 'Set the owner’s WhatsApp number (OWNER_WHATSAPP) first.' });
+    }
+    const message = outbox.enqueue({ ...input, to });
+    nudgeWorker();
+    return message;
+  };
+
+  // ---- incoming --------------------------------------------------------------------------------------------------
+
+  /** @param {Person} person */
+  const isOwner = ({ phone, userId }) => {
+    const owner = ownerPhone();
+    return owner !== null && samePhone(phone ?? (userId && outbox.phoneOfUser(userId)), owner);
+  };
+
+  /**
+   * Whether this customer exists for a better reason than having written on WhatsApp once. Without the difference a
+   * friend who writes to a personal number would count as a customer from the second message on.
+   * @param {Row | null} customer
+   */
+  const isKnown = (customer) => customer !== null && Boolean(
+    customer.wa_opt_in || customer.email || (customer.source && customer.source !== 'whatsapp')
+    || db.get('SELECT 1 AS ok FROM interests WHERE customer_id = ? LIMIT 1', customer.id)
+    || db.get('SELECT 1 AS ok FROM orders WHERE customer_id = ? LIMIT 1', customer.id),
+  );
+
+  /** @param {string} text @returns {Row | null} the first order whose code appears in the text */
+  const findOrder = (text) => {
+    const codes = new Set([...text.matchAll(ORDER_CODE)].slice(0, MAX_CODES).map(([, a, b]) => (a + b).toUpperCase()));
+    for (const code of codes) {
+      const order = services.orders?.getOrderByCode(code);
+      if (order) return order;
+    }
+    return null;
+  };
+
+  /**
+   * Whoever sends the code of an order proves that it is theirs: its customer gets this number and is opted in.
+   * @param {Row} order @param {string} phone @param {string} name
+   */
+  const linkOrder = (order, phone, name) => {
+    const { customers } = services;
+    const customer = customers.get(order.customer_id);
+    if (!customer || customer.anonymized_at) return;
+    if (customer.phone && !samePhone(customer.phone, phone)) {
+      log.info('An order code came from another number than the customer’s; nothing was linked', { order: order.id });
+      return;
+    }
+    if (!customer.phone) {
+      const holder = findCustomer({ phone, userId: null });
+      if (holder && holder.id !== customer.id) {
+        if (isKnown(holder)) {
+          log.info('An order code came from the number of another customer; nothing was linked', { order: order.id });
+          return;
+        }
+      }
+      db.tx(() => {
+        // The holder is only a shell from an earlier WhatsApp message, and a number can belong to one customer.
+        if (holder && holder.id !== customer.id) customers.update(holder.id, { phone: null });
+        customers.update(customer.id, { phone: `+${phone}` });
+      });
+    }
+    customers.upsertByContact({ phone: `+${customer.phone ?? phone}`, name, waOptIn: true, source: 'whatsapp' });
+  };
+
+  /** The prefilled messages of the site's WhatsApp links name the business or the site. @param {string} text */
+  const mentionsSite = (text) => {
+    const words = text.toLowerCase();
+    const host = new URL(app.publicUrl).hostname;
+    return words.includes(app.config.business.name.toLowerCase()) || (host.includes('.') && words.includes(host));
+  };
+
+  /** @param {Row} message @param {Person} person @param {InboundMessage} input */
+  const runOwnerCommand = async (message, person, { text, kind = 'text' }) => {
+    /** @param {string} answer */
+    const reply = async (answer) => enqueue({
+      to: person.phone ?? undefined, userId: person.userId ?? undefined, text: answer, purpose: 'owner_alert',
+    });
+    if (kind !== 'text') {
+      await reply(TEXT_ONLY);
+      return false;
+    }
+    if (typeof services.notify?.handleOwnerCommand !== 'function') {
+      log.warn('The owner sent a command, but owner commands are not available', { id: message.id });
+      return false;
+    }
+    try {
+      await services.notify.handleOwnerCommand({ text, reply });
+    } catch (err) {
+      log.error(`An owner command failed: ${errorMessage(err)}`, { err });
+      await reply('Something went wrong with this command. Please use the admin page instead.');
+    }
+    return true;
+  };
+
+  /**
+   * @param {Row} message @param {Person} person @param {InboundMessage} input
+   * @returns {Promise<{ conversationId: number | null, answered: boolean }>}
+   */
+  const serveCustomer = async (message, person, { text, name, kind = 'text' }) => {
+    const { chat, customers } = services;
+    const { phone, userId } = person;
+    const displayName = String(name ?? '').trim().slice(0, 120);
+    const order = findOrder(text);
+    try {
+      if (order && phone) linkOrder(order, phone, displayName);
+    } catch (err) {
+      log.error(`Could not link a WhatsApp number to an order: ${errorMessage(err)}`, { err });
+    }
+    const customer = findCustomer(person);
+    const known = isKnown(customer);
+    if (!customer || (!customer.name && displayName) || (!customer.wa_user_id && userId)) {
+      const number = customer?.phone ?? phone;
+      try {
+        customers.upsertByContact({
+          ...(number ? { phone: `+${number}` } : {}),
+          ...(userId && !customer?.wa_user_id ? { waUserId: userId } : {}),
+          name: displayName,
+          source: 'whatsapp',
+        });
+      } catch (err) {
+        // The conversation matters more than the address book.
+        log.warn(`Could not store a WhatsApp contact as customer: ${errorMessage(err)}`, { err });
+      }
+    }
+    const conversation = chat.getOrCreateWhatsappConversation({
+      phone: phone ?? undefined, userId: userId ?? undefined, name: displayName || undefined,
+    });
+    outbox.linkConversation(message.id, conversation.id);
+    message.conversation_id = conversation.id;
+    bus.emit('wa.inbound', { message });
+
+    const result = { conversationId: conversation.id, answered: false };
+    const { autoReply } = settings();
+    const allowed = autoReply === 'all' || (autoReply === 'customers_only'
+      && (known || order !== null || mentionsSite(text) || outbox.recentReply(person) !== null));
+    // With a person in charge the engine only stores the message and alerts the team; it never answers by itself.
+    const human = conversation.mode === 'human';
+    if (!allowed && !human) return result;
+    if (kind !== 'text' && !human) {
+      if (!outbox.recentReply(person, TEXT_ONLY)) {
+        enqueue({
+          to: phone ?? undefined, userId: userId ?? undefined, text: TEXT_ONLY, purpose: 'chat_reply',
+          conversationId: conversation.id,
+        });
+      }
+      return result;
+    }
+    if (!human && message.provider_id) markRead(message.provider_id, { typing: true });
+    await chat.handleInbound({
+      conversationId: conversation.id,
+      text: message.body,
+      sender: 'customer',
+      clientId: message.provider_id ?? undefined,
+      meta: { via: 'whatsapp', waMessageId: message.id },
+    });
+    return { ...result, answered: true };
+  };
+
+  /** The owner answered a customer directly on the phone. @param {Row} message @param {Person} person */
+  const storeOwnerReply = async (message, person) => {
+    const { chat } = services;
+    const conversation = chat.getOrCreateWhatsappConversation({
+      phone: person.phone ?? undefined, userId: person.userId ?? undefined,
+    });
+    outbox.linkConversation(message.id, conversation.id);
+    // sendAdminMessage also delivers, but this message is already on the customer's phone: see `enqueue`.
+    typedOnPhone.set(conversation.id, message);
+    try {
+      await chat.sendAdminMessage(conversation.id, message.body, { via: 'owner_device' });
+    } finally {
+      typedOnPhone.delete(conversation.id);
+    }
+    chat.setMode(conversation.id, 'human');
+    return conversation.id;
+  };
+
+  /** Run work of one sender in order; different senders do not wait for each other.
+   * @template T @param {string} key @param {() => Promise<T>} work @returns {Promise<T>} */
+  const inLane = (key, work) => {
+    const result = (lanes.get(key) ?? Promise.resolve()).then(work);
+    const tail = result.then(() => {}, () => {}).finally(() => {
+      if (lanes.get(key) === tail) lanes.delete(key);
+    });
+    lanes.set(key, tail);
+    return track(result);
+  };
+
+  /**
+   * Entry point for everything that arrives, called by drivers and the webhook. The message is stored before this
+   * function returns; the promise resolves when it has been handled completely and never rejects because of a
+   * problem in another module.
+   * @param {InboundMessage} input
+   * @returns {Promise<InboundResult>}
+   */
+  async function handleInbound(input) {
+    /** @type {InboundResult} */
+    const ignored = { route: 'ignored', message: null, conversationId: null, answered: false };
+    const { kind = 'text', selfChat = false, fromOwnerDevice = false } = input;
+    const text = String(input.text ?? '').trim();
+    if (!db.isOpen || stopped || SILENT_KINDS.has(kind) || (kind === 'text' && text === '')) return ignored;
+    const userId = input.userId || null;
+    // Providers send digits with country code but without "+".
+    const shown = input.from ? normalizePhone(`+${String(input.from).replace(/^\s*\+/, '')}`) : null;
+    if (!shown && !userId) {
+      log.warn('A WhatsApp message without a usable sender was ignored', { providerId: input.providerId });
+      return ignored;
+    }
+    const person = { phone: shown ?? (userId && outbox.phoneOfUser(userId)), userId };
+    const fromOwner = selfChat || isOwner(person);
+    if (fromOwnerDevice && !selfChat) {
+      // On a personal phone most chats are private; only those with customers belong into this site.
+      const isCustomer = settings().autoReply === 'all' || isKnown(findCustomer(person));
+      if (fromOwner || !isCustomer) return ignored;
+    }
+
+    const now = clock.now();
+    const sentAt = Number(input.timestamp);
+    const message = outbox.record({
+      direction: fromOwnerDevice && !selfChat ? 'out' : 'in',
+      ...person,
+      body: kind === 'text' ? text : `[${kind}]${text ? ` ${text}` : ''}`,
+      providerId: input.providerId ?? null,
+      // Late notifications must not open the 24-hour window again.
+      at: sentAt > 0 && sentAt < now ? Math.trunc(sentAt) : now,
+    });
+    if (!message) return { ...ignored, route: 'duplicate' };
+
+    const details = { ...input, text, kind };
+    return inLane(userId ?? canonicalPhone(/** @type {string} */ (person.phone)), async () => {
+      try {
+        if (fromOwner) {
+          bus.emit('wa.inbound', { message });
+          return { ...ignored, route: 'owner', message, answered: await runOwnerCommand(message, person, details) };
+        }
+        if (fromOwnerDevice) {
+          return { ...ignored, route: 'owner_device', message, conversationId: await storeOwnerReply(message, person) };
+        }
+        return { route: 'customer', message, ...await serveCustomer(message, person, details) };
+      } catch (err) {
+        log.error(`A WhatsApp message from ${maskPhone(person.phone) || 'a user'} was stored but could not be handled: `
+          + errorMessage(err), { err, id: message.id });
+        return { ...ignored, route: fromOwner ? 'owner' : 'customer', message };
+      }
+    });
+  }
+
+  // ---- service ---------------------------------------------------------------------------------------------------
+
+  const linkedDevice = () => {
+    const { pair, logout } = driver;
+    if (!pair || !logout) {
+      throw new HttpError(409, 'Only a linked device (WHATSAPP_DRIVER=baileys) can be paired or logged out.');
+    }
+    return { pair, logout };
+  };
+
+  services.whatsapp = {
+    status() {
+      const { state, detail, canReceive } = driver.status();
+      return {
+        driver: driver.name,
+        state,
+        detail,
+        canReceive,
+        ownerConfigured: ownerPhone() !== null,
+        usage: { ...outbox.monthlyCounts(), freeServiceMessages: FREE_SERVICE_MESSAGES },
+      };
+    },
+    enqueue,
+    processOutbox: outbox.processOutbox,
+    listMessages: outbox.listMessages,
+    /** @param {number} id */
+    retry(id) {
+      const message = outbox.retry(id);
+      nudgeWorker();
+      return message;
+    },
+    /** @param {string} who phone number or WhatsApp user id */
+    isWindowOpen(who) {
+      const phone = storedPhone(who, defaultCountry());
+      return isWindowOpen(phone, phone ? null : who || null);
+    },
+    /** @param {unknown} input */
+    normalizePhone: (input) => normalizePhone(input, defaultCountry()),
+    handleInbound,
+    handleStatus,
+    /** @param {{ from: string, text: string, name?: string }} input */
+    async simulateInbound({ from, text, name }) {
+      if (driver.name !== 'mock') {
+        throw new HttpError(409, 'Incoming messages can be simulated only in demo mode (WHATSAPP_DRIVER=mock).');
+      }
+      const phone = normalizePhone(from, defaultCountry());
+      if (!phone) throw validationError({ from: 'Enter a complete phone number with country code, such as +44 …' });
+      if (typeof text !== 'string' || text.trim() === '') throw validationError({ text: 'Enter a message.' });
+      return handleInbound({ from: phone, text, name, providerId: newId('mock_in') });
+    },
+    restart,
+    /** @param {{ phone: string }} input @returns {Promise<{ code: string }>} */
+    async pair({ phone }) {
+      const { pair } = linkedDevice();
+      const digits = normalizePhone(phone, defaultCountry());
+      if (!digits) throw validationError({ phone: 'Enter the complete number with country code, such as +44 …' });
+      return track(pair({ phone: digits }));
+    },
+    async logout() {
+      await track(linkedDevice().logout());
+    },
+    /** For the webhook: lets the site wait for running work before it closes the database. */
+    track,
+    drivers,
+  };
+
+  bus.on('settings.changed', ({ section }) => {
+    if (section === 'whatsapp' && connection() !== connectedWith) return restart();
+  });
+  app.onStart(() => {
+    started = true;
+    return inOrder(async () => {
+      if (!stopped) await driver.start(handlers);
+      nudgeWorker();
+    });
+  });
+  app.onStop(async () => {
+    stopped = true;
+    if (nudge) clearImmediate(nudge);
+    if (wake) clearTimeout(wake.timer);
+    await inOrder(() => driver.stop());
+    while (pending.size > 0) await Promise.all([...pending]);
+    await outbox.idle();
+  });
+}

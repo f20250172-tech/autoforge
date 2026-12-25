@@ -1,0 +1,124 @@
+// @ts-check
+/** What happens after a run was created: wait for it or leave it to the daemon, and then say how it ended. */
+import path from 'node:path';
+import { cleanText, oneLine } from './output.js';
+import { findDaemon, followRun, isFinished, statusText } from './follow.js';
+
+/** @typedef {import('../app.js').App} App */
+/** @typedef {import('../types.js').Run} Run */
+/** @typedef {import('../types.js').Project} Project */
+/** @typedef {import('./context.js').CommandContext} CommandContext */
+
+/**
+ * @param {CommandContext} ctx @param {App} app @param {Run} run @param {boolean} wait
+ * @returns {Promise<number>} exit code: 0 when the run succeeded, or was queued as asked
+ */
+export async function handleRun(ctx, app, run, wait) {
+  const { out } = ctx;
+  if (!wait) {
+    const hasDaemon = findDaemon(ctx) !== null;
+    if (out.json({ run, daemonRunning: hasDaemon })) return 0;
+    out.print(`Queued: ${oneLine(run.title)}`);
+    out.print(`Run id: ${run.id}`);
+    out.info(
+      hasDaemon
+        ? `AutoForge is running and will work on it. Watch it with: ${ctx.cmd(`logs ${run.id} --follow`)}`
+        : `Nothing is working on it yet. Start AutoForge with: ${ctx.cmd('start')}`,
+    );
+    return 0;
+  }
+  out.info(`Run id: ${run.id}`);
+  if (findDaemon(ctx)) out.info('AutoForge is already running, so the work happens there. This window shows the progress.');
+  const final = await followRun(ctx, app, run.id);
+  const project = final.projectId ? app.services.projects.get(final.projectId) : undefined;
+  if (!out.json({ run: final, project: project ?? null })) printOutcome(ctx, app, final, project);
+  if (ctx.interruptible().aborted && !isFinished(final)) return 130;
+  return final.status === 'succeeded' ? 0 : 1;
+}
+
+/** @param {CommandContext} ctx @param {App} app @param {Run} run @param {Project} [project] */
+export function printOutcome(ctx, app, run, project) {
+  const { out } = ctx;
+  if (!isFinished(run)) {
+    out.print(`Not finished: ${statusText(run.status)} (run ${run.id})`);
+    return;
+  }
+  out.info();
+  if (run.status !== 'succeeded') {
+    const reason = run.error?.message ? `: ${run.error.message}` : '.';
+    out.print(run.status === 'cancelled' ? 'The run was cancelled.' : `It did not work${reason}`, 'red');
+    if (project) out.print(`What exists so far is in ${project.dir}`);
+    if (run.error?.code === 'E_CONFIG') out.info(`Check your model providers with: ${ctx.cmd('doctor')}`);
+    out.info(`See what happened: ${ctx.cmd(`logs ${run.id}`)}`);
+    out.info(`Try again from where it stopped: ${ctx.cmd(`retry ${run.id} --wait`)}`);
+    return;
+  }
+  const output = /** @type {any} */ (run.output) ?? {};
+  if (run.kind === 'build') printBuild(ctx, app, output, project);
+  else if (run.kind === 'research') printAnswer(ctx, output);
+  else {
+    out.print('Finished. Result:', 'green');
+    out.print(typeof output === 'string' ? output : JSON.stringify(output, null, 2));
+  }
+}
+
+/** @param {CommandContext} ctx @param {App} app @param {import('../types.js').BuildOutput} output @param {Project} [project] */
+function printBuild(ctx, app, output, project) {
+  const { out } = ctx;
+  if (output.workflowId) {
+    const workflow = app.services.workflows.get(output.workflowId);
+    out.print(`The workflow "${workflow?.name ?? output.workflowId}" is saved.`, 'green');
+    out.print(workflow?.enabled === false
+      ? `It would start by itself, so it is switched off until you say so: ${ctx.cmd(`workflow enable ${output.workflowId}`)}`
+      : `Run it with: ${ctx.cmd(`workflow run ${output.workflowId} --wait`)}`);
+    return;
+  }
+  if (project) printProject(ctx, project);
+  if (output.capability?.installed) {
+    out.print(`Installed as the capability "${output.capability.name}" ${output.capability.version}.`);
+    warnRestart(ctx, 'its tools');
+  }
+}
+
+/** Details of a project, as after a build. @param {CommandContext} ctx @param {Project} project */
+export function printProject(ctx, project) {
+  const { out } = ctx;
+  const { verify, run, todo = [], knownIssues = [], reportFile } = project.summary;
+  const tests = verify?.testsPassed == null ? '' : `, ${verify.testsPassed} tests passed${verify.testsFailed ? `, ${verify.testsFailed} failed` : ''}`;
+  const status = {
+    verified: `verified - every check ran and passed${tests}`,
+    unverified: `NOT verified - something failed or was not checked${tests}`,
+    building: 'still being built',
+    failed: 'the build failed',
+    archived: 'removed from the list',
+  }[project.status];
+  out.print(project.name, 'bold');
+  out.print(`  Status:   ${status}`, project.status === 'verified' ? 'green' : project.status === 'archived' ? undefined : 'yellow');
+  out.print(`  Folder:   ${project.dir}`);
+  if (reportFile) out.print(`  Report:   ${path.join(project.dir, reportFile)}`);
+  if (run?.cmd) {
+    out.print(`  Try it:   ${ctx.cmd(`run-project ${project.slug}`)}`);
+    out.print(`  By hand:  ${run.cmd} ${run.args.join(' ')}   (in the folder above)`);
+  }
+  for (const [title, items] of /** @type {const} */ ([['Left for you to do', todo], ['Known problems', knownIssues]])) {
+    if (items.length === 0) continue;
+    out.print();
+    out.print(`${title}:`, 'bold');
+    for (const item of items) out.print(`  - ${oneLine(item)}`);
+  }
+}
+
+/** @param {CommandContext} ctx @param {{ answerMd?: string, citations?: Array<{ n: number, title: string, uri: string }> }} output */
+export function printAnswer(ctx, output) {
+  ctx.out.print(cleanText(output.answerMd ?? '').trim() || 'There is no answer.');
+  if (!output.citations?.length) return;
+  ctx.out.print();
+  ctx.out.print('Sources:', 'bold');
+  for (const { n, title, uri } of output.citations) ctx.out.print(`  [${n}] ${oneLine(title)}${uri ? ` - ${oneLine(uri)}` : ''}`);
+}
+
+/** The daemon reads tools and providers when it starts. @param {CommandContext} ctx @param {string} what */
+export function warnRestart(ctx, what) {
+  if (!findDaemon(ctx)) return;
+  ctx.out.warn(`AutoForge is running right now. It will use ${what} after a restart: press Ctrl+C in its window, then run ${ctx.cmd('start')}`);
+}

@@ -1,0 +1,131 @@
+// @ts-check
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  canonicalPhone, formatPhone, maskPhone, normalizePhone, phoneVariants, samePhone,
+} from '../src/whatsapp/phone.js';
+
+/** @type {[unknown, string | undefined, string | null, string?][]} input, default country, expected */
+const MATRIX = [
+  // International notation
+  ['+16505551234', undefined, '16505551234'],
+  ['+1 (650) 555-1234', undefined, '16505551234'],
+  ['+1.650.555.1234', undefined, '16505551234'],
+  ['  +49 151 2345 6789 ', undefined, '4915123456789'],
+  ['0049 151 23456789', undefined, '4915123456789'],
+  ['(+49) 151 23456789', undefined, '4915123456789'],
+  ['+49 (0)151 23456789', undefined, '4915123456789', 'bracketed trunk zero'],
+  ['+49(0)30 1234567', undefined, '49301234567'],
+  ['0044 (0)20 7946 0958', '1', '442079460958'],
+  ['+44 20 7946 0958', '1', '442079460958', 'the default country never overrides "+"'],
+  ['+49\u00a0151\u202f2345\u20116789', undefined, '4915123456789', 'typographic spaces and dashes'],
+  ['\u202a+49 151 23456789\u202c', undefined, '4915123456789', 'direction marks of copied contacts'],
+  ['＋４９１５１２３４５６７８９', undefined, '4915123456789', 'full-width digits'],
+  ['+٩٧١٥٠١٢٣٤٥٦٧', undefined, '971501234567', 'Arabic digits'],
+  ['+12345678', undefined, '12345678', 'shortest'],
+  ['+123456789012345', undefined, '123456789012345', 'longest'],
+  // Digits with country code
+  ['16505551234', undefined, '16505551234'],
+  ['4915123456789', undefined, '4915123456789'],
+  [4915123456789, undefined, '4915123456789', 'a number instead of a string'],
+  ['5511988887777', undefined, '5511988887777'],
+  ['16505551234', '1', '16505551234'],
+  ['447911123456', '1', '447911123456', 'a foreign number without "+"'],
+  ['447911123456', '44', '447911123456'],
+  ['6591234567', '65', '6591234567'],
+  ['919123456789', '91', '919123456789'],
+  // National numbers
+  ['0151 23456789', '49', '4915123456789'],
+  ['0151/23456789', '49', '4915123456789'],
+  ['07911 123456', '44', '447911123456'],
+  ['7911 123456', '44', '447911123456'],
+  ['(650) 555-1234', '1', '16505551234'],
+  ['650-555-1234', '1', '16505551234'],
+  ['91234567', '65', '6591234567'],
+  ['9123456789', '91', '919123456789', 'an Indian mobile that begins with 91'],
+  ['55 99912 3456', '55', '5555999123456', 'the Brazilian area code 55'],
+  ['06 12345678', '39', '390612345678', 'Italy keeps the zero'],
+  ['011 44 20 7946 0958', '1', '442079460958', 'North American international prefix'],
+  // Not certain or not a number
+  ['0151 23456789', undefined, null, 'national without a default country'],
+  ['0151 23456789', 'abc', null, 'a broken default country counts as none'],
+  ['5551234567', undefined, null, 'too short for Brazil'],
+  ['555-1234', '1', null, 'local call'],
+  ['1234567', undefined, null],
+  ['+1234567', undefined, null, 'seven digits'],
+  ['+1234567890123456', undefined, null, 'sixteen digits'],
+  ['+0151234567', undefined, null, 'no country code starts with 0'],
+  ['+0049151234567', undefined, null],
+  ['', '49', null],
+  ['   ', '49', null],
+  ['+', '49', null],
+  ['()', '49', null],
+  ['CALL-ME-NOW', '1', null],
+  ['+1 650 555 1234 ext 5', undefined, null],
+  ['+1650555123O', undefined, null, 'letter O'],
+  ['+1 650 + 5551234', undefined, null],
+  ['16505551234; DROP TABLE', undefined, null],
+  ['16505551234@s.whatsapp.net', undefined, null],
+  ['1'.repeat(5000), undefined, null],
+  [null, '49', null],
+  [undefined, '49', null],
+  [{}, '49', null],
+  [['+16505551234'], undefined, null],
+  [NaN, undefined, null],
+];
+
+test('phone: normalisation matrix', () => {
+  for (const [input, country, expected, note] of MATRIX) {
+    const label = `${String(input).slice(0, 40)} (default ${country ?? 'none'})${note ? `: ${note}` : ''}`;
+    assert.equal(normalizePhone(input, country), expected, label);
+  }
+});
+
+test('phone: normalising twice changes nothing', () => {
+  for (const [input, country] of MATRIX) {
+    const once = normalizePhone(input, country);
+    if (once) assert.equal(normalizePhone(`+${once}`, country), once);
+  }
+});
+
+test('phone: the spellings of Argentina, Mexico and Brazil are the same person', () => {
+  /** @type {[string, string, boolean][]} */
+  const pairs = [
+    ['5491123456789', '541123456789', true],
+    ['5215512345678', '525512345678', true],
+    ['5511988887777', '551188887777', true],
+    ['+55 11 98888-7777', '551188887777', true],
+    ['4915123456789', '+49 151 23456789', true],
+    ['5491123456789', '5491123456780', false],
+    ['5511988887777', '5511988887778', false],
+    ['5511923456789', '551123456789', false], // the short one is a landline
+    ['4915123456789', '49151234567', false],
+    ['525512345678', '545512345678', false],
+    ['', '', false],
+  ];
+  for (const [a, b, same] of pairs) {
+    assert.equal(samePhone(a, b), same, `${a} / ${b}`);
+    assert.equal(samePhone(b, a), same, `${b} / ${a}`);
+  }
+  assert.equal(samePhone(null, undefined), false);
+});
+
+test('phone: variants contain every spelling, the given one first', () => {
+  assert.deepEqual(phoneVariants('4915123456789'), ['4915123456789']);
+  assert.deepEqual(phoneVariants('541123456789'), ['541123456789', '5491123456789']);
+  assert.deepEqual(phoneVariants('5491123456789'), ['5491123456789', '541123456789']);
+  assert.deepEqual(phoneVariants('5215512345678'), ['5215512345678', '525512345678']);
+  assert.deepEqual(phoneVariants('551188887777'), ['551188887777', '5511988887777']);
+  for (const phone of ['5491123456789', '525512345678', '5511988887777']) {
+    assert.equal(new Set(phoneVariants(phone).map(canonicalPhone)).size, 1);
+  }
+});
+
+test('phone: display and log forms', () => {
+  assert.equal(formatPhone('4915123456789'), '+4915123456789');
+  assert.equal(formatPhone('+4915123456789'), '+4915123456789');
+  assert.equal(formatPhone(null), '');
+  assert.equal(maskPhone('4915123456789'), '+49•••789');
+  assert.equal(maskPhone('12345'), '•••');
+  assert.equal(maskPhone(undefined), '');
+});

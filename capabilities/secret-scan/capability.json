@@ -1,0 +1,40 @@
+{
+  "name": "secret-scan",
+  "version": "1.0.0",
+  "kind": "tool",
+  "title": "Secret scan",
+  "description": "Finds hard-coded credentials (API keys, tokens, private keys, passwords in URLs) in the text files of a project.",
+  "keywords": ["secrets", "credentials", "security", "api keys"],
+  "entry": "index.js",
+  "tools": [
+    {
+      "name": "scan",
+      "description": "Scan the text files of the project for hard-coded credentials. Findings name the file, line and kind of credential with a masked preview; obvious placeholders and files such as .env.example are ignored.",
+      "risk": "safe",
+      "timeoutMs": 120000,
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "dir": { "type": "string", "minLength": 1, "description": "Project-relative folder to scan (default \".\")" },
+          "maxFiles": { "type": "integer", "minimum": 1, "maximum": 100000, "description": "How many files to look at, at most (default 5000)" }
+        }
+      }
+    }
+  ],
+  "test": { "cmd": "node", "args": ["--test", "test/secret-scan.test.js"], "timeoutMs": 60000 },
+  "selfcheck": [
+    {
+      "tool": "scan",
+      "input": { "dir": "." },
+      "expect": {
+        "type": "object",
+        "required": ["filesScanned", "findings"],
+        "properties": {
+          "filesScanned": { "type": "integer", "minimum": 3 },
+          "findings": { "type": "array", "maxItems": 0 }
+        }
+      }
+    }
+  ]
+}
