@@ -173,37 +173,62 @@ export function normalizeBaseUrl(url) {
   return trimmed;
 }
 
+/** Ids that are not general chat models (speech, images, embeddings, live audio, robotics, special agents…). */
+const NOT_CHAT =
+  /embed|tts|speech|audio|whisper|transcri|image|imagen|vision-preview|rerank|guard|moderation|ocr|lyria|veo|video|music|(^|[-_/])live|realtime|robotics|computer-use|(^|[-_/])aqa|decision|deep-research|antigravity|genie|banana|translate|omni|(^|[-_/])clip|search/i;
+
 /**
- * Rank discovered model ids for a role. Purely a heuristic to pre-fill choices; people can override it.
+ * Rank discovered model ids for a role. Purely a heuristic to pre-fill choices; people can override it in the
+ * dashboard (Settings → Models) and FreeLLMAPI makes it unnecessary (its `auto:*` aliases pick for you).
  * @param {string[]} models
  * @param {'smart' | 'fast'} kind
  * @returns {string[]} best first
  */
 export function suggestModels(models, kind) {
-  const smart = [
-    /coder|codestral|devstral/i,
-    /deepseek.*(v\d|r\d|reason|chat)/i,
-    /kimi|moonshot/i,
-    /qwen.?\d/i,
-    /gemini.*pro/i,
-    /gpt-?5|gpt-?4/i,
-    /glm-?\d/i,
-    /gemini/i,
-    /llama.?(4|3\.3)|llama.*70b/i,
-    /mistral-large|magistral/i,
+  /** @type {Array<[RegExp, number]>} */
+  const families = [
+    [/claude/i, 9],
+    [/coder|codestral|devstral/i, 9],
+    [/deepseek/i, 8],
+    [/kimi|moonshot/i, 8],
+    [/gpt-?5|gpt-oss|(^|[-_/])o[34](-|$)/i, 7.5],
+    [/qwen/i, 7],
+    [/gemini/i, 7],
+    [/glm/i, 6.5],
+    [/mistral-large|magistral|mistral-medium/i, 6],
+    [/gpt-?4/i, 6],
+    [/llama/i, 5],
+    [/mistral|mixtral/i, 4.5],
+    [/gemma|phi/i, 3],
   ];
-  const fast = [/flash-lite|flash|instant|mini|small|nano|haiku|8b|lite/i, /gemini/i, /llama/i, /qwen/i];
-  const skip = /embed|whisper|tts|guard|rerank|moderation|vision-preview|image|audio|speech|ocr/i;
-  const patterns = kind === 'smart' ? smart : fast;
+  // Tokens are matched between separators: "mini" must not match inside "gemini".
+  const light = /(^|[-_:/.])(lite|mini|small|nano|instant|haiku)([-_:/.]|$)/i;
+  const small = /(^|[-_:/.])(lite|mini|small|nano|instant|haiku|(1|2|3|4|7|8|9|12)b)([-_:/.]|$)/i;
   /** @param {string} id */
   const score = (id) => {
-    if (skip.test(id)) return -1;
-    let s = 0;
-    patterns.forEach((re, i) => {
-      if (re.test(id)) s = Math.max(s, patterns.length - i);
-    });
-    if (kind === 'smart' && /mini|small|nano|lite|8b|1b|3b|instant/i.test(id)) s -= 2;
+    if (NOT_CHAT.test(id)) return -1;
+    let s = 1;
+    for (const [re, weight] of families) {
+      if (re.test(id)) {
+        s = weight;
+        break;
+      }
+    }
+    const version = /(?:^|[-_/a-z])(\d{1,2}(?:\.\d+)?)(?=[-_.:/a-z]|$)/i.exec(id.replace(/\d{4,}/g, ''));
+    if (version) s += Math.min(1, Number(version[1]) / 10);
+    const size = /(\d{2,3})b([-_:/]|$)/i.exec(id);
+    if (size) s += Math.min(1.5, Number(size[1]) / 80);
+    if (/latest/i.test(id)) s += 1.5;
+    if (/preview|exp|beta/i.test(id)) s -= 0.5;
     if (/:free$/.test(id)) s += 0.5;
+    if (kind === 'smart') {
+      if (/(^|[-_/])pro([-_/]|$)|thinking|reason/i.test(id)) s += 2;
+      if (small.test(id)) s -= 3;
+    } else {
+      if (light.test(id)) s += 4;
+      else if (/(^|[-_:/.])(flash|fast|turbo)([-_:/.]|$)/i.test(id)) s += 3;
+      if (/(^|[-_/])pro([-_/]|$)|thinking|reason/i.test(id)) s -= 2;
+    }
     return s;
   };
   return models
@@ -214,23 +239,34 @@ export function suggestModels(models, kind) {
 }
 
 /**
- * Default routes contributed by one provider.
+ * Default routes contributed by one provider. Free models fail often (overload, daily caps, retired ids), so
+ * every role gets a short chain rather than a single model.
  * @param {ProviderConfig} provider
  * @returns {Partial<Record<Role, Route[]>>}
  */
 export function defaultRoutesFor(provider) {
+  /** @param {string[]} ids @returns {Route[]} */
+  const chain = (ids) => [...new Set(ids)].map((model) => ({ provider: provider.id, model }));
   if (provider.kind === 'freellmapi') {
-    /** @param {string} model @returns {Route[]} */
-    const r = (model) => [{ provider: provider.id, model }];
-    return { plan: r('auto:smart'), code: r('auto:smart'), review: r('auto:smart'), fast: r('auto:fast'), chat: r('auto') };
+    return {
+      plan: chain(['auto:smart', 'auto']),
+      code: chain(['auto:smart', 'auto']),
+      review: chain(['auto:smart', 'auto']),
+      fast: chain(['auto:fast', 'auto']),
+      chat: chain(['auto']),
+    };
   }
   const models = provider.options.models ?? [];
   if (models.length === 0) return {};
-  const smart = suggestModels(models, 'smart')[0] ?? models[0];
-  const fast = suggestModels(models, 'fast')[0] ?? smart;
-  /** @param {string} model @returns {Route[]} */
-  const r = (model) => [{ provider: provider.id, model }];
-  return { plan: r(smart), code: r(smart), review: r(smart), fast: r(fast), chat: r(fast) };
+  const smart = suggestModels(models, 'smart');
+  const fast = suggestModels(models, 'fast');
+  const usable = smart.length > 0 ? smart : models;
+  // Strongest two, then the best mid-tier model (free tiers often give the top models a tiny allowance), then a
+  // light model that is almost always available.
+  const mid = usable.find((id) => !/(^|[-_:/.])pro([-_:/.]|$)|thinking|reason/i.test(id) && !fast.slice(0, 1).includes(id));
+  const smartChain = [...usable.slice(0, 2), ...(mid ? [mid] : []), ...fast.slice(0, 1)];
+  const fastChain = [...(fast.length > 0 ? fast.slice(0, 2) : usable.slice(0, 1)), ...usable.slice(0, 1)];
+  return { plan: chain(smartChain), code: chain(smartChain), review: chain(smartChain), fast: chain(fastChain), chat: chain(fastChain) };
 }
 
 /**

@@ -80,7 +80,7 @@ async function setUp(t, { viewport = { width: 1280, height: 850 } } = {}) {
 }
 
 /** @param {any} page @param {string} text */
-const toast = (page, text) => page.locator('.toast', { hasText: text }).waitFor();
+const toast = (page, text) => page.locator('.toast').getByText(text, { exact: true }).first().waitFor();
 
 test('from the first message to the finished order', options, async (t) => {
   const { site, page, problems, visitor, signIn, heading, menu } = await setUp(t);
@@ -214,6 +214,8 @@ test('a link to an order survives the login and an expired session', options, as
   await heading('Tall shelf').waitFor();
   await page.goto(`${site.url}/admin/#/orders/999`);
   await heading('This order does not exist.').waitFor();
+  await page.goto(`${site.url}/admin/#/inbox/999`);
+  await page.getByText('This conversation does not exist').waitFor();
   assert.deepEqual(problems, []);
 });
 

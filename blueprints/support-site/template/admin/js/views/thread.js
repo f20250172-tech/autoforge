@@ -266,6 +266,7 @@ export function createThread({ id, focus, onChange }) {
   }).catch((err) => {
     if (isAbort(err)) return;
     if (err.status !== 404) report(err);
+    el.classList.remove('waiting');
     fill(el, h('div', { class: 'pane-empty' }, empty(err.status === 404 ? 'This conversation does not exist'
       : 'The conversation could not be loaded', null, h('a', { href: '#/inbox' }, 'All conversations'))));
   });
