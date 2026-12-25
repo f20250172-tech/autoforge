@@ -256,6 +256,10 @@ export function createRouter({ log, settings, publicDir, auth, now, uncountedIp 
     /** Sign-in itself, which has limits of its own. @param {string} pattern @param {Handler} handler */
     signIn: (pattern, handler) => add('POST', pattern, { handler, admin: false }),
 
+    /** Every route, for the tests of a project's pages. @returns {{ method: string, pattern: string, admin: boolean }[]} */
+    list: () => [...routes.values()].flatMap((route) => [...route.methods].map(([method, entry]) => (
+      { method, pattern: route.pattern, admin: entry.admin }))),
+
     /** Never rejects. @param {IncomingMessage} req @param {ServerResponse} res */
     async handle(req, res) {
       const target = req.url ?? '/';

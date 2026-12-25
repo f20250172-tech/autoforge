@@ -256,3 +256,29 @@ test('closing waits for a running answer and not for idle connections', { timeou
   assert.deepEqual((await slow).json, { five: 5 });
   await assert.rejects(site.request('GET', '/healthz'));
 });
+
+test('in a test a server error fails the request with the cause the service logged', async (t) => {
+  const mistake = (/** @type {import('../../lib/service.js').Service} */ { router, db }) => {
+    router.get('/api/notes', () => db.all('SELECT * FROM notes_with_a_typo'));
+    router.get('/api/fine', () => ({ ok: true }));
+  };
+  // As a project's own test starts it: errors are not expected, so the request itself says what went wrong.
+  const site = await start(t, mistake, { quiet: false });
+  t.mock.method(process.stderr, 'write', () => true);
+  await assert.rejects(site.request('GET', '/api/notes'), (/** @type {Error} */ err) => {
+    assert.match(err.message, /GET \/api\/notes: the service failed while it answered \(status 500\)/);
+    assert.match(err.message, /defect in the project's code, not in the test/);
+    assert.match(err.message, /no such table: notes_with_a_typo/, 'the cause, not only the status');
+    assert.doesNotMatch(err.message, /node:internal|node:events/, 'no frames that say nothing to a repair');
+    return true;
+  });
+  assert.deepEqual((await site.request('GET', '/api/fine')).json, { ok: true });
+  assert.equal((await site.request('GET', '/api/none')).status, 404, 'other refusals are ordinary answers');
+
+  // A test that causes the error on purpose asks for quiet and gets the answer a visitor would get.
+  const quiet = await start(t, mistake);
+  const res = await quiet.request('GET', '/api/notes');
+  assert.equal(res.status, 500);
+  assert.doesNotMatch(res.text, /notes_with_a_typo/, 'a visitor is never told the cause');
+});
+

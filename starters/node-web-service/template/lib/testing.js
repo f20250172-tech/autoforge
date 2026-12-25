@@ -87,9 +87,24 @@ const send = (url, method, target, { body, cookieJar, headers = {}, ip }) => {
 };
 
 /**
+ * The message of a logged error and the places in the project's own files that it passed through; the frames inside
+ * the foundation and Node.js say nothing a repair could use.
+ * @param {string} logged
+ */
+function serverErrorDigest(logged) {
+  if (logged === '') return '(nothing was logged)';
+  const lines = logged.split('\n');
+  const own = (/** @type {string} */ line) => /^\s+at /.test(line) && !/[\\/]lib[\\/]|\(node:|^\s+at node:/.test(line);
+  const kept = lines.filter((line) => !/^\s+at /.test(line) || own(line))
+    .map((line) => line.replace(/file:\/\/\S*?[\\/](src|public|test)[\\/]/, '$1/'));
+  return kept.slice(0, 12).join('\n').slice(0, 1500);
+}
+
+/**
  * @param {(options: { dataDir: string, env: any }) => http.Server | Promise<http.Server>} createApp of src/app.js
  * @param {{ env?: Record<string, string>, quiet?: boolean, dataDir?: string, requestMs?: number }} [options]
- *   `quiet`: do not print the errors of the service, for tests that cause them; `dataDir`: a folder that is kept
+ *   `quiet`: for tests that cause errors of the service on purpose: they are not printed, and an answer with status
+ *   500 is returned like any other instead of failing the request; `dataDir`: a folder that is kept
  */
 export async function startTestService(createApp, { env = {}, quiet = false, dataDir, requestMs } = {}) {
   const dir = dataDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'service-test-'));
@@ -102,6 +117,8 @@ export async function startTestService(createApp, { env = {}, quiet = false, dat
     requestMs,
     uncountedIp: DEFAULT_IP,
     passwordCost: { N: 1024, r: 8, p: 1 }, // weak and fast: hashing must not take most of the time of the tests
+    /** @type {(() => { method: string, pattern: string, admin: boolean }[]) | undefined} filled in by the service */
+    routes: undefined,
     write(/** @type {string} */ line) {
       logs.push(line);
       if (!quiet && / ERROR /.test(line)) process.stderr.write(line);
@@ -135,14 +152,28 @@ export async function startTestService(createApp, { env = {}, quiet = false, dat
   }
   const { port } = /** @type {import('node:net').AddressInfo} */ (server.address());
   const url = `http://127.0.0.1:${port}`;
-  /** @param {string} method @param {string} target path with query @param {RequestOptions} [options] */
-  const request = (method, target, options = {}) => send(url, method, target, options);
+  /**
+   * A server error (status 500) is a defect of the project's code, never something a test should have to guess at:
+   * the request then fails with what the service logged, so that the failing test names the cause ("no such table:
+   * notes") and not only "500 !== 200". A test that causes such an error on purpose starts its service with `quiet`.
+   * @param {string} method @param {string} target path with query @param {RequestOptions} [options]
+   */
+  const request = async (method, target, options = {}) => {
+    const before = logs.length;
+    const res = await send(url, method, target, options);
+    if (res.status !== 500 || quiet) return res;
+    const logged = logs.slice(before).filter((line) => / ERROR /.test(line)).join('').trim();
+    throw new Error(`${method} ${target}: the service failed while it answered (status 500). This is a defect in `
+      + `the project's code, not in the test. What the service logged:\n${serverErrorDigest(logged)}`);
+  };
   return {
     url,
     request,
     close,
     logs,
     adminPassword,
+    /** The routes of the service, as registered: `{ method, pattern, admin }`. */
+    routes: () => hooks.routes?.() ?? [],
     /** Move the time of limits, sessions and `service.now()`. */
     clock: { now: hooks.now, advance: (/** @type {number} */ ms) => { ahead += ms; } },
 

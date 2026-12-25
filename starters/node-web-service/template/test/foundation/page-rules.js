@@ -9,6 +9,15 @@ import path from 'node:path';
 
 /** @typedef {{ name: string, attributes: Map<string, string>, content: string, line: number }} Tag */
 /** @typedef {{ where: string, address: string, page: string }} Reference `page`: address of the page that names it */
+/**
+ * @typedef {{ where: string, method: string | null, path: string }} Call a script asks the service: `method` is null
+ *   when the script does not say it in a way that can be read; in `path` every part that is worked out while the
+ *   script runs is the character HOLE
+ * @typedef {{ method: string, pattern: string }} RouteInfo
+ */
+
+/** Stands in a `Call.path` for a part that is only known when the script runs. */
+export const HOLE = '\u0000';
 
 /** What the foundation brings and tests itself. */
 const FOUNDATION_SCRIPT = 'lib/api.js';
@@ -189,19 +198,125 @@ function checkScript({ source, address, where, files }) {
   return problems;
 }
 
+/**
+ * The text of one argument that begins at `from` in the code of `readScript`: fixed texts as they are, everything that
+ * is worked out while the script runs as HOLE. @param {string} code @param {number} from @param {string[]} texts
+ * @returns {string | null} null when the argument does not begin with a fixed text
+ */
+function argumentText(code, from, texts) {
+  let out = '';
+  let depth = 0;
+  let i = from;
+  const hole = () => { if (!out.endsWith(HOLE)) out += HOLE; };
+  while (i < code.length) {
+    const char = code[i];
+    if (depth === 0 && (char === ',' || char === ')')) break;
+    const fixed = depth === 0 ? /^"(\d+)"/.exec(code.slice(i, i + 12)) : null;
+    if (fixed) {
+      out += texts[Number(fixed[1])];
+      i += fixed[0].length;
+      continue;
+    }
+    if (char === '(' || char === '[' || char === '{') depth++;
+    else if (char === ')' || char === ']' || char === '}') depth--;
+    if (depth > 0 || !/[\s+)\]}]/.test(char)) hole();
+    i++;
+  }
+  return out.startsWith(HOLE) || out === '' ? null : out;
+}
+
+/**
+ * What a script asks the service and which elements it looks up, as far as the script says it in fixed texts.
+ * @param {string} source @param {(line: number) => string} where
+ * @returns {{ calls: Call[], lookups: { where: string, id: string }[], made: string[], imports: string[] }} `made`:
+ *   ids that the script gives to elements it builds; `imports`: fixed addresses of the scripts it imports
+ */
+export function readUses(source, where) {
+  const { code, texts } = readScript(source);
+  const at = (/** @type {number} */ index) => where(code.slice(0, index).split('\n').length);
+  /** @type {Call[]} */
+  const calls = [];
+  for (const found of code.matchAll(/(?<![.\w$])api\s*\(\s*"(\d+)"\s*,\s*/g)) {
+    const path = argumentText(code, found.index + found[0].length, texts);
+    const method = texts[Number(found[1])].toUpperCase();
+    if (path?.startsWith('/') && /^[A-Z]+$/.test(method)) calls.push({ where: at(found.index), method, path });
+  }
+  for (const found of code.matchAll(/(?<![.\w$])fetch\s*\(\s*/g)) {
+    const from = found.index + found[0].length;
+    const path = argumentText(code, from, texts);
+    if (!path?.startsWith('/') || path.startsWith('//')) continue;
+    // With a second argument the method is in there, in a form that cannot be read with certainty.
+    const alone = /^\s*\)/.test(code.slice(from).replace(/^(?:"\d+"|[^,()])*/, ''));
+    calls.push({ where: at(found.index), method: alone ? 'GET' : null, path });
+  }
+  /** @type {{ where: string, id: string }[]} */
+  const lookups = [];
+  for (const found of code.matchAll(/\bgetElementById\s*\(\s*"(\d+)"\s*\)|\bquerySelector(?:All)?\s*\(\s*"(\d+)"\s*\)/g)) {
+    const text = texts[Number(found[1] ?? found[2])];
+    const id = found[1] !== undefined ? text : /^#([\w-]+)$/.exec(text.trim())?.[1];
+    if (id) lookups.push({ where: at(found.index), id });
+  }
+  const made = [...code.matchAll(/(?<![\w$])["']?id["']?\s*[:=]\s*"(\d+)"|\bsetAttribute\s*\(\s*"(\d+)"\s*,\s*"(\d+)"/g)]
+    .flatMap((found) => (found[1] !== undefined ? [texts[Number(found[1])]]
+      : texts[Number(found[2])] === 'id' ? [texts[Number(found[3])]] : []));
+  const imports = [...code.matchAll(/(?<![.\w$])(?:from|import)\s*"(\d+)"|import\s*\(\s*"(\d+)"\s*[),]/g)]
+    .map((found) => texts[Number(found[1] ?? found[2])]);
+  return { calls, lookups, made, imports };
+}
+
+/**
+ * Calls of scripts that no route of the service answers.
+ * @param {Call[]} calls @param {RouteInfo[]} routes @param {string[]} files the files in public/
+ * @returns {string[]} problems
+ */
+export function findUnknownCalls(calls, routes, files) {
+  const segments = (/** @type {string} */ text) => text.split('/').slice(1);
+  /** @param {string[]} asked @param {string} pattern */
+  const fits = (asked, pattern) => {
+    const wanted = segments(pattern);
+    return wanted.length === asked.length && wanted.every((part, i) => (
+      part.startsWith(':') || asked[i].includes(HOLE) || part === asked[i]));
+  };
+  const shown = (/** @type {string} */ text) => text.replaceAll(HOLE, '…');
+  /** @type {string[]} */
+  const problems = [];
+  for (const { where, method, path: asked } of calls) {
+    const pathname = asked.split(/[?#]/)[0];
+    if (pathname.includes(`${HOLE}/`) && pathname.startsWith(HOLE)) continue;
+    const here = routes.filter((route) => fits(segments(pathname), route.pattern));
+    if (here.length === 0 && files.includes(pathname.slice(1))) continue; // a file of the site
+    const name = `${method ?? 'the request to'} ${shown(pathname)}`;
+    const others = [...new Set(routes.filter((route) => route.pattern.startsWith('/api/'))
+      .map((route) => `${route.method} ${route.pattern}`))].sort();
+    if (here.length === 0) {
+      problems.push(`${where}: ${name} is no route of this service, so the page only gets an error. The service has: `
+        + `${others.join(', ') || '(no /api/ route yet)'}. Use the address of the route that is meant, here or in src/.`);
+    } else if (method !== null && !here.some((route) => route.method === method)) {
+      problems.push(`${where}: ${name}: this address exists only for ${here.map((route) => route.method).join(', ')}, `
+        + 'so the page only gets an error. Use that method here, or add the route in src/.');
+    }
+  }
+  return problems;
+}
+
 /** `import` and `export` as statements; `import()` works in every script. */
 const MODULE_ONLY = /(?:^|[;}\n])\s*(?:import\s*["\w{*]|export\s*[\w{*])/;
 
 /**
  * @param {string} publicDir
- * @returns {{ problems: string[], references: Reference[] }} `references`: addresses of this site that the pages name.
- *   Whether they exist is known when the service runs, because a route can answer them as well
+ * @returns {{ problems: string[], references: Reference[], calls: Call[], files: string[] }} `references`: addresses
+ *   of this site that the pages name. Whether they exist is known when the service runs, because a route can answer
+ *   them as well. `calls`: what the scripts ask the service, for `findUnknownCalls`
  */
 export function checkPages(publicDir) {
   /** @type {string[]} */
   const problems = [];
   /** @type {Reference[]} */
   const references = [];
+  /** @type {Call[]} */
+  const calls = [];
+  /** Per page: the ids of its elements and the scripts it loads. @type {Map<string, { ids: Set<string>, scripts: string[] }>} */
+  const pages = new Map();
   const files = filesIn(publicDir);
   const read = (/** @type {string} */ name) => fs.readFileSync(path.join(publicDir, name), 'utf8');
 
@@ -211,8 +326,14 @@ export function checkPages(publicDir) {
     const tags = readTags(read(name));
     const base = tags.find((tag) => tag.name === 'base')?.attributes.get('href') ?? '';
     const page = resolve(base, `/${name}`)?.pathname ?? `/${name}`;
+    const seen = { ids: new Set(tags.flatMap((tag) => tag.attributes.get('id') ?? [])), scripts: /** @type {string[]} */ ([]) };
+    pages.set(name, seen);
     for (const { name: tag, attributes, content, line } of tags) {
       const where = `public/${name}:${line}`;
+      if (tag === 'script' && attributes.get('src')) {
+        const url = resolve(attributes.get('src') ?? '', page);
+        if (url?.origin === HERE) seen.scripts.push(decodePath(url.pathname));
+      }
       const type = (attributes.get('type') ?? '').toLowerCase();
       // Data for the page or for search engines is not run, so it is not blocked.
       const isScript = tag === 'script' && (/^(?:|module|importmap|speculationrules)$/.test(type)
@@ -269,12 +390,44 @@ export function checkPages(publicDir) {
     }
   }
 
+  /** @type {Map<string, ReturnType<typeof readUses>>} */
+  const uses = new Map();
   for (const name of files.filter((file) => /\.m?js$/i.test(file) && file !== FOUNDATION_SCRIPT)) {
-    problems.push(...checkScript({
-      source: read(name), address: `/${name}`, files, where: (line) => `public/${name}:${line}`,
-    }));
+    const where = (/** @type {number} */ line) => `public/${name}:${line}`;
+    problems.push(...checkScript({ source: read(name), address: `/${name}`, files, where }));
+    const used = readUses(read(name), where);
+    uses.set(name, used);
+    calls.push(...used.calls);
   }
-  return { problems, references };
+
+  // An element that a script looks up by its id must be in a page that runs the script, or be built by a script.
+  const made = new Set([...uses.values()].flatMap((used) => used.made));
+  /** The scripts a page runs: those it loads and all that they import. @param {string[]} first */
+  const reached = (first) => {
+    const all = new Set();
+    const open = [...first];
+    for (let name = open.pop(); name !== undefined; name = open.pop()) {
+      if (all.has(name) || !uses.has(name)) continue;
+      all.add(name);
+      for (const address of uses.get(name)?.imports ?? []) {
+        const url = resolve(address, `/${name}`);
+        if (url?.origin === HERE) open.push(decodePath(url.pathname));
+      }
+    }
+    return all;
+  };
+  const runs = [...pages].map(([page, { ids, scripts }]) => ({ page, ids, scripts: reached(scripts) }));
+  for (const [name, used] of uses) {
+    const mine = runs.filter((run) => run.scripts.has(name));
+    if (mine.length === 0) continue; // no page runs it; nothing can be said
+    for (const { where, id } of used.lookups) {
+      if (made.has(id) || mine.some((run) => run.ids.has(id))) continue;
+      const known = mine.map((run) => `public/${run.page} has ${[...run.ids].map((one) => `"${one}"`).join(', ') || 'no ids'}`);
+      problems.push(`${where}: no element has the id "${id}", so this finds nothing and the script stops or does `
+        + `nothing. ${known.join('; ')}. Use the id that is meant, or give the element id="${id}" in the page.`);
+    }
+  }
+  return { problems, references, calls, files };
 }
 
 /**

@@ -11,6 +11,7 @@
  * @property {import('./auth.js').Cost} [passwordCost]
  * @property {number} [requestMs]                             time to send a request
  * @property {string} [uncountedIp]                           the general limit for visitors leaves this address alone
+ * @property {() => { method: string, pattern: string, admin: boolean }[]} [routes]  set BY the service: its routes
  */
 
 /** @type {any} */

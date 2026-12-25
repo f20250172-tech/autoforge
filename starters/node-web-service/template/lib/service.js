@@ -56,6 +56,7 @@ export function createService({ dataDir, migrations = [], admin = false, publicD
   const cookieSuffix = sha256(path.resolve(dataDir)).slice(0, 8);
   const auth = admin ? createAuth({ db, now, cookieSuffix, cost: hooks.passwordCost }) : null;
   const router = createRouter({ log, now, settings, publicDir, auth, uncountedIp: hooks.uncountedIp });
+  if (TEST_HOOKS in env) hooks.routes = router.list;
 
   /** @type {Map<string, { rule: string, limit: ReturnType<typeof createLimit> }>} */
   const limits = new Map();

@@ -22,11 +22,11 @@ its tests running: `npm test`.
 | `lib/validate.js`, `lib/phone.js` | Rules for what people type |
 | `lib/reply.js`, `lib/text.js` | Prepared answers, downloads, HTML and CSV text |
 | `lib/errors.js`, `lib/log.js`, `lib/settings.js` | Errors for visitors, log lines, environment and `.env` |
-| `lib/testing.js`, `lib/test-hooks.js` | Starts the real service for a test, with a movable clock |
+| `lib/testing.js`, `lib/test-hooks.js` | Starts the real service for a test, with a movable clock. When the service answers a test's request with a server error (status 500), the request fails with what the service logged, so that a failing test names the cause and not only the status; a test that causes such an error on purpose starts its service with `quiet: true` |
 | `lib/reset-password.js` | `npm run reset-password` |
 | `public/lib/api.js` | For the pages: `api()`, `el()`, `showFieldErrors()` |
 | `public/lib/sign-in.html`, `sign-in.js` | Uses the one-time link of `npm run reset-password`, then opens `/admin.html` |
-| `test/foundation/project-pages.test.js` | Checks the pages of the project: nothing that the browser would block, no file or address that does not exist |
+| `test/foundation/project-pages.test.js` | Checks the pages of the project: nothing that the browser would block, no file or address that does not exist, every element that a script looks up by its id is in a page that runs the script, and every address that a script calls with `api()` or `fetch()` is a route of the service with that method. Only what is certain is reported: ids and addresses that are worked out while a script runs are left alone |
 
 ## Lessons that are built in
 

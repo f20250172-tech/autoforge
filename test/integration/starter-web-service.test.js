@@ -102,7 +102,7 @@ test('the example in the conventions is complete and passes its test and the che
     const dir = createProject(t, { from: '', files });
     keepPageCheckOnly(dir);
     const result = await runTests(dir);
-    assert.deepEqual([result.code, result.passed, result.failed], [0, 3, 0], result.output.slice(-3000));
+    assert.deepEqual([result.code, result.passed, result.failed], [0, 4, 0], result.output.slice(-3000));
   });
 
 test('a page that would stay empty in a browser fails the tests of its project', { timeout: 200_000 }, async (t) => {
@@ -110,15 +110,22 @@ test('a page that would stay empty in a browser fails the tests of its project',
     ...printedExample(),
     'public/index.html': '<!doctype html><title>x</title><style>p { color: red }</style>\n'
       + '<a href="/admin/login">Owner</a>\n'
-      + "<script type=\"module\">import { api } from './lib/api.js'; list.innerHTML = await api('GET', '/x');</script>",
+      + "<script type=\"module\">import { api } from './lib/api.js'; list.innerHTML = await api('GET', '/x');</script>\n"
+      + '<ul id="entries"></ul><script type="module" src="/main.js"></script>',
+    // What a weak model gets wrong between files it writes in separate calls: the script and the page name an
+    // element differently, and the script and the server name an address differently.
+    'public/main.js': "import { api } from './lib/api.js';\nconst list = document.querySelector('#entry-list');\n"
+      + "list.append(String(await api('GET', '/api/entry')));",
   };
   const dir = createProject(t, { from: '', files });
   keepPageCheckOnly(dir);
   const result = await runTests(dir);
-  assert.deepEqual([result.code, result.passed, result.failed], [1, 1, 2], result.output.slice(-3000));
+  assert.deepEqual([result.code, result.passed, result.failed], [1, 1, 3], result.output.slice(-3000));
   for (const text of ['public/index.html:1: the styles inside this <style> are blocked',
     'public/index.html:3: the code inside this <script> is blocked', 'public/index.html:3: innerHTML is blocked',
-    'public/index.html:2: "/admin/login" leads to nothing']) {
+    'public/index.html:2: "/admin/login" leads to nothing',
+    'public/main.js:2: no element has the id "entry-list"', 'public/index.html has "entries"',
+    'public/main.js:3: GET /api/entry is no route of this service', 'POST /api/entries']) {
     assert.ok(result.output.includes(text), text);
   }
 });

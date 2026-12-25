@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { HttpError } from '../../lib/service.js';
-import { checkPages, findMissing, readScript, readTags } from './page-rules.js';
+import { checkPages, findMissing, findUnknownCalls, HOLE, readScript, readTags, readUses } from './page-rules.js';
 import { start, tempDir } from './helper.js';
 
 /** Written apart, so that nobody takes the texts below for imports of this file. */
@@ -37,7 +37,7 @@ test('a good page passes, and so does a project without pages', (t) => {
     <body><p title="style=x onclick=y" data-style="a" one two>Text</p><a href="https://maps.example">Map</a>
     <a href="mailto:a@b.example">Mail</a><a href="#top">Up</a><img src="data:image/png;base64,AA==" alt="">
     <textarea><script>only text</script></textarea></body></html>`, files), []);
-  assert.deepEqual(checkPages(path.join(tempDir(t), 'missing')), { problems: [], references: [] });
+  assert.deepEqual(checkPages(path.join(tempDir(t), 'missing')), { problems: [], references: [], calls: [], files: [] });
 });
 
 test('scripts and styles inside of the HTML are found, each with its line and what to do', (t) => {
@@ -147,3 +147,92 @@ test('odd HTML and scripts are read without harm', () => {
   for (const source of ['`', '`${', '`${`${1}`}`', "'", '/*', '/', 'a = b\n/ c', '}', '"\\']) readScript(source);
   assert.deepEqual(readScript('a(`x${b({ c: `y` })}z`)').texts, ['x', 'y', 'z']);
 });
+
+test('an element that a script looks up must be in a page that runs it, or be built by a script', (t) => {
+  const page = '<!doctype html><title>x</title><form id="signup-form"><select id="workshopDateId"></select></form>'
+    + '<ul id="list"></ul><script type="module" src="/main.js"></script>';
+  const found = problemsOf(t, page, {
+    'main.js': `import { rows } from './parts/rows.js';
+const form = document.querySelector('#signup-form');
+const select = document.querySelector('#workshop_date_id');
+const list = document.getElementById("dates-list");
+rows(document.getElementById('list'));`,
+    'parts/rows.js': "export const rows = (list) => list.append(document.querySelector('#made-later'));\n"
+      + "const box = el('div', { id: 'made-later' });",
+    'unused.js': "document.getElementById('nowhere');",
+    'lib/api.js': "document.getElementById('whatever');",
+  });
+  assert.equal(found.length, 2, found.join('\n'));
+  assert.match(found[0], /^public\/main\.js:3: no element has the id "workshop_date_id"/);
+  assert.match(found[0], /public\/index\.html has "signup-form", "workshopDateId", "list"/, 'it names what exists');
+  assert.match(found[0], /or give the element id="workshop_date_id" in the page/);
+  assert.match(found[1], /^public\/main\.js:4: no element has the id "dates-list"/);
+
+  // Left alone, because nothing certain can be said: other selectors, ids worked out while the script runs, an id
+  // that is in ONE of the pages that run a shared script, an element built with setAttribute.
+  assert.deepEqual(checkPages(pages(t, {
+    'index.html': '<!doctype html><title>a</title><p id="only-here"></p><script type="module" src="/shared.js"></script>',
+    'admin.html': '<!doctype html><title>b</title><script type="module" src="/shared.js"></script>',
+    'shared.js': "document.querySelector('#only-here');\ndocument.querySelector('#a .b');\n"
+      + "document.querySelector('form input[name=x]');\ndocument.getElementById(prefix + '-row');\n"
+      + "document.getElementById(`row-${n}`);\nnode.setAttribute('id', 'later');\ndocument.getElementById('later');",
+  })).problems, []);
+});
+
+test('what a script asks the service is read from its fixed texts', () => {
+  const where = (/** @type {number} */ line) => `x.js:${line}`;
+  const { calls } = readUses(`const a = await api('GET', '/api/notes');
+await api("post", \`/api/notes/\${id}/done\`, { ok: true });
+await api('DELETE', '/api/admin/notes/' + id);
+await api('GET', '/api/search?q=' + encodeURIComponent(q));
+await api(method, '/api/x');            // the method is not a fixed text
+await api('GET', base + '/notes');      // the address does not begin with a fixed text
+const page = await fetch('/api/visits');
+await fetch('/api/visits', { method: 'POST' });
+await fetch('//other.example/x'); client.api('GET', '/api/not-ours'); myapi('GET', '/api/neither');`, where);
+  assert.deepEqual(calls, [
+    { where: 'x.js:1', method: 'GET', path: '/api/notes' },
+    { where: 'x.js:2', method: 'POST', path: `/api/notes/${HOLE}/done` },
+    { where: 'x.js:3', method: 'DELETE', path: `/api/admin/notes/${HOLE}` },
+    { where: 'x.js:4', method: 'GET', path: `/api/search?q=${HOLE}` },
+    { where: 'x.js:7', method: 'GET', path: '/api/visits' },
+    { where: 'x.js:8', method: null, path: '/api/visits' },
+  ]);
+});
+
+test('an address that a script calls must be a route of the service, with the right method', () => {
+  const routes = [
+    { method: 'GET', pattern: '/api/workshop-dates' }, { method: 'POST', pattern: '/api/signups' },
+    { method: 'DELETE', pattern: '/api/admin/signups/:id' }, { method: 'GET', pattern: '/api/admin/signups' },
+    { method: 'GET', pattern: '/healthz' },
+  ];
+  /** @param {string | null} method @param {string} path */
+  const ask = (method, path) => findUnknownCalls([{ where: 'public/main.js:15', method, path }], routes, ['data/list.json']);
+  const [unknown] = ask('GET', '/api/workshops');
+  assert.match(unknown, /^public\/main\.js:15: GET \/api\/workshops is no route of this service/);
+  assert.match(unknown, /The service has: .*GET \/api\/workshop-dates, POST \/api\/signups/, 'it names what exists');
+  assert.match(ask('GET', '/api/signups')[0], /GET \/api\/signups: this address exists only for POST/);
+  assert.match(ask('DELETE', `/api/admin/signup/${HOLE}`)[0], /DELETE \/api\/admin\/signup\/… is no route/);
+  assert.match(ask('GET', '/api/admin/signups/1/extra')[0], /is no route/);
+
+  for (const [method, path] of /** @type {[string | null, string][]} */ ([
+    ['GET', '/api/workshop-dates'], ['GET', '/api/workshop-dates?from=2027-01-01'], ['POST', '/api/signups'],
+    ['DELETE', `/api/admin/signups/${HOLE}`], ['DELETE', '/api/admin/signups/17'], ['GET', '/healthz'],
+    ['GET', `/api/${HOLE}/signups`],   // a part worked out while the script runs may be any part of an address
+    [null, '/api/signups'],            // a fetch whose method cannot be read: the address exists
+    ['GET', '/data/list.json'],        // a file of the site
+  ])) assert.deepEqual(ask(method, path), [], `${method} ${path}`);
+});
+
+test('a service lists its routes for these checks', async (t) => {
+  const site = await start(t, ({ router }) => {
+    router.get('/api/notes/:id', () => ({}));
+    router.admin('DELETE', '/api/admin/notes/:id', () => ({}));
+  });
+  const routes = site.routes();
+  for (const wanted of [
+    { method: 'GET', pattern: '/api/notes/:id', admin: false }, { method: 'DELETE', pattern: '/api/admin/notes/:id', admin: true },
+    { method: 'GET', pattern: '/healthz', admin: false }, { method: 'POST', pattern: '/api/admin/login', admin: false },
+  ]) assert.ok(routes.some((route) => JSON.stringify(route) === JSON.stringify(wanted)), JSON.stringify(wanted));
+});
+
