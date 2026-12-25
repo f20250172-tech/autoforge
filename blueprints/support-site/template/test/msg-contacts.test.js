@@ -297,7 +297,7 @@ test('whatever begins with an affirmative word confirms the number, unless it ta
   for (const [text, name] of [['yes that is my number', ''], ['yes thats right', ''], ['Yes, that\u2019s right', ''], ['ok', ''],
     ['sure', ''], ['ok yes', ''], ['Y', ''], ['yes 👍', ''], ['okay', ''], ['yes, i agree', ''], ['Yes, Ann Lee', 'Ann Lee'],
     ['That is my number', ''], ['thats my number thank you', ''], ['yes please call me there', ''],
-    ['yes, and please call after 5', ''], ['yes I want a quote', ''], ['Yes 07911 123456', '']]) {
+    ['yes, and please call in the evening', ''], ['yes I want a quote', ''], ['Yes 07911 123456', ''], ['yes sir', '']]) {
     const { s, v } = await askedForNumber(t);
     await v.say('07911 123456');
     assert.match((await v.say(text))[0], /passed your request about "Tables"[^]*on \+447911123456/, text);
@@ -314,6 +314,63 @@ test('whatever begins with an affirmative word confirms the number, unless it ta
   }
 });
 
+test('a message that corrects the number, puts the answer off or withdraws the request is no yes', async (t) => {
+  /** @param {string} text @returns the shop after "I want a quote for a table", "07911 123456" and this answer */
+  const answered = async (text) => {
+    const { s, v, waiting } = await askedForNumber(t);
+    await v.say('07911 123456');
+    const [answer] = await v.say(text);
+    assert.deepEqual([s.count('customers'), s.count('interests'), toCustomers(s)], [0, 0, []], text);
+    return { s, v, waiting, answer };
+  };
+  for (const text of ['correct the last digit to 7', 'yes but the last digit is 7', 'ok but it ends with 57',
+    'right, that was a typo', 'ok but that is my old number', 'the last digit is 7']) {
+    const { s, v, answer } = await answered(text);
+    assert.match(answer, /^Then please send the whole number with its country code/, text);
+    assert.match((await v.say('07911 123457'))[0], /^Is \+44 7911 123457 your number\?/, text);
+    await v.say('yes');
+    assert.deepEqual(toCustomers(s), ['447911123457'], text);
+  }
+  for (const text of ['ok wait', 'ok I will send you my mobile', 'ok, one moment', 'no wait', 'right, let me check']) {
+    const { s, v, answer, waiting } = await answered(text);
+    assert.match(answer, /^Of course, take your time\.\n\nIs \+44 7911 123456 your number\?/, text);
+    for (let i = 0; i < 3; i++) await v.say('wait');
+    assert.equal(waiting(), 0, 'who asks for time gets it');
+    await v.say('Yes, that is my number');
+    assert.deepEqual(toCustomers(s), ['447911123456'], text);
+  }
+  for (const text of ['ok forget it', 'ok cancel', 'ok stop', 'stop', 'never mind']) {
+    const { s, v, answer, waiting } = await answered(text);
+    assert.match(answer, /^No problem!/, text);
+    assert.match((await v.say('ok'))[0], /^Great\. Just let me know/, 'nothing is open any more');
+    assert.deepEqual([s.count('interests'), waiting()], [0, 0], text);
+  }
+  for (const text of ['yes, and please call after 5', "it is my wife's number", 'ok, whose number is that?', 'Y tho',
+    'yes but please do not write on whatsapp', 'yes? who is this', 'sure if you say so', 'ok call the office']) {
+    const { v, s } = await answered(text);
+    assert.match((await v.say('yes'))[0], /passed your request/, `${text}: asked once more, nothing is lost`);
+    assert.deepEqual(toCustomers(s), ['447911123456'], text);
+  }
+});
+
+test('a corrected number that never comes: the team gets the request with the digits as typed', async (t) => {
+  const { s, v, waiting } = await askedForNumber(t);
+  for (const text of ['07911 123456', 'yes but the last digit is 7', 'I live in Bristol']) await v.say(text);
+  assert.match((await v.say('near the station'))[0], /passed your request to our team/);
+  assert.equal(waiting(), 1);
+  assert.match(s.outbox({ purpose: 'owner_alert' }).at(-1).body, /not confirmed: 07911 123456\n"I want a quote/);
+  assert.deepEqual(toCustomers(s), []);
+});
+
+test('"yes" with a separate question confirms the number and gets the answer', async (t) => {
+  for (const [text, name] of [['yes, how long does delivery take?', ''], ['Yes, Ann Lee. Do you deliver?', 'Ann Lee']]) {
+    const { s, v } = await askedForNumber(t);
+    await v.say('07911 123456');
+    assert.match((await v.say(text))[0], /^Thank you[^]*on \+447911123456[^]*\n\n/, text);
+    assert.deepEqual([s.orders.getInterest(1).contact_name, toCustomers(s)], [name, ['447911123456']], text);
+  }
+});
+
 test('what else is asked or wished together with "yes" gets its answer', async (t) => {
   const { s, v } = await askedForNumber(t);
   await v.say('07911 123456');
@@ -321,7 +378,7 @@ test('what else is asked or wished together with "yes" gets its answer', async (
   assert.equal(s.count('interests'), 1);
   const other = await askedForNumber(t);
   await other.v.say('07911 123456');
-  assert.match((await other.v.say('Yes, but I want to talk to a person'))[0], /passed your request[^]*A colleague is coming/);
+  assert.match((await other.v.say('Yes. I want to talk to a person'))[0], /passed your request[^]*A colleague is coming/);
   assert.deepEqual([other.s.count('interests'), other.waiting()], [1, 1]);
 });
 
@@ -390,6 +447,52 @@ test('digits that cannot be completed are not dropped: the team gets the request
   await other.v.say('in oak please');
   assert.match((await other.v.say('or walnut'))[0], /let's leave it there/, 'without any number');
   assert.equal(other.waiting(), 0);
+});
+
+test('a request with a number that cannot be used is never dropped, whatever the last answer says', async (t) => {
+  for (const [country, number] of [['', '07911 123456'], ['44', '07911 12']]) {
+    for (const answers of [[number, number], [number, 'I live in Bristol'], [number, 'I do not know the code'],
+      [number, 'ok thanks'], [number, 'No, that is my number'], [number, 'Ann Lee'],
+      [`${number}, evenings are best`, 'I live in Bristol'],
+      ['in oak please', number, 'I live in Bristol']]) {
+      const { s, v, waiting } = await askedForNumber(t, country);
+      for (const text of answers.slice(0, -1)) assert.match((await v.say(text))[0], /country code/, text);
+      assert.match((await v.say(answers.at(-1) ?? ''))[0], /^Thank you! I've passed your request to our team/, answers.join(' | '));
+      assert.equal(waiting(), 1);
+      const { body } = s.outbox({ purpose: 'owner_alert' }).at(-1);
+      assert.ok(body.includes(`Number as typed, not confirmed: ${number}\n"I want a quote for a table`), body);
+      assert.deepEqual([s.count('customers'), toCustomers(s)], [0, []], 'nobody uses the number');
+    }
+  }
+  const { s, v } = await askedForNumber(t, '');
+  await v.say('07911 123456');
+  await v.say('07911 123456');
+  const alerts = s.outbox({ purpose: 'owner_alert' }).length;
+  assert.equal((await v.say('07911 123456'))[0], 'Our team has this number and your request.');
+  assert.equal(s.outbox({ purpose: 'owner_alert' }).length, alerts, 'told once');
+  assert.match((await v.say('+44 7911 123456'))[0], /passed your request about "Tables"[^]*on \+447911123456/);
+});
+
+test('digits typed with the wish, or asked about with a question in between, reach the team as well', async (t) => {
+  const s = await startShop(t);
+  const v = s.visitor();
+  await v.say('I want a quote for a table, my number is 07911 123456');
+  await v.say('in oak');
+  assert.match((await v.say('Do you deliver?'))[0], /^Yes, within 50 miles\.\n\nI've passed your request to our team/);
+  assert.match(s.outbox({ purpose: 'owner_alert' }).at(-1).body, /not confirmed: 07911 123456\n"I want a quote[^]*in oak/);
+});
+
+test('who gives a usable number at the second attempt is confirmed, and nobody is called', async (t) => {
+  for (const second of ['+44 7911 123456', 'ann@example.org']) {
+    const { s, v, waiting } = await askedForNumber(t, '');
+    await v.say('07911 123456');
+    assert.match((await v.say(second))[0], /passed your request about "Tables"/);
+    assert.deepEqual([s.count('interests'), waiting(), s.chat.getConversation(1).state.typedNumber], [1, 0, '']);
+  }
+  const { v, waiting } = await askedForNumber(t, '');
+  await v.say('07911 123456');
+  assert.match((await v.say('no thanks'))[0], /^No problem!/, 'who gives it up is left alone');
+  assert.equal(waiting(), 0);
 });
 
 test('a number that waits for "yes" survives a second wish and a question about an order', async (t) => {
@@ -485,6 +588,55 @@ test('several wishes: all of them go to the new details, and each address has it
   await strangers.form();
   await strangers.form({ offeringKey: 'desk' });
   assert.equal(after().filter((phone) => phone === '15550100200').length, 2, 'one more after the two for the wishes');
+});
+
+test('replaced addresses are named in the note of the request', async (t) => {
+  const { s, v } = await sharedBrowser(t);
+  await v.say('Bob Ray, +44 7911 123456');
+  await v.say('yes');
+  assert.equal(s.orders.getInterest(2).note, 'New contact details were typed in the chat. The request came with these '
+    + 'before: Ann Lee, +15550100200, ann@example.org');
+  const same = await sharedBrowser(t);
+  await same.v.say('+1 555 010 0200');
+  assert.equal(same.s.orders.getInterest(2).note, '', 'nothing was replaced');
+});
+
+test('a request made more than an hour before keeps its addresses: the first person’s own wish is not handed over', async (t) => {
+  const ann = ['Ann Lee', '15550100200', 'ann@example.org', 1];
+  const note = 'Also gave these contact details in the chat: Bob Ray, +447911123456';
+  for (const hours of [2, 5 * 24]) {
+    // Without a wish of his own.
+    const { s, v, after } = await sharedBrowser(t);
+    s.clock.advance(hours * 60 * 60_000);
+    assert.match((await v.say('Hi, my number is +44 7911 123456, Bob Ray'))[0], /added these contact details to your request/);
+    assert.deepEqual([contactOfLead(s, 2), s.orders.getInterest(2).note, s.count('interests')], [ann, note, 2]);
+    convert(s);
+    assert.ok(after().length > 0 && after().every((phone) => phone === '15550100200'), 'Ann goes on hearing of it');
+
+    // With one: his goes to him, hers stays hers.
+    const both = await sharedBrowser(t);
+    both.s.clock.advance(hours * 60 * 60_000);
+    await both.v.say('I want a quote for a table');
+    assert.match((await both.v.say('Bob Ray, +44 7911 123456'))[0], /your own contact details now/);
+    await both.v.say('yes');
+    assert.deepEqual(contactOfLead(both.s, 3), ['Bob Ray', '447911123456', null, 1]);
+    assert.match(both.s.orders.getInterest(3).note, /before: Ann Lee, \+15550100200, ann@example\.org$/);
+    assert.deepEqual([contactOfLead(both.s, 2), both.s.orders.getInterest(2).note], [ann, note]);
+    assert.equal(both.after().at(-1), '447911123456');
+  }
+});
+
+test('the same wish with other details later is a request of its own, not a change of the first person’s', async (t) => {
+  const { s, v } = await sharedBrowser(t);
+  s.clock.advance(2 * 60 * 60_000);
+  await v.say('I want a quote for a desk, my name is Bob Ray, my number is +44 7911 123456');
+  assert.deepEqual(contactOfLead(s, 2), ['Ann Lee', '15550100200', 'ann@example.org', 1]);
+  assert.deepEqual(contactOfLead(s, 3).slice(0, 2), ['Bob Ray', '447911123456']);
+  // Without another address it is one lead, as before.
+  const same = await sharedBrowser(t);
+  same.s.clock.advance(2 * 60 * 60_000);
+  await same.v.say('I want a quote for a desk, in oak');
+  assert.equal(same.s.count('interests'), 2);
 });
 
 test('"no" to messages on WhatsApp is respected, and another number sent instead is the own one', async (t) => {

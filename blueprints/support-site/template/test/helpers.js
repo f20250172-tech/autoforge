@@ -215,6 +215,8 @@ export class SseClient {
     this.events = [];
     /** @type {string[]} heartbeats and other comments */
     this.comments = [];
+    /** Whether the server's first event has arrived: it shows a browser that the stream gets through. */
+    this.greeted = false;
     /** Whether the server or the client ended the stream. */
     this.closed = false;
     /** Number of events already handed out by `waitFor`. */
@@ -249,7 +251,10 @@ export class SseClient {
       else if (line.startsWith('event:')) event = line.slice(6).trim();
       else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''));
     }
-    if (data.length > 0) this.events.push({ event, data: JSON.parse(data.join('\n')) });
+    if (data.length === 0) return;
+    // The greeting of the server belongs to the connection, like its comments, not to what a test waits for.
+    if (event === 'ready') this.greeted = true;
+    else this.events.push({ event, data: JSON.parse(data.join('\n')) });
   }
 
   /**

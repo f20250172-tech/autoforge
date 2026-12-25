@@ -79,13 +79,17 @@ yours.
 
 **Phone numbers in a chat.** Sizes, times and prices look like phone numbers, so digits count only with `+` or `00` in front, directly
 after words such as "my number is", or in the answer to the question for a number. When the country code is missing, the assistant
-adds yours and asks "Is +44 20 7946 0958 your number?"; it uses the number only after "yes". When the visitor writes on and does not
-confirm it after two questions, the chat waits for you, and the alert shows the number as it was typed, "not confirmed". Look at it
-before you use it. Somebody who leaves without answering leaves no lead, but the text is in the chat.
+adds yours and asks "Is +44 20 7946 0958 your number?"; it uses the number only after a clear "yes". A message that
+corrects the number, or says "wait" or "cancel", is none. When the visitor writes on and does not
+confirm it after two questions, the chat waits for you, and the alert shows the number as it was typed, "not confirmed". The same
+happens with a number that the site cannot use, for example because the country code is missing and you have set none: it asks once
+for a complete number, and then the request comes to you. Look at the number before you use it. Somebody who leaves without answering leaves no lead, but the text is in the chat.
 
 **A visitor who sent the form before** gets the answers to a wish in the chat at the same addresses, as long as they use the same
-browser and type no others. When they type other details after the wish, the open enquiry gets these instead, because it may be another
-person at the same computer: then you see the new name as "Requested by". The assistant asks whether it may write to the new number.
+browser and type no others. When they type other details within an hour after the wish, the open enquiry gets these instead, because it
+may be another person at the same computer: then you see the new name as "Requested by", and the note of the lead names the former name and
+addresses. The assistant asks whether it may write to the new number. An enquiry older than an hour keeps its addresses, and the new
+details are only in its note. Read the note before you answer: it shows when two people are involved.
 
 **Somebody else's details.** A chat belongs to the first person who left contact details in it. When this person later
 names somebody else, for example a colleague, those details are in the note of the lead. When very many details come from one
@@ -361,6 +365,7 @@ Old backups still contain deleted data. Remove them when their time has come.
 - The consent box of the form counts for that one request: its confirmation and its updates. For orders that you enter later,
   tick the consent in the order dialog, or on the customer's page for all of them. The list of customers says "For a request",
   "Agreed", "Stopped" or "Not agreed".
-- `stop` and `start` count for the number they were sent from and for no other, also after you merged two customers. The page
+- `stop` and `start` count for the number they were sent from and for no other, also after you merged two customers. When
+  WhatsApp shows only an account and no number, they count for all numbers of the customer. The page
   shows each number that stopped. Your own two buttons, **The person asked to stop WhatsApp messages** and **Switch on again**,
   count for all numbers of the customer.

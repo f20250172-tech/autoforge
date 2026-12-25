@@ -108,8 +108,10 @@ is true for your own number.
 In a chat not every row of digits is a phone number. It counts with `+` or `00` in front, directly after words such as "call me on"
 or "my number is", and in the answer to the question for a number. Sizes, times, prices, dates and numbers of invoices or
 orders never count. When the country code is missing, the assistant completes the number, shows it and asks whether it is right;
-nothing is sent there before the visitor has said "yes". After two questions without a clear answer you get the request with the
-number as it was typed.
+nothing is sent there before the visitor has clearly said "yes". "Yes, but the last digit is 7" or "ok, wait" is no yes. After two
+questions without a clear answer you get the request with the number as it was typed. The same happens with a number that the site
+cannot use, for example because no country is set here: the visitor is asked once for the country code, and then the request goes
+to you.
 
 A number that begins with a country code nobody has is refused. In Russia, Kazakhstan, Ukraine, Belarus and Lithuania people may dial an 8
 before a number; with the country code of one of them as default the site leaves it out: `8 (912) 345-67-89` becomes `+7 912 345 67 89`.
@@ -328,7 +330,7 @@ ends a `stop`: a number that asked to stop gets nothing by WhatsApp, also no con
 once asked us to stop writing on WhatsApp, send START to our WhatsApp number." The price: somebody who forgot about an old `stop`
 hears nothing on WhatsApp until they send `start`; with an e-mail address the confirmation goes there.
 
-`stop` and `start` count for the number they were sent from, and only for it. A customer with two numbers, for example after you merged two records, can stop one and go on getting updates on the other; to stop both, they send `stop` from each. The two buttons on the customer's page are your own decision and count for all numbers of that customer.
+`stop` and `start` count for the number they were sent from, and only for it. A customer with two numbers, for example after you merged two records, can stop one and go on getting updates on the other; to stop both, they send `stop` from each. Of some people WhatsApp shows only an account and no number. Then nobody can tell which number is meant, so `stop` and `start` from such an account count for all numbers of that customer. The two buttons on the customer's page are your own decision and count for all numbers of that customer.
 
 The site never sends updates to customers who did not agree. If you enter a customer by hand, tick the consent only when the
 person really gave it.

@@ -385,7 +385,7 @@ List endpoints accept `limit` (≤ 100), `offset`, and their filters, and return
      A number whose country code had to be added is shown first (`state.awaiting = 'phone_check'`) and used only after
      "yes".
      When details were asked for (`state.awaiting = 'contact'`) and the message has none, ask once more, then drop the
-     request politely; when the message had digits that may be a number, the team gets the request instead.
+     request politely; when any message had digits that may be a number, the team gets the request instead (section 15).
 4. **AI reply** (when an endpoint is configured): one chat-completion call (12 s timeout, `AI_MODEL`) with a system
    prompt built from the business block, offerings, the 4 best knowledge-base matches, the conversation's last 10
    messages and strict rules (answer only from the provided facts; never invent prices, stock or policies; keep it
@@ -740,7 +740,7 @@ mentions. What the owner enters counts as proved.
   merge copies neither a "stop" nor a consent from one number to another: whichever record is kept, each number has the
   word it had before, and a WhatsApp account stays with its number (`customer_identities` for the second one). Records whose data
   was deleted cannot be merged. *Who pays:* a person merged by mistake, and a person with two numbers, who has to say
-  "stop" from each. The dialog therefore shows both records and marks what was never confirmed.
+  "stop" from each (from an account without a visible number it counts for all of them). The dialog therefore shows both records and marks what was never confirmed.
 - `customer_claims (customer_id, claimed_at)` marks a customer when somebody without proof typed only addresses that
   are on file already, so that the request was stored with that customer. For a marked customer an acting link no
   longer permits extension, `linkWhatsapp` attaches no new address to a record without a number, and
@@ -781,11 +781,16 @@ mentions. What the owner enters counts as proved.
     colleague's and are only noted for the team. With no address at all the assistant promises nothing: it asks how the
     team can reach the visitor, also when the browser is linked to a customer whose record has addresses.
   - A request that was stored with addresses of an earlier one gets the first details typed in the chat after it (and a
-    number confirmed there) as its own, while it is open: name, phone, e-mail and consent are replaced, and the confirmation
-    goes to the new address. A number typed without having been asked for has no consent yet, so the assistant asks "May we
-    write to +44 … on WhatsApp?" with the consent text. *Who pays:* the person who used the browser before, who gets the first
-    confirmation of a second person's wish, and everything about it when that person types no details; and who types
-    a new number and does not answer the question: no WhatsApp message goes there, but the owner sees the number.
+    number confirmed there) as its own, while it is open and at most one hour old: name, phone, e-mail and consent are
+    replaced, the confirmation goes to the new address, and the note of the request names the former name and addresses. An
+    older one keeps its addresses and only gets a note with the new details, because it may be the first person's own wish.
+    No other way exchanges an address: the same wish with another address becomes a request of its own. A number typed
+    without having been asked for has no consent yet, so the assistant asks "May we write to +44 … on WhatsApp?" with the
+    consent text. *Who pays:* the person who used the browser before, who gets the first confirmation of a second person's
+    wish, everything about it when that person types no details, and nothing more about an own wish when somebody else types
+    details within the hour (the note tells the owner); who types details for an own wish later than that, and gets the
+    messages at the old address until the owner acts on the note; and who types a new number and does not answer the
+    question: no WhatsApp message goes there, but the owner sees the number.
   - A chat on WhatsApp passes the number and user id the person writes from, not an e-mail address in the text.
   - An order made from an enquiry takes over its addresses.
   - An order the team enters is bound to the addresses typed or shown in the dialog.
@@ -800,8 +805,11 @@ mentions. What the owner enters counts as proved.
   confirmation; e-mail goes out as always. `start` from the number, or "Switch on again" in the admin area (a click of
   its own, kept in the audit log), ends the "stop" and is consent for the open requests of this customer that carry the
   number. "Stop" and "start" from a number change that number only (`recordOptOut(id, sender)`, `update(id, { waOptIn: true },
-  { sender })`), also for a merged customer. The owner's two clicks, and a "stop" in the website chat, which has no number,
-  count for all current numbers of the customer.
+  { sender })`), also for a merged customer. The owner's two clicks, a "stop" in the website chat, which has no number, and
+  both words from a WhatsApp account whose number is not shown (only a user id) count for all current numbers of the
+  customer: nobody can tell which of them such an account belongs to, and "will not send you any more updates" has to be
+  true. *Who pays:* a merged customer with such an account who wants to stop one number only, or who had stopped another
+  number before: "start" from the account switches that one on as well.
   Wherever the site promises to write on WhatsApp it adds one sentence, the same for everybody: "If you once asked us to
   stop writing on WhatsApp, send START to our WhatsApp number." *Why:* anybody can type anybody's number. A stranger
   gets no message to a number that stopped, however many forms they send. *Who pays:* somebody who said "stop", orders
@@ -855,14 +863,24 @@ mentions. What the owner enters counts as proved.
   whatever words stand around it, except dates, times, digits with a unit and numbers after such words. What else the
   message asks is answered first.
   A number without a country code is completed as above and shown first: "Is +44 20 7946 0958 your number?" Only "yes"
-  stores it, with the consent text in the question. A yes is a message that begins with an affirmative word ("yes", "ok",
-  "sure", "that is my number" …) and has no negation and no other number, whatever follows. The question comes back with each
-  answer, also after a second wish or a question about an order, twice at most. Then nothing is lost: the chat waits for a
-  person, and the alert has the request and the number as it was typed, "not confirmed"; the same happens instead of "let's
-  leave it there" when the answer had digits that cannot be completed. Nothing is sent to such a number, and no lead is made of
-  it; a later plain "yes" still counts. *Why:* a wrong guess writes to a stranger. *Who pays:* somebody who writes "a table
+  stores it, with the consent text in the question. A yes (`chat/agreement.js`) begins with an affirmative word ("yes",
+  "ok", "sure", "that is my number" …), and after it comes nothing, a name, an e-mail address, thanks, a phrase such as "that's
+  right" or "call me there", or a separate question or wish. Any digit, except the very number that was shown, and any word that
+  corrects, puts off or takes back ("digit", "typo", "wrong", "wait", "but", "not", "cancel" …) make it no yes. Then the message
+  counts as what it says: another number is shown and asked about; after "the last digit is 7" the assistant asks for the
+  whole number; after "wait" or "I will send you my mobile" the question stays open and is not counted; "forget it", "cancel" and
+  "stop" end the matter, and nothing is stored. Everything else gets its answer, and the question comes back with it, also after
+  a second wish or a question about an order, twice at most. Then nothing is lost: the chat waits for a person, and the alert has
+  the request and the number as it was typed, "not confirmed". Nothing is sent to such a number, and no lead is made of it; a
+  later plain "yes" still counts.
+  A number that cannot be used (without a default country code every national one) is not dropped either. The first such
+  digits stay in the chat state (`typedNumber`), "I can't use that number" counts as one of the two questions for contact
+  details, and after the second one without a usable answer the team gets the request with the digits as typed, whatever the last
+  answer says; "let's leave it there" is only for chats without any digits. The first number that cannot be used always gets the
+  reason. A usable number is confirmed as usual, before and after that, and "no thanks" or "forget it" ends the matter. *Why:* a wrong guess writes to a stranger. *Who pays:* somebody who writes "a table
   please, Ann, 07911 123456" is asked for the number once more; who mentions sizes instead of a number may be asked whether
-  they are one; and who leaves without any answer leaves no lead (the text is in the chat).
+  they are one; who says yes in unusual words is asked once more; and who leaves without any answer leaves no lead (the text is
+  in the chat).
 
 **Chat and WhatsApp**
 - **Waiting for a person** (`chat/waiting.js`). A chat waits when the last message of the customer got no answer and none is

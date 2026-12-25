@@ -70,7 +70,7 @@ import { clamp, HttpError, isPlainObject, nowIso, safeJsonParse, validationError
  *   name, phone, email, notes, waOptIn, waStop; column names (`wa_opt_in`) work too, other keys are ignored. For the
  *   owner, and for "start" from a number: `waOptIn: true` clears a "stop" and is consent for the open requests of this
  *   customer that carry the number. By the owner that counts for all current numbers of the customer; with `sender`, for
- *   the number or account that wrote "start" and for no other. `follow`: requests of other records that carry a
+ *   the number that wrote "start" and for no other, or for all of them when the sender is an account without a number. `follow`: requests of other records that carry a
  *   corrected address follow as well (`followers`)
  * @property {(id: number, patch: Record<string, any>) => OpenRequest[]} followers
  *   open requests on other records that carry an address which this change would replace or remove
@@ -82,8 +82,9 @@ import { clamp, HttpError, isPlainObject, nowIso, safeJsonParse, validationError
  *   record that only exists because of an earlier message from there (`isShell`) is merged into the customer; null
  *   when the address belongs to somebody else, or when strangers placed orders for this customer and so may know a code
  * @property {(id: number, sender?: Sender) => Customer} recordOptOut
- *   the person asked not to be written to. With `sender` that counts for the number or account that said it and for no
- *   other; without one (the website chat has no number) for all current numbers of the customer
+ *   the person asked not to be written to. With `sender` that counts for the number that said it and for no other. Without
+ *   one (the website chat), or when WhatsApp shows only an account, nobody can tell which number is meant: then it counts
+ *   for all current numbers of the customer
  * @property {(request: { contact_phone?: string | null, contact_wa_user_id?: string | null, contact_consent?: number })
  *   => WhatsappConsent} consentFor
  *   whether WhatsApp messages about an enquiry or order may go to the address that came with it. "stopped": this
@@ -1145,7 +1146,7 @@ function createCustomerService(app) {
       return db.tx(() => {
         const customer = need(id);
         if (customer.anonymized_at === null) {
-          if (sender?.phone || sender?.userId) stopNumber(customer.id, sender);
+          if (sender?.phone) stopNumber(customer.id, sender);
           else stop(customer.id);
         }
         return need(customer.id);
@@ -1284,7 +1285,7 @@ function createCustomerService(app) {
         write(customer.id, values);
         for (const { kind, before } of corrections) remember(customer.id, kind, before, { givenUp: true });
         if (stops) stop(customer.id);
-        else if (optIn) start(customer.id, sender);
+        else if (optIn) start(customer.id, sender?.phone ? sender : undefined);
         return need(customer.id);
       });
     },
@@ -1485,7 +1486,7 @@ function scrubRecords({ db, services }, customer, key, person) {
   /** The person may go on writing in this chat; "[removed]" must not become the name of the next request.
    * @param {string} key @returns {Scrub | null} */
   const emptyContact = (key) => (
-    ['name', 'contactName', 'contactPhone', 'contactEmail'].includes(key) ? () => '' : null);
+    ['name', 'contactName', 'contactPhone', 'contactEmail', 'typedNumber'].includes(key) ? () => '' : null);
 
   /**
    * Rewrite text columns of some rows.

@@ -42,6 +42,8 @@ import { isPlainObject, safeJsonParse } from '../util.js';
  * @property {string | null} contactEmail  the same for the e-mail address
  * @property {string} contactName        the name typed with them
  * @property {boolean} contactConsent    the consent text was shown before `contactPhone` was typed
+ * @property {string} typedNumber      the first digits typed as a number that cannot be used, as they were written: the team
+ *   gets them with the request, whatever is typed later
  * @property {number} customersMade      customer records that details typed in this conversation have created
  */
 
@@ -65,7 +67,7 @@ export function emptyState() {
     awaiting: null, pendingInterest: null, capturedInterest: null, contactAsks: 0, optedOut: false,
     stopped: null, countFrom: 0, unconfirmed: false, contactPhone: null, contactEmail: null,
     stoppedAt: 0, stoppedBy: 0, contactName: '', contactConsent: false, customersMade: 0,
-    phoneGuess: null, contactTyped: false, borrowed: [],
+    phoneGuess: null, contactTyped: false, borrowed: [], typedNumber: '',
   };
 }
 
@@ -104,6 +106,7 @@ export function readState(raw) {
     contactTyped: data.contactTyped === true,
     borrowed: (Array.isArray(data.borrowed) ? data.borrowed : []).filter((/** @type {unknown} */ pair) => (
       Array.isArray(pair) && pair.length === 2 && pair.every(Number.isSafeInteger))).slice(-MAX_BORROWED),
+    typedNumber: text(data.typedNumber),
     contactAsks: count(data.contactAsks),
     optedOut: data.optedOut === true,
     stopped: text(data.stopped) || null,
@@ -162,7 +165,7 @@ export function askAboutPhone(state, interest, guess) {
  * @returns {ConversationState}
  */
 export function dropContactRequest(state) {
-  return { ...state, awaiting: null, pendingInterest: null, phoneGuess: null };
+  return { ...state, awaiting: null, pendingInterest: null, phoneGuess: null, typedNumber: '' };
 }
 
 /**
@@ -178,6 +181,7 @@ export function interestCaptured(state, { kind, offeringKey }, now) {
     awaiting: state.awaiting === 'order_code' ? state.awaiting : null,
     pendingInterest: null,
     phoneGuess: null,
+    typedNumber: '',
     contactAsks: 0,
     capturedInterest: { kind, offeringKey, at: now },
   };

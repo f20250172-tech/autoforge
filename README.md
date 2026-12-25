@@ -183,6 +183,54 @@ what the web foundation does.
 - This is not a sandbox for hostile code: treat a request to AutoForge like running a script you asked someone to
   write. Review projects before you put them on the internet.
 
+## What has been checked, and what has not
+
+Everything below was run on 25 December 2026 on Linux with Node.js 22. The numbers are of that day.
+
+**Checked by running it**
+
+- *AutoForge itself*: 1,413 unit tests, 113 integration tests (whole builds with a scripted model from request to
+  report, with pauses, resumes, starters and lessons) and 15 browser tests of the dashboard; strict type checks of
+  AutoForge, the website blueprint and the web starter.
+- *The business website* (the blueprint behind `forge demo`): its own tests (more than 900), a smoke test of 17 steps
+  against the started site, and 25 journeys in a real browser. Three very different businesses were built from it
+  through the real checks.
+- *The web starter*: 196 tests of the foundation and a complete example application, also used in a browser.
+- *Real builds with one free Google Gemini key*, the only real model provider this test environment could reach:
+  a task list web application (29 tests), a CSV tool (23 tests), a link shortener (13 tests, then used by a script the
+  way a person would: 11 of 11 steps), and the business website of the demo, which was then walked through in a
+  browser as a visitor and as the owner. All four ended "verified". `examples/built-by-autoforge/` holds them unedited.
+- *The same small website six times on the web starter*, written by the weakest free model because the better one
+  had used up its 20 free requests of the day. Five builds ended honestly as "not verified"; each showed one thing
+  that a written rule had not prevented and that a check now measures. The sixth ended "verified" and was then used
+  in a browser: visitors could sign up, but the owner's export failed and the owner's page did not open after
+  sign-in. The first of these is now caught by a check; the second is the limit named below.
+- *Independent review*: four rounds and a confirmation pass by reviewers who had not written the code, each on a
+  frozen copy, each finding reproduced with a script: 203 findings in all, from 37 in the first round (many serious)
+  to one serious finding in the fourth. Every finding was fixed or decided, with a test.
+  [The record](docs/reviews/2026-12-25-independent-review.md) lists all of them. In the confirmation pass 52 of 53
+  fixes of the fourth round held; it named five more points, which are fixed and tested but were not reviewed again.
+
+**Not checked**
+
+- *Windows and macOS.* Everything ran on Linux. The code avoids what differs between systems, but nobody has run it
+  there.
+- *Real WhatsApp* (Meta's Cloud API, Baileys, CallMeBot), *real e-mail sending*, *real hosting* (Docker, Fly.io,
+  Railway, Render) and a real Cloudflare tunnel. They were tested against stand-ins written from the providers'
+  documents. Follow `docs/WHATSAPP.md` and `docs/DEPLOY.md` of a built site, and check the first real message and the
+  visitor address under **Settings** yourself.
+- *A real FreeLLMAPI server, Groq, OpenRouter, a local Ollama.* The test environment could not reach them, so they
+  were tested with scripted answers only. `node bin/forge.js doctor` and `node bin/forge.js providers test` tell you
+  what your own installation reaches.
+- *Browsers other than Chromium.*
+- *How a page behaves when a person uses it, for software written from nothing.* AutoForge has no browser. It checks
+  such pages for what a browser would block, for elements and addresses that do not match between page, script and
+  server, and it calls every route once. A weak model can still write a page that loads and then does the wrong
+  thing. Use what AutoForge built before you rely on it; "verified" means that every check ran and passed, not that
+  nothing is wrong. Blueprints do not have this limit: the pages of the business website are tested in a browser.
+- *Stronger free models on the web starter.* Their daily allowance was used up, so only the weakest one was tried
+  there.
+
 ## Documentation
 
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — how it is built

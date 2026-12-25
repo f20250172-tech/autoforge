@@ -26,6 +26,8 @@
   const CHECK_PROVEN_MS = 60_000;
   const HIDDEN_POLL_MS = 60_000;
   const STREAM_OPEN_TIMEOUT_MS = 8000;
+  /** The server greets every stream with an event at once. One that stays silent this long after it opened is held back. */
+  const STREAM_PROOF_MS = 5000;
   const SEND_TIMEOUT_MS = 45_000;
   const OUTBOX_MAX_AGE_MS = 10 * 60 * 1000;
   const STORE_KEY = 'support-chat';
@@ -489,6 +491,8 @@
   let pollDue = 0;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let streamTimer;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let proofTimer;
 
   function pollDelay() {
     if (document.hidden) return HIDDEN_POLL_MS;
@@ -553,6 +557,7 @@
 
   function closeStream() {
     clearTimeout(streamTimer);
+    clearTimeout(proofTimer);
     stream?.close();
     stream = null;
     streamOpen = false;
@@ -591,6 +596,16 @@
       if (source !== stream) return;
       clearTimeout(streamTimer);
       streamOpen = true;
+      // An open stream that brings nothing, not even the greeting of the server, will not bring messages either
+      // (a proxy or tunnel holds its events back): from then on messages come by asking.
+      clearTimeout(proofTimer);
+      proofTimer = setTimeout(() => {
+        if (source !== stream || streamProven) return;
+        closeStream();
+        store.pollOnly = true;
+        persist();
+        schedulePoll(0);
+      }, STREAM_PROOF_MS);
       // A connection that lasts is a good one; one that breaks at once again must not reset the back-off.
       streamTimer = setTimeout(() => { failures = 0; }, 10_000);
       schedulePoll(0); // what was said while there was no stream
@@ -603,6 +618,7 @@
       merge(message);
       refreshView();
     });
+    on('ready', () => {}); // the greeting: it proves the stream, see `on`
     on('typing', (data) => setTyping(data?.active === true && current?.mode !== 'human'));
     on('mode', setMode);
   }

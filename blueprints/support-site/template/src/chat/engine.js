@@ -13,6 +13,7 @@ import { formatCode } from '../orders.js';
 import {
   clamp, errorMessage, formatDateTime, HttpError, isPlainObject, safeJsonParse, validationError,
 } from '../util.js';
+import { readPhoneAnswer } from './agreement.js';
 import { clipText, createAi } from './ai.js';
 import { createReplyLimits } from './limits.js';
 import {
@@ -30,6 +31,7 @@ import { waitsForPerson } from './waiting.js';
 /** @typedef {import('./rules.js').IntentResult} IntentResult */
 /** @typedef {import('./state.js').ConversationState} ConversationState */
 /** @typedef {import('./state.js').InterestKind} InterestKind */
+/** @typedef {import('./state.js').PendingInterest} PendingInterest */
 
 /**
  * @typedef {'web' | 'whatsapp'} Channel
@@ -96,22 +98,15 @@ const MODES = ['ai', 'human'];
 /** Records of customers that details typed in one conversation may create. The next ones are only noted. */
 const MAX_CUSTOMERS_MADE = 3;
 
-/**
- * The answer to "Is … your number?", which stands in our last message: it begins with one of these words, and contains no
- * other number and no negation, whatever follows ("ok yes", "Yes, Ann Lee").
- */
-const AGREES = new RegExp("^[^\\p{L}\\p{N}?]*(?:(?:yes|yeah|yep|yup|y|ok|okay|sure|correct|right|exactly|it is"
-  + "|(?:that is|that's|thats|it's|its)(?= (?:right|correct|it|mine|my)\\b)"
-  + "(?: (?:right|correct|it|mine|my (?:\\w+ )?number))?)"
-  + "(?![\\p{L}\\p{N}'])[^\\p{L}\\p{N}?]*)+", 'iu');
-/** Not a yes, whatever it begins with: "ok, but use another one". Four digits may be the end of the right number. */
-const TAKES_BACK = new RegExp("\\b(?:no|nope|nah|not|never|cannot|wrong|old|other|another|different|instead|dont|doesnt|didnt"
-  + "|isnt|wasnt|cant|wont)\\b|n't\\b|\\d{3}", 'i');
 /** Later, when the question is no longer the last thing we said, only a plain yes counts. */
 const YES = new RegExp("^(?:yes|yeah|yep|yup|correct|right|exactly|that's (?:right|correct|it|mine|my number)|it is)"
   + "(?:[ ,.!]+(?:yes|it is|it's mine|that's (?:right|correct|it|mine|my number)|correct|right|please|thanks|thank you))*"
   + '[ .!]*$', 'i');
 const NO = /^(?:no|nope|nah|wrong|not (?:my|mine|right|correct))\b/i;
+/** "No, that is my number" after "I can't use that number" gives nothing up; "no thanks" does. */
+const INSISTS = /^(?:no|nope|nah)\b(?!\W*(?:(?:thanks|thank you|need|sorry|not now)\b.*)?$)/i;
+/** Requests older than this keep the addresses they were stored with, whatever is typed later. */
+const REPLACE_WITHIN_MS = 60 * 60_000;
 
 const ASK_PERSON = 'If you prefer a person, just say "talk to a person".';
 
@@ -347,10 +342,10 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
     && (services.whatsapp?.phoneVariants?.(a) ?? [a]).includes(b);
 
   /**
-   * @typedef {{ customer: Customer | null, noted: string, completed?: boolean }} SavedContact
+   * @typedef {{ customer: Customer | null, noted: string, completed?: boolean, kept?: boolean }} SavedContact
    *   `noted`: contact details that are not on the record of `customer`, in words; '' when there are none.
    *   `customer` null: no record was made, the details are only in the chat; `completed`: requests that were stored before
-   *   go to these details now
+   *   go to these details now; `kept`: older ones keep their addresses, and the details are at most a note there
    * @typedef {{ consent: boolean, mayStoreContact: () => boolean, isOwn?: boolean }} ContactRules
    *   `consent`: the consent text was shown before; `isOwn`: the person was asked and said that it is the own address
    */
@@ -443,37 +438,49 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
     if (linked === null) {
       write(id, { customer_id: customer.id });
       if (visitorId) services.visitors?.linkCustomer(visitorId, customer.id);
-      return { customer, noted: '', completed: (isFirst || isOwn) && completeBorrowed(id) };
+      return { customer, noted: '', ...(isFirst || isOwn ? completeBorrowed(id, noted) : {}) };
     }
     if (conversation.customer_id !== linked.id) write(id, { customer_id: linked.id });
     return {
       customer: linked,
-      completed: (isFirst || isOwn) && completeBorrowed(id),
+      ...(isFirst || isOwn ? completeBorrowed(id, noted) : {}),
       noted: linked.id === customer.id ? '' : noted,
     };
   };
 
   /**
    * Requests made here that were stored with the addresses of an earlier one of this browser: what the visitor has typed
-   * here takes their place, as long as the request is open. The person who used the browser before hears no more of it.
-   * @param {number} id conversation @returns {boolean} whether there is an open one
+   * here takes their place, as long as the request is open and was made a moment ago. The person who used the browser
+   * before hears no more of it. An older one may be that person's own: it keeps its addresses and gets a note.
+   * @param {number} id conversation @param {string} noted the details that were typed now, in words
+   * @returns {{ completed: boolean, kept: boolean }} whether there are recent ones, and older ones
    */
-  const completeBorrowed = (id) => {
+  const completeBorrowed = (id, noted) => {
     const conversation = need(id);
     const contact = contactOf(conversation);
-    if (!contact) return false;
+    if (!contact) return { completed: false, kept: false };
     const { name = '', phone = null, email = null, consent = false } = contact;
     const open = conversation.state.borrowed
       .map(([interest, from]) => ({ row: /** @type {any} */ (services.orders.getInterest(interest)), from }))
       .filter(({ row }) => row && row.conversation_id === id && row.contact_bound
         && !['converted', 'lost'].includes(row.status));
+    const isRecent = (/** @type {any} */ row) => clock.now() - row.created_at <= REPLACE_WITHIN_MS;
     for (const { row, from } of open) {
+      if (!isRecent(row)) {
+        const isKnown = (!phone || row.contact_phone === phone) && (!email || row.contact_email === email);
+        if (!isKnown) addNote(row, `${ALSO_GAVE} ${noted}`);
+        continue;
+      }
       const changed = {
         phone: row.contact_phone !== phone || (phone !== null && (row.contact_consent === 1) !== consent),
         email: row.contact_email !== email,
       };
       if (!changed.phone && !changed.email && row.contact_name === name) continue;
       const interest = /** @type {any} */ (services.orders.replaceInterestContact(row.id, { name, phone, email, consent }));
+      if (row.contact_phone !== phone || row.contact_email !== email || row.contact_name !== name) {
+        addNote(row, 'New contact details were typed in the chat. The request came with these before: '
+          + [row.contact_name, row.contact_phone && `+${row.contact_phone}`, row.contact_email].filter(Boolean).join(', '));
+      }
       const source = services.orders.getInterest(from);
       const isFirst = source !== null && source.contact_phone === row.contact_phone
         && source.contact_email === row.contact_email;
@@ -481,7 +488,14 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
         interest, customer: services.customers.get(interest.customer_id), changed, from: isFirst ? from : null,
       });
     }
-    return open.length > 0;
+    return { completed: open.some(({ row }) => isRecent(row)), kept: open.some(({ row }) => !isRecent(row)) };
+  };
+
+  const ALSO_GAVE = 'Also gave these contact details in the chat:';
+  /** For the team; the same line only once. @param {{ id: number, note: string }} request @param {string} line */
+  const addNote = (request, line) => {
+    if (request.note.includes(line)) return;
+    services.orders.updateInterest(request.id, { note: [request.note, line].filter(Boolean).join('\n') });
   };
 
   /**
@@ -494,10 +508,7 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
       conversation.id, conversation.customer_id,
     );
     if (!request) return false;
-    const line = `Also gave these contact details in the chat: ${noted}`;
-    if (!request.note.includes(line)) {
-      services.orders.updateInterest(request.id, { note: [request.note, line].filter(Boolean).join('\n') });
-    }
+    addNote(/** @type {any} */ (request), `${ALSO_GAVE} ${noted}`);
     return true;
   };
 
@@ -610,13 +621,13 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
   });
 
   /**
-   * Who writes, where that is certain: on WhatsApp the number or account of the conversation. A web chat has no such
-   * proof, so what is said there counts for the customer as a whole.
+   * The number somebody writes from, where that is known. A web chat has none, and of some people WhatsApp shows only an
+   * account: then nobody can tell which number is meant, so what is said counts for the customer as a whole.
    * @param {Conversation} conversation
-   * @returns {{ phone: string | null, userId: string | null } | undefined}
+   * @returns {{ phone: string, userId: string | null } | undefined}
    */
   const senderOf = ({ channel, wa_phone: phone, wa_user_id: userId }) => (
-    channel === 'whatsapp' ? { phone, userId } : undefined);
+    channel === 'whatsapp' && phone ? { phone, userId } : undefined);
 
   /**
    * @param {Conversation} conversation @param {boolean} confirm whether the person may get an answer
@@ -627,7 +638,8 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
     const sender = senderOf(conversation);
     // A stop belongs to the number that said it (SPEC §15): a customer with two numbers may stop one of them.
     const wasIn = sender && services.customers.consentOf
-      ? services.customers.consentOf(sender) !== 'stopped' : Boolean(customer?.wa_opt_in);
+      ? services.customers.consentOf(sender) !== 'stopped'
+      : Boolean(customer && (customer.wa_opt_in || customer.wa_opt_out_at === null));
     // Remembered, so that nothing but their own word switches the updates on again (SPEC §8).
     if (customer) services.customers.recordOptOut(customer.id, sender);
     if (!confirm || (conversation.state.optedOut && !wasIn)) return null;
@@ -650,7 +662,8 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
     if (!customer || !(customer.phone || customer.wa_user_id)) return null;
     const sender = senderOf(conversation);
     const stopped = sender && services.customers.consentOf
-      ? services.customers.consentOf(sender) === 'stopped' : customer.wa_opt_out_at !== null;
+      ? services.customers.consentOf(sender) === 'stopped'
+      : customer.wa_opt_out_at !== null || Boolean(services.customers.stopsOf?.(customer.id).length);
     if (!stopped && !conversation.state.optedOut) return null;
     services.customers.update(customer.id, { waOptIn: true }, { sender });
     changeState(conversation.id, (state) => ({ ...state, optedOut: false }));
@@ -802,21 +815,6 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
   const withPhoneQuestion = (id, answer) => ({ ...answer, text: paragraphs(answer.text, askAgain(id)) });
 
   /**
-   * What a message says after "yes" to a number; null when it is no yes.
-   * @param {ConversationState} state @param {IntentResult} result @returns {string | null}
-   */
-  const agreement = ({ phoneGuess: guess }, { text, contact }) => {
-    if (!guess) return null;
-    const plain = normalizeText(text).trim();
-    if (YES.test(plain)) return '';
-    const others = contact.guess?.phone === guess.phone ? plain.replace(contact.guess.typed, ' ') : plain;
-    if (guess.asks > MAX_PHONE_ASKS || contact.phone || contact.badPhone || !AGREES.test(others)
-      || TAKES_BACK.test(others.replace(contact.email ?? '', ' '))) return null;
-    const rest = others.replace(AGREES, '').trim();
-    return /^\?+$/.test(rest) ? null : rest; // "ok?"
-  };
-
-  /**
    * The visitor was asked whether a number is right.
    * @param {Conversation} conversation @param {IntentResult} result @param {Message} inbound
    * @param {() => boolean} mayStoreContact
@@ -825,26 +823,41 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
   const afterPhoneQuestion = async (conversation, result, inbound, mayStoreContact) => {
     const { text, contact } = result;
     const { phoneGuess: guess } = conversation.state;
-    const rest = agreement(conversation.state, result);
-    if (guess && rest !== null) {
+    const plain = normalizeText(text).trim();
+    // Once the team has the request, our question is no longer the last thing we said, and only a plain yes counts.
+    const isOpen = guess !== null && guess.asks <= MAX_PHONE_ASKS;
+    const answer = isOpen && !YES.test(plain) ? readPhoneAnswer(result, guess.phone, { offerings, normalizePhone })
+      : { kind: YES.test(plain) ? 'yes' : 'unclear', name: '', rest: '' };
+    if (guess && answer.kind === 'yes' && 'rest' in answer) {
+      const { rest } = answer;
       changeState(conversation.id, (state) => ({
         ...state, awaiting: state.pendingInterest ? 'contact' : null, phoneGuess: null,
       }));
-      const name = guess.name || extractContact(rest, { normalizePhone, expected: true }).name;
+      const name = guess.name || answer.name;
       const thanks = takeContact(need(conversation.id), /** @type {any} */ ({
         contact: { phone: guess.phone, guess: null, email: contact.email, name, badPhone: false },
       }), inbound, mayStoreContact, { isOwn: true });
-      // "Yes. Do you deliver?" also asks something. "Yes, call me there" is answered already.
-      const more = detectIntent(rest, { offerings, normalizePhone });
-      const asksMore = rest.includes('?') || more.buying !== null || more.intent === 'track_order'
-        || (more.intent === 'handoff' && !/\bcall ?(?:me|back)\b/i.test(rest));
-      if (!asksMore || thanks.handoff) return thanks;
-      const answer = await decide(need(conversation.id), { ...inbound, body: rest }, mayStoreContact);
-      return answer && { ...answer, text: paragraphs(thanks.text, answer.text) };
+      if (!rest || thanks.handoff) return thanks;
+      const more = await decide(need(conversation.id), { ...inbound, body: rest }, mayStoreContact);
+      return more && { ...more, text: paragraphs(thanks.text, more.text) };
     }
-    const plain = normalizeText(text).trim();
-    if (contact.phone || contact.email || contact.guess || contact.badPhone || !NO.test(plain)) return undefined;
-    if (guess?.typed.startsWith('+') && !conversation.state.pendingInterest) {
+    const onlyConsent = guess?.typed.startsWith('+') && !conversation.state.pendingInterest;
+    if (guess && answer.kind === 'wait') return { text: paragraphs('Of course, take your time.', phoneQuestion(guess)) };
+    if (guess && answer.kind === 'corrected') {
+      // The digits stay with the request, so that the team can look at both when nothing else comes.
+      changeState(conversation.id, (state) => ({
+        ...state, awaiting: 'contact', phoneGuess: null, typedNumber: guess.typed || guess.shown,
+      }));
+      return { text: 'Then please send the whole number with its country code, for example +1 555 010 0200, or an e-mail '
+        + 'address.' };
+    }
+    if (answer.kind === 'withdrawn' && !onlyConsent) {
+      changeState(conversation.id, dropContactRequest);
+      return { text: "No problem! I'm still here if you have any questions." };
+    }
+    if (answer.kind !== 'withdrawn' && (contact.phone || contact.email || contact.guess || contact.badPhone
+      || !NO.test(plain))) return undefined;
+    if (onlyConsent) {
       // Only the consent is missing: the team has the request with the number.
       changeState(conversation.id, (state) => ({ ...state, awaiting: null, phoneGuess: null }));
       return { text: "All right, we won't write to that number on WhatsApp. Our team has your request." };
@@ -855,7 +868,7 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
   };
 
   /** The newest request that was stored from this conversation, while it is open. @param {number} id */
-  const openRequest = (id) => db.get('SELECT kind, offering_key, customer_id FROM interests WHERE conversation_id = ? '
+  const openRequest = (id) => db.get('SELECT * FROM interests WHERE conversation_id = ? '
     + "AND status NOT IN ('converted', 'lost') AND created_at > ? ORDER BY id DESC LIMIT 1",
   id, clock.now() - 24 * 60 * 60 * 1000);
 
@@ -869,6 +882,13 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
   const completeRequest = (conversation, customer) => {
     const open = openRequest(conversation.id);
     if (!open || open.customer_id !== customer.id) return false;
+    const { name, phone = null, email = null } = contactOf(conversation) ?? {};
+    if ((open.contact_phone !== null && open.contact_phone !== phone)
+      || (open.contact_email !== null && open.contact_email !== email)) {
+      // It keeps the addresses it came with.
+      addNote(/** @type {any} */ (open), `${ALSO_GAVE} ${[name, phone && `+${phone}`, email].filter(Boolean).join(', ')}`);
+      return true;
+    }
     storeInterest(conversation, { customer, noted: '' }, {
       kind: /** @type {InterestKind} */ (open.kind), offeringKey: /** @type {string | null} */ (open.offering_key),
       message: '',
@@ -930,6 +950,7 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
       if (!pending && saved.customer && noted && noteOnRequest(need(conversation.id), noted)) {
         return { text: `${thanks} I've added these contact details to your request, so that our team sees them.` };
       }
+      if (!pending && saved.kept) return { text: `${thanks} I've noted your contact details.` };
       if (!pending && captured && isSameInterest(conversation.state, captured, clock.now())) {
         return { text: `${thanks} I've noted your contact details.` };
       }
@@ -972,9 +993,21 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
   const refusePhone = (conversation, inbound) => {
     if (customerToAnswer(conversation)) return { text: BAD_PHONE };
     changeState(conversation.id, (state) => askForContact(state, {
-      kind: 'inquiry', offeringKey: null, message: clipText(inbound.body, 1500),
+      kind: 'inquiry', offeringKey: null, message: clipText(paragraphs(state.pendingInterest?.message ?? '', inbound.body), 1500),
     }));
     return { text: `${BAD_PHONE} By sending it you agree: "${config.legal.consentText}"` };
+  };
+
+  /**
+   * The matter would end here, but there are digits that nobody can use: the team gets the request with them.
+   * @param {Conversation} conversation @param {PendingInterest | null} pending the request, with what was added just now
+   * @returns {string} what the visitor is told; '' when there are no digits
+   */
+  const leaveDigits = ({ id }, pending) => {
+    const { typedNumber } = need(id).state;
+    if (!typedNumber) return '';
+    changeState(id, (state) => ({ ...state, awaiting: null, pendingInterest: pending }));
+    return keepForTeam(need(id), typedNumber);
   };
 
   /**
@@ -983,48 +1016,54 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
    * @returns {Answer | null} null: the message asks something else, which deserves an answer first
    */
   const withoutContact = (conversation, { intent, text, contact }) => {
-    const { contactAsks, pendingInterest: pending } = conversation.state;
-    const { id } = conversation;
-    if (intent === 'decline') {
+    const { id, state: { contactAsks, typedNumber: before } } = conversation;
+    const digits = need(id).state.typedNumber;
+    const insists = digits !== '' && INSISTS.test(normalizeText(text).trim());
+    if (intent === 'decline' && !insists) {
       changeState(id, dropContactRequest);
       return { text: "No problem! I'm still here if you have any questions." };
     }
-    const newName = Boolean(contact.name && pending && !pending.name);
-    if (pending && newName) {
-      changeState(id, (state) => ({ ...state, pendingInterest: { ...pending, name: contact.name } }));
+    const newName = Boolean(contact.name && conversation.state.pendingInterest && !conversation.state.pendingInterest.name);
+    if (newName) {
+      changeState(id, (state) => ({
+        ...state, pendingInterest: state.pendingInterest && { ...state.pendingInterest, name: contact.name },
+      }));
     }
-    const onlyName = !text.includes('?') && ['unknown', 'greeting', 'ack'].includes(intent);
-    if (newName && onlyName && !contact.badPhone) {
+    const { pendingInterest: pending } = need(id).state;
+    const isEmpty = text.trim() === contact.typed || ['ack', 'thanks', 'bye', 'greeting'].includes(intent);
+    const interest = {
+      kind: pending?.kind ?? 'inquiry',
+      offeringKey: pending?.offeringKey ?? null,
+      // "In oak, two metres long": more about the request itself.
+      message: isEmpty ? pending?.message ?? '' : clipText(paragraphs(pending?.message ?? '', text), 1500),
+    };
+    // The first number that cannot be used always gets the reason, so that the next one can be right.
+    const isOver = contactAsks >= MAX_CONTACT_ASKS && !(contact.badPhone && !before);
+    const asksNothing = !text.includes('?') && ['unknown', 'greeting', 'thanks', 'bye', 'ack', 'decline'].includes(intent);
+    if (digits && isOver && (asksNothing || contact.badPhone)) {
+      return { text: `Thank you! ${leaveDigits(conversation, { ...interest, name: pending?.name ?? '' })}` };
+    }
+    if (contact.badPhone) {
+      changeState(id, (state) => askForContact(state, interest));
+      return { text: BAD_PHONE };
+    }
+    if (newName && asksNothing) {
       return {
         text: `Thank you, ${contact.name}! Which WhatsApp number (with country code) or e-mail address can we use?`,
       };
     }
-    if (contact.badPhone) {
-      // Does not count as another question: the visitor is trying to answer.
-      return { text: BAD_PHONE };
-    }
     if (intent === 'ack') {
       return { text: 'Great! Please send your name and a WhatsApp number (with country code) or an e-mail address.' };
     }
-    if (intent !== 'unknown' || text.includes('?')) return null;
-    // "In oak, two metres long": more about the request itself.
-    const message = paragraphs(pending?.message ?? '', text);
+    if ((intent !== 'unknown' && !insists) || text.includes('?')) return null;
     if (contactAsks >= MAX_CONTACT_ASKS) {
-      if (contact.typed) {
-        changeState(id, (state) => ({ ...askForContact(state, {
-          kind: pending?.kind ?? 'inquiry', offeringKey: pending?.offeringKey ?? null, message: clipText(message, 1500),
-        }), awaiting: null }));
-        return { text: `Thank you! ${keepForTeam(conversation, contact.typed)}` };
-      }
       changeState(id, dropContactRequest);
       return {
         text: "No problem, let's leave it there. If you'd like us to get back to you, send your number or e-mail any "
           + `time. ${ASK_PERSON}`,
       };
     }
-    changeState(id, (state) => askForContact(state, {
-      kind: pending?.kind ?? 'inquiry', offeringKey: pending?.offeringKey ?? null, message: clipText(message, 1500),
-    }));
+    changeState(id, (state) => askForContact(state, interest));
     return {
       text: 'Got it. So that our team can get back to you, please send a WhatsApp number (with country code) or an '
         + 'e-mail address.',
@@ -1035,7 +1074,7 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
    * A second, shorter request below an answer; after that the matter is dropped.
    * @param {Conversation} conversation @param {IntentResult} result
    */
-  const remindOfContact = (conversation, { intent, offering, text, contact }) => {
+  const remindOfContact = (conversation, { intent, offering, text }) => {
     const { contactAsks, pendingInterest: pending } = conversation.state;
     // "A walnut table, 2 m" after "Get a quote" says what the quote is for.
     const pendingInterest = pending && intent === 'offering' ? {
@@ -1043,13 +1082,10 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
       offeringKey: pending.offeringKey ?? offering?.key ?? null,
       message: clipText(paragraphs(pending.message, text), 1500),
     } : pending;
-    if (contactAsks >= MAX_CONTACT_ASKS && pendingInterest && contact.typed) {
-      changeState(conversation.id, (state) => ({ ...state, awaiting: null, pendingInterest }));
-      return keepForTeam(conversation, contact.typed);
-    }
     if (contactAsks >= MAX_CONTACT_ASKS || !pendingInterest) {
-      changeState(conversation.id, dropContactRequest);
-      return '';
+      const told = leaveDigits(conversation, pendingInterest);
+      if (!told) changeState(conversation.id, dropContactRequest);
+      return told;
     }
     changeState(conversation.id, (state) => askForContact(state, pendingInterest));
     return "If you'd like us to follow up, just send a WhatsApp number (with country code) or an e-mail address.";
@@ -1116,12 +1152,9 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
     if (channel === 'whatsapp' || !mayAsk) return { note: '' };
     if (state.awaiting === 'contact') {
       if (state.contactAsks >= MAX_CONTACT_ASKS) {
-        if (contact.typed) {
-          changeState(conversation.id, (s) => ({ ...askForContact(s, interest), awaiting: null }));
-          return { note: keepForTeam(conversation, contact.typed) };
-        }
-        changeState(conversation.id, dropContactRequest);
-        return { note: '' };
+        const told = leaveDigits(conversation, askForContact(state, interest).pendingInterest);
+        if (!told) changeState(conversation.id, dropContactRequest);
+        return { note: told };
       }
       changeState(conversation.id, (s) => askForContact(s, interest));
       return { note: "Just send your name and a WhatsApp number or an e-mail address, and we'll follow up on this." };
@@ -1174,6 +1207,9 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
     return !answer || answer.fallback ? hint : { ...answer, text: paragraphs(answer.text, STOP_HINT) };
   };
 
+  /** @param {string} text */
+  const onlyDigits = (text) => text.replace(/\D/g, '');
+
   /**
    * Stages 3 to 6 of SPEC §6, except the opt-out.
    * @param {Conversation} conversation @param {Message} inbound @param {() => boolean} mayStoreContact
@@ -1192,6 +1228,17 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
       orderExists: (code) => Boolean(services.orders?.getOrderByCode?.(code)),
       numberInvited: previous !== undefined && invitesNumber(previous.body),
     });
+    if (channel === 'web') {
+      const { phone, email, guess: usable, typed } = result.contact;
+      if (typed && !phone && !email && !usable && !state.typedNumber) {
+        changeState(conversation.id, (s) => ({ ...s, typedNumber: typed }));
+      }
+      // Asked and answered: the team has the request, and the visitor sends the same digits again.
+      if (state.typedNumber && state.awaiting === null && state.pendingInterest && result.intent === 'unknown'
+        && onlyDigits(inbound.body) === onlyDigits(state.typedNumber)) {
+        return { text: 'Our team has this number and your request.' };
+      }
+    }
     if (channel === 'web' && state.awaiting === 'phone_check' && state.phoneGuess && state.phoneGuess.asks > 0) {
       const answer = await afterPhoneQuestion(conversation, result, inbound, mayStoreContact);
       if (answer !== undefined) return answer;

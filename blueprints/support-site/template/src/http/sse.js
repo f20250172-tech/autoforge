@@ -173,7 +173,9 @@ export function createSseHub({
         client.close();
         return connection;
       }
-      res.write('retry: 3000\n: connected\n\n');
+      // A real event, not only a comment: a browser can tell from it that this stream gets through. Behind a proxy or
+      // tunnel that holds events back, the stream opens and then stays silent.
+      res.write('retry: 3000\n: connected\n\nevent: ready\ndata: null\n\n');
       if (!heartbeat) {
         heartbeat = setInterval(() => {
           for (const open of [...clients]) open.write(': ping\n\n');

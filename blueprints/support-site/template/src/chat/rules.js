@@ -29,8 +29,8 @@ import { formatPhone, saysCountry } from '../whatsapp/phone.js';
  * @property {string | null} email     lower case
  * @property {string} name             '' when none was found
  * @property {boolean} badPhone        something looked like a phone number but cannot be used (no country code, …)
- * @property {string} typed            digits in the answer to our question for a number that may be meant as one, usable
- *   or not, as they were written; '' when there are none
+ * @property {string} typed            digits as they were written: in the answer to our question for a number all that may be
+ *   meant as one, usable or not; elsewhere only a certain phone number that cannot be used; '' when there are none
  *
  * @typedef {object} IntentResult
  * @property {Intent} intent           what to answer
@@ -315,8 +315,8 @@ export function extractContact(message, {
     const isSure = saysIt || ANNOUNCED.test(before.replace(/\s+/g, ' ')) || ANNOUNCED_AFTER.test(after)
       || (numberExpected && isWholeAnswer(before, found, after));
     if (!isSure && (!expected || MEASURED.test(before) || UNIT_AFTER.test(after))) return found;
-    if (expected) typed ||= found.trim();
     const usable = normalizePhone(found.trim());
+    if (expected || (isSure && !usable)) typed ||= found.trim();
     if (!usable && !isSure) return found;
     if (!usable) badPhone = true;
     else if (saysIt) phone ??= usable;

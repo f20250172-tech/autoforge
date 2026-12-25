@@ -309,12 +309,15 @@ export function createOrderService(app, { randomCode = generateCode } = {}) {
         // In a chat people say the same thing in several messages; that is one lead, not five alerts.
         // Only within the same conversation, though: two people who gave the same address may be the customer and a
         // stranger, and the wish of one must never end up in a lead whose messages go to the other.
-        const earlier = channel !== 'web_chat' && channel !== 'whatsapp' ? undefined : db.get(
+        const latest = channel !== 'web_chat' && channel !== 'whatsapp' ? undefined : db.get(
           'SELECT * FROM interests WHERE customer_id = ? AND kind = ? AND offering_key IS ? AND created_at > ? '
             + `AND status NOT IN ('converted', 'lost') AND ${contact ? 'conversation_id = ?' : 'contact_bound = 0'} `
             + 'ORDER BY id DESC LIMIT 1',
           customer.id, kind, offering.key, now - DAY_MS, ...(contact ? [input.conversationId ?? null] : []),
         );
+        // An address is never exchanged on the way: whoever gives another one makes a request of their own (SPEC §15).
+        const earlier = latest && contact && /** @type {const} */ (['contact_phone', 'contact_email'])
+          .some((column) => latest[column] !== null && latest[column] !== contact[column]) ? undefined : latest;
         if (earlier) {
           const known = message === '' || earlier.message.includes(message);
           // Newest text first, so that cutting an overlong message drops the oldest part.

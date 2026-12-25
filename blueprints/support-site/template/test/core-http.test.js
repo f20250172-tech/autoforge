@@ -447,6 +447,10 @@ test('SSE: events reach the right channel, with counts', async (t) => {
   assert.match(String(a.headers['cache-control']), /no-cache/);
   assert.ok(a.headers['content-security-policy']);
   assert.deepEqual([site.hub.count(), site.hub.count('a'), site.hub.channel('all').count, site.hub.count('zzz')], [2, 1, 2, 0]);
+  // Every stream begins with a real event. A browser behind a tunnel that holds events back never sees it and
+  // then asks for messages instead of waiting for them.
+  for (let tries = 0; tries < 200 && !(a.greeted && b.greeted); tries++) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual([a.greeted, b.greeted], [true, true]);
   assert.equal(site.hub.channel('a').send('message', { text: 'line 1\nline 2\r\n\r\nevent: fake', emoji: '🙂' }), 1);
   assert.equal(site.hub.channel('all').send('ping', undefined), 2);
   assert.equal(site.hub.channel('nobody').send('x', 1), 0);

@@ -236,3 +236,48 @@ test('stop and start sent on WhatsApp count for the number they came from, also 
   assert.deepEqual(words(), ['stopped', 'agreed']);
 });
 
+
+/* An account of which WhatsApp shows no number: nobody can tell which number of the customer it belongs to. */
+
+test('stop and start from an account without a number count for the whole customer, after a merge in either direction',
+  async (t) => {
+    for (const intoNumber of [true, false]) {
+      const s = await setUp(t);
+      const { json } = await s.visitor().form({ name: 'Vera', phone: `+${VERA}`, kind: 'order' });
+      let sent = 0;
+      const write = async (/** @type {string} */ text) => {
+        await s.whatsapp.handleInbound({ from: null, userId: 'US.4711', text, name: 'Vera', providerId: `u${++sent}` });
+        await s.drain();
+        return s.db.get("SELECT body FROM messages WHERE direction = 'out' ORDER BY id DESC LIMIT 1")?.body;
+      };
+      await write('Hello, I ordered a table');
+      const id = (/** @type {string} */ sql) => Number(s.db.get(`SELECT id FROM customers WHERE ${sql}`)?.id);
+      const [account, number] = [id("wa_user_id = 'US.4711'"), id(`phone = '${VERA}'`)];
+      const [from, into] = intoNumber ? [account, number] : [number, account];
+      assert.equal((await s.api('POST', `customers/${from}/merge`, { into })).status, 200);
+      const order = () => s.orders.getOrderByCode(json.orderCode);
+      assert.equal(order().contact_wa, 'agreed');
+
+      assert.match(await write('stop'), /will not send you any more updates/);
+      assert.equal(order().contact_wa, 'stopped');
+      const before = s.updates().length;
+      await s.move(order().id, 'ready');
+      assert.equal(s.updates().length, before, 'what was said is true');
+
+      assert.match(await write('start'), /will send you updates here again/);
+      assert.equal(order().contact_wa, 'agreed');
+      const { id: next } = s.orders.createOrder({ customerId: into, title: 'Desk', contact: { phone: VERA, consent: true } });
+      await s.move(next, 'ready');
+      assert.ok(s.updates().length > before, 'and the updates are back');
+    }
+  });
+
+test('an account whose number WhatsApp showed once goes on speaking for that number only', async (t) => {
+  const s = await merged(t);
+  await s.write(VERA, 'start');
+  const as = (/** @type {string | null} */ from, /** @type {string} */ text) => (
+    s.whatsapp.handleInbound({ from, userId: 'US.2', text, providerId: `n${text}${from}` }));
+  await as(SECOND, 'Hello');
+  await as(null, 'stop');
+  assert.deepEqual([s.first().contact_wa, s.second().contact_wa], ['agreed', 'stopped']);
+});
