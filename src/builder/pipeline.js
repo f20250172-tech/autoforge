@@ -69,6 +69,11 @@ export async function buildHandler(ctx, input) {
     research: input.research ?? stored.research ?? 'auto',
   };
 
+  if (input.kind === 'workflow') return buildWorkflow(ctx, input, options);
+  if (input.kind === 'capability') {
+    return buildFromScratch(ctx, input, input.name?.trim() || nameFromRequest(input.request), options, 'capability');
+  }
+
   ctx.progress({ phase: 'intake', percent: 2, detail: 'choosing how to build' });
   const intake = await ctx.step('intake', () => decideMode(ctx, input));
   ctx.log('info', `mode: ${intake.mode}${intake.blueprint ? ` (${intake.blueprint})` : ''} — ${intake.reason}`);
@@ -78,7 +83,7 @@ export async function buildHandler(ctx, input) {
     if (!blueprint) throw new ConfigError(`Blueprint "${intake.blueprint}" is not installed.`);
     return buildFromBlueprint(ctx, input, blueprint, intake.name, options);
   }
-  return buildFromScratch(ctx, input, intake.name, options);
+  return buildFromScratch(ctx, input, intake.name, options, 'app');
 }
 
 /**
@@ -158,10 +163,16 @@ function specMarkdown(spec) {
 /**
  * @param {Ctx} ctx @param {BuildInput} input @param {string} name
  * @param {{ gates: Required<import('../types.js').BuildGates>, maxRepairRounds: number, maxReviewRounds: number, maxFiles: number, research: string }} options
+ * @param {'app' | 'capability'} kind
  * @returns {Promise<BuildOutput>}
  */
-async function buildFromScratch(ctx, input, name, options) {
+async function buildFromScratch(ctx, input, name, options, kind) {
   const { services } = ctx;
+  const isCapability = kind === 'capability';
+  const request = isCapability
+    ? `Build a capability (a tool) for AutoForge, to be called by its workflows, agents and builds.\n\n${input.request}`
+    : input.request;
+  const specOptions = isCapability ? { stacks: ['forge-capability'] } : {};
 
   // Background knowledge: what the research base already knows (cheap), or a full research run when asked.
   const research = await ctx.step('research', async () => {
@@ -183,11 +194,11 @@ async function buildFromScratch(ctx, input, name, options) {
   }
 
   ctx.progress({ phase: 'specify', percent: 6, detail: 'writing the specification' });
-  let spec = await ctx.step('spec', () => writeSpec(ctx, input.request, { research: notes }));
+  let spec = await ctx.step('spec', () => writeSpec(ctx, request, { research: notes, ...specOptions }));
   if (options.gates.spec) {
     let gate = await approvalGate(ctx, 'gate:spec', `Approve the specification for "${spec.title}"?`, specMarkdown(spec));
     if (!gate.approved && gate.comment.trim()) {
-      spec = await ctx.step('spec:revised', () => writeSpec(ctx, input.request, { research: notes, feedback: gate.comment, salt: 'revised' }));
+      spec = await ctx.step('spec:revised', () => writeSpec(ctx, request, { research: notes, feedback: gate.comment, salt: 'revised', ...specOptions }));
       gate = await approvalGate(ctx, 'gate:spec:2', `Approve the revised specification for "${spec.title}"?`, specMarkdown(spec));
     }
     if (!gate.approved) throw new ForgeError('The specification was not approved, so the build was stopped.', { code: 'E_REJECTED' });
@@ -195,7 +206,7 @@ async function buildFromScratch(ctx, input, name, options) {
   const stack = requireStack(spec.stack);
 
   const project = /** @type {Project} */ (
-    await ctx.step('project', () => services.projects.create({ name: input.name?.trim() || spec.title, kind: 'app', request: input.request, stack: stack.id, runId: ctx.runId }))
+    await ctx.step('project', () => services.projects.create({ name: input.name?.trim() || spec.title, kind, request: input.request, stack: stack.id, runId: ctx.runId }))
   );
   ctx.setProject(project.id);
   ctx.event('artifact', `project directory: ${project.dir}`, { projectId: project.id, dir: project.dir });
@@ -249,6 +260,27 @@ async function buildFromScratch(ctx, input, name, options) {
   let status = /** @type {'verified' | 'unverified'} */ (final.ok ? 'verified' : 'unverified');
   /** @type {string[]} */
   const notes2 = [];
+  /** @type {BuildOutput['capability']} */
+  let capability;
+  if (isCapability && status === 'verified' && input.install !== false) {
+    // Incorporate what was built: the capability goes through the same validation pipeline as any other install.
+    const installed = await ctx.step('install', async () => {
+      try {
+        const record = await services.capabilities.installFromDir(project.dir, { origin: { projectId: project.id, runId: ctx.runId }, signal: ctx.signal });
+        return { ok: true, name: record.name, version: record.version, problem: '' };
+      } catch (err) {
+        rethrowIfControl(err);
+        return { ok: false, name: '', version: '', problem: err instanceof Error ? err.message : String(err) };
+      }
+    });
+    if (installed.ok) {
+      capability = { name: installed.name, version: installed.version, installed: true };
+      notes2.push(`Installed as capability \`${installed.name}\` version ${installed.version}; its tools are now available to workflows, agents and builds.`);
+    } else {
+      status = 'unverified';
+      notes2.push(`The capability could not be installed: ${installed.problem}`);
+    }
+  }
   if (status === 'verified' && options.gates.release) {
     const gate = await approvalGate(ctx, 'gate:release', `Release "${spec.title}"?`, `Every check passed. The project is in \`${project.dir}\`.`);
     if (!gate.approved) {
@@ -265,7 +297,9 @@ async function buildFromScratch(ctx, input, name, options) {
     ];
     const howToRun = stack.run
       ? `\`\`\`bash\ncd "${project.dir}"\nnpm start\n\`\`\`\n\nThen open http://localhost:${stack.run.defaultPort} .`
-      : `\`\`\`bash\ncd "${project.dir}"\nnode ${stack.cliSmoke ? stack.cliSmoke.args.join(' ') : 'bin/cli.js --help'}\n\`\`\``;
+      : isCapability
+        ? 'This is an AutoForge capability. Once installed its tools are listed under Capabilities in the dashboard (or `forge tools`) and can be used in workflows as `cap.<capability>.<tool>`.'
+        : `\`\`\`bash\ncd "${project.dir}"\nnode ${stack.cliSmoke ? stack.cliSmoke.args.join(' ') : 'bin/cli.js --help'}\n\`\`\``;
     const reportFile = 'FORGE_REPORT.md';
     writeProjectFile(
       project.dir,
@@ -310,8 +344,44 @@ async function buildFromScratch(ctx, input, name, options) {
     ctx.progress({ phase: 'done', percent: 100, detail: status });
     /** @type {BuildOutput} */
     const output = { projectId: project.id, projectDir: project.dir, status, mode: 'scratch', verify: final, reportFile: path.join(project.dir, reportFile) };
+    if (capability) output.capability = capability;
     return output;
   });
+}
+
+/* ─────────────────────────────────── workflow definitions ─────────────────────────────────── */
+
+/**
+ * kind "workflow": have a model write a workflow definition, validate it, and save it. A definition with a
+ * schedule, webhook or event trigger is saved disabled until a person enables it.
+ * @param {Ctx} ctx @param {BuildInput} input
+ * @param {{ gates: Required<import('../types.js').BuildGates> }} options
+ * @returns {Promise<BuildOutput>}
+ */
+async function buildWorkflow(ctx, input, options) {
+  const { services } = ctx;
+  ctx.progress({ phase: 'workflow', percent: 20, detail: 'writing the workflow definition' });
+  const generated = await ctx.step('workflow:generate', async () => {
+    const { generateWorkflow } = await import('../workflows/generate.js');
+    return generateWorkflow({
+      llm: services.llm,
+      description: input.request,
+      tools: services.tools.list(),
+      workflows: services.workflows.list().map((w) => w.id),
+      signal: ctx.signal,
+      runId: ctx.runId,
+    });
+  });
+  const definition = generated.definition;
+  if (options.gates.release) {
+    const gate = await approvalGate(ctx, 'gate:release', `Save the workflow "${definition.name}"?`, `\`\`\`json\n${JSON.stringify(definition, null, 2)}\n\`\`\``);
+    if (!gate.approved) throw new ForgeError('The workflow was not approved, so it was not saved.', { code: 'E_REJECTED' });
+  }
+  const automatic = (definition.triggers ?? []).some((t) => t.type !== 'manual');
+  const record = await ctx.step('workflow:save', () => services.workflows.save(definition, { origin: { runId: ctx.runId }, enabled: !automatic }));
+  ctx.log('info', `saved workflow "${record.id}"${automatic ? ' (disabled: it has automatic triggers; enable it when you are ready)' : ''}`);
+  ctx.progress({ phase: 'done', percent: 100, detail: 'saved' });
+  return { projectId: '', projectDir: '', status: 'verified', mode: 'scratch', verify: null, reportFile: '', workflowId: record.id };
 }
 
 /* ─────────────────────────────────── from a blueprint ─────────────────────────────────── */

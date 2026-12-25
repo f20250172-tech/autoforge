@@ -34,14 +34,16 @@ import { STACKS, getStack } from './stacks.js';
 /**
  * @param {RunContext} ctx
  * @param {string} request
- * @param {{ research?: string, feedback?: string, salt?: string }} [extra]
+ * @param {{ research?: string, feedback?: string, salt?: string, stacks?: string[] }} [extra] `stacks` restricts
+ *   the stacks the model may choose from (default: every application stack)
  * @returns {Promise<Spec>}
  */
 export async function writeSpec(ctx, request, extra = {}) {
+  const stacks = extra.stacks ?? STACKS.filter((s) => s.id !== 'forge-capability').map((s) => s.id);
   const { value } = await ctx.services.llm.completeJson({
     role: 'plan',
-    messages: specMessages(request, extra),
-    schema: specSchema(STACKS.map((s) => s.id)),
+    messages: specMessages(request, { ...extra, stacks }),
+    schema: specSchema(stacks),
     schemaName: 'specification',
     purpose: 'build.spec',
     runId: ctx.runId,
@@ -324,7 +326,10 @@ async function settleUnit(ctx, env, file, tests) {
     );
     result = await run();
   }
-  if (result.ok) return { ok: true, detail: `${result.summary.pass} test(s) pass`, repairs };
+  if (result.ok) {
+    env.log('info', `unit ${file.path}: ${result.summary.pass} test(s) pass${repairs ? ` after ${repairs} repair(s)` : ''}`);
+    return { ok: true, detail: `${result.summary.pass} test(s) pass`, repairs };
+  }
 
   // Fresh start: a rewrite without the failed history often succeeds where further patching does not.
   env.log('info', `unit ${file.path}: rewriting from scratch after ${repairs} failed repairs`);

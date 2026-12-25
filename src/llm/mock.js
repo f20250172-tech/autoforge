@@ -9,7 +9,7 @@
  *
  * Rules are checked in registration order; the first matching rule that still has uses left answers.
  */
-import { ForgeError, LlmInvalidOutputError } from '../core/errors.js';
+import { CancelledError, ForgeError, LlmInvalidOutputError } from '../core/errors.js';
 import { validate } from '../core/schema-validate.js';
 import { extractJson, estimateMessagesTokens, estimateTokens } from './text.js';
 
@@ -61,7 +61,7 @@ export function createMockLlm(options = {}) {
   /** @type {LlmRouter['complete']} */
   async function complete(request) {
     calls.push(request);
-    if (request.signal?.aborted) throw new ForgeError('cancelled', { code: 'E_CANCELLED' });
+    if (request.signal?.aborted) throw new CancelledError('LLM request cancelled');
     for (const rule of rules) {
       if (rule.remaining <= 0 || !matches(rule.matcher, request)) continue;
       rule.remaining--;

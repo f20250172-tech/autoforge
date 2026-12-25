@@ -255,14 +255,14 @@ line (built-ins cover `sudo`, recursive deletes of `/` or `~` or a drive root, `
   terms), notes. Identical content in the same collection is stored once.
 - `html.js` — `htmlToText(html) → { title, text }` (drops script/style/nav/footer/forms, keeps headings, lists,
   code and link text, decodes entities).
-- `web.js` — `createWebClient({ settings, secrets, llmProviders, fetchImpl, logger }) → WebClient`. Search engines
+- `web.js` — `createWebClient({ settings, secrets, providers, fetchImpl, logger }) → WebClient`. Search engines
   tried in configured order: FreeLLMAPI `/v1/search`, DuckDuckGo HTML (keyless), SearXNG, Brave, Tavily.
   `fetchPage` allows only http/https, refuses loopback/private/link-local targets unless
   `research.allowLocal` is set, re-checks every redirect hop, caps size and time.
 - `researcher.js` — run kind `research`: input `{ question, depth?: 'quick'|'standard'|'deep', collection?, urls? }`
   → plan queries (`fast`) → search → fetch the best pages → extract relevant passages (`fast`) → synthesise an
   answer with numbered citations (`plan`) → store pages and the note in the research base → output
-  `{ noteId, answerMd, citations, sourcesAdded }`. Works without web access by answering from the research base
+  `{ noteId, answerMd, citations, sourcesAdded, usedWeb }`. Works without web access by answering from the research base
   alone, and says so.
 
 ## 10. Capabilities and blueprints (`src/capabilities`)

@@ -130,9 +130,11 @@ export async function createApp(options = {}) {
     async close() {
       if (closed) return;
       closed = true;
+      // Interrupt active runs first (they return to the queue): scheduler.stop() waits for the engine to go idle,
+      // which would otherwise take as long as the current build.
+      await engine.shutdown().catch(() => {});
       await scheduler.stop().catch(() => {});
       await processes.stopAll().catch(() => {});
-      await engine.shutdown().catch(() => {});
       db.close();
     },
   };

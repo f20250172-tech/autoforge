@@ -487,3 +487,37 @@ Playwright is installed and exits successfully with a "skipped" notice when it i
 - `customers.anonymize` also scrubs the person's data from `event_log` payloads and replaces the phone / user id in
   `wa_messages` with the placeholder `anonymized`.
 - `/healthz` reports `whatsapp` as the driver state string from `app.services.whatsapp.status().state`.
+
+## 14. Integration decisions (binding; they settle questions raised while the modules were built in parallel)
+
+- **Owner messages belong to `notify` only.** The chat engine never enqueues owner alerts itself; `notify` sends the
+  hand-off alert (`chat.handoff`) and the human-mode reminder (`chat.message` while `mode = human`, at most once per
+  10 minutes per conversation).
+- **One web order = one set of messages.** When an interest has `kind: 'order'`, `notify` sends nothing for
+  `interest.created`; the owner alert and the customer confirmation come from `order.created` only.
+- **Messages without an automatic reply still reach the inbox.** When `WA_AUTOREPLY` does not allow an answer,
+  `whatsapp.handleInbound` calls `chat.handleInbound({ …, meta: { autoReply: false } })`: the message is stored,
+  `unread_admin` rises and the events fire, but nothing is answered.
+- **Opt-out wins over human mode.** `stop` / `unsubscribe` on WhatsApp is processed before the human-mode check.
+- **Conversations follow the customer.** When a WhatsApp number is linked to another customer (tracking-code
+  linking), the existing WhatsApp conversation for that number is re-linked to that customer.
+- **One person, one customer.** `whatsapp` exposes `phoneVariants(digits) → string[]` (the known spelling variants of
+  the same number: Argentina 54/549, Mexico 52/521, Brazil ninth digit) and `customers.getByPhone` /
+  `upsertByContact` match on any variant.
+- Service additions that exist and may be used: `whatsapp.normalizePhone(raw)`, `whatsapp.phoneVariants(digits)`,
+  `whatsapp.retry(id)`, `whatsapp.handleStatus(update)`, `whatsapp.status().usage` (this month's free-form and
+  template counts), `whatsapp.handleInbound` inputs `timestamp` and `selfChat`; `customers.normalizePhone(raw)`,
+  `upsertByContact({ …, waUserId })`; `chat.aiStatus()` (last AI error, circuit-breaker state),
+  `chat.sendAdminMessage(…, { via: 'owner_device' })`; `orders.listEvents(orderId)`, `orders.formatCode(code)`.
+- `publicTracking().events` is newest first.
+- Order codes shown to people (pages, messages, admin UI, CSV) always go through `formatCode()`.
+- `notifications.dailySummaryHour` (integer 0–23 or `null`, default `null` = off) is a known, editable setting.
+- Admin app hash routes: `#/overview`, `#/inbox`, `#/inbox/<conversationId>`, `#/leads`, `#/leads/<interestId>`,
+  `#/orders`, `#/orders/<orderId>`, `#/customers`, `#/customers/<customerId>`, `#/whatsapp`, `#/kb`, `#/settings`.
+  Links inside WhatsApp and e-mail messages use these.
+- The admin SSE stream (`GET /admin/api/stream`) relays the bus events `chat.started`, `chat.message`,
+  `chat.handoff`, `interest.created`, `order.created`, `order.status`, `wa.inbound`, `wa.status` (ids and short
+  previews only); the admin app refreshes the affected view.
+- Automated clients that should count as visitors (the smoke script, end-to-end tests) send a normal browser
+  `User-Agent`; an empty one, `node`, `curl` and headless markers are classified as bots.
+- Tests that assert bus events filter to the event names they care about (other modules emit more).

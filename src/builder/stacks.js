@@ -245,6 +245,44 @@ export const STACKS = Object.freeze([
     cliSmoke: null,
     needsTests: false,
   },
+  {
+    id: 'forge-capability',
+    title: 'AutoForge capability (a tool AutoForge itself can use)',
+    whenToUse:
+      'Only when the request asks for a new tool or capability for AutoForge itself (something its workflows, agents or builds can call).',
+    conventions: `${COMMON_RULES}
+- capability.json (kind "config") is the manifest. Exactly this shape:
+  { "name": "<lowercase-with-dashes>", "version": "1.0.0", "kind": "tool", "title": "…", "description": "…",
+    "entry": "index.js",
+    "tools": [ { "name": "<lowercase tool name>", "description": "what it does and returns",
+                 "inputSchema": { "type": "object", "properties": { … }, "required": [ … ] }, "risk": "safe" } ],
+    "test": { "cmd": "node", "args": ["--test", "test/main.test.js"] },
+    "selfcheck": [ { "tool": "<tool name>", "input": { …a small valid example… } } ] }
+  "risk" is "safe" (reads only), "write" (changes files in the workspace), "exec" or "network".
+  The "test" args must list every planned test file explicitly (never a directory).
+- index.js exports the tools: export const tools = { "<tool name>": async (input, ctx) => result }.
+  ctx is { workspace, dataDir, log }: workspace is the project directory the tool may read or change (or null),
+  dataDir is a private writable directory for this capability, log(message) writes a log line.
+  Tools validate their input, return a plain JSON-serialisable object, and throw an Error with a clear message on
+  failure. Put real logic into src/ modules that index.js imports.
+- Tests: test/<name>.test.js using node:test and node:assert/strict, calling the functions directly with temporary
+  directories. No network.`,
+    zeroDependency: true,
+    entryFiles: [],
+    requiredFiles: [
+      { path: 'capability.json', purpose: 'capability manifest: name, tools with input schemas, test command, selfcheck' },
+      { path: 'index.js', purpose: 'exports `tools`, an object mapping each tool name to its async function' },
+    ],
+    scaffolded: ['package.json', '.gitignore'],
+    scaffold: ({ slug, spec }) => ({
+      'package.json': packageJson(slug, spec.summary, { test: 'node --test "test/*.test.js"' }),
+      '.gitignore': GITIGNORE,
+    }),
+    run: null,
+    probes: [],
+    cliSmoke: null,
+    needsTests: true,
+  },
 ]);
 
 /** @param {string} id @returns {Stack | undefined} */
@@ -252,7 +290,12 @@ export function getStack(id) {
   return STACKS.find((s) => s.id === id);
 }
 
-/** Prompt-ready list of stacks for the model that writes the spec. */
-export function describeStacks() {
-  return STACKS.map((s) => `- "${s.id}": ${s.title}. Use for: ${s.whenToUse}`).join('\n');
+/**
+ * Prompt-ready list of stacks for the model that writes the spec.
+ * @param {string[]} [only] restrict the choice to these stack ids
+ */
+export function describeStacks(only) {
+  return STACKS.filter((s) => !only || only.includes(s.id))
+    .map((s) => `- "${s.id}": ${s.title}. Use for: ${s.whenToUse}`)
+    .join('\n');
 }

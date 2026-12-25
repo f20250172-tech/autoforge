@@ -554,8 +554,11 @@ export interface Engine {
   getHumanTask(id: string): HumanTask;
   /** Validates the answer, stores it and re-queues the run. @throws ValidationError | ConflictError */
   answerHumanTask(id: string, answer: unknown, via: string): HumanTask;
-  /** Re-queue runs left `running` by a dead worker (stale heartbeat). Returns how many. */
-  recoverOrphans(): number;
+  /**
+   * Re-queue runs left `running` by a dead worker (stale heartbeat). Returns how many.
+   * `force` re-queues every run this process is not executing; only the holder of the daemon lock may use it.
+   */
+  recoverOrphans(options?: { force?: boolean }): number;
   /**
    * Start as many runnable runs as concurrency allows and return immediately with the number started.
    * Runnable = queued, or sleeping / waiting_quota whose wake_at has passed.
@@ -597,6 +600,8 @@ export interface ToolDefinition {
   risk: ToolRisk;
   /** `builtin` or `capability:<name>`. */
   source: string;
+  /** Per-call time limit in milliseconds (or a function of the input). Default: the registry's limit. */
+  timeoutMs?: number | ((input: any, ctx: ToolContext) => number);
   handler: (input: any, ctx: ToolContext) => Promise<unknown>;
 }
 
@@ -695,6 +700,8 @@ export interface WebPage {
   text: string;
   contentType: string;
   bytes: number;
+  /** True when the page was larger than the size cap and `text` is only its beginning. */
+  truncated?: boolean;
 }
 
 export interface WebClient {
@@ -747,7 +754,7 @@ export interface CapabilityRecord {
   manifest: CapabilityManifest;
   status: 'active' | 'disabled' | 'superseded' | 'failed';
   origin: { builtIn?: boolean; projectId?: string; runId?: string };
-  validation: { ok: boolean; checks: Array<{ name: string; ok: boolean; detail: string }> };
+  validation: { ok: boolean; checks: Array<{ name: string; ok: boolean; detail: string; skipped?: boolean }> };
   installedAt: number;
 }
 

@@ -144,7 +144,7 @@ export function fileList(files) {
 
 /**
  * @param {string} request
- * @param {{ research?: string, feedback?: string }} [extra]
+ * @param {{ research?: string, feedback?: string, stacks?: string[] }} [extra] `stacks` restricts the choice
  * @returns {ChatMessage[]}
  */
 export function specMessages(request, extra = {}) {
@@ -160,7 +160,7 @@ export function specMessages(request, extra = {}) {
       role: 'user',
       content: [
         `<request>\n${request.trim()}\n</request>`,
-        `<available_stacks>\n${describeStacks()}\n</available_stacks>`,
+        `<available_stacks>\n${describeStacks(extra.stacks)}\n</available_stacks>`,
         extra.research ? `<background_notes>\n${truncateMiddle(extra.research, 4000, 'notes')}\n</background_notes>` : '',
         extra.feedback ? `<reviewer_feedback>\n${extra.feedback}\n</reviewer_feedback>` : '',
         'Write the specification as JSON:',
