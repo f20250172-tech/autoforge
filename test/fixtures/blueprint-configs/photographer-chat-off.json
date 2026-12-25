@@ -1,0 +1,63 @@
+{
+  "business": {
+    "name": "Atelier Lumière",
+    "tagline": "Photographie de mariage",
+    "currency": "EUR",
+    "locale": "fr",
+    "whatsappNumber": "33612345678",
+    "email": "bonjour@lumiere.example"
+  },
+  "brand": {
+    "primaryColor": "#000000",
+    "accentColor": "#ffffff"
+  },
+  "offerings": [
+    {
+      "key": "mariage",
+      "name": "Reportage de mariage",
+      "priceFrom": 1200,
+      "leadTime": "3 semaines",
+      "tags": [
+        "mariage",
+        "photo"
+      ]
+    }
+  ],
+  "process": [],
+  "faq": [],
+  "testimonials": [
+    {
+      "quote": "Magnifique <b>travail</b> & \"service\"",
+      "name": "Zoé"
+    }
+  ],
+  "orderStages": [
+    {
+      "key": "booked",
+      "label": "Réservé",
+      "customerMessage": "Votre commande {code} est réservée."
+    },
+    {
+      "key": "shot",
+      "label": "Photographié",
+      "customerMessage": "La séance est faite, {name}."
+    },
+    {
+      "key": "done",
+      "label": "Livré",
+      "customerMessage": "Vos photos sont prêtes : {link}"
+    }
+  ],
+  "chat": {
+    "enabled": false
+  },
+  "notifications": {
+    "owner": {
+      "newVisitor": "off",
+      "chatStarted": false
+    },
+    "customer": {
+      "orderUpdates": false
+    }
+  }
+}

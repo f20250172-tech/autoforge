@@ -99,7 +99,8 @@
             "type": "string",
             "maxLength": 35
           }
-        }
+        },
+        "additionalProperties": false
       },
       "brand": {
         "type": "object",
@@ -116,7 +117,8 @@
             "type": "string",
             "maxLength": 60
           }
-        }
+        },
+        "additionalProperties": false
       },
       "hero": {
         "type": "object",
@@ -137,7 +139,8 @@
             "type": "string",
             "maxLength": 40
           }
-        }
+        },
+        "additionalProperties": false
       },
       "offerings": {
         "type": "array",
@@ -187,7 +190,8 @@
                 "maxLength": 30
               }
             }
-          }
+          },
+          "additionalProperties": false
         }
       },
       "process": {
@@ -208,7 +212,8 @@
               "type": "string",
               "maxLength": 300
             }
-          }
+          },
+          "additionalProperties": false
         }
       },
       "testimonials": {
@@ -235,7 +240,8 @@
               "type": "string",
               "maxLength": 80
             }
-          }
+          },
+          "additionalProperties": false
         }
       },
       "faq": {
@@ -258,7 +264,8 @@
               "minLength": 3,
               "maxLength": 1000
             }
-          }
+          },
+          "additionalProperties": false
         }
       },
       "orderStages": {
@@ -287,7 +294,8 @@
               "minLength": 5,
               "maxLength": 400
             }
-          }
+          },
+          "additionalProperties": false
         }
       },
       "chat": {
@@ -324,7 +332,8 @@
             "type": "string",
             "maxLength": 120
           }
-        }
+        },
+        "additionalProperties": false
       },
       "notifications": {
         "type": "object",
@@ -352,7 +361,8 @@
               "handoff": {
                 "type": "boolean"
               }
-            }
+            },
+            "additionalProperties": false
           },
           "customer": {
             "type": "object",
@@ -363,9 +373,11 @@
               "orderUpdates": {
                 "type": "boolean"
               }
-            }
+            },
+            "additionalProperties": false
           }
-        }
+        },
+        "additionalProperties": false
       },
       "legal": {
         "type": "object",
@@ -379,9 +391,11 @@
             "type": "string",
             "maxLength": 200
           }
-        }
+        },
+        "additionalProperties": false
       }
-    }
+    },
+    "additionalProperties": false
   },
   "customization": {
     "guidance": "This template is a complete small-business website: a home page (hero, offerings, how it works, FAQ, enquiry / quote / order form), live support chat that greets every visitor and answers from the facts in this file, WhatsApp alerts to the owner and progress updates to customers, order tracking, a database of visitors, customers, conversations, enquiries and orders, and an admin dashboard. All of that already works; you only describe the business.\n\nHow to fill the file:\n- business: name, tagline, a 1-3 sentence description, industry, opening hours, currency (ISO code such as USD, EUR, INR, GBP) and locale (such as en, en-IN, hi, es). Contact details (email, phone, address, whatsappNumber) ONLY when the request states them; otherwise empty strings. whatsappNumber is digits only with the country code and no plus sign.\n- brand: two colours that suit the business as #rrggbb (a dark, saturated primaryColor that white text is readable on, and a contrasting accentColor) and a short logoText.\n- hero: a concrete headline (what the customer gets), a subheadline, and button labels that fit the business (for example \"Request a quote\", \"Book a table\", \"Order now\").\n- offerings: 3 to 8 products or services the business sells, each with a lowercase key (letters, digits, dashes), a name and a specific description. priceFrom is a number ONLY when the request states a price, otherwise null; leadTime only when stated or obviously generic (otherwise empty).\n- process: 3 or 4 short \"how it works\" steps from first contact to delivery.\n- faq: 5 to 8 questions a real customer of this kind of business asks, with honest, general answers. Do not promise policies (refunds, guarantees, delivery areas, payment methods) that the request does not state; say that the team will confirm details.\n- orderStages: 4 to 7 stages an order of this business goes through, in order, each with a key (lowercase letters and underscores), a label and a customerMessage sent to the customer by WhatsApp. Messages may use the placeholders {code}, {name}, {business}, {status} and {link} and nothing else in curly braces.\n- chat: an assistant name, a one or two sentence greeting that mentions the business, 3 or 4 quickReplies a visitor can tap (keep \"Track my order\" and \"Talk to a person\"), a handoffMessage, and a tone.\n- testimonials: always an empty list unless the request quotes real ones.\n- notifications and legal: keep the defaults unless the request asks for something else.\nWrite in the language of the request. Keep every text within the length limits of the schema.",

@@ -559,11 +559,16 @@ async function buildFromBlueprint(ctx, input, blueprint, name, options) {
   let usedDefaults = generated.usedDefaults;
   if (!verify.ok && !generated.usedDefaults) {
     // The customised configuration broke something: fall back to the tested sample content plus the person's own values.
-    ctx.log('warn', 'the customised configuration failed verification; falling back to the sample content');
+    const failed = verify.failures.slice(0, 3).map((f) => `[${f.check}] ${f.title}`);
+    ctx.log('warn', `the customised configuration failed verification (${failed.join('; ') || 'no details'}); falling back to the sample content`);
+    // Kept next to the real file: the texts are usually fine, and the person can copy what they like.
+    const rejectedFile = manifest.configFile.replace(/(\.json)?$/i, '.rejected.json');
+    fs.writeFileSync(resolveInside(project.dir, rejectedFile), `${JSON.stringify(generated.config, null, 2)}\n`, 'utf8');
     const fallback = isPlainObject(input.config) ? deepMerge(structuredClone(defaults), input.config) : structuredClone(defaults);
     fs.writeFileSync(configPath, `${JSON.stringify(fallback, null, 2)}\n`, 'utf8');
     verify = await ctx.step('verify:2', () => verifyBlueprintProject(blueprint, project.dir, ctx.signal));
-    notes.push('The generated configuration made a check fail, so the sample content was restored. Edit the configuration file by hand.');
+    notes.push(`The generated configuration made a check fail (${failed.join('; ') || 'see the run log'}), so the sample content was restored. `
+      + `The generated version is kept in \`${rejectedFile}\`; copy what you like from it into \`${manifest.configFile}\`.`);
     usedDefaults = true;
   }
 

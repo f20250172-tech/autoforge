@@ -8,7 +8,8 @@ import {
 } from '../src/chat/rules.js';
 import { minimalConfig } from './helpers.js';
 
-const config = normalizeConfig(JSON.parse(fs.readFileSync(new URL('../site.config.json', import.meta.url), 'utf8')));
+// A fixture, not the site's own site.config.json: these tests must pass whatever business the site is set up for.
+const config = normalizeConfig(JSON.parse(fs.readFileSync(new URL('./fixtures/sample.config.json', import.meta.url), 'utf8')));
 const { offerings } = config;
 const kb = config.faq.map(({ q, a }, id) => ({ id, question: q, answer: a, score: 0.3 }));
 

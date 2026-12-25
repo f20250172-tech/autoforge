@@ -1,0 +1,11 @@
+{
+  "business": {
+    "name": "Bäckerei Sonnenschein"
+  },
+  "offerings": [
+    {
+      "key": "torte",
+      "name": "Torten"
+    }
+  ]
+}

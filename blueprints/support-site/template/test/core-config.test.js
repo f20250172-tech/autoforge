@@ -8,7 +8,10 @@ import { loadConfig, normalizeConfig } from '../src/config.js';
 import { ConfigError } from '../src/util.js';
 import { minimalConfig, removeDir, tempDir } from './helpers.js';
 
-const SAMPLE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'site.config.json');
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+/** The sample business these tests know. The site's own file may describe any business. */
+const SAMPLE = path.join(HERE, 'fixtures', 'sample.config.json');
+const OWN = path.resolve(HERE, '..', 'site.config.json');
 
 /** @param {string} dotted e.g. `offerings.0.key` @param {unknown} value @returns {any} minimal config with one change */
 function withValue(dotted, value) {
@@ -36,7 +39,15 @@ function problemsOf(config) {
   return [];
 }
 
-test('the shipped sample is complete, valid and invents no testimonials', () => {
+test('the configuration of this site is valid, whatever business it describes', () => {
+  const config = loadConfig(OWN);
+  assert.ok(config.business.name.length > 0);
+  assert.ok(config.offerings.length > 0);
+  assert.ok(config.orderStages.length >= 2);
+  assert.equal(new Set(config.offerings.map((o) => o.key)).size, config.offerings.length);
+});
+
+test('the sample is complete, valid and invents no testimonials', () => {
   /** @type {string[]} */
   const warnings = [];
   const config = loadConfig(SAMPLE, { onWarning: (w) => warnings.push(w) });

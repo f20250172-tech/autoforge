@@ -189,7 +189,13 @@ export const CHECKS = Object.freeze([
   },
   {
     name: 'the chat greets and answers',
-    async run({ visitor, state }) {
+    async run({ visitor, config, state }) {
+      if (!config.chat.enabled) {
+        // Switched off in site.config.json: then it must really be off.
+        expectStatus(await visitor('GET', '/api/chat'), 404);
+        state.conversationId = null;
+        return;
+      }
       const opened = expectStatus(await visitor('GET', '/api/chat'));
       assert.ok(opened.json.messages.length > 0, 'the greeting is missing');
       state.conversationId = opened.json.conversation.id;
@@ -260,6 +266,7 @@ export const CHECKS = Object.freeze([
     name: 'the inbox contains the chat',
     async run(ctx) {
       const items = await listItems(ctx, '/admin/api/conversations?limit=100');
+      if (ctx.state.conversationId === null) return; // the chat is switched off; the inbox itself opened
       assert.ok(items.some(({ id }) => id === ctx.state.conversationId), 'the conversation is missing');
     },
   },
@@ -281,11 +288,20 @@ export const CHECKS = Object.freeze([
   {
     name: 'the owner alert and the customer update are in the WhatsApp outbox (simulated)',
     async run(ctx) {
-      const { state } = ctx;
-      await waitForMessage(ctx, 'the alert to the owner about the order', (message) => (
-        message.purpose === 'owner_alert' && message.body.includes(state.code)));
-      await waitForMessage(ctx, 'the update for the customer', (message) => (
-        message.purpose === 'customer_update' && message.body.includes('Smoke test note')));
+      const { staff, state } = ctx;
+      // What is sent depends on the notification settings of this site; both directions are checked.
+      const { notifications } = expectStatus(await staff('GET', '/admin/api/settings')).json;
+      /** @param {any} message */
+      const isAlert = (message) => message.purpose === 'owner_alert' && message.body.includes(state.code);
+      /** @param {any} message */
+      const isUpdate = (message) => message.purpose === 'customer_update' && message.body.includes('Smoke test note');
+      if (notifications['owner.order'].value) await waitForMessage(ctx, 'the alert to the owner about the order', isAlert);
+      if (notifications['customer.orderUpdates'].value) await waitForMessage(ctx, 'the update for the customer', isUpdate);
+      const sent = await listItems(ctx, '/admin/api/whatsapp/messages?limit=100');
+      if (!notifications['owner.order'].value) assert.ok(!sent.some(isAlert), 'an alert was sent although alerts about orders are off');
+      if (!notifications['customer.orderUpdates'].value) {
+        assert.ok(!sent.some(isUpdate), 'the customer got an update although updates are switched off');
+      }
     },
   },
   {
