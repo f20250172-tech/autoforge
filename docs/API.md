@@ -5,10 +5,12 @@ The local dashboard (`ui/`) and any script talk to the AutoForge daemon through 
 
 ## Conventions
 
-- JSON in, JSON out (`Content-Type: application/json`). Bodies are limited to 1 MB.
+- JSON in, JSON out (`Content-Type: application/json`). Bodies are limited to 1 MB (`413` beyond that). Properties
+  a route does not know are refused with `400` and a message that names the allowed ones.
 - Errors: HTTP status + `{ "error": { "code": "E_…", "message": "…", "details": { … } } }` (the shape of
-  `ForgeError.toJSON()`): 400 validation, 401 not signed in, 403 forbidden origin/host, 404 not found,
-  409 conflict, 500 unexpected.
+  `ForgeError.toJSON()`): 400 validation, 401 not signed in, 403 forbidden origin/host, 404 not found (also a wrong
+  method on a known path), 409 conflict, 413 body too large, 500 unexpected, 502 a web page or model answered with
+  an error, 503 no model is available right now. Stack traces never leave the server.
 - Shapes named in `CapitalCase` are the TypeScript types in `src/types.d.ts`.
 - Timestamps are epoch milliseconds.
 
@@ -25,6 +27,9 @@ The dashboard can start builds and run generated code, so every request is authe
 - Requests that change state (anything but GET/HEAD) must not carry an `Origin` header from another origin; `403`
   otherwise. There are no CORS headers.
 - `/hooks/*` is the only route without the session check (it has its own secret, see Workflows).
+- The dashboard lives at `127.0.0.1` only: a page opened as `http://localhost:<port>/…` is redirected there. Built
+  projects are started under `http://localhost:<port>` instead. Browsers share cookies between all ports of one
+  host name, so the two names keep a built project from ever receiving the dashboard's session cookie.
 
 ## Endpoints
 
@@ -73,12 +78,12 @@ The dashboard can start builds and run generated code, so every request is authe
 
 | Method + path | Body → response |
 |---|---|
-| `GET /api/projects` | → `{ projects: Array<Project & { running: { port, url } \| null }> }` |
+| `GET /api/projects` | → `{ projects: Array<Project & { running: { port, url } \| null }> }` (archived projects are left out; they can still be read by id) |
 | `GET /api/projects/:id` | → `{ project, files: string[], process: { running, port?, url?, startedAt?, recentOutput? }, runs: Run[] }` (`files`: project-relative paths, at most 2 000, without `node_modules`, `.git`, `data`) |
 | `GET /api/projects/:id/file?path=` | → `{ path, content, truncated }` (text files, at most 400 kB; `400` for binary files and paths outside the project) |
-| `POST /api/projects/:id/start` | → `{ port, url, pid }` |
+| `POST /api/projects/:id/start` | → `{ port, url, pid }` (`409` with the project's own message when it cannot start) |
 | `POST /api/projects/:id/stop` | → `{ ok: true }` |
-| `GET /api/projects/:id/download` | → `application/zip` attachment of the project directory |
+| `GET /api/projects/:id/download` | → `application/zip` attachment of the project directory (without `node_modules`, `.git`, databases, the top-level `data` folder and `.env` files) |
 | `POST /api/projects/:id/incorporate` | → `{ capability: CapabilityRecord }` — installs a project that has a `capability.json` through the validation pipeline |
 | `DELETE /api/projects/:id?files=1` | → `{ ok: true }` (archives; with `files=1` also deletes the directory) |
 
@@ -87,7 +92,7 @@ The dashboard can start builds and run generated code, so every request is authe
 | Method + path | Body → response |
 |---|---|
 | `GET /api/workflows` | → `{ workflows: WorkflowRecord[], upcoming: Array<{ workflowId, name, at, cron }> }` |
-| `POST /api/workflows` | `{ definition: WorkflowDefinition, enabled? }` → `{ workflow }` (validation errors → `400` with `details.errors`) |
+| `POST /api/workflows` | `{ definition: WorkflowDefinition, enabled? }` → `{ workflow }` (validation errors → `400` with `details.errors`; an id that exists → `409`, use `PUT`; without `enabled`, a workflow with a schedule, webhook or event trigger is saved switched off) |
 | `POST /api/workflows/generate` | `{ description }` → `{ definition, notes }` (written by a model, validated, **not saved**) |
 | `PUT /api/workflows/:id` | `{ definition?, enabled? }` → `{ workflow }` |
 | `DELETE /api/workflows/:id` | → `{ ok: true }` |
