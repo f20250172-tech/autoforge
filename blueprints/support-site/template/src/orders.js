@@ -7,9 +7,10 @@
  */
 import { randomInt } from 'node:crypto';
 import { CANCELLED } from './config.js';
-import { asId, cleanText, customerSearch, likePattern, paging, pick } from './customers.js';
+import { asId, cleanText, customerSearch, likePattern, normalizeEmail, paging, pick } from './customers.js';
 import { isUniqueViolation } from './db.js';
 import { HttpError, validationError } from './util.js';
+import { samePhone } from './whatsapp/phone.js';
 
 /** @typedef {import('./app.js').App} App */
 /** @typedef {import('./db.js').Row} Row */
@@ -21,11 +22,17 @@ import { HttpError, validationError } from './util.js';
  * @typedef {'web_form' | 'web_chat' | 'whatsapp' | 'admin'} SourceChannel
  * @typedef {'system' | 'admin' | 'owner_whatsapp'} Actor
  *
- * @typedef {{ id: number, customer_id: number, visitor_id: string | null, conversation_id: number | null,
+ * @typedef {{ phone?: string | null, email?: string | null, waUserId?: string | null }} RequestContact
+ *   the addresses that came with a request (digits with country code), typed or proved by a WhatsApp message.
+ *   Messages about it go to no other address, so an empty object means: to nobody. Leave the whole object out only for
+ *   what the owner enters; then every address of the customer counts
+ * @typedef {import('./notify/recipients.js').Binding} Binding
+ *
+ * @typedef {Binding & { id: number, customer_id: number, visitor_id: string | null, conversation_id: number | null,
  *   kind: InterestKind, offering_key: string | null, offering_name: string, message: string, quantity: number | null,
  *   status: InterestStatus, source_channel: SourceChannel, order_id: number | null, note: string,
  *   created_at: number, updated_at: number }} Interest row of `interests`
- * @typedef {{ id: number, code: string, customer_id: number, interest_id: number | null, title: string,
+ * @typedef {Binding & { id: number, code: string, customer_id: number, interest_id: number | null, title: string,
  *   details: string, amount: number | null, currency: string, status: string, eta: number | null,
  *   created_at: number, updated_at: number }} Order row of `orders`
  * @typedef {{ id: number, order_id: number, status: string, note: string, is_public: number, created_by: Actor,
@@ -34,10 +41,11 @@ import { HttpError, validationError } from './util.js';
  *   extra columns of list items
  *
  * @typedef {{ customerId: number, visitorId?: string | null, conversationId?: number | null, kind: InterestKind,
- *   offeringKey?: string | null, message?: string, quantity?: number | null,
+ *   offeringKey?: string | null, message?: string, quantity?: number | null, contact?: RequestContact,
  *   sourceChannel: SourceChannel }} InterestInput
  * @typedef {{ customerId: number, interestId?: number | null, title: string, details?: string,
- *   amount?: number | null, eta?: number | null, by?: Actor }} OrderInput
+ *   amount?: number | null, eta?: number | null, contact?: RequestContact, by?: Actor }} OrderInput
+ *   without `contact`, an order for an enquiry takes over the addresses of the enquiry
  * @typedef {{ status?: string, q?: string, limit?: unknown, offset?: unknown }} ListOptions
  *
  * @typedef {object} PublicTracking
@@ -63,7 +71,12 @@ import { HttpError, validationError } from './util.js';
  * @property {(id: number) => Order | null} getOrder
  * @property {(code: string) => Order | null} getOrderByCode         any notation
  * @property {(options?: ListOptions) => { items: (Order & CustomerColumns)[], total: number }} listOrders  newest first
- * @property {(id: number, patch: Record<string, any>) => Order} updateOrder   title, details, amount, eta
+ * @property {(id: number, patch: Record<string, any>) => Order} updateOrder
+ *   title, details, amount, eta; `contactBound: false` releases the order: from then on its messages go to all
+ *   addresses of the customer
+ * @property {(id: number, sender: { phone?: string | null, userId?: string | null }) => Order} addSender
+ *   somebody sent the code of this order from WhatsApp and `customers.linkWhatsapp` accepted them: an order that came
+ *   without a WhatsApp address gets this one, if the customer's record holds it
  * @property {(id: number, statusKey: string, options?: { note?: string, notifyCustomer?: boolean, isPublic?: boolean,
  *   by?: Actor }) => Order} setStatus   `isPublic: false` keeps the event and its note off the tracking page
  * @property {(orderId: number) => OrderEvent[]} listEvents          oldest first, including private ones
@@ -144,6 +157,29 @@ function readTitle(value) {
   if (!title) throw validationError({ title: 'Enter a title.' });
   return title;
 }
+
+/**
+ * @param {RequestContact | undefined} contact
+ * @returns {Binding | null} null: not given
+ */
+function readContact(contact) {
+  if (contact === undefined) return null;
+  const phone = contact.phone ? String(contact.phone).replace(/^\+/, '') : null;
+  if (phone !== null && !/^\d{5,15}$/.test(phone)) {
+    throw validationError({ phone: 'Must be a number with its country code.' });
+  }
+  const email = contact.email ? normalizeEmail(contact.email) : null;
+  if (contact.email && email === null) throw validationError({ email: 'Enter a valid e-mail address.' });
+  return {
+    contact_phone: phone, contact_email: email, contact_wa_user_id: cleanText(contact.waUserId, 200) || null,
+    contact_bound: 1,
+  };
+}
+
+/** @type {Binding} The owner entered it. */
+const UNBOUND = Object.freeze({
+  contact_phone: null, contact_email: null, contact_wa_user_id: null, contact_bound: 0,
+});
 
 const CUSTOMER_COLUMNS = 'c.name AS customer_name, c.phone AS customer_phone, c.email AS customer_email';
 
@@ -250,13 +286,17 @@ export function createOrderService(app, { randomCode = generateCode } = {}) {
       const offering = readOffering(input.offeringKey);
       const message = cleanText(input.message, MAX_MESSAGE, { multiline: true });
       const quantity = readQuantity(input.quantity);
+      const contact = readContact(input.contact);
       const now = clock.now();
       const { interest, created } = db.tx(() => {
         // In a chat people say the same thing in several messages; that is one lead, not five alerts.
+        // Only within the same conversation, though: two people who gave the same address may be the customer and a
+        // stranger, and the wish of one must never end up in a lead whose messages go to the other.
         const earlier = channel !== 'web_chat' && channel !== 'whatsapp' ? undefined : db.get(
           'SELECT * FROM interests WHERE customer_id = ? AND kind = ? AND offering_key IS ? AND created_at > ? '
-            + "AND status NOT IN ('converted', 'lost') ORDER BY id DESC LIMIT 1",
-          customer.id, kind, offering.key, now - DAY_MS,
+            + `AND status NOT IN ('converted', 'lost') AND ${contact ? 'conversation_id = ?' : 'contact_bound = 0'} `
+            + 'ORDER BY id DESC LIMIT 1',
+          customer.id, kind, offering.key, now - DAY_MS, ...(contact ? [input.conversationId ?? null] : []),
         );
         if (earlier) {
           const known = message === '' || earlier.message.includes(message);
@@ -267,14 +307,17 @@ export function createOrderService(app, { randomCode = generateCode } = {}) {
             quantity: quantity ?? earlier.quantity,
             visitor_id: earlier.visitor_id ?? input.visitorId,
             conversation_id: earlier.conversation_id ?? input.conversationId,
+            ...contact,
           });
           return { interest: needInterest(earlier.id), created: false };
         }
+        const to = contact ?? UNBOUND;
         const { lastInsertRowid } = db.run(
           'INSERT INTO interests (customer_id, visitor_id, conversation_id, kind, offering_key, offering_name, '
-            + 'message, quantity, source_channel, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            + 'message, quantity, source_channel, contact_phone, contact_email, contact_wa_user_id, contact_bound, '
+            + 'created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
           customer.id, input.visitorId, input.conversationId, kind, offering.key, offering.name, message, quantity,
-          channel, now, now,
+          channel, to.contact_phone, to.contact_email, to.contact_wa_user_id, to.contact_bound, now, now,
         );
         return { interest: needInterest(lastInsertRowid), created: true };
       });
@@ -319,6 +362,7 @@ export function createOrderService(app, { randomCode = generateCode } = {}) {
       const details = cleanText(input.details, MAX_DETAILS, { multiline: true });
       const amount = readAmount(input.amount);
       const eta = readEta(input.eta);
+      const contact = readContact(input.contact);
       const by = oneOf(input.by ?? 'system', ACTORS, 'by');
       const status = stageKeys[0];
       const now = clock.now();
@@ -330,15 +374,17 @@ export function createOrderService(app, { randomCode = generateCode } = {}) {
         }
         // A double click on "convert" must not create two orders.
         if (interest?.order_id) throw new HttpError(409, 'There is already an order for this enquiry.');
+        const to = contact ?? interest ?? UNBOUND;
         /** @returns {number} */
         const insert = () => {
           for (let attempt = 1; ; attempt++) {
             try {
               return db.run(
                 'INSERT INTO orders (code, customer_id, interest_id, title, details, amount, currency, status, eta, '
-                  + 'created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                  + 'contact_phone, contact_email, contact_wa_user_id, contact_bound, created_at, updated_at) '
+                  + 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                 randomCode(), customer.id, interest?.id, title, details, amount, config.business.currency, status, eta,
-                now, now,
+                to.contact_phone, to.contact_email, to.contact_wa_user_id, to.contact_bound, now, now,
               ).lastInsertRowid;
             } catch (err) {
               if (!isUniqueViolation(err) || attempt >= CODE_ATTEMPTS) throw err;
@@ -388,8 +434,28 @@ export function createOrderService(app, { randomCode = generateCode } = {}) {
       }
       if (pick(patch, 'amount') !== undefined) values.amount = readAmount(patch.amount);
       if (pick(patch, 'eta') !== undefined) values.eta = readEta(patch.eta);
+      const contactBound = pick(patch, 'contactBound', 'contact_bound');
+      if (contactBound !== undefined) {
+        // The other direction would have to know which addresses came with the order.
+        if (contactBound !== false && contactBound !== 0) throw validationError({ contactBound: 'Can only be false.' });
+        values.contact_bound = 0;
+      }
       write('orders', order.id, values);
       return needOrder(order.id);
+    },
+
+    addSender(id, { phone = null, userId = null }) {
+      return db.tx(() => {
+        const order = needOrder(id);
+        const customer = app.services.customers.get(order.customer_id);
+        const digits = phone && phone.replace(/^\+/, '');
+        if (!customer || !order.contact_bound || order.contact_phone || order.contact_wa_user_id) return order;
+        write('orders', order.id, {
+          contact_phone: samePhone(customer.phone, digits) ? digits : null,
+          contact_wa_user_id: userId && customer.wa_user_id === userId ? userId : null,
+        });
+        return needOrder(order.id);
+      });
     },
 
     setStatus(id, statusKey, { note, notifyCustomer = true, isPublic = true, by = 'system' } = {}) {

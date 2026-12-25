@@ -7,6 +7,7 @@
  * A visitor's id is the value of that visitor's cookie, so it is never part of an answer.
  */
 import { asId, cleanText, paging } from '../customers.js';
+import { recipientsOf } from '../notify/recipients.js';
 import { formatCode } from '../orders.js';
 import { HttpError, validationError } from '../util.js';
 
@@ -205,23 +206,32 @@ export function conversationView({ visitor_id: _secret, state: _internal, ...con
 }
 
 /**
- * Whether and how a customer can be told about an order, with the reason when it is not possible on WhatsApp.
- * @param {App} app @param {Row | null} customer
- * @returns {{ whatsapp: boolean, email: boolean, reason: string }}
+ * Whether and how a customer can be told about an order, with the reasons when it is not possible.
+ * @param {App} app @param {import('../customers.js').Customer | null} customer
+ * @param {{ record?: import('../notify/recipients.js').Binding | null, noun?: 'order' | 'enquiry' }} [about]
+ *   the order or enquiry; without one, it is about a new order that the owner enters for this customer
+ * @returns {{ whatsapp: boolean, email: boolean, reason: string, whatsappTo: string, emailTo: string,
+ *   emailReason: string }}   `reason`: why not on WhatsApp; `whatsappTo`: digits, or '' for somebody without a number
  */
-export function notifyOptions(app, customer) {
-  if (!customer || customer.anonymized_at) {
-    return { whatsapp: false, email: false, reason: 'The data of this customer was deleted.' };
-  }
+export function notifyOptions(app, customer, about = {}) {
+  /** @param {string} reason */
+  const nobody = (reason) => ({
+    whatsapp: false, email: false, reason, whatsappTo: '', emailTo: '', emailReason: reason,
+  });
+  if (!customer || customer.anonymized_at) return nobody('The data of this customer was deleted.');
   if (!app.settings.effective('notifications').customer.orderUpdates) {
-    return { whatsapp: false, email: false, reason: 'Order updates to customers are switched off in the settings.' };
+    return nobody('Order updates to customers are switched off in the settings.');
   }
-  const email = Boolean(customer.email && app.services.email?.enabled?.());
-  let reason = '';
-  if (!customer.phone && !customer.wa_user_id) reason = 'This customer has no phone number.';
-  else if (!customer.wa_opt_in) reason = 'This customer has not agreed to WhatsApp messages.';
-  else if (app.settings.effective('whatsapp').driver === 'callmebot') {
-    reason = 'CallMeBot can only write to you, not to customers.';
-  }
-  return { whatsapp: reason === '', email, reason };
+  const { whatsapp, email, whatsappReason, emailReason } = recipientsOf(customer, about);
+  const reason = whatsappReason || (app.settings.effective('whatsapp').driver === 'callmebot'
+    ? 'CallMeBot can only write to you, not to customers.' : '');
+  const noEmail = emailReason || (app.services.email?.enabled?.() ? '' : 'Sending e-mail is not set up.');
+  return {
+    whatsapp: reason === '',
+    email: noEmail === '',
+    reason,
+    whatsappTo: reason === '' && whatsapp && 'to' in whatsapp ? whatsapp.to : '',
+    emailTo: noEmail === '' && email ? email : '',
+    emailReason: noEmail,
+  };
 }

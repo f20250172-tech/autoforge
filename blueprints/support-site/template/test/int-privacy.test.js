@@ -122,7 +122,9 @@ test('messages that went to an earlier number of the customer are found, too', a
   const { orderCode } = (await s.visitor().form({ kind: 'order' })).json;
   const customer = s.customers.getByPhone('+15550100200');
   s.customers.update(customer.id, { phone: '+15550100777' });
-  s.orders.setStatus(s.orders.getOrderByCode(orderCode).id, 'ready');
+  const { id } = s.orders.getOrderByCode(orderCode);
+  s.orders.updateOrder(id, { contactBound: false }); // otherwise nothing goes to a number the order did not come with
+  s.orders.setStatus(id, 'ready');
   const phones = s.customers.exportData(customer.id).whatsappMessages.map((/** @type {any} */ m) => m.phone);
   assert.deepEqual(phones, ['15550100200', '15550100777']);
   s.customers.anonymize(customer.id);

@@ -59,8 +59,21 @@ chat.
 2. Add a note if you like, for example "Collect it any day until 6 pm". The customer sees it on the tracking page.
 3. Leave the notification switched on to send the message of this stage with your note and the tracking link.
 
-A WhatsApp message goes only to customers with a phone number who agreed to be contacted. An e-mail goes to customers with an
-e-mail address, when e-mail is set up. The texts of the stages are in `site.config.json` under `orderStages`.
+**Who gets the message.** Anybody can type somebody else's address into the form. So the confirmation and all updates go
+only to addresses that came with this very order and are on the customer's record: what was typed in the form, what was
+given in the chat the request comes from, or the WhatsApp number that wrote to you. WhatsApp also needs the consent of the
+customer, and e-mail has to be set up. Somebody who ordered with an e-mail address only gets WhatsApp updates after sending
+the tracking code to your WhatsApp number. A lead you convert keeps the addresses it came with.
+
+The page of an order shows under **Updates for this order** where its messages go, and why one of the ways is not
+available. When you know that all addresses on the customer's record belong to the person who ordered, choose **Use all
+addresses on the customer's record** there. This cannot be taken back. You also need it after you corrected the number or
+the e-mail address of a customer, because the new one did not come with the order.
+
+Orders that you enter yourself on the page **Orders** use all addresses of the customer. Compare the record with what
+the caller tells you before you choose an existing customer, or enter an address that is known already.
+
+The texts of the stages are in `site.config.json` under `orderStages`.
 
 Cancelling works the same way: choose *Cancelled*.
 
@@ -113,7 +126,7 @@ number of your business from the number saved as owner:
 | `help` | Lists the commands |
 | `orders` | Lists open orders with their codes |
 | `leads` | Lists new enquiries |
-| `status ABCD-2345 ready` | Moves the order to "Ready" and tells the customer |
+| `status ABCD-2345 ready` | Moves the order to "Ready" and tells the customer, at the addresses that came with the order |
 | `status ABCD-2345 on its way Arrives on Friday` | Same, with the note "Arrives on Friday" |
 | `status ABCD-2345 4` | Moves it to the 4th stage |
 | `reply 12 We are open until six.` | Answers chat number 12 and takes it over. When WhatsApp does not allow or deliver the answer, you are told |

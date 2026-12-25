@@ -164,7 +164,7 @@ test('model reply with interest → contact request → contact → exactly one 
   assert.equal(s.interests.length, 1);
   assert.deepEqual(s.interests[0], {
     customerId: 1, visitorId: 'v1', conversationId: s.conversation.id, kind: 'inquiry', offeringKey: 'table',
-    message: 'Oak, 2 m', sourceChannel: 'web_chat',
+    message: 'Oak, 2 m', contact: { phone: '15550100200', email: null }, sourceChannel: 'web_chat',
   });
   assert.equal(s.current().customer_id, 1);
   assert.equal(s.services.visitors.get('v1').customer_id, 1);

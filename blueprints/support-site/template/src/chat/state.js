@@ -5,6 +5,7 @@
  * All functions are pure: they take a state and return a new one. Reading is tolerant, because the row may have been
  * written by an older version of the site.
  */
+import { normalizeEmail } from '../customers.js';
 import { isPlainObject, safeJsonParse } from '../util.js';
 
 /**
@@ -25,6 +26,9 @@ import { isPlainObject, safeJsonParse } from '../util.js';
  * @property {number} countFrom          id of the last message before the assistant was switched on again
  * @property {boolean} unconfirmed       the contact details were typed after too many others: they are stored for the
  *   team, but no message is sent to them
+ * @property {string | null} contactPhone  digits; typed in this conversation and on the record of its customer.
+ *   Messages about requests from here go only to these two addresses
+ * @property {string | null} contactEmail  the same for the e-mail address
  */
 
 const KINDS = ['inquiry', 'quote', 'order'];
@@ -39,7 +43,7 @@ export const SAME_INTEREST_MS = 24 * 60 * 60 * 1000;
 export function emptyState() {
   return {
     awaiting: null, pendingInterest: null, capturedInterest: null, contactAsks: 0, optedOut: false,
-    stopped: null, countFrom: 0, unconfirmed: false,
+    stopped: null, countFrom: 0, unconfirmed: false, contactPhone: null, contactEmail: null,
   };
 }
 
@@ -76,6 +80,9 @@ export function readState(raw) {
     stopped: text(data.stopped) || null,
     countFrom: count(data.countFrom),
     unconfirmed: data.unconfirmed === true,
+    // Something else is there after the customer was anonymised.
+    contactPhone: /^\d{5,15}$/.test(text(data.contactPhone)) ? text(data.contactPhone) : null,
+    contactEmail: normalizeEmail(data.contactEmail),
   };
 }
 

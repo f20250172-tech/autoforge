@@ -3,13 +3,14 @@
  * Customers: contact details, merging by phone / WhatsApp user id / e-mail, timeline, export and anonymisation
  * (SPEC §4 "customers", §13). Owns the tables customers, customer_identities and customer_claims.
  *
- * Anybody can type somebody else's address into a form or a chat. Messages about a customer go to every address in the
- * customer's row, so an address gets in there only from the admin, from a browser or chat that belongs to the customer
- * already, or from WhatsApp, where the sender's number is proved. What a stranger adds to a known address becomes a
- * separate customer with a note for the owner, and two rows are never merged automatically. Details that are already
- * known are never replaced by what a visitor types; the admin can change them with `update`. The one exception is
- * `linkWhatsapp`: whoever writes from a number and knows the code of an order has proved to be its customer, unless
- * somebody without any proof has placed orders for that customer (`customer_claims`).
+ * Anybody can type somebody else's address into a form or a chat. An address in the customer's row can receive
+ * messages about this customer (which ones: src/notify/recipients.js), so it gets in there only from the admin, from
+ * a browser or chat that belongs to the customer already, or from WhatsApp, where the sender's number is proved. What
+ * a stranger adds to a known address becomes a separate customer with a note for the owner, and two rows are never
+ * merged automatically. Details that are already known are never replaced by what a visitor types; the admin can
+ * change them with `update`. The one exception is `linkWhatsapp`: whoever writes from a number and knows the code of
+ * an order has proved to be its customer, unless somebody without any proof has placed orders for that customer
+ * (`customer_claims`).
  */
 import { clamp, HttpError, isPlainObject, nowIso, safeJsonParse, validationError } from './util.js';
 
@@ -204,7 +205,8 @@ function createScrubber({ ids, phones, names = [], exactNames = [] }) {
 }
 
 /** Keys that hold an address of the person in event payloads. */
-const CONTACT_KEYS = new Set(['phone', 'email', 'wa_user_id', 'wa_phone', 'from', 'to', 'userId', 'waUserId']);
+const CONTACT_KEYS = new Set(['phone', 'email', 'wa_user_id', 'wa_phone', 'from', 'to', 'userId', 'waUserId',
+  'contact_phone', 'contact_email', 'contact_wa_user_id', 'contactPhone', 'contactEmail']);
 
 /** @param {any} value @param {(text: string) => string} scrub @returns {any} copy with every text scrubbed */
 function scrubDeep(value, scrub) {
@@ -849,6 +851,18 @@ function scrubRecords({ db, services }, customer, key, person) {
   rewrite('interests', ['message', 'note'], 'customer_id = :id');
   rewrite('orders', ['title', 'details'], 'customer_id = :id');
   rewrite('order_events', ['note'], 'order_id IN (SELECT id FROM orders WHERE customer_id = :id)');
+
+  for (const table of ['interests', 'orders']) {
+    db.run(`UPDATE ${table} SET contact_phone = NULL, contact_email = NULL, contact_wa_user_id = NULL `
+      + 'WHERE customer_id = :id', byId);
+    // Somebody may have typed an address of this person into a request of their own.
+    for (const [column, values] of /** @type {const} */ ([
+      ['contact_phone', phones], ['contact_email', person.unsharedIds], ['contact_wa_user_id', person.unsharedIds],
+    ])) {
+      db.run(`UPDATE ${table} SET ${column} = NULL WHERE ${column} IN (SELECT value FROM json_each(?))`,
+        JSON.stringify(values));
+    }
+  }
 
   const otherChats = `NOT IN (${CONVERSATIONS})`;
   for (const { id, text } of db.all(`SELECT conversation_id AS id, body AS text FROM messages WHERE conversation_id ${

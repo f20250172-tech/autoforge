@@ -8,7 +8,7 @@
  *
  * Rows are returned as stored, with the JSON columns `state` and `meta` parsed.
  */
-import { asId, cleanText, customerSearch, likePattern, paging } from '../customers.js';
+import { asId, cleanText, customerSearch, likePattern, normalizeEmail, paging } from '../customers.js';
 import { formatCode } from '../orders.js';
 import {
   clamp, errorMessage, formatDateTime, HttpError, isPlainObject, safeJsonParse, validationError,
@@ -362,6 +362,12 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
     if (!isKnown && (linked === null || linked.id === customer.id)) {
       changeState(id, (state) => ({ ...state, unconfirmed: !allowed }));
     }
+    const owner = linked === null ? customer : /** @type {Customer} */ (services.customers.get(linked.id));
+    changeState(id, (state) => ({
+      ...state,
+      contactPhone: phone && samePhone(owner.phone, phone) ? phone : state.contactPhone,
+      contactEmail: email && owner.email === normalizeEmail(email) ? owner.email : state.contactEmail,
+    }));
     if (!allowed) log.warn('Too many contact details from one address: stored without consent', { conversation: id });
     if (linked === null) {
       write(id, { customer_id: customer.id });
@@ -392,6 +398,21 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
     return true;
   };
 
+  /**
+   * Where messages about a request from this conversation may go. That the conversation is linked to a customer is not
+   * enough: the record may hold addresses that somebody else typed.
+   * @param {Conversation} conversation @param {Customer} customer
+   * @returns {import('../orders.js').RequestContact}
+   */
+  const contactOf = ({ channel, wa_phone: phone, wa_user_id: waUserId, state }, customer) => {
+    if (channel === 'whatsapp') return { phone, waUserId };
+    const { contactPhone, contactEmail } = state;
+    return {
+      phone: samePhone(customer.phone, contactPhone) ? contactPhone : null,
+      email: customer.email === contactEmail ? contactEmail : null,
+    };
+  };
+
   /** @param {Conversation} conversation @param {SavedContact} saved
    *  @param {{ kind: InterestKind, offeringKey: string | null, message: string }} interest */
   const storeInterest = (conversation, { customer, noted }, { kind, offeringKey, message }) => {
@@ -402,6 +423,7 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
       kind,
       offeringKey,
       message,
+      contact: contactOf(need(conversation.id), customer),
       sourceChannel: conversation.channel === 'web' ? 'web_chat' : 'whatsapp',
     });
     if (noted) noteOnRequest(need(conversation.id), noted);

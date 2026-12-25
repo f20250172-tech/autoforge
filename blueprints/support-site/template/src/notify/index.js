@@ -10,6 +10,7 @@ import { errorMessage, isPlainObject, newId, sha256, validationError } from '../
 import { BUNDLE_CHECK_MS, createAlertBudgets, createConfirmationLimit } from './alerts.js';
 import { createDigest, DIGEST_CHECK_MS } from './digest.js';
 import { executeOwnerCommand, parseOwnerCommand } from './owner-commands.js';
+import { recipientsOf } from './recipients.js';
 import { renderCustomer, renderOwner, renderSubject } from './templates.js';
 
 /** @typedef {import('../app.js').App} App */
@@ -116,7 +117,8 @@ function createLedger({ db, settings, clock }) {
 
 /**
  * @typedef {{ id: string, to: string, customerId: number | null, subject: string, text: string, attempts: number,
- *   createdAt: number, nextAt: number, topic?: string }} QueuedEmail
+ *   createdAt: number, nextAt: number, topic?: string, bound?: boolean }} QueuedEmail
+ *   `bound`: only for the address `to`, not for another one that the customer has by the time it is sent;
  *   `topic`: a newer e-mail with the same topic replaces this one while it waits
  */
 
@@ -140,16 +142,18 @@ function createEmailQueue(app) {
   /** Current address; null when the person may no longer be written to. @param {QueuedEmail} item */
   const addressOf = (item) => {
     const customer = item.customerId === null ? null : app.services.customers?.get(item.customerId);
+    if (item.bound && customer?.email !== item.to) return null;
     return customer ? customer.email : item.to;
   };
 
   return {
-    /** @param {{ to: string, customerId?: number | null, subject: string, text: string, topic?: string }} email */
-    add({ to, customerId = null, subject, text, topic }) {
+    /** @param {{ to: string, customerId?: number | null, subject: string, text: string, topic?: string,
+     *   bound?: boolean }} email */
+    add({ to, customerId = null, subject, text, topic, bound = false }) {
       const now = clock.now();
       const queue = [...read().filter((item) => topic === undefined || item.topic !== topic), {
         id: newId(), to, customerId, subject, text, attempts: 0, createdAt: now, nextAt: now,
-        ...(topic === undefined ? {} : { topic }),
+        ...(topic === undefined ? {} : { topic }), ...(bound ? { bound: true } : {}),
       }];
       const dropped = queue.splice(0, Math.max(0, queue.length - MAX_QUEUED_EMAILS));
       if (dropped.length > 0) log.warn(`Too many e-mails are waiting; ${dropped.length} of them were dropped`);
@@ -368,25 +372,27 @@ export function install(app) {
   const tellCustomer = (type, payload, isSame, related) => {
     const { customer } = payload;
     if (!customer || customer.anonymized_at) return;
+    const record = payload.order ?? payload.interest;
+    const { whatsapp, email } = recipientsOf(customer, { record });
     const text = renderCustomer(type, payload, context());
     if (!text) return;
     const key = `customer:${type}:${related.id}`;
     /** @type {(() => boolean)[]} */
     const channels = [];
-    if (customer.wa_opt_in && (customer.phone || customer.wa_user_id)) {
-      const recipient = customer.phone ? { to: customer.phone } : { userId: customer.wa_user_id };
+    if (whatsapp) {
       const earlier = type === 'order.status' ? ledger.get(`wa:${key}`)?.waId : null;
       if (!ledger.has(`wa:${key}`, text, isSame)) {
         channels.push(() => deliver(`wa:${key}`, text, isSame, () => app.services.whatsapp.enqueue({
-          ...recipient, text, purpose: 'customer_update', related,
+          ...whatsapp, text, purpose: 'customer_update', related,
           // "Confirmed" must not arrive after "delivered".
           ...(earlier ? { replaces: earlier } : {}),
         })));
       }
     }
-    if (customer.email && app.services.email?.enabled() && !ledger.has(`mail:${key}`, text, isSame)) {
+    if (email && app.services.email?.enabled() && !ledger.has(`mail:${key}`, text, isSame)) {
       channels.push(() => deliver(`mail:${key}`, text, isSame, () => emails.add({
-        to: customer.email, customerId: customer.id, text, subject: renderSubject('customer', type, payload, context()),
+        to: email, customerId: customer.id, text, bound: Boolean(record.contact_bound),
+        subject: renderSubject('customer', type, payload, context()),
         ...(type === 'order.status' ? { topic: key } : {}),
       })));
     }

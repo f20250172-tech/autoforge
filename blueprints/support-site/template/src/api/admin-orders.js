@@ -32,7 +32,7 @@ export function register(app, routes) {
     return {
       interest: interestView({ ...interest, order_code: order?.code ?? null }),
       customer,
-      notify: notifyOptions(app, customer),
+      notify: notifyOptions(app, customer, { record: interest, noun: 'enquiry' }),
     };
   };
 
@@ -47,7 +47,7 @@ export function register(app, routes) {
         .map((/** @type {any} */ event) => ({ ...event, status_label: statusLabel(app, event.status) })),
       stages: app.services.orders.publicTracking(order.code).stages,
       trackingUrl: `${app.publicUrl}/track?code=${code}`,
-      notify: notifyOptions(app, customer),
+      notify: notifyOptions(app, customer, { record: order }),
     };
   };
 
@@ -146,7 +146,7 @@ export function register(app, routes) {
   routes.get('orders/:id', (ctx) => orderDetail(needOrder(readId(ctx))));
 
   routes.patch('orders/:id', async (ctx) => {
-    const { id } = needOrder(readId(ctx));
+    const { id, contact_bound: wasBound } = needOrder(readId(ctx));
     const body = await ctx.readJson();
     const fields = new Fields(body);
     if (fields.has('status')) fields.problems.status = 'Use “Move to stage” to change the status.';
@@ -154,11 +154,14 @@ export function register(app, routes) {
       title: fields.text('title', { max: 200, required: fields.has('title') ? 'Enter a title.' : false }),
       ...readOrderFields(fields),
     };
+    const contactBound = fields.bool('contactBound');
+    if (contactBound === true) fields.problems.contactBound = 'An order can only be released, not bound again.';
     fields.done();
-    const order = app.services.orders.updateOrder(id, patch);
+    const order = app.services.orders.updateOrder(id, { ...patch, contactBound });
     if (changedKeys(patch).length > 0) {
       audit(app, ctx, 'order.updated', `order:${id}`, { fields: changedKeys(patch) });
     }
+    if (contactBound === false && wasBound) audit(app, ctx, 'order.contact_released', `order:${id}`);
     return orderDetail(order);
   });
 

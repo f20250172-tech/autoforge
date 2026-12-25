@@ -286,11 +286,17 @@ too. The site takes care of it like this:
 - The chat shows the same sentence when it asks for contact details.
 - The database stores who agreed, and when.
 - Somebody who sends the tracking code of an order on WhatsApp agrees by writing to you, unless they asked to stop before.
+  When the order came without a number, its updates go to this number from then on.
 - Whoever sends `stop` or `unsubscribe`, or says it in a sentence such as "stop contacting me", "please remove me from your
   list", "don't message me again" or "no more messages", gets no more updates. When a message mentions stopping but is not
   clear, the answer is "Send STOP to end all updates". The site remembers this: a tracking code sent later is still
   answered, but it does not switch the updates back on. Only the person's own word does: `start` on WhatsApp, the consent
   box of the form, or you ticking the consent on their customer page after they told you so.
+
+Confirmations and updates go only to a number that came with the enquiry or order itself: typed in the form, given in the
+chat, or the one that wrote to you. A number that is on the customer's record for another reason gets nothing, because a
+stranger may have typed it. The page of the order shows the reason, and you can allow all addresses of the customer there
+(see [ADMIN.md](ADMIN.md#move-an-order-and-tell-the-customer)). Orders you enter yourself use the customer's record.
 
 The site never sends updates to customers who did not agree. If you enter a customer by hand, tick the consent only when the
 person really gave it.

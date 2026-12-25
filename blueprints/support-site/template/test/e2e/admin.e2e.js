@@ -205,7 +205,8 @@ test('a link to an order survives the login and an expired session', options, as
   await heading('Tall shelf').waitFor();
   const notify = page.getByLabel('Notify the customer on WhatsApp');
   assert.equal(await notify.isDisabled(), true);
-  await page.getByText('This customer has no phone number.').waitFor();
+  // Below the checkbox and in the card about the updates.
+  await page.getByText('This customer has no phone number.').first().waitFor();
 
   site.app.db.run('DELETE FROM admin_sessions');
   await page.getByRole('button', { name: 'Save details' }).click();
@@ -216,6 +217,29 @@ test('a link to an order survives the login and an expired session', options, as
   await heading('This order does not exist.').waitFor();
   await page.goto(`${site.url}/admin/#/inbox/999`);
   await page.getByText('This conversation does not exist').waitFor();
+  assert.deepEqual(problems, []);
+});
+
+test('an order shows where its updates go, and the owner can release it', options, async (t) => {
+  const { site, page, problems, signIn, heading } = await setUp(t);
+  const { customers, orders } = site.app.services;
+  const { id } = customers.upsertByContact({
+    name: 'Ann', phone: '+15550100200', email: 'ann@example.com', waOptIn: true,
+  });
+  const order = orders.createOrder({ customerId: id, title: 'Oak table', contact: { email: 'ann@example.com' } });
+  await page.goto(`${site.url}/admin/#/orders/${order.id}`);
+  await signIn();
+  await heading('Oak table').waitFor();
+  const card = page.locator('.card', { hasText: 'Updates for this order' });
+  await card.getByText('No. This order came without a phone number.').waitFor();
+  const release = card.getByRole('button', { name: 'Use all addresses on the customer’s record' });
+  await release.click();
+  await page.getByRole('dialog').getByText('+15550100200, ann@example.com').waitFor();
+  await page.getByRole('dialog').getByRole('button', { name: 'Use all addresses' }).click();
+  await card.getByText('+15550100200').waitFor();
+  assert.equal(await release.count(), 0);
+  assert.equal(orders.getOrder(order.id)?.contact_bound, 0);
+  assert.equal(await page.getByLabel('Notify the customer on WhatsApp').isChecked(), true);
   assert.deepEqual(problems, []);
 });
 

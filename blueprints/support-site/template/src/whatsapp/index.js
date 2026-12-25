@@ -249,14 +249,16 @@ export function install(app) {
   };
 
   /**
-   * Whoever sends the code of an order proves that it is theirs: its customer gets this number and is opted in.
+   * Whoever sends the code of an order proves that it is theirs: its customer gets this number and is opted in, and
+   * updates about this order may go there.
    * @param {Row} order @param {Person} person @param {string} name
    */
   const linkOrder = (order, { phone, userId }, name) => {
     const linked = services.customers.linkWhatsapp(
       order.customer_id, { phone: phone && `+${phone}`, userId, name }, (/** @type {Row} */ holder) => !isKnown(holder),
     );
-    if (!linked) log.info('An order code came from somebody else’s number; nothing was linked', { order: order.id });
+    if (linked) services.orders.addSender(order.id, { phone, userId });
+    else log.info('An order code came from somebody else’s number; nothing was linked', { order: order.id });
   };
 
   /** The prefilled messages of the site's WhatsApp links name the business or the site. @param {string} text */

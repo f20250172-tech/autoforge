@@ -117,6 +117,8 @@ CREATE INDEX messages_conversation ON messages (conversation_id, id);
 CREATE INDEX messages_created ON messages (created_at);
 CREATE UNIQUE INDEX messages_client ON messages (conversation_id, client_id) WHERE client_id IS NOT NULL;
 
+-- contact_* in orders and interests: the addresses that came with this very request. While contact_bound is 1, messages
+-- about it go to no other address, whatever else the customer's record holds (src/notify/recipients.js).
 CREATE TABLE orders (
   id INTEGER PRIMARY KEY,
   code TEXT NOT NULL UNIQUE CHECK (code <> ''),
@@ -128,6 +130,10 @@ CREATE TABLE orders (
   currency TEXT NOT NULL,
   status TEXT NOT NULL CHECK (status <> ''),
   eta INTEGER,
+  contact_phone TEXT CHECK (contact_phone IS NULL OR (contact_phone <> '' AND contact_phone NOT GLOB '*[^0-9]*')),
+  contact_email TEXT CHECK (contact_email IS NULL OR (contact_email <> '' AND contact_email = lower(contact_email))),
+  contact_wa_user_id TEXT CHECK (contact_wa_user_id <> ''),
+  contact_bound INTEGER NOT NULL DEFAULT 0 CHECK (contact_bound IN (0, 1)),
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 ) STRICT;
@@ -150,6 +156,10 @@ CREATE TABLE interests (
   source_channel TEXT NOT NULL CHECK (source_channel IN ('web_form', 'web_chat', 'whatsapp', 'admin')),
   order_id INTEGER REFERENCES orders (id) ON DELETE SET NULL,
   note TEXT NOT NULL DEFAULT '',
+  contact_phone TEXT CHECK (contact_phone IS NULL OR (contact_phone <> '' AND contact_phone NOT GLOB '*[^0-9]*')),
+  contact_email TEXT CHECK (contact_email IS NULL OR (contact_email <> '' AND contact_email = lower(contact_email))),
+  contact_wa_user_id TEXT CHECK (contact_wa_user_id <> ''),
+  contact_bound INTEGER NOT NULL DEFAULT 0 CHECK (contact_bound IN (0, 1)),
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 ) STRICT;

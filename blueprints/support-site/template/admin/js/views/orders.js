@@ -2,7 +2,7 @@
 /** Orders: the list, and one order with its stages, history and messages to the customer. */
 import { api, download, get, post } from '../api.js';
 import { h, icon } from '../dom.js';
-import { customerName, date, dateInput, dateTime, LABELS, money, shortTime } from '../format.js';
+import { customerName, date, dateInput, dateTime, LABELS, money, phone, shortTime } from '../format.js';
 import { recordList } from '../list.js';
 import {
   busy, button, card, confirmDialog, copyButton, facts, field, form, pill, showErrors, toast,
@@ -121,6 +121,45 @@ function stageForm({ order, stages, customer, notify }, reload) {
   });
 }
 
+/** Where messages about this order go, and the way to widen it.
+ * @param {any} data @param {() => Promise<void>} reload */
+function updatesCard({ order, customer, notify }, reload) {
+  const all = [phone(customer.phone) || (customer.wa_user_id ? 'the customer’s WhatsApp account' : ''), customer.email]
+    .filter(Boolean);
+  // Nothing to release when the order came with everything that is on the record.
+  const isNarrower = order.contact_bound === 1 && !customer.anonymized_at
+    && ((customer.phone === null ? customer.wa_user_id !== order.contact_wa_user_id && customer.wa_user_id !== null
+      : customer.phone !== order.contact_phone)
+      || (customer.email !== null && customer.email !== order.contact_email));
+  const release = () => confirmDialog({
+    title: 'Use all addresses on the customer’s record?',
+    text: [
+      h('p', {}, 'Updates for this order may then go to: ', h('strong', {}, all.join(', ')), '.'),
+      h('p', {}, 'Do this only when you know that all of them belong to the person who ordered: anybody can type '
+        + 'somebody else’s address into the form. You cannot take it back.'),
+    ],
+    confirm: 'Use all addresses',
+    async action() {
+      await api('PATCH', `orders/${order.id}`, { body: { contactBound: false } });
+      toast('Saved. Updates now use all addresses of the customer.');
+      await reload();
+    },
+  });
+  return card('Updates for this order', {},
+    facts([
+      ['WhatsApp', notify.whatsapp ? phone(notify.whatsappTo) || 'The account the customer wrote from'
+        : `No. ${notify.reason}`],
+      ['E-mail', notify.email ? notify.emailTo : `No. ${notify.emailReason}`],
+    ]),
+    isNarrower ? [
+      h('p', { class: 'muted' }, 'Updates go only to addresses that came with this order. The customer’s record holds '
+        + 'others, too.'),
+      h('div', { class: 'form-actions' }, button('Use all addresses on the customer’s record', {
+        small: true, onClick: release,
+      })),
+    ] : null);
+}
+
 /** @param {any} data @param {() => Promise<void>} reload */
 function orderForm({ order }, reload) {
   const fields = {
@@ -186,6 +225,7 @@ function orderDetail(id, { signal, overview }) {
               h('a', { class: 'button button-quiet button-small', href: trackingUrl, target: '_blank',
                 rel: 'noopener' },
                 icon('external'), 'Open'))),
+          updatesCard(data, reload),
           card('Customer', {}, h('p', {}, h('a', { href: `#/customers/${customer.id}` }, customerName(customer))),
             contactFacts(customer),
             order.interest_id ? h('p', {}, h('a', { href: `#/leads/${order.interest_id}` }, 'The lead of this order'))

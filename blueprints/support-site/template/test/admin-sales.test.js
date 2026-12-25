@@ -158,7 +158,8 @@ test('an order says why its customer cannot be told', async (t) => {
   await submit();
   await api('POST', 'orders', { customerId: 1, title: 'Shelf' });
   const notify = async () => (await api('GET', 'orders/1')).json.notify;
-  assert.deepEqual(await notify(), { whatsapp: true, email: false, reason: '' });
+  assert.deepEqual(await notify(), { whatsapp: true, email: false, reason: '', whatsappTo: '15550100200', emailTo: '',
+    emailReason: 'Sending e-mail is not set up.' });
   await api('PATCH', 'customers/1', { waOptIn: false });
   assert.match((await notify()).reason, /not agreed/);
   await api('PATCH', 'customers/1', { phone: '' });
