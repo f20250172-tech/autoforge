@@ -250,6 +250,13 @@ export function createRouter({ log, settings, publicDir, auth, now, uncountedIp 
      */
     admin(method, pattern, handler) {
       if (!auth) throw new Error(`${method} ${pattern}: router.admin needs createService({ admin: true, … })`);
+      // One place for everything of the owner: pages and tests find these routes there, and "/admin" stays free for
+      // the page public/admin.html.
+      if (!`${pattern}/`.startsWith(ADMIN_PREFIX)) {
+        const tail = String(pattern).replace(/^\/(?:api\/)?(?:admin\/?)?/, '');
+        throw new Error(`${method} ${pattern}: a route of the owner begins with ${ADMIN_PREFIX}. Write `
+          + `router.admin('${method}', '${ADMIN_PREFIX}${tail}', handler) and call that address from the page.`);
+      }
       add(String(method).toUpperCase(), pattern, { handler, admin: true });
     },
 

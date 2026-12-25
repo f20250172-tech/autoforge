@@ -286,11 +286,13 @@ export function findUnknownCalls(calls, routes, files) {
     const here = routes.filter((route) => fits(segments(pathname), route.pattern));
     if (here.length === 0 && files.includes(pathname.slice(1))) continue; // a file of the site
     const name = `${method ?? 'the request to'} ${shown(pathname)}`;
-    const others = [...new Set(routes.filter((route) => route.pattern.startsWith('/api/'))
+    // Every route, also one under an unexpected address: the one that is meant is often there under another name.
+    const others = [...new Set(routes.filter((route) => route.pattern !== '/healthz')
       .map((route) => `${route.method} ${route.pattern}`))].sort();
     if (here.length === 0) {
       problems.push(`${where}: ${name} is no route of this service, so the page only gets an error. The service has: `
-        + `${others.join(', ') || '(no /api/ route yet)'}. Use the address of the route that is meant, here or in src/.`);
+        + `${others.slice(0, 40).join(', ') || '(no route yet)'}${others.length > 40 ? ` and ${others.length - 40} more` : ''}. `
+        + 'Use the address of the route that is meant, or add the route in src/.');
     } else if (method !== null && !here.some((route) => route.method === method)) {
       problems.push(`${where}: ${name}: this address exists only for ${here.map((route) => route.method).join(', ')}, `
         + 'so the page only gets an error. Use that method here, or add the route in src/.');

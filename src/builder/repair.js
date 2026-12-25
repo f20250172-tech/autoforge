@@ -63,6 +63,14 @@ const MAX_FITTED_ROUNDS = 2;
 
 /* ─────────────────────────── repair loop ─────────────────────────── */
 
+/**
+ * The defects that checks name for one file, without their line numbers, which move when the file is rewritten.
+ * @param {VerifyResult} result @param {string} file
+ * @returns {string[]} sorted
+ */
+export const namedLines = (result, file) => result.failures.flatMap((f) => f.lines?.[file] ?? [])
+  .map((line) => line.replace(/^([^\s:]+):\d+: /, '$1: ')).sort();
+
 /** Checks that blame the named file itself. Only these allow rewriting a test: a failing test may be right. */
 const FILE_CHECKS = ['files', 'syntax', 'secrets', FITTED_CHECK];
 
@@ -73,17 +81,21 @@ const MAX_NAMED_TARGETS = 6;
  * Choose the files to rewrite for a set of failures: those that a check names line by line, or else those most often
  * implicated.
  * @param {BuildEnv} env @param {Failure[]} failures @param {number} max of the files that are only implicated
+ * @param {ReadonlySet<string>} [stuck] files that were rewritten for the lines a check names and still show the same
+ *   lines: writing them once more alone does not help (a page calls an address that the server lacks), and the other
+ *   failures must not wait for them
  * @returns {PlanFile[]}
  */
-export function pickRepairTargets(env, failures, max) {
+export function pickRepairTargets(env, failures, max, stuck = new Set()) {
   /** @type {Map<string, number>} */
   const votes = new Map();
-  const isNamed = failures.some((f) => f.lines);
+  const isOpen = (/** @type {string} */ file) => !stuck.has(file);
+  const isNamed = failures.some((f) => f.lines && f.files.some(isOpen));
   for (const f of failures) {
     if (isNamed && !f.lines) continue; // the next round has fewer failures to choose from
     if (f.check === NOTICE_CHECK) continue; // nothing is wrong with the file: its tests are missing
     const own = FILE_CHECKS.includes(f.check) || f.ownFault === true;
-    for (const file of f.files) {
+    for (const file of f.files.filter(isOpen)) {
       const planned = env.plan.files.find((p) => p.path === file);
       if (!planned || isFoundationFile(env, file) || (planned.kind === 'test' && !own)) continue;
       votes.set(file, (votes.get(file) ?? 0) + (own ? 3 : 1));
@@ -215,6 +227,8 @@ export async function repairProject(ctx, env, initial, options) {
   const incidents = [];
   /** What earlier rounds tried in vain, so that no round repeats the request of the one before. */
   let history = '';
+  /** @type {Set<string>} */
+  const stuck = new Set();
   /** Rounds in which nothing but a special case for a test was left to repair. */
   let fittedRounds = 0;
   const opinions = { judged: /** @type {Set<string>} */ (new Set()), asked: 0, calls: 0 };
@@ -237,7 +251,7 @@ export async function repairProject(ctx, env, initial, options) {
     }
     if (rounds >= options.maxRounds) break;
     if (best.failures.every((f) => f.check === FITTED_CHECK) && ++fittedRounds > MAX_FITTED_ROUNDS) break;
-    const targets = pickRepairTargets(env, best.failures, 2);
+    const targets = pickRepairTargets(env, best.failures, 2, stuck);
     if (targets.length === 0) break;
     const round = ++rounds;
     const before = best;
@@ -259,6 +273,11 @@ export async function repairProject(ctx, env, initial, options) {
     }));
     incidents.push(...(outcome.incidents ?? []).filter((i) => !outcome.undone || i.kind !== 'test rewritten'));
     if (!outcome.undone && !outcome.problem) incidents.push(...solvedFailures(before, outcome.verify, targets));
+    // A file whose named lines are the same after its rewrite is left alone from now on (see pickRepairTargets).
+    for (const { path: file } of targets) {
+      const was = namedLines(before, file);
+      if (was.length > 0 && was.join('\n') === namedLines(outcome.verify, file).join('\n')) stuck.add(file);
+    }
     best = outcome.verify;
     if (outcome.undone) reverted++;
     history = outcome.undone

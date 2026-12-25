@@ -282,3 +282,19 @@ test('in a test a server error fails the request with the cause the service logg
   assert.doesNotMatch(res.text, /notes_with_a_typo/, 'a visitor is never told the cause');
 });
 
+test('a route of the owner outside /api/admin/ stops the start and says what to write', async (t) => {
+  // A weak model registered the owner's routes under "/admin": the page then called addresses that did not exist.
+  for (const [pattern, wanted] of [
+    ['/admin/signups/:id/delete', '/api/admin/signups/:id/delete'], ['/admin', '/api/admin/'],
+    ['/api/signups', '/api/admin/signups'], ['/owner/export.csv', '/api/admin/owner/export.csv'],
+  ]) {
+    await assert.rejects(start(t, ({ router }) => router.admin('POST', pattern, () => ({}))), (/** @type {Error} */ err) => {
+      assert.match(err.message, /a route of the owner begins with \/api\/admin\//, pattern);
+      assert.ok(err.message.includes(`router.admin('POST', '${wanted}', handler)`), `${pattern}: ${err.message}`);
+      return true;
+    });
+  }
+  const site = await start(t, ({ router }) => router.admin('POST', '/api/admin/signups/:id/delete', () => ({ ok: true })));
+  assert.equal((await site.request('POST', '/api/admin/signups/7/delete')).status, 401, 'the right place works as before');
+});
+

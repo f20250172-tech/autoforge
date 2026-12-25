@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { isWorse, pickRepairTargets, quotesRealCode, repairProject } from '../../../src/builder/repair.js';
+import { isWorse, namedLines, pickRepairTargets, quotesRealCode, repairProject } from '../../../src/builder/repair.js';
 import { FITTED_CHECK } from '../../../src/builder/verify.js';
 import { useTempDir } from '../../helpers/tmp.js';
 
@@ -61,6 +61,37 @@ test('files that a check names line by line are the targets, all of them and not
   const targets = (/** @type {any[]} */ ...failures) => pickRepairTargets(env, failures, 2).map((f) => f.path);
   assert.deepEqual(targets(failure('tests', 'src/app.js'), named), pages);
   assert.deepEqual(targets(failure('tests', 'src/app.js')), ['src/app.js'], 'the next round takes what is left');
+});
+
+test('a named file that still shows the same defects after its rewrite does not keep the other failures waiting', () => {
+  // As in a real build with a weak model: the page called an address that the server lacks. Six rounds rewrote the
+  // page's script and never reached the server file whose own test failed with "no such table".
+  const files = ['public/admin-main.js', 'src/admin.js', 'src/app.js', 'test/admin.test.js'];
+  const env = /** @type {any} */ ({ plan: { files: files.map((p) => (
+    { path: p, kind: p.startsWith('test/') ? 'test' : p.startsWith('src/') ? 'source' : 'asset', dependsOn: [] })) } });
+  const page = { ...failure('tests', 'x'), files: ['public/admin-main.js'], ownFault: true,
+    lines: { 'public/admin-main.js': ['public/admin-main.js:91: POST /api/admin/signups/…/delete is no route of this service'] } };
+  const server = failure('tests', 'src/admin.js', 'test/admin.test.js');
+  const targets = (/** @type {Set<string>} */ stuck) => pickRepairTargets(env, [server, page], 2, stuck).map((f) => f.path);
+
+  assert.deepEqual(targets(new Set()), ['public/admin-main.js'], 'first the file a check names');
+  assert.deepEqual(targets(new Set(['public/admin-main.js'])), ['src/admin.js'], 'then what else failed');
+  assert.deepEqual(pickRepairTargets(env, [page], 2, new Set(['public/admin-main.js'])), [], 'and no request for nothing');
+  // Several named files: the one that is stuck is left out, the others are still written.
+  const two = { ...page, files: ['public/admin-main.js', 'src/app.js'],
+    lines: { ...page.lines, 'src/app.js': ['src/app.js:3: something named'] } };
+  assert.deepEqual(pickRepairTargets(env, [server, two], 2, new Set(['public/admin-main.js'])).map((f) => f.path), ['src/app.js']);
+});
+
+test('the same defect on another line after a rewrite is still the same defect', () => {
+  const result = (/** @type {string[]} */ lines) => /** @type {any} */ ({ failures: [
+    { check: 'tests', files: ['public/a.js'], lines: { 'public/a.js': lines } }, { check: 'tests', files: ['src/b.js'] },
+  ] });
+  const before = namedLines(result(['public/a.js:91: POST /x is no route', 'public/a.js:4: no element has the id "y"']), 'public/a.js');
+  const moved = namedLines(result(['public/a.js:5: no element has the id "y"', 'public/a.js:97: POST /x is no route']), 'public/a.js');
+  assert.deepEqual(before, moved, 'line numbers move when a file is written again');
+  assert.notDeepEqual(before, namedLines(result(['public/a.js:91: POST /x is no route']), 'public/a.js'), 'one defect less is progress');
+  assert.deepEqual(namedLines(result(['public/a.js:1: x']), 'src/b.js'), [], 'a file that no check names line by line');
 });
 
 test('a state that cannot be restored is reported and ends the repairs', async (t) => {
