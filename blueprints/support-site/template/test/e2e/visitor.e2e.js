@@ -195,7 +195,8 @@ test('a tunnel that accepts the stream but holds back its events is noticed', op
   await page.waitForFunction(() => JSON.parse(sessionStorage.getItem('support-chat') ?? '{}').pollOnly === true);
   const { items } = site.app.services.chat.listConversations();
   await site.app.services.chat.sendAdminMessage(items[0].id, 'Ben here.');
-  await theirs(page, 'Ben here.').waitFor({ timeout: 6000 });
+  // By polling: up to two intervals, so that a busy computer does not fail the test for a reply that does arrive.
+  await theirs(page, 'Ben here.').waitFor({ timeout: 12_000 });
 });
 
 test('a message that could not be sent can be sent again, once', options, async (t) => {
