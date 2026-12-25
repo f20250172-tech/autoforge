@@ -122,21 +122,14 @@ function normalizeIp(text) {
   return net.isIP(ip) ? ip : '';
 }
 
-/** @param {string} ip @returns {boolean} loopback, private or link-local: a proxy of ours, never a visitor's address */
-function isInternalIp(ip) {
-  return /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip)
-    || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(ip)
-    || ip === '::1' || /^f[cd][0-9a-f]{2}:/.test(ip) || /^fe[89ab][0-9a-f]:/.test(ip);
-}
-
 /**
  * How far forwarding headers are believed (the TRUST_PROXY setting):
  *  - `false`: not at all; the address of the connection counts.
- *  - a number N (or `true` = 1): the site is behind proxies. `X-Forwarded-For` is read from the RIGHT, because entries
- *    further left are supplied by the visitor and can be forged to dodge rate limits. Internal addresses are proxies
- *    of ours and are skipped; the visitor is the Nth public address from the right. One proxy (Caddy, nginx, a
- *    Cloudflare tunnel) needs 1; hosts whose edge adds its own public address behind the visitor's (Fly.io, Railway)
- *    need 2.
+ *  - a number N (or `true` = 1): the site is behind N proxies. Each proxy adds the address it was called from at the
+ *    right end of `X-Forwarded-For`, so the visitor is the Nth entry from the RIGHT; everything further left was sent
+ *    by the visitor and can be invented to dodge rate limits. No entry is skipped, whatever it looks like: a visitor
+ *    in the same office or VPN has an internal address too, and skipping it would lead to an invented one. One proxy
+ *    (Caddy, nginx, a Cloudflare tunnel) needs 1; every further proxy in a row, internal ones included, one more.
  *  - a header name such as `fly-client-ip` or `cf-connecting-ip`: the host puts the visitor's address there.
  * @typedef {boolean | number | string} TrustProxy
  */
@@ -155,9 +148,9 @@ export function clientIp(req, trustProxy) {
     return normalizeIp(String((Array.isArray(value) ? value[0] : value) ?? '').split(',')[0]) || peer;
   }
   const hops = trustProxy === true ? 1 : Math.max(1, Math.floor(trustProxy));
-  const chain = String(req.headers['x-forwarded-for'] ?? '').split(',').map(normalizeIp).filter(Boolean);
-  const visible = chain.filter((ip) => !isInternalIp(ip));
-  return visible[Math.max(0, visible.length - hops)] ?? chain[0] ?? peer;
+  const chain = String(req.headers['x-forwarded-for'] ?? '').split(',');
+  // An entry of ours that is no address means the header cannot be relied on: the connection counts.
+  return normalizeIp(chain[Math.max(0, chain.length - hops)] ?? '') || peer;
 }
 
 /**

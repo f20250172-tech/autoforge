@@ -568,9 +568,11 @@ test('client address: forwarding headers count only behind a trusted proxy and c
   assert.equal(clientIp(fakeRequest(forged), true), '203.0.113.9', 'the entry added by our proxy, not the visitor');
   /** @type {[string, string][]} */
   const chains = [
-    ['203.0.113.9, 10.0.0.2, 192.168.1.1', '203.0.113.9'], ['203.0.113.9:4711', '203.0.113.9'],
+    // The entry our one proxy added counts as it stands, also when it is an internal address.
+    ['203.0.113.9, 10.0.0.2, 192.168.1.1', '192.168.1.1'], ['203.0.113.9:4711', '203.0.113.9'],
     ['[2001:db8::1]:443', '2001:db8::1'], ['garbage', '127.0.0.1'], ['', '127.0.0.1'], ['10.1.1.1', '10.1.1.1'],
-    ['203.0.113.9, <script>', '203.0.113.9'], ['::ffff:203.0.113.9', '203.0.113.9'],
+    // An entry of ours that is no address: the header is not relied on at all.
+    ['203.0.113.9, <script>', '127.0.0.1'], ['::ffff:203.0.113.9', '203.0.113.9'],
   ];
   for (const [header, expected] of chains) assert.equal(clientIp(fakeRequest({ 'x-forwarded-for': header }), true), expected, header);
   assert.equal(clientIp(/** @type {any} */ ({ headers: {}, socket: {} }), true), '');
@@ -579,7 +581,17 @@ test('client address: forwarding headers count only behind a trusted proxy and c
   const edge = { 'x-forwarded-for': '1.1.1.1, 198.51.100.20, 203.0.113.77' };
   assert.equal(clientIp(fakeRequest(edge), 1), '203.0.113.77', 'with one hop every visitor would share the edge address');
   assert.equal(clientIp(fakeRequest(edge), 2), '198.51.100.20');
-  assert.equal(clientIp(fakeRequest({ 'x-forwarded-for': '198.51.100.20, 10.0.0.9, 203.0.113.77, 172.16.0.3' }), 2), '198.51.100.20');
+  // Internal proxies count like any other: with two of them behind the edge, the visitor is the fourth from the right.
+  const inner = { 'x-forwarded-for': '198.51.100.20, 10.0.0.9, 203.0.113.77, 172.16.0.3' };
+  assert.equal(clientIp(fakeRequest(inner), 2), '203.0.113.77');
+  assert.equal(clientIp(fakeRequest(inner), 4), '198.51.100.20');
+  // A visitor in the office or on a VPN has an internal address. Skipping it would let them invent any address and
+  // escape every limit: the proxy's own entry counts, the invented one to its left never does.
+  const fromTheOffice = { 'x-forwarded-for': '203.0.113.77, 192.168.1.23' };
+  assert.equal(clientIp(fakeRequest(fromTheOffice), 1), '192.168.1.23');
+  for (const invented of ['1.2.3.4', '8.8.8.8, 9.9.9.9', '10.0.0.1']) {
+    assert.equal(clientIp(fakeRequest({ 'x-forwarded-for': `${invented}, 192.168.1.23` }), 1), '192.168.1.23', invented);
+  }
   assert.equal(clientIp(fakeRequest({ 'x-forwarded-for': '198.51.100.20' }), 2), '198.51.100.20', 'a shorter chain than expected');
   assert.equal(clientIp(fakeRequest({}, '198.51.100.7'), 2), '198.51.100.7', 'no header at all: the connection counts');
 

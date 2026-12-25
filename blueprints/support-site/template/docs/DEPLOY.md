@@ -235,7 +235,8 @@ guess passwords:
   not be restricted to https.
 - The **name of a header**, when your host puts the visitor's address into one: `Fly-Client-IP` on Fly.io, `X-Real-IP` on
   Railway, `CF-Connecting-IP` behind Cloudflare's proxy. Prefer this wherever the host documents such a header.
-- `2` behind two proxies in a row that each add an address, when there is no such header.
+- `2` behind two proxies in a row that each add an address, when there is no such header. Count every proxy, also one
+  inside your own network: the site takes exactly the entry that the outermost of them added and skips none.
 
 **Check it:** sign in to the admin page and look at **Settings > Visitor address**. It shows the address the site sees for you.
 That must be the address of your own device, as any "what is my IP" page shows it. If it shows an address of your host, or

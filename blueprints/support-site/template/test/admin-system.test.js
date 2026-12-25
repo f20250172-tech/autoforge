@@ -252,6 +252,13 @@ test('CSV cells cannot become formulas and survive quotes, commas and line break
   assert.equal(csvCell('=HYPERLINK("http://evil.example","x")'), `"'=HYPERLINK(""http://evil.example"",""x"")"`);
   assert.equal(csvCell('say "hi", ok\nbye'), '"say ""hi"", ok\nbye"');
   assert.deepEqual([null, undefined, '', 0, -5, 1.5, 'plain'].map(csvCell), ['', '', '', '0', '-5', '1.5', 'plain']);
+  // Where spreadsheets separate cells by semicolon (most of Europe), text after one starts a new cell: a formula there
+  // must stay text as well. Plain numbers, lists and ordinary sentences are left alone.
+  assert.equal(csvCell('hi;=1+1'), `"hi;'=1+1"`);
+  assert.equal(csvCell('a,@SUM(A1)\n+cmd'), `"a,'@SUM(A1)\n'+cmd"`);
+  assert.equal(csvCell('x;\uff1d1'), `"x;'\uff1d1"`);
+  assert.equal(csvCell('sizes: 120;-5;+3,5'), '"sizes: 120;-5;+3,5"');
+  assert.equal(csvCell('Elm Street 3, ring twice; thanks'), '"Elm Street 3, ring twice; thanks"');
   assert.equal(toCsv([['a', 'b'], [1, 'ü']]), '\ufeffa,b\r\n1,ü\r\n');
 });
 

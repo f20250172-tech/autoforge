@@ -21,16 +21,26 @@ export function csvTime(ms) {
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
 }
 
+/** Spreadsheets run a text that begins like this as a formula. The last four are the full-width forms. */
+const FORMULA_START = /^[=+\-@\t\r\n\uff1d\uff0b\uff0d\uff20]/;
+
+/**
+ * The same directly after a character at which some program begins a new cell or line, whatever the file says: with a
+ * semicolon as separator, as in most of Europe, `hi;=1+1` is two cells. A plain number there stays a number.
+ */
+const FORMULA_INSIDE = /([;,\t\r\n]"*)(?=[=+\-@\uff1d\uff0b\uff0d\uff20])(?![+-]?\d+(?:[.,]\d+)?(?:[;,\t\r\n]|$))/g;
+
 /**
  * One cell. Spreadsheets run a text that begins with `=`, `+`, `-` or `@` as a formula, and customers choose these
- * texts; the leading quote keeps them text.
+ * texts; the leading quote keeps them text. The same holds inside a cell after a separator, see FORMULA_INSIDE.
  * @param {unknown} value
  */
 export function csvCell(value) {
   if (value === null || value === undefined) return '';
   if (typeof value === 'number') return String(value);
   const text = String(value);
-  const safe = /^[=+\-@\t\r\n]/.test(text) ? `'${text}` : text;
+  const start = FORMULA_START.test(text) ? `'${text}` : text;
+  const safe = start.replace(FORMULA_INSIDE, "$1'");
   return /[",\r\n;]|^\s|\s$/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 }
 
