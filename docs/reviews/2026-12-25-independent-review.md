@@ -210,6 +210,15 @@ Three defects were found by letting free models build things through AutoForge, 
 - **The blueprint's own tests assumed the sample business** (found earlier, see the examples folder): every customised
   website failed its checks and was reset to the sample content. Fixed, with a test that runs the blueprint's checks
   for three very different businesses.
+- **A page that cannot work passed every check** (first build on the web starter, written almost entirely by the
+  weakest free model because the better one was overloaded). The conventions say that code and styles inside the HTML
+  are blocked by the site's security policy; the model put both inside `public/index.html` anyway and used `innerHTML`
+  for an error text. The page stays at "Loading workshops..." in a browser, and its link to the owner's page leads to
+  a page that does not exist. The build was honestly "not verified" for another reason (two wrong tests), but nothing
+  checked the pages. The same build was given the lesson about encoding foreign text and did not follow it.
+  Decided: what a rule says must be measured. The starter gets a test of the project's own pages (no code or styles
+  inside the HTML, no innerHTML in page scripts, every file and link a page names exists and answers), the plan must
+  contain a script file and a style file for the main page, and the conventions show a page with its script.
 
 ## Round 2: the fixes
 
@@ -270,4 +279,169 @@ Three defects were found by letting free models build things through AutoForge, 
 - **7 [low] Text in a closed dialog, a popover or content-visibility:hidden reaches the model** (fixed). src/research/visibility.js hides a dialog without 'open', elements with the popover attribute, content-visibility:hidden, datalist, and the content of canvas, video and audio. The content of an object is hidden only when the object has data, because browsers show it otherwise. Closed details stay visible.
 - **Shared contract: a model that the provider no longer offers** (fixed). LlmModelGoneError (E_LLM_MODEL_GONE, retryable) is in src/core/errors.js. The new src/llm/model-gone.js recognises the wording of many providers for HTTP 400, 403, 404, 410 and 422 and the codes model_not_found, model_decommissioned and similar; src/llm/client.js raises the error. The builder engineer's router part is in place and works with it. 'no longer offered by the provider: remove it' is shown in the dashboard next to the model, in 'forge providers routes' and in 'forge doctor'.
 - **Second defect: setup puts retired models and models without allowance first** (fixed). The new src/llm/probe.js tries up to 6 models one after another (no streaming, 16 output tokens, 20 seconds at most), writes them to the ledger with purpose 'provider.test' and returns one line per model. It is used by the wizard, 'setup --preset', 'providers add', 'providers test' and both dashboard routes. Models that are gone are left out and replaced by the next best; models that answer come first; FreeLLMAPI gets one request for 'auto'. A key that is refused only when a model is used is now reported as a failed test.
+
+## Round 3: the second fixes under attack
+
+Four verifiers again, on a frozen copy of the code. 56 points confirmed as fixed, 43 reported: fewer serious ones, and most of them rules that protect against one thing and hurt honest people on the other side.
+
+### v3-site-identity
+
+| # | Severity | Kind | Finding |
+|---|---|---|---|
+| 1 | high | regression | A customer who sent the form and then asks in the chat of the same browser gets no messages about that request |
+| 2 | medium | fix can be bypassed | In the 'Existing customer' order dialog a stranger's pre-seeded number has no warning and cannot be unticked, while the real customer's e-mail gets the warning |
+| 3 | medium | new defect | A stranger can cancel somebody's "stop" with one form or chat message, and the site writes to that person again |
+| 4 | medium | regression | One password guess per second keeps the owner out of every new browser, and the documented password reset then locks out all browsers |
+| 5 | medium | new defect | After the owner corrects a customer's number, orders on the linked second record keep writing to the old number |
+| 6 | low | new defect | After a merge, "start" from the second number is confirmed, but updates to that number stay off |
+| 7 | low | new defect | A waiting e-mail is still sent to a deleted person when the order is on a linked record |
+| 8 | low | new defect | Strangers can fill the 'Possibly the same person' list: beyond 50 links the real duplicate is hidden and cannot be deleted together |
+| 9 | low | new defect | docs/ADMIN.md describes order delivery as it was before the fix and says nothing about merging, the deletion choices or the sign-in rule |
+
+### v3-site-messaging
+
+| # | Severity | Kind | Finding |
+|---|---|---|---|
+| 1 | high | fix can be bypassed | With 13 cheap web chats running, a new customer's WhatsApp message is never announced to the owner, and the customer gets no reply |
+| 2 | medium | fix can be bypassed | One address can hide a web visitor's request for a person for hours to more than a day |
+| 3 | medium | new defect | One address can delay the alert about a real order by more than a day |
+| 4 | medium | fix can be bypassed | One person with an ordinary IPv6 /48 can still stop all order confirmations |
+| 5 | medium | regression | A customer who was told 'a colleague is coming' and answers 'ok thank you' is taken off the waiting list; during a flood the owner never hears of them |
+| 6 | medium | fix does not hold | After the daily limit, the text that caused the stop stays silent for ever, also days later |
+| 7 | medium | regression | Furniture sizes, times and prices become the visitor's phone number, so the assistant never asks for the real one |
+| 8 | medium | new defect | Foreign local numbers with a leading zero are silently turned into somebody else's or impossible numbers |
+| 9 | low | new defect | 'Please opt me out of the extended warranty' ends all order updates |
+| 10 | low | fix can be bypassed | The trunk zero after the country code is still kept for Brazil, Ghana, Morocco, Vietnam, Romania, Ukraine and others |
+| 11 | low | new defect | The summary says that an order's confirmation is waiting although it is no longer needed |
+| 12 | low | new defect | A long reply that is split only when it is sent gets a later reply in its middle |
+
+### v3-forge-builder
+
+| # | Severity | Kind | Finding |
+|---|---|---|---|
+| 1 | high | regression | 'Fitted to a test' refuses honest projects: they can never become verified, and up to 30 model calls are spent on them |
+| 2 | medium | fix can be bypassed | A serious, true review finding disappears when the 'fix' only renames a variable; the project is then verified and installed |
+| 3 | medium | new defect | A finding that is fixed in the second review round still blocks the project |
+| 4 | medium | new defect | One wrong high finding that quotes any line of the file blocks an honest build, and the build has no way to contest it |
+| 5 | medium | new defect | After a wrong verdict the whole test file can be replaced by one empty test; the project is verified and the report does not mention it |
+| 6 | medium | fix can be bypassed | Keys that the owner wrote into the request are shipped in .env.example, and the secrets check says 'passed' |
+| 7 | medium | regression | An example value in the request is taken for a credential, so the honest project can never be verified |
+| 8 | medium | regression | Blueprints whose test script builds first now always fail: the tests run before the build step |
+| 9 | medium | fix does not hold | A test that swallows its failing assertion still gives 'verified' |
+| 10 | medium | new defect | One mistaken 'model not found' stops all model work for 24 hours, even for the routing entry 'auto' |
+| 11 | low | fix can be bypassed | Simple special cases still pass the 'fitted' check |
+| 12 | low | new defect | A project deleted through the API during its build comes back, although the answer says its files were deleted |
+| 13 | low | fix can be bypassed | Customer rows can still leave in the write-ahead file of a database with an unusual name, and settings files such as prod.env are packed |
+| 14 | low | regression | Public keys and addresses in the code count as credentials |
+| 15 | low | regression | A test file that checks a command by its exit code only is called worthless |
+| 16 | low | fix does not hold | 'Its files were deleted' is untrue when the project folder is a link |
+
+### v3-forge-security
+
+| # | Severity | Kind | Finding |
+|---|---|---|---|
+| 1 | medium | regression | An Ollama model that is not downloaded yet counts as "no longer offered": after the download the build stays blocked for 24 hours, and Test deletes the owner's own model choice for good |
+| 2 | medium | new defect | FreeLLMAPI's automatic choice ("auto") is parked for 24 hours when the proxy passes on that one upstream model was retired |
+| 3 | medium | fix does not hold | Rollback after a replacement restores the right version, but not which of its workflows were on: a nightly job silently stays off |
+| 4 | low | new defect | One model answered with 401 makes the whole provider test fail with "rejected the key", although another model has just answered with the same key |
+| 5 | low | new defect | The dashboard button "Go back to version X" and its success message name the wrong version |
+| 6 | low | new defect | A crash between placing the files and the database entry leaves the old record running the new files, and the old files cannot be reached any more |
+
+## Round 3: the fixes
+
+The lead engineer gave every fixer four principles for this round, because two rounds had shown the same
+pattern: a guess never blocks or acts; every limit has two sides with a number and a test; only the person
+concerned or the owner changes that person's data; one simple rule that can be measured beats several special cases.
+
+### Website: identity, delivery, sign-in
+
+- **I-2 order dialog for an existing customer** (fixed). Every address on the record has its own checkbox and one line saying where it came from and when. This uses new columns phone_origin and email_origin, plus the last WhatsApp message received from the number. Only addresses the owner entered, or used for an earlier order of this customer, are ticked in advance. A record that mixes a proved address with a typed one shows 'These may be two people'. If nothing is ticked, the dialog asks, and 'Send no messages about this order' is an explicit choice. The dialog can record WhatsApp consent for this one order. The server still answers 409 contact_changed, now also when a WhatsApp account has gained a number since it was shown. A POST without sendTo uses only the addresses ticked in advance.
+- **I-3 a stranger can cancel somebody's stop (contract D2)** (fixed). Nothing typed in a form or web chat changes the consent or the stop on any record; it counts for that one request (contact_consent). Stop and consent are stored per number and survive corrections and merges. The success page shows the neutral START sentence, the same for every number, when WhatsApp can receive messages. The customer page shows since when a stop exists. 'Switch on again' is a separate confirmed click, needs clearStop on the server, and is logged as customer.stop_cleared. The owner can also record a stop.
+- **I-4 sign-in while somebody guesses** (fixed). npm run set-password prints a one-time link (15 minutes, stored as a hash, the token sits behind the # so it reaches no log). The link is checked before any limit and makes the browser known. Used, expired or wrong links say so and count as attempts of an unknown browser. A known browser has only its own limit of 10 a minute and is refused outright beyond it. 'Sign out everywhere' and a password change keep the browser that did it known. Each refusal names its real cause and the way out. The numbers are in the code comment, SPEC section 15 and ADMIN.md.
+- **I-5 a corrected address** (fixed). Before anything is saved, the site asks about open requests on other records that carry the old address (409 requests_elsewhere with a list; the main button changes them). A merge asks the same about addresses the remaining record gave up earlier, for requests made before that. I applied the rule to every other record that carries the address, not only linked ones, as P4 states it.
+- **I-6 start from the second number after a merge** (fixed). Consent and stop are read per number, also for the second number of a merged customer. START sets contact_consent on that customer's open requests with the number. Because update() does not learn which number wrote, START and STOP count for all current numbers of a merged customer.
+- **I-7 waiting e-mail to a deleted person (contract D1)** (fixed). anonymize passes the e-mail addresses that belonged only to the deleted person to notify.forgetCustomer. Addresses on records the owner keeps are not passed.
+- **I-8 the list 'Possibly the same person'** (fixed). All checks use all links. The page shows 10 records and the total: same name first, then those with orders or a proved address. The delete dialog has one choice for all the others and asks again when the list has changed. Each link shows why and when it arose. A pair counts at most once a day, and a record gets at most 20 links from forms that name two existing customers; beyond that only a count grows. Links to a newly made record are not capped, because capping them would let a stranger hide the real second record.
+- **Contract D4, wide network hash** (fixed). Added visitors.ip_wide_hash, requestInfo(req).ipWideHash and ipWideKey in src/http/security.js. The messaging engineer already uses the column.
+- **Finding 9, documentation** (fixed). ADMIN.md (signing in, order dialog, corrections, possibly the same person, deletion, stopping messages) and SPEC.md sections 3, 4, 5, 8, 13 and 15 now describe the new behaviour and who pays for each rule.
+
+### Website: messaging and alerts
+
+- **D1 (contract): notify.forgetCustomer(customerId, scrub, { addresses })** (fixed). The third argument is optional. Waiting e-mails to a listed address are removed whatever customer id they carry, and upper and lower case do not matter. This was delivered before my other work.
+- **I-1 (D3): a chat request after the form, or in a new chat days later, had no address** (fixed). contactOf in src/chat/engine.js uses the addresses typed in this chat first, then those of the newest earlier enquiry or order of the same browser, with the name and consent given there. Addresses on the customer record alone are never used. formSubmitted copies the form's details into the open chat. The first details typed in a chat replace those of the form. With no address the assistant asks and promises nothing.
+- **M-1: an unanswered WhatsApp writer was never announced** (fixed). One rule in the new file src/chat/waiting.js is used by the bundles, the inbox filter, the 'waiting' mark and the overview list. The engine puts every unanswered chat into pending_human and emits the new event chat.waiting, which drives the alerts and reminders. Messages that a crash left unanswered are found at the next start. The overview page now lists who waits.
+- **M-2, M-3 (INV-A, INV-B): one source could hide a real request or order for hours** (fixed). src/notify/alerts.js is rewritten around one rule, and sources are resolved in the new networks.js (the /48 for IPv6, the number on WhatsApp). An event gets a single alert while its source and the site have room; otherwise it goes into a bundle with one entry per source in turn. One source causes at most 12 single alerts and 48 messages in 24 hours. The whole site causes at most 12 singles in 10 minutes, 200 a day and 144 bundles, so 344 messages. The first 12 events of a source are named within about 10.5 minutes.
+- **M-4 (INV-C): one IPv6 /48 could stop all order confirmations** (partly fixed). Limits count per source (/48). The first 3 orders of a source are confirmed at once until 100 different sources had one that day. Waiting confirmations go one per source in turn, customers with earlier orders first. One stranger can cause only 3 of the 5 confirmations an address may get in 24 hours. The sentence on the page with the order code is still missing, because public.js is not my file; notify.isConfirmationWaiting(orderId) is ready for it.
+- **M-5: 'ok thank you' took a promised chat off the list** (fixed). Thanks, 'ok' and 'bye' do not end a stop. When the assistant resumes, the chat stays pending_human until the team answers it, or opens it while the assistant is on. A bundle entry leaves only when it was named or the team took care of it.
+- **M-6: after the daily limit the same text stayed silent for ever** (fixed). Every stop ends by itself: repeated text on a different text or after 6 hours, the hourly limit within 1 hour, the daily limit and 'not sure' after 24 hours without a machine-like pattern. While stopped, the same text is silent for 6 hours; later it is a new message.
+- **M-7: sizes, times and prices became phone numbers** (fixed). Digits count only with + or 00, directly after a phone word (or before 'is my number'), or as the whole answer to our question. A number that lacks its country code is shown first and stored only after 'yes'. Hand-off alerts now quote the customer's last message, so 'call me on 07911 123456' still reaches the owner.
+- **M-8, M-10: wrong or impossible phone numbers were accepted** (fixed). The table of national lengths is extended from libphonenumber data. The trunk zero is dropped everywhere except in a short list with its source in a comment. A leading zero with country 1, impossible lengths (also after + and 011) and ambiguous digits are refused. Numbers that WhatsApp reports are never checked this way.
+- **M-9: opting out of a warranty ended all updates** (fixed). After 'opt out of' or 'unsubscribe from' only words for messages, lists, newsletters, marketing, WhatsApp, the business name, 'this', 'everything' and the like end the updates. Anything else, and a wish to stop that names a new number, goes to the team with the STOP hint.
+- **M-11: the summary named orders whose confirmation is no longer needed** (fixed). The report filters by whether the confirmation is still needed, and sendWaiting clears the entry in every case.
+- **M-12: a later reply landed inside a split one** (fixed). Messages of one group are ordered by the time they were written and then by id.
+- **D2, my side: the START sentence in the chat** (fixed). When the visitor gave a number and the connection can receive messages, the chat adds the neutral sentence. START still calls the same customers function.
+
+### AutoForge: model routing, provider tests, capabilities
+
+- **R-1 (v3-forge-security 1 and 2, v3-forge-builder 10): a missing Ollama model, FreeLLMAPI's 'auto' and passing texts counted as 'no longer offered' for 24 hours** (fixed). model-gone.js now gives a verdict: gone, missing, closed or later. 'Gone' needs a remote provider, a non-routing name, and either 404/410 with a sentence about the model or 400 with a sentence that it was retired. The new route-state.js keeps the state in llm_route_state without a migration. The first such answer rests the route 10 minutes, and a second one at least 10 minutes later rests it 24 hours. A model missing on a local server (kind ollama, this computer, the private network) rests one minute with the advice 'ollama pull <model>'. Payment, plan, region, verification and enabled-provider texts rest one hour as quota, with the provider's sentence. Maintenance is a server error. Requested parameters stay a bad request.
+- **R-2: nothing was asked while every route rested, so work stood still although the provider was back** (fixed). When every route of a role rests, the router asks the one whose rest began earliest, once per wake-up and once at the start of a new run. Runs waiting for retired models wake every 20 minutes. At least 5 minutes lie between two such requests to one provider. Daily limits set by a person are never exceeded.
+- **R-3: a provider test deleted models that the owner had chosen** (fixed). applyProbe never removes a model from a person's chain. Resting routes carry a note, shown on the provider card, in 'forge providers routes', 'forge providers test' and 'forge doctor', together with what the person can do. A test in which the model answers ends its rest; for FreeLLMAPI one answer of 'auto' ends the rests of all its routes.
+- **R-4: one 401 made the whole provider test fail with 'rejected the key'** (fixed). The key is blamed only when no model answered and a second model was refused too, or there was no other to try. After an answer the text is 'this key may not use it, although it works for other models' and the test goes on. A 401 that speaks of payment is shown as no allowance. 'forge providers test' stores the model list whenever the connection worked.
+- **R-5: a rollback did not restore which workflows were on** (fixed). A version that goes out of use keeps its switched-on workflows in origin.startAgain, in the same transaction, and gets them back on rollback through every entry point. Within one origin the person's last word counts. What stays off, and hand-made changes that are lost, are named in the check 'automatic workflows', which 'cap rollback' and the dashboard print.
+- **R-6: the dashboard button and its message named the wrong version** (fixed). GET /api/capabilities gives rollbackTo for the version in use. The button and the question use it, and the success message is built from the answer of the rollback route.
+- **R-7: a crash between placing the files and the database entry left the old record running the new files** (fixed). New files go into a folder of their own (<version>, then <version>_2 and so on). Installed files are never moved, so the database row is the only switch. Damage left by earlier versions is repaired at start and in 'forge doctor': a record is pointed at its own files when its folder holds another manifest and an unrecorded '+n' or '.replaced-' folder holds the recorded one. The log and doctor say so.
+
+## The learning features under review
+
+Lessons, the proposals that builds make, and the web starter were added after the first rounds. Three reviewers
+who had not written them tried to break them on a frozen copy: 34 findings, 50 attacks that held.
+
+### Lessons and starters inside a build
+
+| # | Severity | Finding |
+|---|---|---|
+| 1 | medium | The copies of the 73 lessons push the owner's own notes out of every build |
+| 2 | medium | With lessons the review prompt can become too large, and the project is then called verified without any review |
+| 3 | medium | The plan paths lib//service.js and lib/./service.js get past the guard and overwrite the tested foundation |
+| 4 | medium | A plan entry that is a folder of the starter crashes the build, and every retry crashes the same way |
+| 5 | medium | A foundation file damaged once by a test is never restored, even after the test was corrected |
+| 6 | medium | An instruction written in invisible characters passes a person's approval |
+| 7 | medium | Lesson text is changed into broken HTML before it reaches the model that writes the page |
+| 8 | medium | Capabilities and command-line tools get lessons about AutoForge's own machinery |
+| 9 | medium | The database-and-sign-in starter is recommended to projects that rule it out |
+| 10 | medium | A review finding about code that does not exist becomes a proposed lesson |
+| 11 | medium | A short proposal is not recognised as a repetition, not even of itself |
+| 12 | low | The counter-case of a lesson can close and open sections of the review-fix prompt |
+| 13 | low | The report omits a lesson that models were given when it was deleted during a pause |
+
+### The lesson store, its API, command line and pages
+
+| # | Severity | Finding |
+|---|---|---|
+| 1 | high | The lesson copies push the owner's own notes out of builds, research answers and searches |
+| 2 | medium | On the Research page the owner's older sources can no longer be seen or removed |
+| 3 | medium | A program with the dashboard token can make a build's proposal active, against what the documentation promises |
+| 4 | medium | Websites that people type into often do not get the promised basic protection lessons |
+| 5 | low | Single everyday words select a wrong technical topic |
+| 6 | low | Approve and Discard act on the id only, so an out-of-date tab can delete an approved lesson or approve text nobody saw |
+
+### The web starter
+
+| # | Severity | Finding |
+|---|---|---|
+| 1 | high | Setting the database aside while another process still uses it destroys confirmed entries |
+| 2 | high | A migration that rebuilds a table silently deletes all rows that refer to it |
+| 3 | medium | Rows in a project table named lib_... do not count as data, so the database is set aside |
+| 4 | medium | The conventions never say that a migration must not be edited: tests and smoke check pass, the live site does not start |
+| 5 | medium | A first migration that also inserts starting rows cannot be corrected during a build |
+| 6 | medium | Admin GET routes can change data, and a link on any website then acts as the owner |
+| 7 | medium | A second start, even one that fails, replaces the first password of the running service |
+| 8 | medium | A visitor with a private address behind an appending proxy can invent addresses and escape every limit |
+| 9 | medium | DEFAULT_COUNTRY=DE or GB is silently ignored, and every local phone number is refused |
+| 10 | medium | CSV export: typed text can still become a formula where spreadsheets separate by semicolon |
+| 11 | medium | One forgotten limit() leaves a public route open to unlimited writing |
+| 12 | low | innerHTML in a page still shows markup typed by strangers, although one header line would block it |
+| 13 | low | The generated first password stays valid for good after sign-in, and nothing suggests changing it |
+| 14 | low | After the clock is set back, addresses with a full limit wait for the whole difference |
+| 15 | low | el() silently accepts htmlFor and textContent and produces a broken element |
 
