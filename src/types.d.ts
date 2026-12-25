@@ -1,0 +1,1194 @@
+/**
+ * Shared type contract for AutoForge.
+ *
+ * Every cross-module data shape and service interface lives here. Implementation files reference these
+ * with JSDoc, e.g.  `@typedef {import('../types.js').Run} Run`  or  `@implements {import('../types.js').Engine}`.
+ * This file has no runtime counterpart: it exists only for `npm run typecheck` and for readers.
+ *
+ * Change policy: this is the integration contract. Extend it (additively) when a module genuinely needs a new
+ * shape; never silently diverge from it in an implementation.
+ */
+
+/* ────────────────────────────────────────────────────────────────────────────────────────────
+ * Generic
+ * ──────────────────────────────────────────────────────────────────────────────────────────── */
+
+/** The subset of JSON Schema understood by src/core/schema-validate.js. */
+export interface JsonSchema {
+  type?: 'string' | 'number' | 'integer' | 'boolean' | 'object' | 'array' | 'null' | Array<'string' | 'number' | 'integer' | 'boolean' | 'object' | 'array' | 'null'>;
+  title?: string;
+  description?: string;
+  properties?: Record<string, JsonSchema>;
+  required?: string[];
+  additionalProperties?: boolean | JsonSchema;
+  items?: JsonSchema;
+  enum?: unknown[];
+  const?: unknown;
+  minLength?: number;
+  maxLength?: number;
+  pattern?: string;
+  minimum?: number;
+  maximum?: number;
+  minItems?: number;
+  maxItems?: number;
+  anyOf?: JsonSchema[];
+  oneOf?: JsonSchema[];
+  default?: unknown;
+}
+
+export interface ValidationIssue {
+  /** Dotted path to the offending value, `""` for the root. */
+  path: string;
+  message: string;
+}
+
+export interface ValidationResult {
+  ok: boolean;
+  errors: ValidationIssue[];
+}
+
+export interface Clock {
+  /** Epoch milliseconds. */
+  now(): number;
+}
+
+export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
+
+export interface Logger {
+  debug(message: string, data?: Record<string, unknown>): void;
+  info(message: string, data?: Record<string, unknown>): void;
+  warn(message: string, data?: Record<string, unknown>): void;
+  error(message: string, data?: Record<string, unknown>): void;
+  /** New logger whose scope is `<parent>.<scope>`. */
+  child(scope: string): Logger;
+}
+
+/** Absolute paths used by AutoForge. Built by core/paths.js. */
+export interface Paths {
+  /** Install directory (contains package.json). */
+  root: string;
+  /** Data directory. Default `<root>/data`; override with env FORGE_HOME. */
+  home: string;
+  dbFile: string;
+  logsDir: string;
+  cacheDir: string;
+  tmpDir: string;
+  secretKeyFile: string;
+  lockFile: string;
+  /** Where built projects live. Default `<root>/projects`; override with env FORGE_PROJECTS. */
+  projectsDir: string;
+  /** Installed (user/builder-added) capabilities: `<home>/capabilities`. */
+  capabilitiesDir: string;
+  /** Capabilities shipped with AutoForge: `<root>/capabilities`. */
+  builtinCapabilitiesDir: string;
+  /** Blueprints shipped with AutoForge: `<root>/blueprints`. */
+  blueprintsDir: string;
+  /** Workflow definitions shipped with AutoForge: `<root>/workflows`. */
+  builtinWorkflowsDir: string;
+  /** Dashboard static assets: `<root>/ui`. */
+  uiDir: string;
+}
+
+export type SqlValue = string | number | bigint | null | Uint8Array;
+/** Positional array, or an object whose keys match `:name` / `$name` / `@name` placeholders (bare keys, no prefix). */
+export type SqlParams = SqlValue[] | Record<string, SqlValue>;
+
+/** Thin synchronous wrapper over node:sqlite DatabaseSync (core/db.js). */
+export interface Db {
+  readonly file: string;
+  exec(sql: string): void;
+  run(sql: string, params?: SqlParams): { changes: number; lastInsertRowid: number };
+  get<T = Record<string, unknown>>(sql: string, params?: SqlParams): T | undefined;
+  all<T = Record<string, unknown>>(sql: string, params?: SqlParams): T[];
+  /**
+   * Run `fn` inside a transaction (BEGIN IMMEDIATE … COMMIT, ROLLBACK on throw). Nested calls use savepoints.
+   * `fn` MUST be synchronous: no awaits inside a transaction.
+   */
+  tx<T>(fn: () => T): T;
+  close(): void;
+}
+
+/** JSON key/value settings persisted in the `settings` table (core/settings.js). */
+export interface SettingsStore {
+  /** Stored value deep-merged over `fallback` when both are plain objects; otherwise stored value or fallback. */
+  get<T>(key: string, fallback: T): T;
+  set(key: string, value: unknown): void;
+  delete(key: string): void;
+  /** All settings (optionally only keys starting with `prefix`). */
+  all(prefix?: string): Record<string, unknown>;
+}
+
+/** Encrypted-at-rest secrets (API keys). Values never leave the process except to the provider they belong to. */
+export interface SecretStore {
+  set(name: string, value: string): void;
+  get(name: string): string | undefined;
+  has(name: string): boolean;
+  delete(name: string): void;
+  /** Masked preview such as `••••a1b2`. */
+  hint(name: string): string | undefined;
+  list(): Array<{ name: string; hint: string; updatedAt: number }>;
+}
+
+/** In-process publish/subscribe (core/events.js). Topics are dotted, e.g. `run.status`. */
+export interface EventBus {
+  emit(topic: string, payload: Record<string, unknown>): void;
+  /** `pattern` is an exact topic, a prefix ending in `.*` (e.g. `run.*`), or `*` for everything. Returns unsubscribe. */
+  on(pattern: string, listener: (topic: string, payload: Record<string, unknown>) => void): () => void;
+}
+
+/** Result of running an external command through core/proc.js. */
+export interface CommandResult {
+  /** Exit code, or null when the process was killed by a signal / never started. */
+  code: number | null;
+  signal: string | null;
+  stdout: string;
+  stderr: string;
+  /** stdout and stderr interleaved in arrival order (what a terminal would have shown). */
+  output: string;
+  timedOut: boolean;
+  /** True when output exceeded `maxOutputBytes` and was cut (the process keeps running to completion). */
+  truncated: boolean;
+  /** True when the executable could not be found / started. */
+  spawnFailed: boolean;
+  durationMs: number;
+}
+
+export interface CommandSpec {
+  /** Short label shown in logs and reports, e.g. `unit tests`. */
+  name: string;
+  cmd: string;
+  args: string[];
+  timeoutMs?: number;
+  env?: Record<string, string>;
+}
+
+export interface RunCommandOptions {
+  cmd: string;
+  args?: string[];
+  cwd: string;
+  /** Extra environment variables. The child gets a sanitised base environment, never AutoForge secrets. */
+  env?: Record<string, string>;
+  /** Default 120000. */
+  timeoutMs?: number;
+  /** Default 200000 (applies to stdout+stderr combined). */
+  maxOutputBytes?: number;
+  stdin?: string;
+  signal?: AbortSignal;
+  /** Called with each chunk as it arrives (already decoded as UTF-8). */
+  onOutput?: (chunk: string, stream: 'stdout' | 'stderr') => void;
+}
+
+/** A long-running child process started through core/proc.js (e.g. a built app's dev server). */
+export interface ManagedProcess {
+  readonly pid: number | undefined;
+  readonly startedAt: number;
+  /** Resolves when the process exits. */
+  readonly exited: Promise<{ code: number | null; signal: string | null }>;
+  /** Most recent output (bounded ring buffer). */
+  recentOutput(): string;
+  isRunning(): boolean;
+  /** Kill the whole process tree; resolves once it is gone. Safe to call twice. */
+  stop(graceMs?: number): Promise<void>;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────────────────────
+ * LLM gateway (src/llm)
+ * ──────────────────────────────────────────────────────────────────────────────────────────── */
+
+export type Role = 'plan' | 'code' | 'review' | 'fast' | 'chat';
+
+export interface ChatMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+export interface ProviderLimits {
+  /** Requests per minute / day, tokens per minute / day. Missing = unknown / unlimited. */
+  rpm?: number;
+  rpd?: number;
+  tpm?: number;
+  tpd?: number;
+  /** Max simultaneous requests to this provider. Default 2. */
+  concurrency?: number;
+}
+
+export interface ProviderOptions {
+  /** Extra HTTP headers sent with every request. */
+  headers?: Record<string, string>;
+  /**
+   * How the secret is presented:
+   *  - `bearer`    Authorization: Bearer <secret>   (default)
+   *  - `url-token` FreeLLMAPI revocable URL token: requests go to `<origin>/v1/t/<secret>/…`, no auth header
+   *  - `none`      keyless (local Ollama, LM Studio)
+   */
+  auth?: 'bearer' | 'url-token' | 'none';
+  limits?: ProviderLimits;
+  /** Use SSE streaming for completions. Default true. */
+  stream?: boolean;
+  /** Total time budget for one attempt. Default 300000. */
+  timeoutMs?: number;
+  /** Abort a stream that produced nothing for this long. Default 90000. */
+  idleTimeoutMs?: number;
+  /** Whether `response_format: { type: 'json_object' }` may be sent. Default true for freellmapi, false otherwise. */
+  jsonMode?: boolean;
+  /** Model ids discovered through GET /models, newest discovery wins. */
+  models?: string[];
+  modelsFetchedAt?: number;
+}
+
+export interface ProviderConfig {
+  /** Slug, unique. */
+  id: string;
+  kind: 'freellmapi' | 'openai' | 'ollama' | 'mock';
+  label: string;
+  /** Chat-completions base, ends with `/v1` style path and has no trailing slash, e.g. `http://localhost:3001/v1`. */
+  baseUrl: string;
+  /** Name in the SecretStore, or null for keyless providers. */
+  secretName: string | null;
+  options: ProviderOptions;
+  enabled: boolean;
+}
+
+/** One candidate (provider, model) for a role. Routes are tried in array order. */
+export interface Route {
+  provider: string;
+  model: string;
+  temperature?: number;
+  maxTokens?: number;
+}
+
+export type RoutesByRole = Record<Role, Route[]>;
+
+export interface LlmRequest {
+  role: Role;
+  messages: ChatMessage[];
+  /** Ledger label such as `build.spec`; keep it short and stable. */
+  purpose?: string;
+  runId?: string;
+  temperature?: number;
+  maxTokens?: number;
+  /** Ask the provider for a JSON object (response_format) when it supports that. The text is still validated by the caller. */
+  jsonMode?: boolean;
+  stop?: string[];
+  /** Default: settings `llm.defaults.cacheEnabled`. Set false to force a fresh completion. */
+  cache?: boolean;
+  /** Change this to obtain a different sample for an otherwise identical prompt (e.g. the repair attempt number). */
+  cacheSalt?: string;
+  signal?: AbortSignal;
+  /** Default true: when the model stops because of the output-token limit, ask it to continue and stitch the pieces. */
+  continueOnLength?: boolean;
+  /** Hint for FreeLLMAPI routing (`X-FreeLLM-Task-Type`). Default: `code` for roles plan/code/review, `chat` otherwise. */
+  taskType?: 'code' | 'chat';
+}
+
+export interface LlmUsage {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  /** True when the provider did not report usage and the numbers are local estimates. */
+  estimated: boolean;
+}
+
+export interface LlmResult {
+  text: string;
+  finishReason: 'stop' | 'length' | 'content_filter' | 'tool_calls' | 'unknown';
+  usage: LlmUsage;
+  providerId: string;
+  /** Model id that was requested (e.g. `auto:smart`). */
+  model: string;
+  /** Actual upstream `<platform>/<model>` when known (FreeLLMAPI `X-Routed-Via`), else null. */
+  routedVia: string | null;
+  cached: boolean;
+  latencyMs: number;
+  /** How many automatic "continue" round-trips were stitched into `text`. */
+  continuations: number;
+}
+
+export interface RouteStatus {
+  role: Role;
+  provider: string;
+  model: string;
+  available: boolean;
+  /** Epoch ms when it becomes usable again, 0 when available. */
+  cooldownUntil: number;
+  consecutiveFailures: number;
+  lastError: string | null;
+  disabledReason: string | null;
+}
+
+export interface RouterStatus {
+  routes: RouteStatus[];
+  /** Calls / tokens recorded in the ledger since local midnight. */
+  today: { calls: number; okCalls: number; promptTokens: number; completionTokens: number };
+  /** Per-role: null when a route is usable now, else the epoch ms to wait for. */
+  nextAvailableAt: Record<Role, number | null>;
+  configured: boolean;
+}
+
+export interface LlmRouter {
+  /**
+   * Complete a chat request for a role, failing over across that role's routes.
+   * @throws LlmUnavailableError when no route can serve now (carries `retryAt`)
+   * @throws LlmContextError / LlmBadRequestError / LlmAuthError when retrying elsewhere cannot help
+   * @throws CancelledError when `signal` aborts
+   */
+  complete(request: LlmRequest): Promise<LlmResult>;
+  /**
+   * Complete and parse a JSON value that validates against `schema`; on invalid output the model is shown the
+   * validation errors and asked again (at most `maxRepairs`, default 2).
+   * @throws LlmInvalidOutputError when still invalid afterwards
+   */
+  completeJson<T = unknown>(
+    request: LlmRequest & { schema: JsonSchema; schemaName?: string; example?: unknown; maxRepairs?: number },
+  ): Promise<{ value: T; result: LlmResult }>;
+  status(): RouterStatus;
+  /** null = some route for the role is usable now; otherwise the earliest epoch ms worth retrying. */
+  nextAvailableAt(role: Role): number | null;
+  /** Re-read providers, routes and defaults from the database (call after settings change). */
+  reload(): void;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────────────────────
+ * Durable run engine (src/engine)
+ * ──────────────────────────────────────────────────────────────────────────────────────────── */
+
+export type RunStatus =
+  | 'queued'
+  | 'running'
+  | 'waiting_human'
+  | 'waiting_quota'
+  | 'sleeping'
+  | 'paused'
+  | 'succeeded'
+  | 'failed'
+  | 'cancelled';
+
+export type RunTrigger = 'manual' | 'cli' | 'schedule' | 'webhook' | 'event' | 'backlog' | 'child';
+
+export interface RunProgress {
+  phase?: string;
+  /** 0–100 */
+  percent?: number;
+  detail?: string;
+}
+
+export interface SerializedError {
+  name: string;
+  code: string;
+  message: string;
+  details: Record<string, unknown>;
+  retryable: boolean;
+  stack?: string;
+}
+
+export interface Run {
+  id: string;
+  kind: string;
+  title: string;
+  status: RunStatus;
+  input: unknown;
+  output: unknown;
+  error: SerializedError | null;
+  priority: number;
+  parentRunId: string | null;
+  projectId: string | null;
+  workflowId: string | null;
+  backlogId: string | null;
+  trigger: RunTrigger;
+  ignoreWindow: boolean;
+  progress: RunProgress;
+  attempt: number;
+  wakeAt: number | null;
+  waitReason: string | null;
+  cancelRequested: boolean;
+  pauseRequested: boolean;
+  createdAt: number;
+  startedAt: number | null;
+  finishedAt: number | null;
+  updatedAt: number;
+}
+
+export interface NewRun {
+  kind: string;
+  title: string;
+  input?: unknown;
+  priority?: number;
+  parentRunId?: string;
+  projectId?: string;
+  workflowId?: string;
+  backlogId?: string;
+  trigger?: RunTrigger;
+  ignoreWindow?: boolean;
+}
+
+export interface RunStep {
+  runId: string;
+  key: string;
+  status: 'running' | 'done' | 'failed';
+  result: unknown;
+  error: SerializedError | null;
+  attempt: number;
+  startedAt: number;
+  finishedAt: number | null;
+}
+
+export type RunEventType = 'log' | 'status' | 'phase' | 'step' | 'llm' | 'command' | 'human' | 'artifact';
+
+export interface RunEvent {
+  id: number;
+  runId: string;
+  ts: number;
+  level: LogLevel;
+  type: RunEventType;
+  message: string;
+  data: Record<string, unknown>;
+}
+
+export interface HumanTaskRequest {
+  kind: 'approval' | 'input' | 'choice';
+  title: string;
+  /** Markdown shown to the person. */
+  body?: string;
+  /** Required for kind `input`: schema of the answer object. */
+  schema?: JsonSchema;
+  /** Required for kind `choice`. */
+  options?: Array<{ value: string; label: string }>;
+}
+
+/**
+ * Answer shapes by kind:
+ *   approval → { approved: boolean, comment?: string }
+ *   input    → an object valid against `schema`
+ *   choice   → { value: string, comment?: string }
+ */
+export interface HumanTask extends HumanTaskRequest {
+  id: string;
+  runId: string;
+  stepKey: string;
+  status: 'pending' | 'answered' | 'cancelled';
+  answer: unknown;
+  answeredVia: string | null;
+  createdAt: number;
+  answeredAt: number | null;
+}
+
+/**
+ * Handed to every run handler. All durable state goes through this object so a run can be resumed
+ * after a crash, a quota pause or a human gate simply by calling the handler again.
+ */
+export interface RunContext<I = unknown> {
+  readonly runId: string;
+  readonly input: I;
+  /** 1 on first entry, incremented each time the handler is re-entered after a suspension or restart. */
+  readonly attempt: number;
+  /** Aborts on cancel, pause and shutdown. Pass it to every LLM call and command. */
+  readonly signal: AbortSignal;
+  readonly services: Services;
+  /** Current run row (re-read on access). */
+  getRun(): Run;
+  log(level: LogLevel, message: string, data?: Record<string, unknown>): void;
+  event(type: RunEventType, message: string, data?: Record<string, unknown>, level?: LogLevel): void;
+  progress(progress: RunProgress): void;
+  /**
+   * Durable step. The first successful execution stores `fn`'s JSON-serialisable result under `key`; later calls
+   * with the same key (same run) return the stored result without running `fn`. A step that throws is recorded
+   * as failed and re-executed on the next entry. `fn` must be idempotent.
+   *  - LlmUnavailableError thrown inside is converted into a `waiting_quota` suspension.
+   *  - `retries` re-runs `fn` in place on retryable ForgeErrors (default 0).
+   */
+  step<T>(key: string, fn: () => Promise<T> | T, options?: { retries?: number }): Promise<T>;
+  /** Ask a person. Suspends the run (`waiting_human`) until answered; returns the answer on re-entry. */
+  human<T = unknown>(key: string, request: HumanTaskRequest): Promise<T>;
+  /** Durable timers: the deadline is fixed on first call and survives restarts. */
+  sleep(key: string, ms: number): Promise<void>;
+  sleepUntil(key: string, epochMs: number): Promise<void>;
+  /**
+   * Run another registered kind as a child run and return its output. The child is created once (memoised by
+   * `key`), inherits priority and ignoreWindow, and the parent suspends until the child is terminal.
+   * @throws ForgeError (code E_CHILD_FAILED, details.childRunId / details.error) when the child failed or was cancelled
+   */
+  child<O = unknown>(key: string, run: Pick<NewRun, 'kind' | 'title' | 'input' | 'projectId' | 'workflowId'>): Promise<O>;
+  /** Attach the run to a project (sets runs.project_id). */
+  setProject(projectId: string): void;
+  /** Cooperative cancellation point: throws CancelledError if cancel was requested, suspends if pause was requested. */
+  checkpoint(): void;
+}
+
+export type RunHandler<I = any, O = any> = (ctx: RunContext<I>, input: I) => Promise<O>;
+
+export interface RunFilter {
+  status?: RunStatus[];
+  kind?: string;
+  projectId?: string;
+  workflowId?: string;
+  parentRunId?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface Engine {
+  registerKind(kind: string, handler: RunHandler): void;
+  hasKind(kind: string): boolean;
+  createRun(run: NewRun): Run;
+  /** @throws NotFoundError */
+  getRun(id: string): Run;
+  findRun(id: string): Run | undefined;
+  /** Newest first. */
+  listRuns(filter?: RunFilter): Run[];
+  /** Oldest first. */
+  listEvents(runId: string, options?: { afterId?: number; limit?: number }): RunEvent[];
+  listSteps(runId: string): RunStep[];
+  cancelRun(id: string): Run;
+  pauseRun(id: string): Run;
+  /** paused → queued. */
+  resumeRun(id: string): Run;
+  /** failed | cancelled → queued, keeping completed steps so work continues where it stopped. */
+  retryRun(id: string): Run;
+  listHumanTasks(filter?: { status?: HumanTask['status']; runId?: string }): HumanTask[];
+  /** @throws NotFoundError */
+  getHumanTask(id: string): HumanTask;
+  /** Validates the answer, stores it and re-queues the run. @throws ValidationError | ConflictError */
+  answerHumanTask(id: string, answer: unknown, via: string): HumanTask;
+  /** Re-queue runs left `running` by a dead worker (stale heartbeat). Returns how many. */
+  recoverOrphans(): number;
+  /**
+   * Start as many runnable runs as concurrency allows and return immediately with the number started.
+   * Runnable = queued, or sleeping / waiting_quota whose wake_at has passed.
+   * When `withinWindow` is false only runs with ignoreWindow are eligible.
+   */
+  tick(options?: { withinWindow?: boolean }): number;
+  activeCount(): number;
+  /**
+   * Execute one run inline until it reaches a terminal state or a suspension this call cannot resolve.
+   * `waitForTimers` (default true) sleeps through `sleeping` / `waiting_quota` up to `maxWaitMs`.
+   */
+  runToCompletion(runId: string, options?: { waitForTimers?: boolean; maxWaitMs?: number }): Promise<Run>;
+  /** Resolves when no run is executing in this process. */
+  idle(): Promise<void>;
+  /** Abort active runs (they return to `queued`) and stop accepting work. */
+  shutdown(): Promise<void>;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────────────────────
+ * Tools (src/tools)
+ * ──────────────────────────────────────────────────────────────────────────────────────────── */
+
+export type ToolRisk = 'safe' | 'write' | 'exec' | 'network';
+
+export interface ToolContext {
+  /** Absolute workspace root the tool is confined to, or null when the tool needs no file access. */
+  workspace: string | null;
+  runId?: string;
+  signal?: AbortSignal;
+  services: Services;
+  log?: (message: string, data?: Record<string, unknown>) => void;
+}
+
+export interface ToolDefinition {
+  /** Dotted lowercase name, e.g. `fs.read`, `kb.search`, `cap.<capability>.<tool>`. */
+  name: string;
+  description: string;
+  inputSchema: JsonSchema;
+  risk: ToolRisk;
+  /** `builtin` or `capability:<name>`. */
+  source: string;
+  handler: (input: any, ctx: ToolContext) => Promise<unknown>;
+}
+
+export interface ToolRegistry {
+  register(tool: ToolDefinition): void;
+  unregister(name: string): void;
+  get(name: string): ToolDefinition | undefined;
+  list(filter?: { source?: string; risk?: ToolRisk[] }): ToolDefinition[];
+  /** Validate input against the tool schema, run it and return a JSON-serialisable result. */
+  invoke(name: string, input: unknown, ctx: ToolContext): Promise<unknown>;
+  /** Prompt-ready description (name, purpose, input schema) of the given tools, or all tools. */
+  describe(names?: string[]): string;
+}
+
+/** Decides which external commands generated code and agents may run (src/tools/policy.js). */
+export interface SafetySettings {
+  /** Executable base names that may be launched, e.g. `node`, `npm`, `python`. */
+  allowedCommands: string[];
+  /** Extra regular expressions (source strings) that reject a command line when they match. */
+  deniedPatterns: string[];
+  /** Whether package installs that hit the network (`npm install`, `pip install`) are allowed. */
+  allowNetworkInstall: boolean;
+  commandTimeoutMs: number;
+  maxOutputBytes: number;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────────────────────
+ * Research base (src/research)
+ * ──────────────────────────────────────────────────────────────────────────────────────────── */
+
+export interface KbSource {
+  id: string;
+  kind: 'url' | 'file' | 'text' | 'note';
+  uri: string;
+  title: string;
+  collection: string;
+  contentHash: string;
+  bytes: number;
+  meta: Record<string, unknown>;
+  createdAt: number;
+  updatedAt: number;
+  chunkCount?: number;
+}
+
+export interface KbHit {
+  chunkId: number;
+  sourceId: string;
+  title: string;
+  uri: string;
+  collection: string;
+  /** Short highlighted excerpt. */
+  snippet: string;
+  /** Full chunk text. */
+  text: string;
+  /** Higher is better. */
+  score: number;
+}
+
+export interface KbNote {
+  id: string;
+  topic: string;
+  question: string;
+  answerMd: string;
+  citations: Array<{ n: number; title: string; uri: string; sourceId?: string }>;
+  collection: string;
+  runId: string | null;
+  createdAt: number;
+}
+
+export interface ResearchBase {
+  /** Adds (or returns the existing identical) source and indexes its chunks. */
+  addText(input: { title: string; text: string; uri?: string; collection?: string; kind?: KbSource['kind']; meta?: Record<string, unknown> }): KbSource;
+  /** Fetches the page through the WebClient, then addText. */
+  addUrl(url: string, options?: { collection?: string }): Promise<KbSource>;
+  addFile(filePath: string, options?: { collection?: string; title?: string }): KbSource;
+  search(query: string, options?: { limit?: number; collection?: string }): KbHit[];
+  getSource(id: string): (KbSource & { text: string }) | undefined;
+  listSources(options?: { collection?: string; limit?: number; offset?: number }): KbSource[];
+  removeSource(id: string): boolean;
+  saveNote(note: Omit<KbNote, 'id' | 'createdAt'>): KbNote;
+  listNotes(options?: { collection?: string; limit?: number }): KbNote[];
+  stats(): { sources: number; chunks: number; notes: number; collections: string[] };
+}
+
+export interface WebSearchResult {
+  title: string;
+  url: string;
+  snippet: string;
+  engine: string;
+}
+
+export interface WebPage {
+  url: string;
+  title: string;
+  /** Readable plain text extracted from the page. */
+  text: string;
+  contentType: string;
+  bytes: number;
+}
+
+export interface WebClient {
+  /** Tries the configured engines in order; returns [] when none is usable. Never throws for "no results". */
+  search(query: string, options?: { limit?: number; signal?: AbortSignal }): Promise<WebSearchResult[]>;
+  /** @throws PolicyError for blocked URLs, ForgeError for fetch problems */
+  fetchPage(url: string, options?: { maxBytes?: number; timeoutMs?: number; signal?: AbortSignal }): Promise<WebPage>;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────────────────────
+ * Capabilities & blueprints (src/capabilities)
+ * ──────────────────────────────────────────────────────────────────────────────────────────── */
+
+export interface CapabilityToolSpec {
+  /** Local tool name (lowercase, digits, dashes, dots); registered as `cap.<capability>.<name>`. */
+  name: string;
+  description: string;
+  inputSchema: JsonSchema;
+  risk?: ToolRisk;
+  timeoutMs?: number;
+}
+
+/** `capability.json` at the root of a capability directory. */
+export interface CapabilityManifest {
+  name: string;
+  /** semver `major.minor.patch` */
+  version: string;
+  kind: 'tool' | 'blueprint' | 'workflow';
+  title?: string;
+  description: string;
+  keywords?: string[];
+  /** kind `tool`: ES module (relative path) exporting `tools`, an object mapping tool name → async (input, ctx) => result. */
+  entry?: string;
+  tools?: CapabilityToolSpec[];
+  /** kind `workflow`: relative paths of workflow definition JSON files. */
+  workflows?: string[];
+  /** kind `blueprint`: relative path of the blueprint.json. */
+  blueprint?: string;
+  /** Command that must exit 0 before the capability is activated. Runs with cwd = capability dir. */
+  test?: { cmd: string; args: string[]; timeoutMs?: number };
+  /** Example tool invocations executed after tests; each must succeed (and match `expect` when given). */
+  selfcheck?: Array<{ tool: string; input: unknown; expect?: JsonSchema }>;
+}
+
+export interface CapabilityRecord {
+  name: string;
+  version: string;
+  kind: CapabilityManifest['kind'];
+  dir: string;
+  manifest: CapabilityManifest;
+  status: 'active' | 'disabled' | 'superseded' | 'failed';
+  origin: { builtIn?: boolean; projectId?: string; runId?: string };
+  validation: { ok: boolean; checks: Array<{ name: string; ok: boolean; detail: string }> };
+  installedAt: number;
+}
+
+export interface CapabilityRegistry {
+  /** Install built-in capabilities that are missing or outdated and register every active capability's tools, blueprints and workflows. */
+  loadAll(): Promise<void>;
+  list(): CapabilityRecord[];
+  get(name: string): CapabilityRecord | undefined;
+  /**
+   * Validate (manifest, entry syntax, tests, selfchecks in an isolated child process), copy into the capabilities
+   * directory and activate. A failed validation leaves the previously active version untouched.
+   * @throws ValidationError with the validation report
+   */
+  installFromDir(dir: string, options?: { origin?: CapabilityRecord['origin']; signal?: AbortSignal }): Promise<CapabilityRecord>;
+  disable(name: string): void;
+  enable(name: string): Promise<void>;
+  /** Re-activate the previous version. @throws ConflictError when there is none */
+  rollback(name: string): Promise<CapabilityRecord>;
+  remove(name: string): void;
+  /** Run one tool of an active capability in an isolated child process. */
+  invokeTool(capability: string, tool: string, input: unknown, options?: { timeoutMs?: number; signal?: AbortSignal; workspace?: string | null }): Promise<unknown>;
+}
+
+/** `blueprint.json`: a verified, parameterised project template the builder can instantiate. */
+export interface BlueprintManifest {
+  name: string;
+  version: string;
+  title: string;
+  description: string;
+  /** Lowercase words/phrases used to match build requests. */
+  keywords: string[];
+  /** Directory (relative to blueprint.json) copied to create a project. */
+  templateDir: string;
+  /** Path (relative to the project root) of the JSON config file the builder generates. */
+  configFile: string;
+  /** Schema the generated config must satisfy. */
+  configSchema: JsonSchema;
+  /** Guidance given to the LLM for turning a request into the config. */
+  customization: {
+    guidance: string;
+    /** Glob-free list of project-relative files the LLM may additionally edit (content/theme files). */
+    editableFiles?: string[];
+  };
+  /** Commands (cwd = project root) that must all pass for the project to count as verified. */
+  verify: CommandSpec[];
+  /** How to run the instantiated project. `portEnv` is the env var that sets the listening port. */
+  run: { cmd: string; args: string[]; env?: Record<string, string>; portEnv: string; defaultPort: number; healthPath: string };
+  /** Project-relative docs the final report should point to. */
+  docs?: string[];
+}
+
+export interface BlueprintRecord {
+  manifest: BlueprintManifest;
+  /** Absolute directory containing blueprint.json. */
+  dir: string;
+  source: string;
+}
+
+export interface BlueprintLibrary {
+  register(dir: string, source: string): BlueprintRecord;
+  unregister(name: string): void;
+  list(): BlueprintRecord[];
+  get(name: string): BlueprintRecord | undefined;
+  /** Best keyword match for a request with a score in [0,1]; null when nothing matches reasonably. */
+  match(request: string): { blueprint: BlueprintRecord; score: number; matched: string[] } | null;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────────────────────
+ * Builder (src/builder)
+ * ──────────────────────────────────────────────────────────────────────────────────────────── */
+
+export interface BuildGates {
+  /** Pause for human approval after the spec, after the plan, and before marking the project released. */
+  spec?: boolean;
+  plan?: boolean;
+  release?: boolean;
+}
+
+/** Input of run kind `build`. */
+export interface BuildInput {
+  /** What to build, in plain language. */
+  request: string;
+  /** Preferred project name (a unique slug is derived). */
+  name?: string;
+  /** `auto` picks a blueprint when one matches well, else builds from scratch. Default `auto`. */
+  mode?: 'auto' | 'blueprint' | 'scratch';
+  /** Force a specific blueprint (implies mode `blueprint`). */
+  blueprint?: string;
+  /** What to produce. Default `app`. */
+  kind?: 'app' | 'capability' | 'workflow';
+  gates?: BuildGates;
+  /** Use the research base / web research before specifying. Default `auto` (only when the request has unknowns). */
+  research?: 'auto' | 'on' | 'off';
+  limits?: { maxRepairRounds?: number; maxReviewRounds?: number; maxFiles?: number };
+  /** Blueprint config values supplied by the person; they always win over generated values. */
+  config?: Record<string, unknown>;
+  /** kind `capability`: install into the registry after verification. Default true. */
+  install?: boolean;
+}
+
+export interface SpecFeature {
+  /** Short id such as `F1`. */
+  id: string;
+  title: string;
+  description: string;
+  /** Observable, testable statements. */
+  acceptance: string[];
+}
+
+export interface Spec {
+  title: string;
+  summary: string;
+  /** Stack template id (see builder/stacks). */
+  stack: string;
+  users: string[];
+  features: SpecFeature[];
+  dataModel: Array<{ entity: string; fields: string[] }>;
+  /** Pages, endpoints or commands the product exposes. */
+  interfaces: string[];
+  nonGoals: string[];
+  assumptions: string[];
+  risks: string[];
+}
+
+export interface PlanFile {
+  /** Project-relative POSIX path. */
+  path: string;
+  purpose: string;
+  kind: 'source' | 'test' | 'config' | 'doc' | 'asset';
+  /** Names this file exports / provides (functions, routes, elements). */
+  exports: string[];
+  /** Paths of files in this plan that must be written first. */
+  dependsOn: string[];
+  /** Target size; files are kept small so they fit one completion. */
+  approxLines: number;
+  /** Feature ids this file helps deliver. */
+  covers: string[];
+}
+
+export interface Plan {
+  overview: string;
+  files: PlanFile[];
+  /** Third-party packages (kept to a minimum; empty for zero-dependency stacks). */
+  dependencies: Array<{ name: string; version?: string; dev?: boolean; reason: string }>;
+  testStrategy: string;
+}
+
+export interface CheckResult {
+  name: string;
+  ok: boolean;
+  skipped: boolean;
+  exitCode: number | null;
+  timedOut: boolean;
+  durationMs: number;
+  /** Trimmed combined output (head + tail). */
+  output: string;
+  /** Why it was skipped or could not run. */
+  reason?: string;
+}
+
+export interface Failure {
+  /** Name of the check that produced it. */
+  check: string;
+  /** e.g. failing test name or `syntax error in src/x.js`. */
+  title: string;
+  /** Trimmed error text. */
+  detail: string;
+  /** Project-relative files implicated (from stack traces / messages); may be empty. */
+  files: string[];
+}
+
+export interface VerifyResult {
+  ok: boolean;
+  checks: CheckResult[];
+  testsPassed: number | null;
+  testsFailed: number | null;
+  failures: Failure[];
+  /** Comparable quality score: higher is better; equals 1 when everything passes. */
+  score: number;
+}
+
+export interface ReviewIssue {
+  severity: 'high' | 'medium' | 'low';
+  file: string;
+  title: string;
+  detail: string;
+  suggestion: string;
+}
+
+export interface ProjectSummary {
+  /** One-paragraph description. */
+  description?: string;
+  mode?: 'blueprint' | 'scratch';
+  features?: string[];
+  files?: number;
+  verify?: { ok: boolean; testsPassed: number | null; testsFailed: number | null; checks: Array<{ name: string; ok: boolean; skipped: boolean }> };
+  /** How to start it, for people and for the process manager. */
+  run?: { cmd: string; args: string[]; env?: Record<string, string>; portEnv?: string; defaultPort?: number; healthPath?: string } | null;
+  /** Things the person still has to do (fill in a phone number, add a key…). */
+  todo?: string[];
+  /** Honest list of what is not done or not verified. */
+  knownIssues?: string[];
+  models?: string[];
+  llmCalls?: number;
+  reportFile?: string;
+}
+
+export interface Project {
+  id: string;
+  slug: string;
+  name: string;
+  kind: 'app' | 'capability' | 'workflow';
+  dir: string;
+  stack: string | null;
+  blueprint: string | null;
+  status: 'building' | 'verified' | 'unverified' | 'failed' | 'archived';
+  request: string;
+  summary: ProjectSummary;
+  lastRunId: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ProjectStore {
+  /** Creates the row and an empty project directory with a unique slug. */
+  create(input: { name: string; kind: Project['kind']; request: string; stack?: string | null; blueprint?: string | null; runId?: string }): Project;
+  get(id: string): Project | undefined;
+  getBySlug(slug: string): Project | undefined;
+  list(filter?: { status?: Project['status'][]; kind?: Project['kind'] }): Project[];
+  update(id: string, patch: Partial<Pick<Project, 'name' | 'status' | 'stack' | 'blueprint' | 'summary' | 'lastRunId'>>): Project;
+  /** Marks archived; with `deleteFiles` also removes the directory. */
+  archive(id: string, options?: { deleteFiles?: boolean }): void;
+}
+
+/** Output of run kind `build`. */
+export interface BuildOutput {
+  projectId: string;
+  projectDir: string;
+  status: Project['status'];
+  mode: 'blueprint' | 'scratch';
+  verify: VerifyResult | null;
+  reportFile: string;
+  capability?: { name: string; version: string; installed: boolean };
+  workflowId?: string;
+}
+
+/** Starts / stops built projects on demand (src/builder/processes.js). */
+export interface ProcessManager {
+  /** @throws ConflictError when already running, ConfigError when the project has no run command */
+  start(projectId: string): Promise<{ port: number; url: string; pid: number | undefined }>;
+  stop(projectId: string): Promise<void>;
+  status(projectId: string): { running: boolean; port?: number; url?: string; startedAt?: number; recentOutput?: string };
+  list(): Array<{ projectId: string; port: number; url: string; startedAt: number }>;
+  stopAll(): Promise<void>;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────────────────────
+ * Declarative workflows (src/workflows)
+ * ──────────────────────────────────────────────────────────────────────────────────────────── */
+
+/**
+ * Condition language (no code evaluation). Operands may be literals or `{{path}}` templates.
+ *   { eq: [a, b] } { ne: [a, b] } { gt: [a, b] } { gte: [a, b] } { lt: [a, b] } { lte: [a, b] }
+ *   { contains: [haystack, needle] } { exists: a } { truthy: a } { and: [c…] } { or: [c…] } { not: c }
+ */
+export type Condition =
+  | { eq: [unknown, unknown] }
+  | { ne: [unknown, unknown] }
+  | { gt: [unknown, unknown] }
+  | { gte: [unknown, unknown] }
+  | { lt: [unknown, unknown] }
+  | { lte: [unknown, unknown] }
+  | { contains: [unknown, unknown] }
+  | { exists: unknown }
+  | { truthy: unknown }
+  | { and: Condition[] }
+  | { or: Condition[] }
+  | { not: Condition };
+
+export type WorkflowTrigger =
+  | { type: 'manual' }
+  | { type: 'schedule'; cron: string; input?: Record<string, unknown> }
+  | { type: 'webhook'; path: string; secretRef?: string }
+  | { type: 'event'; event: string; where?: Condition };
+
+interface StepBase {
+  /** Unique within the workflow; `[a-z][a-z0-9_]*`. Results are available as `steps.<id>.output`. */
+  id: string;
+  name?: string;
+  /** Skip the step unless the condition holds. */
+  if?: Condition;
+  /** Continue the workflow when this step fails (its output becomes `{ error }`). */
+  continueOnError?: boolean;
+}
+
+export type WorkflowStep =
+  | (StepBase & { type: 'llm'; role?: Role; system?: string; prompt: string; json?: JsonSchema })
+  | (StepBase & { type: 'agent'; goal: string; tools?: string[]; role?: Role; maxSteps?: number; workspace?: string })
+  | (StepBase & { type: 'tool'; tool: string; input?: unknown; workspace?: string })
+  | (StepBase & { type: 'shell'; cmd: string; args?: string[]; cwd?: string; timeoutMs?: number; failOnNonZero?: boolean })
+  | (StepBase & { type: 'http'; method?: string; url: string; headers?: Record<string, string>; body?: unknown; timeoutMs?: number; failOnHttpError?: boolean })
+  | (StepBase & { type: 'human'; kind: HumanTaskRequest['kind']; title: string; body?: string; schema?: JsonSchema; options?: Array<{ value: string; label: string }> })
+  | (StepBase & { type: 'branch'; condition: Condition; then: WorkflowStep[]; else?: WorkflowStep[] })
+  | (StepBase & { type: 'foreach'; items: unknown; as?: string; steps: WorkflowStep[]; maxItems?: number })
+  | (StepBase & { type: 'build'; request: string; mode?: BuildInput['mode']; blueprint?: string; kind?: BuildInput['kind']; gates?: BuildGates })
+  | (StepBase & { type: 'research'; question: string; depth?: 'quick' | 'standard' | 'deep'; collection?: string })
+  | (StepBase & { type: 'workflow'; workflow: string; input?: unknown })
+  | (StepBase & { type: 'wait'; ms: number })
+  | (StepBase & { type: 'set'; values: Record<string, unknown> });
+
+export interface WorkflowDefinition {
+  /** Slug, unique. */
+  id: string;
+  name: string;
+  description?: string;
+  triggers?: WorkflowTrigger[];
+  /** Schema of the run input (`inputs.*` in templates). */
+  inputs?: JsonSchema;
+  steps: WorkflowStep[];
+  /** Template for the run output; default is the map of all step outputs. */
+  output?: unknown;
+}
+
+export interface WorkflowRecord {
+  id: string;
+  name: string;
+  definition: WorkflowDefinition;
+  enabled: boolean;
+  origin: { builtIn?: boolean; runId?: string; capability?: string };
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface WorkflowStore {
+  /** Validates and inserts or replaces. @throws ValidationError */
+  save(definition: WorkflowDefinition, options?: { origin?: WorkflowRecord['origin']; enabled?: boolean }): WorkflowRecord;
+  get(id: string): WorkflowRecord | undefined;
+  list(): WorkflowRecord[];
+  setEnabled(id: string, enabled: boolean): void;
+  remove(id: string): void;
+  validate(definition: unknown): ValidationResult;
+  /** Create a run of kind `workflow` for this workflow. @throws NotFoundError | ConflictError (disabled) | ValidationError (inputs) */
+  start(id: string, input?: unknown, options?: { trigger?: RunTrigger; ignoreWindow?: boolean; priority?: number }): Run;
+}
+
+export interface TriggerManager {
+  /** Fire due schedule triggers (creating runs) and refresh next fire times. Returns runs created. */
+  tick(): Run[];
+  /** Handle an inbound webhook. @throws NotFoundError | AuthError */
+  handleWebhook(workflowId: string, path: string, request: { headers: Record<string, string | string[] | undefined>; body: unknown; rawBody: string }): Run;
+  /** Subscribe to bus events for `event` triggers. Returns an unsubscribe function. */
+  attach(): () => void;
+  /** Upcoming schedule fires, soonest first. */
+  upcoming(limit?: number): Array<{ workflowId: string; name: string; at: number; cron: string }>;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────────────────────
+ * Scheduler (src/scheduler)
+ * ──────────────────────────────────────────────────────────────────────────────────────────── */
+
+export interface ProductionWindow {
+  /** 0 = Sunday … 6 = Saturday. */
+  days: number[];
+  /** Local time `HH:MM`. A window whose end is not after its start wraps past midnight. */
+  start: string;
+  end: string;
+}
+
+export interface ProductionSettings {
+  /** false = no restriction, work whenever there is work. */
+  enabled: boolean;
+  windows: ProductionWindow[];
+  /** Runs executed in parallel. Default 1 (kind to 16 GB machines and free rate limits). */
+  concurrency: number;
+}
+
+export interface BacklogItem {
+  id: string;
+  title: string;
+  kind: string;
+  input: unknown;
+  status: 'pending' | 'started' | 'done' | 'failed' | 'skipped';
+  priority: number;
+  runId: string | null;
+  note: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface BacklogStore {
+  add(item: { title: string; kind?: string; input: unknown; priority?: number }): BacklogItem;
+  list(filter?: { status?: BacklogItem['status'][] }): BacklogItem[];
+  get(id: string): BacklogItem | undefined;
+  update(id: string, patch: Partial<Pick<BacklogItem, 'title' | 'status' | 'priority' | 'note' | 'runId' | 'input'>>): BacklogItem;
+  remove(id: string): void;
+  /** Highest-priority, oldest pending item. */
+  next(): BacklogItem | undefined;
+}
+
+export interface SchedulerStatus {
+  running: boolean;
+  withinWindow: boolean;
+  /** Epoch ms of the next window start / current window end, null when production windows are disabled. */
+  nextWindowStart: number | null;
+  windowEndsAt: number | null;
+  activeRuns: number;
+  queuedRuns: number;
+  waitingHuman: number;
+  waitingQuota: number;
+  pendingBacklog: number;
+  lastTickAt: number | null;
+}
+
+export interface Scheduler {
+  /** Begin the periodic loop (idempotent). */
+  start(): void;
+  /** Stop the loop and wait for the engine to go idle. */
+  stop(): Promise<void>;
+  /** One iteration: recover orphans, fire triggers, feed the backlog, start runs. Exposed for tests. */
+  tickOnce(): Promise<void>;
+  status(): SchedulerStatus;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────────────────────
+ * Service container (src/app.js)
+ * ──────────────────────────────────────────────────────────────────────────────────────────── */
+
+export interface Services {
+  paths: Paths;
+  clock: Clock;
+  logger: Logger;
+  db: Db;
+  bus: EventBus;
+  settings: SettingsStore;
+  secrets: SecretStore;
+  llm: LlmRouter;
+  tools: ToolRegistry;
+  engine: Engine;
+  research: ResearchBase;
+  web: WebClient;
+  capabilities: CapabilityRegistry;
+  blueprints: BlueprintLibrary;
+  projects: ProjectStore;
+  processes: ProcessManager;
+  workflows: WorkflowStore;
+  triggers: TriggerManager;
+  backlog: BacklogStore;
+  scheduler: Scheduler;
+}
