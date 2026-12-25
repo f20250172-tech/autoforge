@@ -401,7 +401,11 @@ Stored in the `settings` table; defaults live in `core/settings.js` (`DEFAULT_SE
   `Authorization: Bearer`), a loopback `Host` header, and — for anything that changes state — an `Origin` that
   matches. The dashboard itself answers only as `127.0.0.1` (pages opened as `localhost` are redirected), while
   built projects are opened as `localhost:<port>`: browsers share cookies between the ports of one host name, and
-  this keeps the session cookie away from generated code. JSON API under `/api/*`, server-sent events at `/api/stream`, webhooks at `/hooks/*`, static UI from
+  in normal use this keeps the session cookie away from generated code. The cookie never carries the permanent
+  token: opening the sign-in link creates a random session id (`src/server/sessions.js`; stored hashed, valid 30
+  days, ended by `POST /api/session/logout` or by deleting `<home>/dashboard.token`). What remains is documented
+  in `docs/API.md`: a program on the same computer that the signed-in browser visits under `127.0.0.1` can use that
+  session until it ends. JSON API under `/api/*`, server-sent events at `/api/stream`, webhooks at `/hooks/*`, static UI from
   `ui/`. The API surface mirrors the services (status, providers, routes, settings, runs, human tasks, projects,
   workflows, capabilities, blueprints, research, backlog, usage).
 - `ui/` — single-page dashboard in vanilla JS (no build): setup, home/status, build box, runs with live logs,
@@ -442,3 +446,72 @@ Stored in the `settings` table; defaults live in `core/settings.js` (`DEFAULT_SE
   with their reports. Three defects were found this way and not by the scripted tests: unit checks that depended
   on files not generated yet, provider error formats (Google's array-wrapped errors and "retry in 1h38m" prose),
   and blueprint tests that assumed the sample business.
+
+## 18. What the independent review changed
+
+After the product was complete, reviewers who had not written it attacked it and had to reproduce every finding
+(`docs/reviews/`). The fixes changed the design in these places; where an earlier section says otherwise, this one
+applies.
+
+**Honest verification (section 11)**
+- `builder/test-run.js` and `builder/test-guard.js` run the tests of a built project. The runner writes its report
+  to a file outside the project, so nothing the project prints can change the result, and every test process is
+  started with a preload that turns `process.exit()` into a failure and writes a note when the process has ended by
+  itself; a file whose process started but never finished does not count. Zero tests, skipped, todo and cancelled
+  tests are failures. Blueprint checks that run `node --test` go through the same guards.
+- `verifyProject` has two more checks: `files` (every planned file exists and passes its static gates again; a file
+  that failed its gates three times can never end in a verified project) and `secrets` (the detector of the
+  `secret-scan` capability; a finding makes the project unverified and is listed masked).
+- `builder/checkpoints.js`: a safe point is taken in its own durable step before files are rewritten and stored
+  with the run. It holds a git commit when git works (hooks and signing switched off) and always the previous
+  contents of the files, so a rejected change is undone without git too. A repair or review-fix step that is entered
+  again after a pause first returns to its safe point. A restore that fails makes the project unverified.
+- A cut-off file is complete only when its continuation ends with the end marker or closes the fence; an HTML
+  document must end with `</html>`. The README is written after the final decision and never claims more than the
+  status.
+- One function (`listProjectFiles` / `packProject` in `builder/projects.js`) decides what belongs to a project for
+  listing, verification, export and download: without `node_modules`, `.git`, the top-level `data` folder,
+  databases, and `.env` files at any depth (`.env.example` stays). Generated `.gitignore` files use `/data/`.
+
+**Model gateway (section 5)**
+- Build calls put the run id and the run's retry counter into the cache key (`builder/run-cache.js`): a resumed run
+  gets its answers back, a retried or new run asks again. An answer that structured-output validation or a file
+  gate rejects is removed from the cache (`LlmRouter.forget`).
+- A "request too large" error moves on to the next route without a cool-down and is raised only when every usable
+  route refused the prompt. Continuation requests are recorded and counted in the daily budget one by one, and the
+  client reports the blank lines it strips (`leading`), so the seam of a continued answer keeps its line breaks.
+- Text from a provider is cleaned where it comes in (`core/redact.js`): the key, its URL-encoded form and the
+  values of custom headers are masked before an error, a log line, a ledger row or an event is built. Custom header
+  values live in the secret store; the provider row keeps their names.
+
+**Engine and scheduler (sections 6 and 13)**
+- When the production window closes, runs that were started by the scheduler and do not ignore the window sleep at
+  their next checkpoint until the next window opens. `retryRun` counts retries in `progress.retries`, and a failed
+  or cancelled child run is started again when its parent is retried.
+- A backlog run that waits for a person or is paused no longer blocks the next backlog item.
+
+**Outbound requests (sections 7, 9 and 12)**
+- `core/outbound.js` is the one way to fetch an address that a model, a web page or a workflow supplied. The
+  address is checked at the moment the socket connects, on every redirect hop, so what is connected to is what was
+  checked (DNS rebinding). `http.fetch`, `web.read`, the researcher and the workflow `http` step all use it.
+- `research/html.js` drops hidden elements before page text reaches a model; research notes enter build prompts
+  wrapped as untrusted data that cannot close its own wrapper, and the prompt says that notes may inform facts but
+  never add requirements, files or commands.
+
+**Capabilities (section 10)**
+- A capability with the name of an installed one from another origin (another project, or built in) is refused
+  with a conflict unless the person asks for the replacement (`forge cap install --replace`,
+  `forge incorporate --replace`, a second confirmation in the dashboard). A build never replaces. Replaced files of
+  the same version are kept as `x.y.z+n`, so rollback works.
+- Workflows that come with a capability and have a schedule, webhook or event trigger are installed switched off
+  (`capabilities/workflows.js`). A webhook trigger without a secret cannot be enabled when the workflow contains
+  shell, tool, agent or build steps.
+- Patterns in manifests are examined without running them (`core/safe-pattern.js`): shapes that can take minutes
+  are refused, patterns are capped in length, and none is run against more than 10,000 characters.
+
+**Files and folders (section 4)**
+- When a data directory is chosen (`--home`, `FORGE_HOME`), built projects go to `<home>/projects` unless
+  `FORGE_PROJECTS` says otherwise; the default installation keeps `projects/` next to AutoForge.
+- The data folder is created with mode 0700 and the database, its side files, the log, the key file and the token
+  file with 0600 where the platform has modes; existing ones are tightened at start.
+

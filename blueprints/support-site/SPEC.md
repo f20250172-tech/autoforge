@@ -171,13 +171,15 @@ All timestamps are epoch milliseconds (INTEGER); JSON columns hold valid JSON; b
 |---|---|
 | `visitors` | `id` TEXT (random 128-bit, the cookie value is this id), `first_seen`, `last_seen`, `visits`, `landing_path`, `referrer`, `utm` JSON, `ua`, `ip_hash`, `is_bot`, `customer_id` NULL |
 | `page_views` | `id` INTEGER, `visitor_id`, `path`, `referrer`, `ts` |
-| `customers` | `id` INTEGER, `name`, `phone` (digits with country code) UNIQUE NULL, `wa_user_id` (WhatsApp business-scoped user id) UNIQUE NULL, `email` (lower case) UNIQUE NULL, `wa_opt_in`, `wa_opt_in_at`, `notes`, `source`, `anonymized_at` NULL, `created_at`, `updated_at` |
+| `customers` | `id` INTEGER, `name`, `phone` (digits with country code) UNIQUE NULL, `wa_user_id` (WhatsApp business-scoped user id) UNIQUE NULL, `email` (lower case) UNIQUE NULL, `wa_opt_in`, `wa_opt_in_at`, `wa_opt_out_at`, `notes`, `source`, `anonymized_at` NULL, `created_at`, `updated_at` |
 | `conversations` | `id` INTEGER, `channel` (`web`\|`whatsapp`), `visitor_id` NULL, `customer_id` NULL, `wa_phone` NULL, `wa_user_id` NULL, `status` (`open`\|`pending_human`\|`closed`), `mode` (`ai`\|`human`), `state` JSON, `unread_admin`, `last_message_at`, `last_inbound_at`, `created_at`, `updated_at` |
 | `messages` | `id` INTEGER, `conversation_id`, `direction` (`in`\|`out`), `sender` (`visitor`\|`customer`\|`bot`\|`admin`\|`system`), `body`, `meta` JSON, `client_id` NULL (dedupe), `created_at` |
 | `interests` | `id` INTEGER, `customer_id`, `visitor_id` NULL, `conversation_id` NULL, `kind` (`inquiry`\|`quote`\|`order`), `offering_key` NULL, `offering_name`, `message`, `quantity` NULL, `status` (`new`\|`contacted`\|`qualified`\|`converted`\|`lost`), `source_channel` (`web_form`\|`web_chat`\|`whatsapp`\|`admin`), `order_id` NULL, `note`, `created_at`, `updated_at` |
 | `orders` | `id` INTEGER, `code` TEXT UNIQUE, `customer_id`, `interest_id` NULL, `title`, `details`, `amount` NULL, `currency`, `status` (stage key or `cancelled`), `eta` NULL, `created_at`, `updated_at` |
 | `order_events` | `id` INTEGER, `order_id`, `status`, `note`, `is_public`, `created_by` (`system`\|`admin`\|`owner_whatsapp`), `created_at` |
 | `wa_messages` | `id` INTEGER, `direction`, `phone` NULL, `wa_user_id` NULL (at least one of the two), `body`, `kind` (`text`\|`template`), `template` JSON NULL, `purpose` (`owner_alert`\|`customer_update`\|`chat_reply`\|`test`\|`inbound`), `status` (`queued`\|`sending`\|`sent`\|`delivered`\|`read`\|`failed`\|`simulated`\|`received`), `provider_id` NULL UNIQUE, `error` NULL, `attempts`, `next_attempt_at`, `related_type` NULL, `related_id` NULL, `conversation_id` NULL, `created_at`, `updated_at` |
+| `customer_identities` | (`customer_id`, `kind`, `value`), `added_at` — former and additional names and addresses (section 15) |
+| `customer_claims` | `customer_id`, `claimed_at` — an address of this customer was typed by somebody without proof (section 15) |
 | `kb_articles` | `id` INTEGER, `question`, `answer`, `tags`, `enabled`, `source` (`config`\|`admin`), `created_at`, `updated_at` |
 | `settings` | `key` TEXT, `value` JSON, `updated_at` |
 | `admin_users` | `id` INTEGER, `username` UNIQUE, `password_hash`, `created_at`, `last_login_at` |
@@ -342,10 +344,18 @@ admin settings):
 | `order.created` | code, title, customer, admin link | confirmation with tracking link |
 | `order.status` | — | the stage's `customerMessage` + note + tracking link (`orderUpdates`, and `notifyCustomer` not false) |
 
-**Flood guard** — alerts to the owner are bounded whatever happens on the site: more than 12 alerts about chats
-(`chat.started`, `chat.handoff`, human-mode reminders) within 10 minutes pause chat alerts for 30 minutes, and at most
-200 alerts of any kind go out in 24 hours. Each limit announces itself once ("alerts are paused … nothing is lost" +
-inbox link) and then stays silent. The counters hold times only and survive a restart.
+**Alert budgets** (`notify/alerts.js`) — a burst of events must never become a burst of messages on the owner's phone,
+and no visitor may be able to silence the alerts that matter. Three budgets that do not use each other up:
+(a) news about chats (`chat.started`, enquiries noted in a chat): 12 in 10 minutes, then a pause of 30 minutes for these
+only, announced once, and at most 200 in 24 hours; when a pause ends, one message lists the chats still waiting for a
+person; (b) hand-offs and human-mode reminders are never dropped: beyond 12 in 10 minutes they are bundled into one
+message at most every 10 minutes that lists the waiting chats with links (one chat counts once per 10 minutes);
+(c) orders and enquiries from the form: 200 in 24 hours, beyond that one message per hour that lists them with codes and
+links, never dropped. The state holds times and record numbers only and survives a restart; the job `notify.bundles`
+sends what is due. **Confirmation ceiling** — confirmations to customers for new enquiries and orders (not status
+updates, and not for records the team entered) are limited to 20 per hour and 100 per day for the whole site; held-back
+ones are logged and counted in the next summary to the owner. **Names in messages** — a typed name that contains a
+link, something like a domain or an e-mail address, or five or more digits is not repeated in any message to a customer.
 
 Templates live in `notify/templates.js`, are plain text, ≤ 1 000 characters, and render placeholders with missing
 values as empty strings. E-mail (when SMTP is configured) mirrors owner alerts to `OWNER_EMAIL` and customer
@@ -544,3 +554,59 @@ Playwright is installed and exits successfully with a "skipped" notice when it i
 - Automated clients that should count as visitors (the smoke script, end-to-end tests) send a normal browser
   `User-Agent`; an empty one, `node`, `curl` and headless markers are classified as bots.
 - Tests that assert bus events filter to the event names they care about (other modules emit more).
+
+## 15. Decisions after the independent review (binding; where they differ from earlier sections, these apply)
+
+The review and its findings are in `docs/reviews/` of the AutoForge repository.
+
+**Who a customer is**
+- `customers.upsertByContact(contact, { actingCustomerId, trusted })`. `actingCustomerId`: the customer the current
+  visitor or conversation is already linked to. `trusted`: the caller proves the address itself (the admin area, or a
+  WhatsApp message from that very number). An existing record is extended (an empty phone, e-mail or user id filled,
+  consent recorded) only when `trusted` is true or the matched record is the acting customer. Anonymous input that
+  matches a record through one address and brings another one becomes a separate customer that holds only the
+  addresses nobody else has, with a note for the owner ("Gave the e-mail address of customer #12; possibly the same
+  person."). Consent is recorded only for an address the record itself holds.
+- `customer_claims (customer_id, claimed_at)` marks a customer whose address was typed by somebody without proof.
+  For a marked customer an acting link no longer permits extension, `linkWhatsapp` attaches no new address, and
+  `visitors.linkCustomer` links no further browsers. A browser or web chat that belongs to a living customer is never
+  moved to another customer by typed details.
+- `customer_identities (customer_id, kind name|phone|email|wa_user_id, value, added_at)` remembers every former and
+  additional detail of a customer. `anonymize` removes all of them everywhere, also from chats, enquiries, orders and
+  notes of other customers where the person is named, and `exportData` lists them.
+- `customers.wa_opt_out_at`: set by "stop"; only the person's own word switches updates on again (section 8).
+- **Delivery binding.** `interests` and `orders` carry `contact_phone`, `contact_email` and `contact_bound`. A message
+  to a customer about a bound enquiry or order goes only to an address that was typed with that very request and
+  that the customer record holds. Requests from the form and from chats are bound; orders the team enters are not; the
+  owner can release an order in the admin area. Sending the tracking code of a bound order from WhatsApp makes that
+  sender the order's contact, under the rules of `linkWhatsapp`.
+
+**Numbers**
+- Without `WA_DEFAULT_COUNTRY`, a number typed by a person is accepted only with `+`, `00` or `011` in front; with it,
+  national numbers are completed. Numbers that WhatsApp itself reports are complete. The owner's number follows the
+  same rule. Internally numbers are passed with `+`; "digits exactly as on file" are accepted only by internal lookups.
+- In a chat, digits without `+` or an international prefix count as a phone number only when a number was asked for
+  or a phone word stands near; digits after invoice, ticket, case, serial, reference, tracking, account, customer
+  number or `#` never count.
+
+**Chat and WhatsApp**
+- Automatic replies on WhatsApp: at most 15 per hour and 40 per day per person; the third identical message in a row
+  and the third "not sure" answer in a row end them. Then the message is stored, the chat waits for a person and the
+  owner is told once. Messages from the owner's own number that are not commands get at most 10 answers per hour.
+- Chat and form share one limit for new contact details (5 per 10 minutes per address and per visitor). Over it the
+  request is still stored, without consent, and nothing is sent to the address.
+- Opt-out also understands "stop contacting me", "remove me from your list", "don't message me again", "no more
+  messages"; unclear wording gets "Send STOP to end all updates."
+- Outbox: per recipient only the oldest waiting message is sent, so nothing overtakes a message that is being retried
+  and the parts of a long text stay in order; a newer status update of the same order replaces an older unsent one
+  (`enqueue({ replaces })`). Delivery texts promise a retry only when one is scheduled. The e-mail queue follows the
+  same two rules. `whatsapp.outlook(person)` tells whether a message could be delivered now (24-hour window, template,
+  connection); the owner command `reply` uses it and reports honestly.
+
+**Access**
+- Login: 5 attempts per minute per address; when a user name has 30 failures in the window, each address still gets
+  one attempt per minute, so an attack cannot lock out the owner.
+- Live connections: at most 30 open visitor streams per address (`429` beyond), 2 000 in all; the admin stream has
+  its own allowance of 20.
+- A session is created only if the password hash is still the one that was checked.
+
