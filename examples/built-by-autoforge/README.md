@@ -19,3 +19,19 @@ cd task-list
 npm test
 npm start      # then open http://localhost:3000
 ```
+
+## `csv-to-json/`
+
+Request: *"Build a command-line tool called csvkit-lite that converts a CSV file to JSON. It must handle quoted
+fields that contain commas, escaped double quotes and line breaks. Options: --filter column=value …, --select a,b,c …,
+--pretty …, and --out file …. Report clear errors for a missing file or an unknown column."*
+
+Written from scratch in about two and a half minutes, mostly by `gemini-3.5-flash-lite` after the larger model's free
+daily allowance ran out mid-build (AutoForge switched models and carried on). One generated file had a syntax error;
+the gate rejected it and the second attempt passed. 17 tests, all checks passed.
+
+```bash
+cd csv-to-json
+npm test
+node bin/cli.js --help
+```

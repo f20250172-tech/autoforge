@@ -1,0 +1,17 @@
+{
+  "name": "csvkit-lite-cli-converter",
+  "version": "1.0.0",
+  "description": "A zero-dependency Node.js CLI tool that converts CSV files into JSON objects, supporting RFC 4180 parsing (commas inside quotes, escaped quotes, embedded newlines), filtering rows, selecting columns, ",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "start": "node bin/cli.js",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "bin": {
+    "csvkit-lite-cli-converter": "bin/cli.js"
+  }
+}

@@ -155,6 +155,33 @@ test('timeouts, dropped connections, refused connections and cancellation', asyn
   });
 });
 
+test('Google-style errors: array wrapper, daily quota wording and "retry in" prose', async (t) => {
+  /** @type {import('../../helpers/fake-llm-server.js').FakeReply} */
+  let reply = { text: 'x' };
+  const server = await startFakeLlmServer(() => reply);
+  t.after(() => server.close());
+  const p = provider(server.baseUrl);
+  reply = { status: 429, json: [{ error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'Generate content requests per day limit exceeded on Free Tier.\nPlease retry in 1h38m44.5s.' } }] };
+  await assert.rejects(chatCompletion(p, 'k', REQ), (err) => {
+    assert.ok(err instanceof LlmQuotaError);
+    assert.equal(err.retryAfterMs, (3600 + 38 * 60 + 44.5) * 1000);
+    assert.match(err.message, /per day limit/);
+    return true;
+  });
+  reply = { status: 429, json: [{ error: { code: 429, message: 'Rate limit reached.', details: [{ '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '34s' }] } }] };
+  await assert.rejects(chatCompletion(p, 'k', REQ), (err) => {
+    assert.ok(err instanceof LlmRateLimitError);
+    assert.equal(err.retryAfterMs, 34000);
+    return true;
+  });
+  reply = { status: 503, json: [{ error: { code: 503, status: 'UNAVAILABLE', message: 'This model is currently experiencing high demand.' } }] };
+  await assert.rejects(chatCompletion(p, 'k', REQ), (err) => {
+    assert.ok(err instanceof LlmServerError);
+    assert.match(err.message, /high demand/);
+    return true;
+  });
+});
+
 test('parseRetryAfter accepts seconds and HTTP dates', () => {
   assert.equal(parseRetryAfter('12'), 12000);
   assert.equal(parseRetryAfter(''), undefined);

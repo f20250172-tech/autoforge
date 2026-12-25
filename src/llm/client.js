@@ -138,6 +138,13 @@ export function toLlmError(status, payload, headers, ctx) {
       if (m) retryAfterMs = Math.round(Number(m[1]) * 1000);
     }
   }
+  if (retryAfterMs === undefined) {
+    // Some providers only state the wait in prose: "Please retry in 1h38m44.5s" / "try again in 20s".
+    const m = /(?:retry|try again) in\s+(?:(\d+)h)?\s*(?:(\d+)m(?!s))?\s*(?:(\d+(?:\.\d+)?)s)?/i.exec(rawMessage);
+    if (m && (m[1] || m[2] || m[3])) {
+      retryAfterMs = Math.round((Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0)) * 1000);
+    }
+  }
   const details = { status, code, type, cause: e.cause ?? headers['x-block-cause'] ?? undefined };
   const looksLikeContext =
     /context[_ ]length|context window|maximum context|too many tokens|token limit|request_token_budget|prompt is too long|input is too long/i.test(
@@ -161,7 +168,7 @@ export function toLlmError(status, payload, headers, ctx) {
     }
     if (/per[ _-]?day|daily (limit|quota)|requests per day|tokens per day|PerDay/i.test(rawMessage)) {
       // A daily allowance is used up: waiting seconds will not help, try again in a few hours.
-      return new LlmQuotaError(message, { status, retryAfterMs: Math.max(retryAfterMs ?? 0, 3 * 3600_000), details });
+      return new LlmQuotaError(message, { status, retryAfterMs: retryAfterMs ?? 3 * 3600_000, details });
     }
     if (code === 'provider_checkin_required') {
       return new LlmQuotaError(message, { status, retryAfterMs: retryAfterMs ?? 15 * 60_000, details });

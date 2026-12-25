@@ -1,0 +1,228 @@
+{
+  "spec": {
+    "title": "csvkit-lite CLI Converter",
+    "summary": "A zero-dependency Node.js CLI tool that converts CSV files into JSON objects, supporting RFC 4180 parsing (commas inside quotes, escaped quotes, embedded newlines), filtering rows, selecting columns, pretty-printing, and writing output to files.",
+    "stack": "node-cli",
+    "users": [
+      "Data analysts needing local CSV to JSON conversion",
+      "Developers automating file processing scripts"
+    ],
+    "features": [
+      {
+        "id": "F1",
+        "title": "RFC 4180 compliant CSV parser and stdout JSON conversion",
+        "description": "Parses input CSV files into JSON arrays of objects using Node.js built-ins, correctly handling quoted fields containing commas, double double-quote escapes, and embedded newlines.",
+        "acceptance": [
+          "Executing `node bin/csvkit-lite.js input.csv` prints a JSON array of row objects to standard output with exit code 0.",
+          "Given a CSV field `\"hello \"\"world\"\", nicely\"`, the parsed JSON object value for that key is `hello \"world\", nicely`.",
+          "Given a CSV field containing a newline inside quotes, the parsed JSON value retains the embedded newline character intact."
+        ]
+      },
+      {
+        "id": "F2",
+        "title": "Row filtering and column selection",
+        "description": "Filters output rows by a column value match and projects only requested columns into the resulting JSON objects.",
+        "acceptance": [
+          "Executing with `--filter status=active` returns only JSON row objects where the `status` property equals `active`.",
+          "Executing with `--select name,email` returns JSON row objects containing only the keys `name` and `email`.",
+          "Executing with `--filter age=30 --select name` filters rows where `age` is `30` and includes only `name` in each output object."
+        ]
+      },
+      {
+        "id": "F3",
+        "title": "Pretty-print formatting and file output",
+        "description": "Supports indented JSON formatting and direct file output writing instead of stdout.",
+        "acceptance": [
+          "Executing with `--pretty` outputs JSON formatted with 2-space indentation.",
+          "Executing with `--out result.json` writes the JSON output to `result.json` and produces no data on stdout.",
+          "Executing with `--pretty --out result.json` writes 2-space indented JSON into `result.json`."
+        ]
+      },
+      {
+        "id": "F4",
+        "title": "CLI argument validation and error reporting",
+        "description": "Validates input file existence and verifies that column names specified in `--filter` or `--select` exist in the CSV header.",
+        "acceptance": [
+          "If the target input CSV file does not exist, the CLI prints `Error: File not found: <filename>` to stderr and exits with code 1.",
+          "If `--filter unknown_col=val` is provided and `unknown_col` is not in the CSV header, the CLI prints `Error: Unknown column: unknown_col` to stderr and exits with code 1.",
+          "If `--select col1,missing_col` is provided and `missing_col` is not in the CSV header, the CLI prints `Error: Unknown column: missing_col` to stderr and exits with code 1."
+        ]
+      }
+    ],
+    "dataModel": [
+      {
+        "entity": "CSVRow",
+        "fields": [
+          "rawRowText",
+          "parsedHeaderArray",
+          "parsedValuesArray"
+        ]
+      },
+      {
+        "entity": "JSONRowObject",
+        "fields": [
+          "keyValuePairMap"
+        ]
+      }
+    ],
+    "interfaces": [
+      "csvkit-lite <input.csv> [--filter column=value] [--select col1,col2] [--pretty] [--out filepath]"
+    ],
+    "nonGoals": [
+      "Interactive terminal UI or browser web interface",
+      "Support for non-CSV delimited formats like TSV or custom delimiters unless requested",
+      "Streaming huge multi-gigabyte CSV files using chunked worker threads"
+    ],
+    "assumptions": [
+      "The first non-empty row of the CSV file represents header column names.",
+      "Multiple `--filter` options if passed will be evaluated with logical AND.",
+      "Node.js version 18+ environment with standard fs and path modules available."
+    ],
+    "risks": [
+      "Embedded line breaks inside quoted CSV fields require state-machine tokenizing rather than simple String.prototype.split('\\n')."
+    ]
+  },
+  "plan": {
+    "overview": "csvkit-lite is a zero-dependency Node.js CLI tool designed to parse RFC 4180 CSV files into JSON objects. The architecture is modularized into CLI argument parsing, CSV string tokenization/parsing, row filtering and column projection processor, and a main controller orchestrating filesystem I/O and standard streams.",
+    "testStrategy": "Tests use Node.js built-in test runner (node:test) and strict assertion module (node:assert/strict). Each core source module has a dedicated unit test suite. End-to-end workflow and error reporting (such as file not found, invalid column names, stdout writing, and file creation with --out) are tested in test/main.test.js using in-memory mock IO streams and temporary directory file structures created via node:fs/promises.",
+    "dependencies": [],
+    "files": [
+      {
+        "path": "bin/cli.js",
+        "kind": "source",
+        "purpose": "Executable entry point script that invokes main() from src/main.js with command line arguments and process IO streams.",
+        "exports": [],
+        "dependsOn": [
+          "src/main.js"
+        ],
+        "approxLines": 15,
+        "covers": [
+          "F1",
+          "F2",
+          "F3",
+          "F4"
+        ]
+      },
+      {
+        "path": "src/parser.js",
+        "kind": "source",
+        "purpose": "Parses raw CSV string data into array-based rows compliant with RFC 4180, handling quoted fields, escaped double quotes, and embedded newline characters.",
+        "exports": [
+          "parseCSV(text) -> string[][]"
+        ],
+        "dependsOn": [],
+        "approxLines": 85,
+        "covers": [
+          "F1"
+        ]
+      },
+      {
+        "path": "src/cli-parser.js",
+        "kind": "source",
+        "purpose": "Parses CLI argument arrays into a structured options object containing input file path, multiple filter criteria, selected columns list, pretty-print flag, output target path, help, and version flags.",
+        "exports": [
+          "parseArgs(argv) -> { inputFile, filters, selectCols, pretty, outFile, help, version, parseError }"
+        ],
+        "dependsOn": [],
+        "approxLines": 75,
+        "covers": [
+          "F2",
+          "F3",
+          "F4"
+        ]
+      },
+      {
+        "path": "src/processor.js",
+        "kind": "source",
+        "purpose": "Validates filter and select column names against CSV header, filters rows matching all filter conditions (logical AND), and projects selected columns into JSON row objects.",
+        "exports": [
+          "processRecords(headers, rows, options) -> { result, error }"
+        ],
+        "dependsOn": [],
+        "approxLines": 80,
+        "covers": [
+          "F2",
+          "F4"
+        ]
+      },
+      {
+        "path": "src/main.js",
+        "kind": "source",
+        "purpose": "Main entry function that coordinates argument parsing, file reading via node:fs, CSV parsing, column/row processing, JSON formatting, output writing (file or stdout), and stderr error reporting.",
+        "exports": [
+          "main(argv, io) -> Promise<number>"
+        ],
+        "dependsOn": [
+          "src/cli-parser.js",
+          "src/parser.js",
+          "src/processor.js"
+        ],
+        "approxLines": 110,
+        "covers": [
+          "F1",
+          "F2",
+          "F3",
+          "F4"
+        ]
+      },
+      {
+        "path": "test/parser.test.js",
+        "kind": "test",
+        "purpose": "Unit tests for parseCSV function ensuring RFC 4180 compliance, quotes escaping, commas in quotes, and embedded newlines.",
+        "exports": [],
+        "dependsOn": [
+          "src/parser.js"
+        ],
+        "approxLines": 70,
+        "covers": [
+          "F1"
+        ]
+      },
+      {
+        "path": "test/cli-parser.test.js",
+        "kind": "test",
+        "purpose": "Unit tests for parseArgs function verifying parsing of --filter, --select, --pretty, --out, positional file path, --help, and --version.",
+        "exports": [],
+        "dependsOn": [
+          "src/cli-parser.js"
+        ],
+        "approxLines": 65,
+        "covers": [
+          "F2",
+          "F3",
+          "F4"
+        ]
+      },
+      {
+        "path": "test/processor.test.js",
+        "kind": "test",
+        "purpose": "Unit tests for processRecords validating header column validation, multiple filter evaluation with logical AND, and column selection projection.",
+        "exports": [],
+        "dependsOn": [
+          "src/processor.js"
+        ],
+        "approxLines": 75,
+        "covers": [
+          "F2",
+          "F4"
+        ]
+      },
+      {
+        "path": "test/main.test.js",
+        "kind": "test",
+        "purpose": "Integration tests for main() with mock io streams and temporary files, testing stdout output, --out file writing, error handling for missing files or unknown columns, and exit code values.",
+        "exports": [],
+        "dependsOn": [
+          "src/main.js"
+        ],
+        "approxLines": 120,
+        "covers": [
+          "F1",
+          "F2",
+          "F3",
+          "F4"
+        ]
+      }
+    ]
+  }
+}
