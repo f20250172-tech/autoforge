@@ -71,13 +71,17 @@ src/agent/                protocol (file/edit blocks), loop (JSON actions), cont
 src/research/             kb (research base), web (search + fetch), html-to-text, researcher (run kind)
 src/capabilities/         registry, host (child-process runner), manifest schemas, blueprints (library)
 src/builder/              pipeline + phases, stacks, prompts, gates, test runner + guard, fitted-code check, commands,
-                          repair, adjudicate, secrets, checkpoints, projects, processes, report
+                          repair, adjudicate, secrets, checkpoints, projects, processes, report; starters and
+                          foundation (templates as stacks), lessons and learn (lessons in a build, proposals)
+src/lessons/              format, store, service, matcher (match, topics, vocabulary), prompt texts, likeness
 src/workflows/            store, validation, interpreter (run kind), triggers, generator
 src/scheduler/            scheduler loop, production windows, backlog, daemon lock
 src/server/               http server, auth, routes, SSE
 src/cli/                  commands, terminal output, setup wizard, doctor
 ui/                       dashboard (static, vanilla JS)
 blueprints/<name>/        blueprint.json + template/ (complete, tested project templates)
+starters/<id>/            starter.json + CONVENTIONS.md + template/ (tested foundation files for a kind of software)
+knowledge/lessons/        the built-in lessons, one Markdown file each (section 19)
 capabilities/<name>/      built-in capabilities (capability.json + code + tests)
 workflows/*.json          built-in workflow definitions
 test/                     unit/<area>, integration, e2e, helpers
@@ -725,4 +729,64 @@ nothing is certain and nothing is changed; install the capability again in that 
 - Deleting a project says what happened to its files: they are deleted only below the projects folder, or in the former
   default folder `<root>/projects` when the folder carries the project's own name. When the folder is a link, only the
   link is removed and the real folder is named. While a run works on the project the answer is 409 with the run's id.
+
+## 19. Learning: lessons, starters and blueprints
+
+Free models repeat the same mistakes when they start from nothing. Three things carry what was learned from one build to
+the next. They differ in how much they guarantee: a blueprint or a starter is code with tests, a lesson is text.
+
+**Blueprints** (section 10) are complete tested projects that need only their content. `blueprint.json` may name the
+lessons that the project implements (`implementsLessons`); the report of a blueprint build lists them.
+
+**Starters** (`starters/<id>/`, `src/builder/starters.js`, `foundation.js`) are finished foundation files for one kind
+of software. A starter is a folder with `starter.json` (id, kind, required files, how to run and probe it,
+`implementsLessons`), `CONVENTIONS.md` (the only text about it that a model is given: what exists, the exact functions
+to call, the rules that stay the project's job, one complete example) and `template/` (copied into every new project of
+that stack, with the foundation's own tests). The loader turns each starter into a build stack beside the built-in ones;
+a broken starter is skipped with one warning. The files of a template are protected: a plan may not contain them in any
+spelling, no model step may write them, they are put back from the starter before every check, and the final `files`
+check fails when one differs. The foundation's tests run with the project's own and count.
+
+`starters/node-web-service` is the first one: routing, request bodies, security headers, origin and CSRF checks, limits,
+the database with migrations, validation of fields, the owner's sign-in, and a test helper. Its tests also look at the
+project itself, because a weak model does not follow written rules reliably: the pages may contain nothing that the
+security policy blocks, every file and address they name must exist, every element that a script looks up by its id must
+be in a page that runs the script, and every address that a script calls must be a route of the service. A request of a
+test that the service answers with a server error fails with what the service logged, so that a repair sees the cause.
+Each of these checks was added after a real build with a free model showed the mistake (`docs/reviews/`).
+
+**Lessons** (`knowledge/lessons/`, `src/lessons/`, `docs/LESSONS.md`) are short notes about a mistake that was really
+made: Mistake, Rule, Counter-case (who a too strict rule would hurt) and Check. The store (`store.js`) holds the built-in
+files and, in the table `lessons`, those that a person added or a build proposed. The matcher (`match.js`, `topics.js`)
+is deterministic and explains itself: topics are recognised from clear words, a lesson needs a minimum of evidence, and
+`maxPerBuild` is a ceiling, not a target. A website that takes input always gets the two basic lessons about changing
+routes and about showing foreign text.
+
+In a build (`src/builder/lessons.js`) lessons are chosen twice, from the request and again from the specification with
+the kind of the chosen stack; lessons that the chosen starter implements are left out. The chosen ids are a durable step
+result, so a resumed build uses the same lessons. The texts go to the model that writes the specification (rules and
+checks), to each file call (the rules that concern the file), to each test file (the checks) and to the review (with the
+counter-case, so that a reviewer does not demand the over-strict version). Lesson text reaches a model unchanged; only the
+marks of the prompt's own sections are neutralised. The report lists the lessons that models were given, from a record
+kept with the steps.
+
+After a build with real trouble (`learn.js`: a confirmed review finding that was fixed, a test found wrong, code refused
+as fitted to its tests, a file that needed its rewrite, a failed final check that a repair solved) one model call may
+propose at most two lessons. A proposal is validated, compared with every existing lesson (`alike.js`), and stored as
+`proposed`. Only a person makes it a lesson that builds follow: on the Lessons page in a browser or with
+`forge lessons approve`. A program that holds the dashboard token can store proposals but activate none. The reason: a
+lesson is text that every later build follows, and a proposal may have been influenced by text from outside. The format
+refuses invisible and direction-changing characters, so that a person sees what they approve.
+
+Every active lesson is also a source in the research base (collection `lessons`). Searches leave that collection out
+unless it is asked for by name, so lessons never displace a person's own sources; a research answer may add two matching
+lessons, marked as such.
+
+Settings: `lessons.defaults` (`enabled`, `maxPerBuild`, `proposeAfterBuilds`, `autoApprove`; the last one is off by
+default and can be switched on only by a person in the dashboard).
+
+**What lessons cannot do.** In the first real builds with these features a weak model was given the lesson about
+encoding foreign text and still wrote `innerHTML`. Guidance is not a guarantee. What a rule says must also be measured
+by a check; that is why the page checks of the starter and the builder's final checks exist, and why only checks decide
+whether a project is called verified.
 
