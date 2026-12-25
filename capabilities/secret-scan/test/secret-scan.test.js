@@ -167,6 +167,12 @@ test('a value of a request is a credential only directly beside a word that says
     const { credentials, doubtful } = valuesInRequest(text);
     assert.deepEqual([credentials.length, doubtful.length], [0, 1], text);
   }
+  // Public by their form, although the word in front of them says "token" or "key"; a private key is longer.
+  const hex = 'A0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48';
+  for (const text of [`Show the USDC token 0x${hex} on a page`, `The key pk_live_${r(24).replace(/[^A-Za-z\d]/g, '7')} goes into the page`]) {
+    assert.deepEqual(valuesInRequest(text).credentials, [], text);
+  }
+  assert.equal(valuesInRequest(`my private key 0x${hex}1c2d3e4f5a6b7c8d9e0f1a2b`).credentials.length, 1);
   for (const text of [
     '"Hello, World 2026!" gives SGVsbG8sIFdvcmxkIDIwMjYh', 'a duration such as "1d2h30m15s500ms"', 'licence keys in the form AB12C-DE34F-GH56I-JK78L', `a token like ${key} is refused`,
     'vehicle numbers, for example 1HGCM82633A004352', `For example, the token ${key} is refused`,

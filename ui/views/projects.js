@@ -13,7 +13,7 @@ export function projectCard(project, options = {}) {
   return h(
     'article',
     { class: 'card project-card' },
-    h('div', { class: 'card-head' }, h(options.compact ? 'h3' : 'h2', null, h('a', { href: href(['projects', project.id]), dataset: { key: project.id } }, project.name)), badge(projectStatus(project.status))),
+    h('div', { class: 'card-head' }, h(options.compact ? 'h3' : 'h2', null, h('a', { href: href(['projects', project.id]), dataset: { key: project.id } }, project.name)), badge(projectStatus(project.status, project.summary))),
     what ? h('p', { class: 'card-text' }, shorten(what, options.compact ? 110 : 220)) : null,
     h('p', { class: 'meta' }, KINDS[project.kind] ?? 'Project', ' · ', project.status === 'building' ? 'started ' : 'built ', time(project.status === 'building' ? project.createdAt : project.updatedAt)),
     project.running ? h('p', { class: 'running' }, 'Running at ', externalLink(project.running.url, project.running.url)) : null,

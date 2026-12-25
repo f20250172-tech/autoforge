@@ -119,7 +119,7 @@ export function runView(ctx) {
 function projectLink(project, run) {
   if (!project) return null;
   return h('div', { class: 'card project-link' }, icon('projects', 'icon icon-large'),
-    h('div', null, h('p', { class: 'card-title' }, project.name), h('p', { class: 'meta' }, badge(projectStatus(project.status)))),
+    h('div', null, h('p', { class: 'card-title' }, project.name), h('p', { class: 'meta' }, badge(projectStatus(project.status, project.summary)))),
     linkButton(href(['projects', project.id]), isFinished(run.status) ? 'Open the project' : 'See the project so far', { variant: run.status === 'succeeded' ? 'primary' : 'secondary' }));
 }
 

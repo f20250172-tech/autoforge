@@ -11,16 +11,14 @@
  * Lessons from earlier projects are a checklist for the reviewer, nothing more: a finding that rests on one needs a
  * quoted line like any other before it can block a project.
  */
-import { ForgeError, LlmUnavailableError, rethrowIfControl } from '../core/errors.js';
 import { returnToSafePoint, takeSafePoint } from './checkpoints.js';
 import {
-  MAX_VERDICTS_PER_BUILD, ReviewerAwayError, addFindings, askWhetherResolved, canBlock, codeDigest, isBlocking, judgeFinding, quotesRealCode,
+  MAX_VERDICTS_PER_BUILD, ReviewerAwayError, addFindings, askWhetherResolved, canBlock, codeDigest, isBlocking, judgeFinding,
 } from './findings.js';
-import { describeSuspicion } from './fitted.js';
-import { findSuspicions, noteIncidents, readProjectFile } from './generate.js';
-import { knownLessonId, reviewLessons } from './lessons.js';
-import { OBJECTION_RULES, reviewMessages, reviewSchema } from './prompts.js';
+import { noteIncidents, readProjectFile } from './generate.js';
+import { OBJECTION_RULES, lessonText } from './prompts.js';
 import { isWorse, mayChange, rewriteFile } from './repair.js';
+import { askReviewer } from './review-request.js';
 import { verifyProject } from './verify.js';
 
 /**
@@ -51,8 +49,9 @@ import { verifyProject } from './verify.js';
  * @param {BuildEnv} env
  * @param {VerifyResult} current
  * @param {{ maxRounds: number }} options
- * @returns {Promise<{ verify: VerifyResult, issues: ReviewIssue[], fixed: string[], abstained: boolean, problems: string[],
- *   incidents: Incident[], verdicts: number }>} `verdicts`: how many independent verdicts were asked for
+ * @returns {Promise<{ verify: VerifyResult, issues: ReviewIssue[], fixed: string[], abstained: boolean, reason: string,
+ *   unseen: string[], problems: string[], incidents: Incident[], verdicts: number }>} `abstained`: nobody has reviewed the
+ *   project, for the `reason`; `unseen`: files that no review has seen; `verdicts`: independent verdicts asked for
  */
 export async function reviewProject(ctx, env, current, options) {
   /** Every finding once, however many rounds it was reported in. @type {ReviewIssue[]} */
@@ -65,21 +64,28 @@ export async function reviewProject(ctx, env, current, options) {
   const incidents = [];
   let verify = current;
   let abstained = false;
+  let reason = '';
+  /** @type {Set<string>} */
+  const unseen = new Set();
   let verdicts = 0;
   /** Whether there is code that the reviewer has not seen. */
   let isNew = true;
   for (let round = 1; round <= options.maxRounds && problems.length === 0; round++) {
     if (isNew) {
       const checked = verify;
-      let review = await ctx.step(`review:${round}:findings`, () => askReviewer(ctx, env, checked, round));
+      let review = await ctx.step(`review:${round}:findings`, () => askReviewer(env, checked, round));
       if (review.retryAt) {
         // A free quota is often used up just here. Waiting once is better than a project that nobody has looked at;
         // waiting for ever would keep the project from a person whose reviewing model is gone.
         await ctx.sleepUntil(`review:${round}`, review.retryAt);
-        review = await ctx.step(`review:${round}:findings:again`, () => askReviewer(ctx, env, checked, round));
+        review = await ctx.step(`review:${round}:findings:again`, () => askReviewer(env, checked, round));
       }
-      abstained = abstained || (review.abstained && round === 1);
-      addFindings(issues, review.issues, review.digests ?? {}); // absent in a step that an earlier version of AutoForge has finished
+      if (round === 1) {
+        abstained = review.abstained;
+        reason = review.reason ?? ''; // absent, like `digests`, in a step that an earlier version of AutoForge has finished
+        for (const file of review.unseen ?? []) unseen.add(file);
+      }
+      addFindings(issues, review.issues, review.digests ?? {});
       isNew = false;
     }
 
@@ -136,7 +142,7 @@ export async function reviewProject(ctx, env, current, options) {
     }
     if (abstained || (!isNew && !issues.some(isBlocking))) break;
   }
-  return { verify, issues, fixed: [...fixed], abstained, problems, incidents, verdicts };
+  return { verify, issues, fixed: [...fixed], abstained, reason, unseen: [...unseen], problems, incidents, verdicts };
 }
 
 /**
@@ -216,61 +222,8 @@ async function fixFile(env, file, issues, { round, before, safe, allowed }) {
   return { verify: after, kept: true, problem: null, ends };
 }
 
-/** Whom the fix must not hurt, when the finding rests on a lesson. @param {BuildEnv} env @param {ReviewIssue} issue */
-function stillAllowed(env, issue) {
+/** Whom the fix must not hurt, when the finding rests on a lesson. @param {Pick<BuildEnv, 'lessons'>} env @param {Pick<ReviewIssue, 'lesson'>} issue */
+export function stillAllowed(env, issue) {
   const lesson = env.lessons?.find((match) => match.lesson.id === issue.lesson)?.lesson;
-  return lesson ? `\n   The fix must not be too strict: ${lesson.counterCase}` : '';
-}
-
-/**
- * @param {RunContext} ctx @param {BuildEnv} env @param {VerifyResult} verify @param {number} round
- * @returns {Promise<{ abstained: boolean, issues: ReviewIssue[], digests: Record<string, string>, retryAt?: number }>}
- *   `digests`: of the files that the findings are about; `retryAt`: when a model that cannot be reached now may answer
- */
-async function askReviewer(ctx, env, verify, round) {
-  /** @type {Array<{ path: string, content: string }>} */
-  const files = [];
-  const lessons = env.lessons ?? [];
-  const checklist = reviewLessons(env);
-  let budget = 26_000;
-  const ordered = [...env.plan.files].sort((a, b) => Number(a.kind === 'test') - Number(b.kind === 'test'));
-  for (const f of ordered) {
-    const content = readProjectFile(env.projectDir, f.path);
-    if (content === null || content.length > budget || f.kind === 'doc') continue;
-    budget -= content.length;
-    files.push({ path: f.path, content });
-  }
-  const suspicions = (await findSuspicions(env)).map(describeSuspicion);
-  const checks = verify.checks
-    .map((c) => `${c.name}: ${c.skipped ? `not run${c.reason ? ` (${c.reason})` : ''}` : c.ok ? 'passed' : 'FAILED'}${c.ok ? '' : `\n${c.output.slice(0, 600)}`}`)
-    .join('\n');
-  try {
-    const { value } = await env.llm.completeJson({
-      role: 'review',
-      messages: reviewMessages({ spec: env.spec, plan: env.plan, files, checks, stack: env.stack, lessons: checklist, suspicions }),
-      schema: reviewSchema(checklist !== ''),
-      schemaName: 'review',
-      purpose: 'build.review',
-      runId: env.runId,
-      signal: env.signal,
-      cacheSalt: `review#${round}`,
-      maxRepairs: 1,
-    });
-    const issues = /** @type {{ issues: ReviewIssue[] }} */ (value).issues.map(({ lesson: named, ...issue }) => {
-      const file = issue.file.replace(/\\/g, '/').replace(/^\.\//, '');
-      const lesson = knownLessonId(named, lessons);
-      return { ...issue, file, ...(lesson ? { lesson } : {}), confirmed: quotesRealCode(issue, files.find((f) => f.path === file)?.content) };
-    });
-    const digests = Object.fromEntries(issues.map(({ file }) => [file, codeDigest(file, readProjectFile(env.projectDir, file))]));
-    return { abstained: false, issues, digests };
-  } catch (err) {
-    rethrowIfControl(err);
-    if (!(err instanceof ForgeError)) throw err;
-    if (err instanceof LlmUnavailableError) {
-      env.log('warn', `the reviewer cannot be reached (${err.message})`);
-      return { abstained: true, issues: [], digests: {}, retryAt: err.retryAt };
-    }
-    env.log('warn', `the reviewer gave no usable answer (${err.message}); continuing without a review`);
-    return { abstained: true, issues: [], digests: {} };
-  }
+  return lesson ? `\n   The fix must not be too strict: ${lessonText(lesson.counterCase.replace(/\s+/g, ' '))}` : '';
 }

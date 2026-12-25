@@ -74,7 +74,7 @@ belong to every tool that touches files.
 
 | Tag | What it covers | Lessons |
 | --- | --- | --- |
-| `customer-data` | Records about people: customers, orders, bookings, contact details | 17 |
+| `customer-data` | Records about people: customers, orders, bookings, contact details | 16 |
 | `orders` | Shops: orders, payment, delivery and codes to follow them | 3 |
 | `forms` | Public forms and what strangers type into them | 13 |
 | `chat` | Website chats, assistants and conversations in a messenger | 15 |
@@ -191,7 +191,7 @@ Chat, WhatsApp, e-mail, alerts and phone numbers (19 lessons).
 | [automatic-replies-need-a-ceiling](messaging/automatic-replies-need-a-ceiling.md) | An automatic reply needs a ceiling per person and must notice that it is talking to a machine | chat, model-output, messaging, whatsapp | high |
 | [build-messages-to-the-channel-length](messaging/build-messages-to-the-channel-length.md) | Ask the channel how much text it carries now, before building the message | messaging, whatsapp, notifications, chat | medium |
 | [digits-are-not-always-a-phone-number](messaging/digits-are-not-always-a-phone-number.md) | Digits in a sentence need context before they count as a phone number | chat, phone-numbers, customer-data | medium |
-| [drop-the-trunk-zero](messaging/drop-the-trunk-zero.md) | A zero kept after the country code makes a number that cannot exist | phone-numbers, forms, customer-data | medium |
+| [drop-the-trunk-zero](messaging/drop-the-trunk-zero.md) | A zero kept after the country code makes a number that cannot exist | phone-numbers, forms | medium |
 | [every-path-shares-the-limit](messaging/every-path-shares-the-limit.md) | A limit belongs to the action, not to the form, so every other path to the action must count too | forms, chat, rate-limits | high |
 | [no-stranger-text-in-business-messages](messaging/no-stranger-text-in-business-messages.md) | Text typed by a stranger must not travel in messages sent in the business's name | forms, email, whatsapp, messaging, notifications | high |
 | [opt-out-understands-plain-words](messaging/opt-out-understands-plain-words.md) | A request to stop comes in many wordings, and some sentences with "stop" are not one | messaging, whatsapp, email, chat, privacy | high |
@@ -201,7 +201,7 @@ Chat, WhatsApp, e-mail, alerts and phone numbers (19 lessons).
 | [replaced-messages-keep-their-note](messaging/replaced-messages-keep-their-note.md) | A queued message may be replaced only if nothing in it is lost | orders, notifications, messaging, email | medium |
 | [separate-budgets-by-importance](messaging/separate-budgets-by-importance.md) | Give important events their own allowance so that cheap events cannot use it up | forms, notifications, chat, rate-limits | high |
 | [shared-ceilings-can-be-used-up](messaging/shared-ceilings-can-be-used-up.md) | A ceiling that one stranger can use up denies the service to everybody else | forms, email, messaging, whatsapp, notifications, rate-limits | high |
-| [stored-is-not-delivered](messaging/stored-is-not-delivered.md) | Report only what really happened, because stored, accepted and delivered are different things | messaging, whatsapp, email, notifications, chat | high |
+| [stored-is-not-delivered](messaging/stored-is-not-delivered.md) | Report only what really happened, because stored, accepted and delivered are different things | notifications, messaging, whatsapp, email, chat | high |
 | [typed-numbers-need-a-country-code](messaging/typed-numbers-need-a-country-code.md) | A phone number typed without a country code must be completed or refused, never guessed | phone-numbers, forms, whatsapp, customer-data | high |
 
 ### security

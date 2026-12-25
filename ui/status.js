@@ -47,8 +47,13 @@ const lookup = (table, status) =>
 
 /** @param {unknown} status */
 export const runStatus = (status) => lookup(RUN, status);
-/** @param {unknown} status */
-export const projectStatus = (status) => lookup(PROJECT, status);
+/**
+ * @param {unknown} status @param {any} [summary] the project's summary: a project whose checks passed but which no
+ *   second model could read is not called "Verified" without saying so
+ */
+export const projectStatus = (status, summary) => (status === 'verified' && summary?.notReviewed
+  ? { label: 'Checks passed, not reviewed', tone: /** @type {const} */ ('warn') }
+  : lookup(PROJECT, status));
 /** @param {unknown} status */
 export const capabilityStatus = (status) => lookup(CAPABILITY, status);
 /** @param {unknown} status */

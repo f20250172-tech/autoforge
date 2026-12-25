@@ -27,10 +27,11 @@ import { digestsOf } from './foundation.js';
 import { writeProjectFile } from './generate.js';
 import { collectEvidence, learnFromBuild } from './learn.js';
 import {
-  chooseLessons, kindOfStack, lessonsGiven, nameLessons, readLessons, recommendStack, specLessons, specTopicText,
+  chooseLessons, kindOfStack, lessonsGiven, nameLessons, namesIn, readLessons, recommendStack, specLessons, specTopicText,
 } from './lessons.js';
 import { isProjectFile, listProjectFiles } from './projects.js';
 import { INTAKE_SCHEMA, blueprintConfigMessages, intakeMessages } from './prompts.js';
+import { clearForNewPlan, currentPlan } from './replan.js';
 import { llmUsageForRun, renderReadme, renderReport } from './report.js';
 import { repairProject } from './repair.js';
 import { reviewProject } from './review.js';
@@ -39,7 +40,6 @@ import { applicationStacks, buildUnits, requireStack, starterSource, writePlan, 
 import { listStacks } from './stacks.js';
 import { newNoticeMemory } from './tests-notice.js';
 import { checkSecrets, verifyProject } from './verify.js';
-import { URI_PREFIX } from '../lessons/service.js';
 
 /**
  * @typedef {import('../types.js').RunContext<BuildInput>} Ctx
@@ -54,9 +54,6 @@ import { URI_PREFIX } from '../lessons/service.js';
  */
 
 const DEFAULTS = { gates: { spec: false, plan: false, release: false }, maxRepairRounds: 6, maxReviewRounds: 1, maxFiles: 40, research: 'auto' };
-
-/** How the sources of the research base begin that are copies of lessons (src/lessons/service.js). */
-const LESSON_SOURCE = URI_PREFIX;
 
 /** @param {Engine} engine */
 export function registerBuildKind(engine) {
@@ -203,10 +200,9 @@ async function buildFromScratch(ctx, input, name, options, kind) {
   const research = await ctx.step('research', async () => {
     if (options.research === 'off') return '';
     try {
-      // The research base also holds a copy of the lessons. They have a way of their own into a build, whole and
-      // subject to the settings; here they would be cut and take the place of what was found out about the topic.
-      const hits = services.research.search(input.request.slice(0, 300), { limit: 50 })
-        .filter((hit) => !hit.uri?.startsWith(LESSON_SOURCE)).slice(0, 4);
+      // Without a named collection the search leaves out the copies of the lessons. They have a way of their own into a
+      // build, whole and subject to the settings.
+      const hits = services.research.search(input.request.slice(0, 300), { limit: 4 });
       return hits.map((h) => `[${h.title}] ${h.text.slice(0, 700)}`).join('\n\n');
     } catch (err) {
       rethrowIfControl(err);
@@ -228,11 +224,14 @@ async function buildFromScratch(ctx, input, name, options, kind) {
     lessons: specLessons(early),
     recommendation: recommendStack(early, input.request, listStacks(starterSource(services)).filter((s) => stacks.includes(s.id))),
   };
-  let spec = await ctx.step('spec', () => writeSpec(ctx, request, { research: notes, ...specOptions }));
+  /** The names of the lessons are kept with the step that used them. @param {{ feedback?: string, salt?: string }} [more] @returns {Promise<Spec & { given?: import('./lessons.js').LessonName[] }>} */
+  const specify = async (more) => ({ ...await writeSpec(ctx, request, { research: notes, ...more, ...specOptions }), given: namesIn(specOptions.lessons, early) });
+  let { given: _given, ...spec } = await ctx.step('spec', () => specify());
   if (options.gates.spec) {
     let gate = await approvalGate(ctx, 'gate:spec', `Approve the specification for "${spec.title}"?`, specMarkdown(spec));
     if (!gate.approved && gate.comment.trim()) {
-      spec = await ctx.step('spec:revised', () => writeSpec(ctx, request, { research: notes, feedback: gate.comment, salt: 'revised', ...specOptions }));
+      const comment = gate.comment;
+      ({ given: _given, ...spec } = await ctx.step('spec:revised', () => specify({ feedback: comment, salt: 'revised' })));
       gate = await approvalGate(ctx, 'gate:spec:2', `Approve the revised specification for "${spec.title}"?`, specMarkdown(spec));
     }
     if (!gate.approved) throw new ForgeError('The specification was not approved, so the build was stopped.', { code: 'E_REJECTED' });
@@ -251,22 +250,26 @@ async function buildFromScratch(ctx, input, name, options, kind) {
   ctx.setProject(project.id);
   ctx.event('artifact', `project directory: ${project.dir}`, { projectId: project.id, dir: project.dir });
 
+  // From here on everything rests on the plan. When an earlier one made this build crash, a new one is asked for.
+  const planned = currentPlan(ctx);
+  ctx = planned.ctx;
   ctx.progress({ phase: 'plan', percent: 12, detail: 'planning the files' });
-  const plan = await ctx.step('plan', () => writePlan(ctx, spec, stack, { maxFiles: options.maxFiles }));
+  const plan = await ctx.step('plan', () => writePlan(ctx, spec, stack, { maxFiles: options.maxFiles, failed: planned.failed }));
   if (options.gates.plan) {
     const body = [plan.overview, '', ...plan.files.map((f) => `- \`${f.path}\` (${f.kind}) — ${f.purpose}`)].join('\n');
     const gate = await approvalGate(ctx, 'gate:plan', `Approve the plan for "${spec.title}" (${plan.files.length} files)?`, body);
     if (!gate.approved) throw new ForgeError('The plan was not approved, so the build was stopped.', { code: 'E_REJECTED' });
   }
 
-  const scaffolded = await ctx.step('scaffold', async () => {
+  const scaffolded = await planned.guard(() => ctx.step('scaffold', async () => {
+    if (planned.isNew) await clearForNewPlan(project.dir, ctx.signal);
     const files = stack.scaffold({ name: project.name, slug: project.slug, spec });
     for (const [rel, content] of Object.entries(files)) writeProjectFile(project.dir, rel, content);
     // The specification may repeat a key that was pasted into the request; the project must not carry it on.
     writeProjectFile(project.dir, 'forge.spec.json', redactSecrets(`${JSON.stringify({ spec, plan }, null, 2)}\n`, { known }));
     await checkpoint(project.dir, 'scaffold', ctx.signal);
     return { foundation: stack.foundation ? digestsOf(files) : null };
-  });
+  }));
 
   /** @type {import('./generate.js').BuildEnv} */
   const env = {
@@ -278,6 +281,7 @@ async function buildFromScratch(ctx, input, name, options, kind) {
     plan,
     stack,
     foundation: scaffolded.foundation ?? undefined,
+    originals: scaffolded.foundation ? stack.scaffold({ name: project.name, slug: project.slug, spec }) : undefined,
     lessons,
     known: new Set([...plan.files.map((f) => f.path), ...stack.scaffolded, ...Object.keys(scaffolded.foundation ?? {})]),
     log: (level, message, data) => ctx.log(level, message, data),
@@ -286,7 +290,7 @@ async function buildFromScratch(ctx, input, name, options, kind) {
     notice: newNoticeMemory(),
   };
 
-  const generation = await buildUnits(ctx, env);
+  const generation = await planned.guard(() => buildUnits(ctx, env));
   await ctx.step('checkpoint:generated', async () => (await checkpoint(project.dir, 'generated', ctx.signal)) ?? '');
 
   ctx.progress({ phase: 'verify', percent: 78, detail: 'running every check' });
@@ -295,7 +299,7 @@ async function buildFromScratch(ctx, input, name, options, kind) {
   const repaired = first.ok ? { verify: first, rounds: 0, reverted: 0, problems: [], incidents: [], notes: [] } : await repairProject(ctx, env, first, { maxRounds: options.maxRepairRounds });
 
   ctx.progress({ phase: 'review', percent: 88, detail: 'independent review' });
-  const review = options.maxReviewRounds > 0 ? await reviewProject(ctx, env, repaired.verify, { maxRounds: options.maxReviewRounds }) : { verify: repaired.verify, issues: [], fixed: [], abstained: true, problems: [], incidents: [], verdicts: 0 };
+  const review = options.maxReviewRounds > 0 ? await reviewProject(ctx, env, repaired.verify, { maxRounds: options.maxReviewRounds }) : { verify: repaired.verify, issues: [], fixed: [], abstained: true, reason: 'the review is switched off for this build (0 review rounds)', unseen: [], problems: [], incidents: [], verdicts: 0 };
 
   ctx.progress({ phase: 'package', percent: 95, detail: 'running every check once more' });
   const final = await ctx.step('verify:final', () => verifyProject(env));
@@ -310,6 +314,10 @@ async function buildFromScratch(ctx, input, name, options, kind) {
   /** Why a project that passed every check is not verified; '' when there is no such reason. */
   let reason = openFindings.length === 0 ? '' : `the independent review found ${openFindings.length === 1 ? 'a serious defect that was' : `${openFindings.length} serious defects that were`} not resolved: `
     + openFindings.slice(0, 3).map((i) => `${i.title} (\`${i.file}\`)`).join('; ');
+  /** Checks alone are not what "verified" promises to somebody who relies on it, so it is said wherever the status is. */
+  const notReviewed = review.abstained ? review.reason || 'the reviewing model gave no usable answer' : '';
+  /** Who switches the review off has decided that; a review that could not take place is something else. */
+  const lacksReview = review.abstained && options.maxReviewRounds > 0;
   /** @type {string[]} */
   const notes2 = undoProblems.map((problem) => `A rejected change is still in the project. ${problem}`);
   notes2.push(...repaired.notes, ...(final.notes ?? []));
@@ -318,7 +326,7 @@ async function buildFromScratch(ctx, input, name, options, kind) {
   ];
   /** The README names the outcome, so it is written only when the outcome is known. */
   const writeReadme = () => writeProjectFile(
-    project.dir, 'README.md', redactSecrets(renderReadme({ spec, plan, stack, verified: status === 'verified', reason }), { known }),
+    project.dir, 'README.md', redactSecrets(renderReadme({ spec, plan, stack, verified: status === 'verified', reason, notReviewed }), { known }),
   );
   /** @type {BuildOutput['capability']} */
   let capability;
@@ -326,7 +334,11 @@ async function buildFromScratch(ctx, input, name, options, kind) {
     notes2.push('The capability was NOT installed, because it is not verified. Read what is open in this report. If you '
       + 'accept it, add it yourself: open the project in the dashboard and choose "Add to AutoForge as a capability".');
   }
-  if (isCapability && status === 'verified' && input.install !== false) {
+  if (isCapability && status === 'verified' && lacksReview && input.install !== false) {
+    notes2.push(`The capability was NOT installed by itself, because its code was not reviewed: ${notReviewed}. Read it. If you accept it, open the `
+      + 'project in the dashboard and choose "Add to AutoForge as a capability", or build it again when a reviewing model is available.');
+  }
+  if (isCapability && status === 'verified' && !lacksReview && input.install !== false) {
     // Incorporate what was built: the capability goes through the same validation pipeline as any other install.
     const installed = await ctx.step('install', async () => {
       try {
@@ -351,7 +363,7 @@ async function buildFromScratch(ctx, input, name, options, kind) {
     }
   }
   if (status === 'verified' && options.gates.release) {
-    const gate = await approvalGate(ctx, 'gate:release', `Release "${spec.title}"?`, `Every check passed. The project is in \`${project.dir}\`.`);
+    const gate = await approvalGate(ctx, 'gate:release', `Release "${spec.title}"?`, `Every check passed${notReviewed ? `, but the code was not reviewed (${notReviewed})` : ''}. The project is in \`${project.dir}\`.`);
     if (!gate.approved) {
       status = 'unverified';
       reason = 'a person did not approve the release';
@@ -359,7 +371,7 @@ async function buildFromScratch(ctx, input, name, options, kind) {
     }
   }
 
-  const given = lessonsGiven({ early, lessons, files: plan.files, reviewed: options.maxReviewRounds > 0 });
+  const given = lessonsGiven(ctx);
   const learned = await learnFromBuild(ctx, {
     evidence: collectEvidence({
       incidents: [...generation.incidents, ...repaired.incidents, ...review.incidents],
@@ -378,6 +390,7 @@ async function buildFromScratch(ctx, input, name, options, kind) {
     writeReadme();
     const usage = llmUsageForRun(services.db, ctx.runId);
     const knownIssues = [
+      ...(status === 'verified' && lacksReview ? [`Checks passed, not reviewed: ${notReviewed}`] : []),
       ...undoProblems,
       ...final.failures.slice(0, 8).map((f) => `[${f.check}] ${f.title}`),
       ...review.issues.filter((i) => i.severity !== 'low' && i.confirmed && !i.resolved && i.end !== 'dismissed')
@@ -405,6 +418,7 @@ async function buildFromScratch(ctx, input, name, options, kind) {
         },
         status,
         reason,
+        notReviewed,
         secrets: known,
         verify: final,
         files: generation.files,
@@ -432,6 +446,7 @@ async function buildFromScratch(ctx, input, name, options, kind) {
         files: plan.files.length,
         verify: { ok: final.ok, testsPassed: final.testsPassed, testsFailed: final.testsFailed, checks: final.checks.map((c) => ({ name: c.name, ok: c.ok, skipped: c.skipped })) },
         run: stack.run ? { ...stack.run } : null,
+        ...(notReviewed ? { notReviewed } : {}),
         todo,
         knownIssues,
         models: usage.models,
@@ -439,9 +454,10 @@ async function buildFromScratch(ctx, input, name, options, kind) {
         reportFile,
       },
     });
-    ctx.progress({ phase: 'done', percent: 100, detail: status });
+    ctx.progress({ phase: 'done', percent: 100, detail: status === 'verified' && notReviewed ? 'checks passed, not reviewed' : status });
     /** @type {BuildOutput} */
     const output = { projectId: project.id, projectDir: project.dir, status, mode: 'scratch', verify: final, reportFile: path.join(project.dir, reportFile) };
+    if (notReviewed) output.notReviewed = notReviewed;
     if (capability) output.capability = capability;
     return output;
   });

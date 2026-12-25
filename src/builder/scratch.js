@@ -10,7 +10,7 @@ import { cleanPath } from '../agent/protocol.js';
 import { adjudicate, objectionRejected, rewriteTest } from './adjudicate.js';
 import { returnToSafePoint, takeSafePoint } from './checkpoints.js';
 import { runNodeTests } from './gates.js';
-import { foundationNote } from './foundation.js';
+import { foundationNote, restoreFoundation } from './foundation.js';
 import { dependencyContext, generateFile, noteIncidents, readProjectFile } from './generate.js';
 import { fileLessons } from './lessons.js';
 import { isProjectFile } from './projects.js';
@@ -82,6 +82,35 @@ export async function writeSpec(ctx, request, extra = {}) {
   };
 }
 
+/** Written by AutoForge itself in every project, next to the README. */
+const WRITTEN_BY_FORGE = ['forge.spec.json', 'FORGE_REPORT.md'];
+
+/** `SRC/App.js` and `src/app.js` are one file on Windows and macOS. @param {string} file */
+const sameFileKey = (file) => path.posix.normalize(file.replaceAll('\\', '/')).replace(/\/+$/, '').toLowerCase();
+
+/**
+ * What keeps a path from being written as a file of its own; '' when nothing does.
+ * @param {string} file @param {Set<string>} existing keys of the files that the project already has
+ * @param {Map<string, string>} planned key → path of the files planned so far, and later of all
+ */
+function pathProblem(file, existing, planned) {
+  const shown = JSON.stringify(file);
+  const normal = path.posix.normalize(file.replaceAll('\\', '/')).replace(/(?<=.)\/+$/, '');
+  if (normal !== file || normal.split('/').includes('..')) {
+    const better = normal.startsWith('..') || normal.startsWith('/') || normal === '.' ? '' : `; write ${JSON.stringify(normal)}`;
+    const taken = existing.has(sameFileKey(file)) ? '; that file already exists in this stack, so remove it from the plan' : better;
+    return `${shown} is not a clean project-relative path (no "//", "/./", "..", backslash or slash at the end)${taken}`;
+  }
+  if (cleanPath(file) !== file) return `${shown} is not a clean project-relative path (use forward slashes, no leading "./", no spaces)`;
+  const key = sameFileKey(file);
+  if (existing.has(key)) return `${shown} already exists in this stack; remove it from the plan`;
+  for (const [other, name] of [...[...existing].map((k) => [k, k]), ...planned]) {
+    if (other.startsWith(`${key}/`)) return `${shown} is a folder, because the project has the file "${name}"; plan files only, not folders`;
+    if (key.startsWith(`${other}/`)) return `${shown} cannot be written, because "${name}" is a file and not a folder; choose another path`;
+  }
+  return '';
+}
+
 /**
  * Mechanical validation of a plan. Returns messages a model can act on; empty = valid.
  * @param {Plan} plan
@@ -96,15 +125,19 @@ export function validatePlan(plan, spec, stack, limits) {
   const files = plan.files;
   /** @type {Map<string, PlanFile>} */
   const byPath = new Map();
-  /** `SRC/App.js` and `src/app.js` are one file on Windows and macOS. */
-  const provided = new Set(stack.scaffolded.map((p) => p.toLowerCase()));
+  const provided = new Set(stack.scaffolded.map(sameFileKey));
+  const planned = new Map(files.map((f) => [sameFileKey(f.path), f.path]));
+  /** @type {Set<string>} */
+  const seen = new Set();
   for (const f of files) {
-    const clean = cleanPath(f.path);
-    if (clean !== f.path) errors.push(`"${f.path}" is not a clean project-relative path (use forward slashes, no leading "./", no spaces)`);
+    const key = sameFileKey(f.path);
+    const wrong = pathProblem(f.path, provided, planned);
+    if (wrong) errors.push(wrong);
+    else if (WRITTEN_BY_FORGE.some((name) => key === name.toLowerCase() || key.startsWith(`${name.toLowerCase()}/`))) errors.push(`"${f.path}" is written by AutoForge itself; remove it from the plan`);
     else if (!isProjectFile(f.path)) errors.push(`"${f.path}" would not be delivered with the project (the top-level folder data/ is for runtime data; settings files such as .env and .npmrc, and databases, are never included); put source files under src/ or public/`);
-    if (byPath.has(f.path)) errors.push(`"${f.path}" is listed twice`);
+    if (seen.has(key)) errors.push(`"${f.path}" is listed twice${byPath.has(f.path) ? '' : ' (upper and lower case make no other file)'}`);
+    seen.add(key);
     byPath.set(f.path, f);
-    if (provided.has(f.path.toLowerCase())) errors.push(`"${f.path}" already exists in this stack; remove it from the plan`);
     if (/(^|\/)README(\.md)?$/i.test(f.path)) errors.push(`"${f.path}": the README is written automatically; remove it from the plan`);
     if (f.approxLines > 250) errors.push(`"${f.path}" is planned with ${f.approxLines} lines; split it so no file exceeds 200 lines`);
     const isJs = /\.(js|mjs)$/.test(f.path);
@@ -175,12 +208,12 @@ export function orderFiles(plan) {
  * @param {RunContext} ctx
  * @param {Spec} spec
  * @param {Stack} stack
- * @param {{ maxFiles: number }} limits
+ * @param {{ maxFiles: number, failed?: string }} limits `failed`: why an earlier plan could not be carried out
  * @returns {Promise<Plan>}
  */
 export async function writePlan(ctx, spec, stack, limits) {
   /** @type {string[]} */
-  let errors = [];
+  let errors = limits.failed ? [`The plan was accepted, but it could not be carried out: ${limits.failed}`] : [];
   for (let attempt = 1; attempt <= 3; attempt++) {
     const { value } = await ctx.services.llm.completeJson({
       role: 'plan',
@@ -200,7 +233,8 @@ export async function writePlan(ctx, spec, stack, limits) {
       dependencies: [],
       files: raw.files.map((f) => ({
         ...f,
-        path: String(f.path).replace(/\\/g, '/').replace(/^\.\//, ''),
+        // Only this one spelling is corrected without asking; everything else goes back to the model with a reason.
+        path: String(f.path).replace(/^\.\//, ''),
         dependsOn: [...new Set(f.dependsOn.map((d) => String(d).replace(/\\/g, '/').replace(/^\.\//, '')))],
         covers: f.covers ?? [],
         exports: f.exports ?? [],
@@ -281,7 +315,7 @@ export async function buildUnits(ctx, env) {
           t,
           (feedback) => testFileMessages({
             spec: env.spec, stack: env.stack, plan: env.plan, file: t, subjects, dependencies: dependencyContext(env, written),
-            lessons: fileLessons(env, t), feedback,
+            lessons: fileLessons(own, t), feedback,
           }),
           { purpose: 'build.test' },
         ),
@@ -300,7 +334,7 @@ export async function buildUnits(ctx, env) {
         file,
         (feedback) => sourceFileMessages({
           spec: env.spec, stack: env.stack, plan: env.plan, file, dependencies: dependencyContext(env, file.dependsOn), tests: testContents,
-          lessons: fileLessons(env, file), feedback,
+          lessons: fileLessons(own, file), feedback,
         }),
         { purpose: 'build.source' },
       ),
@@ -359,7 +393,9 @@ export async function buildUnits(ctx, env) {
  *   atFault: Array<{ file: string, problem: string }> }>} `atFault`: set when nothing is wrong but the tests themselves
  */
 async function checkUnit(env, testPaths) {
+  restoreFoundation(env);
   const run = await runNodeTests(env.projectDir, testPaths, { signal: env.signal, timeoutMs: 120_000 });
+  restoreFoundation(env); // the files that are written next are built on it
   const report = run.ok ? '' : describeTestRun(run);
   return {
     ok: run.ok,

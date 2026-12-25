@@ -24,7 +24,7 @@ change them.
    enough by themselves, such as sign-in, WhatsApp or webhooks. Others belong to almost any software, such as customers,
    forms or files; then a second sign is needed: another topic of the lesson, or words in common. Everyday words such as
    "session", "file" or "remove" count only when the same sentence shows that they are meant technically.
-3. At most 8 are chosen, the best first: shared topics count most, then how much harm the mistake does, then shared
+3. At most 8 are chosen, those that fit best: shared topics count most, then how much harm the mistake does, then shared
    words. At most three lessons with the same main topic come first, so that others get a place too. Eight is a limit
    and not a target. A short request often gets two lessons, and a tool that converts units gets none.
 4. Every website gets the lessons about protecting forms and about showing foreign text safely, even if your request
@@ -32,7 +32,9 @@ change them.
    read-only or without forms, or says only what the page shows, and names nothing that people do there. Such a page
    gets no lesson about forms at all.
 5. The models that write the specification, the files, the tests and the review get the lessons that concern their
-   part. A prompt has little room, so it can hold fewer lessons than were chosen.
+   part. A prompt has little room, often for four or five lessons, and the last ones are left out. So the order matters:
+   at most two lessons come first, the best ones about topics that your request clearly names, such as webhooks. Then
+   come the two that every website gets, and then the others.
 
 To see what a request would get, and why, use "Try a request" on the page **Lessons**, or:
 

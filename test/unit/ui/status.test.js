@@ -79,3 +79,12 @@ test('a model that is not used right now says why, with the words of the provide
   assert.equal(goneText(null, 'g', 'old'), '');
   for (const [, model] of [['g', 'old'], ['g', 'older'], ['g', 'local']]) assert.doesNotMatch(goneText(now, 'g', model), /remove it/);
 });
+
+test('a project whose checks passed without any review is not simply called verified', () => {
+  assert.deepEqual(projectStatus('verified'), { label: 'Verified', tone: 'ok' });
+  assert.deepEqual(projectStatus('verified', { notReviewed: '' }), { label: 'Verified', tone: 'ok' });
+  assert.deepEqual(projectStatus('verified', { notReviewed: 'every model refused the size of the request' }),
+    { label: 'Checks passed, not reviewed', tone: 'warn' });
+  assert.equal(projectStatus('unverified', { notReviewed: 'x' }).label, 'Not verified');
+});
+

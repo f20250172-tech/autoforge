@@ -12,7 +12,7 @@ import { runCommand } from '../core/proc.js';
 import { trimLog } from '../llm/text.js';
 import { checkSyntax, runNodeTests, scanSecrets, smokeServer } from './gates.js';
 import { describeFitted, describeSuspicion } from './fitted.js';
-import { FILLED_IN_FILE, changedFoundationFiles, isFoundationFile } from './foundation.js';
+import { FILLED_IN_FILE, changedFoundationFiles, isFoundationFile, restoreFoundation } from './foundation.js';
 import { findSuspicions, readProjectFile, specialCaseKey } from './generate.js';
 import { listProjectFiles } from './projects.js';
 import { describeTestRun } from './scratch.js';
@@ -65,12 +65,59 @@ function checkPlannedFiles(env) {
   return { check: checkOf('files', started, failures), failures };
 }
 
-/** @param {string} file @returns {Failure} */
-function foundationChanged(file) {
+/**
+ * @param {string} file of the foundation @param {string} how what changed it, as far as that is known
+ * @param {string[]} files that have to be corrected
+ * @returns {Failure}
+ */
+function foundationChanged(file, how, files) {
   return {
-    check: 'files', title: `${file} is no longer the tested foundation code`, files: [file],
-    detail: 'This file came with the project template and nobody may change it. Something changed or deleted it, probably a test that writes into the project folder.',
+    check: 'files', title: `${file} is no longer the tested foundation code: ${how}`, files, ownFault: files[0] !== file,
+    detail: `${file} came with the project template and nobody may change or delete it. It was put back, but the next run changes it `
+      + 'again. A test that needs a file on disk creates it in a temporary directory (os.tmpdir()), and a program keeps its data in '
+      + 'DATA_DIR. Nothing may write into the folder of the project.',
   };
+}
+
+/** Running tests one by one costs time and no model, but there is an end to it. */
+const SINGLE_RUNS_MS = 120_000;
+
+/**
+ * Which of the project's own tests change the foundation. Each one runs alone, with the foundation put back before it.
+ * @param {BuildEnv} env @param {string[]} tests
+ * @returns {Promise<string[]>} all of them when none does it alone
+ */
+async function testsThatChangeFoundation(env, tests) {
+  const own = tests.filter((file) => !isFoundationFile(env, file));
+  if (own.length < 2) return own;
+  /** @type {string[]} */
+  const found = [];
+  const end = Date.now() + SINGLE_RUNS_MS;
+  for (const file of own) {
+    const left = end - Date.now();
+    if (left < 1_000) break;
+    restoreFoundation(env);
+    await runNodeTests(env.projectDir, [file], { signal: env.signal, timeoutMs: Math.min(60_000, left) });
+    if (changedFoundationFiles(env).length > 0) found.push(file);
+  }
+  return found.length > 0 ? found : own;
+}
+
+/**
+ * A test of the foundation that examines the files of the project says what is wrong in lines of the form
+ * `public/page.html:12: …`. Then it is known which files have to be corrected.
+ * @param {BuildEnv} env @param {import('./test-run.js').TapFailure} failure
+ * @returns {Record<string, string[]> | null} null when it names no planned file that way
+ */
+function linesByFile(env, { file, error, message = error }) {
+  if (!isFoundationFile(env, file)) return null;
+  /** @type {Record<string, string[]>} */
+  const found = {};
+  for (const line of message.split('\n').map((text) => text.trim())) {
+    const name = /^([^\s:]+):\d+: /.exec(line)?.[1];
+    if (name && env.plan.files.some((planned) => planned.path === name)) (found[name] ??= []).push(line);
+  }
+  return Object.keys(found).length > 0 ? found : null;
 }
 
 /** Name of the check that finds answers written into the code for the inputs of the tests. */
@@ -133,6 +180,10 @@ export async function verifyProject(env) {
   const failures = [];
   /** @type {string[]} */
   const notes = [];
+  // Damage of an earlier run does not count: what counts is whether a run of this check does it again.
+  const { restored, lost } = restoreFoundation(env);
+  if (restored.length > 0) env.log('info', `put back the tested foundation code: ${restored.join(', ')}`);
+  const changed = lost.map((file) => foundationChanged(file, 'something changed or deleted it, probably a test that writes into the project folder', [file]));
   const all = await listProjectFiles(env.projectDir);
 
   // 1. Syntax of everything we can check.
@@ -161,7 +212,14 @@ export async function verifyProject(env) {
   const planned = checkPlannedFiles(env);
   checks.push(planned.check);
   failures.push(...planned.failures);
-  const changedBefore = changedFoundationFiles(env);
+  /** What a run has just changed. @param {(files: string[]) => string} how @param {() => Promise<string[]>} toRepair files to correct */
+  const noteChanges = async (how, toRepair) => {
+    const files = changedFoundationFiles(env).filter((file) => !lost.includes(file));
+    if (files.length === 0) return;
+    const targets = await toRepair();
+    changed.push(...files.map((file) => foundationChanged(file, how(targets), targets)));
+    restoreFoundation(env);
+  };
 
   // 3. Tests, and no code that only recognises what they ask.
   const testFiles = all.filter((f) => /^test\/[^/]+\.test\.js$/.test(f) || (isFoundationFile(env, f) && /^test\/.+\.test\.js$/.test(f)));
@@ -188,6 +246,11 @@ export async function verifyProject(env) {
     });
     if (!run.ok) {
       for (const f of run.summary.failures) {
+        const named = linesByFile(env, f);
+        if (named) {
+          failures.push({ check: 'tests', title: f.name, detail: `${f.file}\n${f.error}`, files: Object.keys(named), ownFault: true, lines: named });
+          continue;
+        }
         const planned = env.plan.files.find((p) => p.path === f.file);
         const implicated = planned ? planned.dependsOn.filter((d) => env.plan.files.some((p) => p.path === d && p.kind === 'source')) : [];
         failures.push({ check: 'tests', title: f.name, detail: `${f.file}${f.line ? `:${f.line}` : ''}\n${f.error}`, files: [...implicated, ...(f.file ? [f.file] : [])] });
@@ -200,6 +263,7 @@ export async function verifyProject(env) {
         failures.push({ check: 'tests', title: run.problems.join('; '), detail: run.output.slice(-2000), files: [] });
       }
     }
+    await noteChanges((tests) => `running the tests changed it (${tests.slice(0, 5).join(', ')})`, () => testsThatChangeFoundation(env, testFiles));
   }
   const fitted = await checkFitted(env, all);
   checks.push(fitted.check);
@@ -222,14 +286,14 @@ export async function verifyProject(env) {
   }
 
   // 5. The foundation is untouched, also after the tests and the application have run.
-  const changed = [...new Set([...changedBefore, ...changedFoundationFiles(env)])].map(foundationChanged);
+  await noteChanges(() => 'starting the application changed it', async () =>
+    env.plan.files.filter((f) => f.kind === 'source' && !f.path.startsWith('public/')).map((f) => f.path));
   if (changed.length > 0) Object.assign(planned.check, checkOf('files', started, [...planned.failures, ...changed]));
   failures.push(...changed);
 
   // 6. Nothing that must not be passed on.
-  const unread = changed.flatMap((failure) => failure.files);
   const secrets = checkSecrets(
-    env.projectDir, all.filter((f) => !isFoundationFile(env, f) || f === FILLED_IN_FILE || unread.includes(f)),
+    env.projectDir, all.filter((f) => !isFoundationFile(env, f) || f === FILLED_IN_FILE || lost.includes(f)),
     env.secrets, env.doubtful,
   );
   checks.push(secrets.check);

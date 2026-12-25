@@ -7,8 +7,9 @@
  */
 import { errorMessage, rethrowIfControl } from '../core/errors.js';
 import { isPlainObject } from '../core/util.js';
-import { inferTags } from '../lessons/match.js';
+import { inferTags, isOnlyLookedAt } from '../lessons/match.js';
 import { lessonsForFile, lessonsForReview, lessonsForSpec } from '../lessons/prompt.js';
+import { describesWebsite } from '../lessons/topics.js';
 
 /**
  * @typedef {import('../types.js').RunContext<any>} RunContext
@@ -135,13 +136,24 @@ const FOUNDATION_TOPICS = {
   messaging: 'messages',
 };
 
+/** Requests that rule out a service with a database and a sign-in, whatever else they mention. */
+const RULED_OUT = new RegExp([
+  String.raw`\bcommand[\s-]?line\b|\bcli\b|\bterminal\b`,
+  String.raw`\bstatic(?:[\s-]+[\w-]+){0,3}?[\s-]+(?:web[\s-]?)?(?:sites?|pages?|html)\b|\b(?:site|page) is static\b`,
+  String.raw`\b(?:no|without(?: any| a)?) (?:contact |sign-?up |web )?(?:forms?|input|database|server|backend)\b`,
+  String.raw`\b(?:nothing|no (?:\w+ )?(?:data|information|details)) (?:is|are|gets?|has to be|needs? to be|will be|shall be|should be)?\s*(?:stored|saved|kept|collected|recorded)\b`,
+  String.raw`\b(?:does|do|must|should|shall|will)(?: not|n['’]t) (?:store|save|keep|collect) (?:any|data|anything|information)\b`,
+  String.raw`\b(?:stores?|saves?|collects?) (?:nothing|no (?:\w+ )?data)\b|\bwithout (?:storing|saving|collecting)\b`,
+].join('|'), 'i');
+
 /**
- * A web starter for a request about people's data. A lesson often has further topics, so what counts is what the
- * request and a matched lesson are both about.
+ * Name a web starter to the model that chooses the stack, when the request describes a website that takes input from
+ * people or stores data about them. It is worded as a condition, because words alone cannot tell: the model decides.
  * @param {LessonMatch[]} matches @param {string} request @param {readonly Stack[]} stacks to choose from
- * @returns {string} one sentence for the model that chooses, or ''
+ * @returns {string} '' when nothing speaks for it, or the request rules it out
  */
 export function recommendStack(matches, request, stacks) {
+  if (RULED_OUT.test(request) || !describesWebsite(request) || isOnlyLookedAt(request)) return '';
   const wanted = inferTags(request);
   const topics = Object.keys(FOUNDATION_TOPICS)
     .filter((topic) => wanted.includes(topic) && matches.some(({ lesson }) => lesson.applies.includes(topic)));
@@ -151,8 +163,8 @@ export function recommendStack(matches, request, stacks) {
   const [best] = stacks.filter((stack) => stack.foundation && stack.kind === 'web')
     .sort((a, b) => covered(b) - covered(a));
   if (!best) return '';
-  return `Recommended stack for a web application: "${best.id}", because the request is about `
-    + `${topics.map((topic) => FOUNDATION_TOPICS[topic]).join(', ')}, and this stack brings tested code for that.`;
+  return `The request mentions ${topics.map((topic) => FOUNDATION_TOPICS[topic]).join(', ')}. If it stores data about people or has a `
+    + `sign-in, use the stack "${best.id}", which brings tested code for that. If it does neither, choose the simplest stack that fits.`;
 }
 
 /** For the model that writes the specification. @param {LessonMatch[]} matches @returns {string} '' without lessons */
@@ -166,32 +178,42 @@ export function reviewLessons({ lessons = [] }) {
 }
 
 /**
- * The lessons that a model has really seen. Not every chosen one fits into a prompt or concerns a file, and the report
- * must not name one as given that nobody was given.
- * @param {{ early: LessonMatch[], lessons: LessonMatch[], files: PlanFile[], reviewed: boolean }} build `early`: those
- *   that were chosen for the specification
- * @returns {LessonName[]}
+ * The lessons whose text is in a part of a prompt. Not every chosen one fits into it.
+ * @param {string} text @param {LessonMatch[]} matches @returns {LessonName[]}
  */
-export function lessonsGiven({ early, lessons, files, reviewed }) {
-  const shown = [
-    specLessons(early),
-    ...files.map((file) => fileLessons({ lessons }, file)),
-    reviewed ? reviewLessons({ lessons }) : '',
-  ].join('\n');
-  const all = new Map([...early, ...lessons].map(({ lesson }) => [lesson.id, lesson.title]));
-  return [...all].filter(([id]) => shown.includes(`[${id}]`)).map(([id, title]) => ({ id, title }));
+export function namesIn(text, matches) {
+  return matches.filter(({ lesson }) => text.includes(`[${lesson.id}]`)).map(({ lesson: { id, title } }) => ({ id, title }));
 }
 
 /**
- * The lessons that concern one file: rules for code, checks for a test file.
- * @param {{ lessons?: LessonMatch[] }} env @param {PlanFile} file
+ * The lessons that models of this build have really seen. Each step that puts lessons into a prompt keeps their names
+ * with its result (`given`), so this is also right when a lesson was deleted or renamed while the build waited.
+ * @param {RunContext} ctx
+ * @returns {LessonName[]}
+ */
+export function lessonsGiven(ctx) {
+  /** @type {Map<string, LessonName>} */
+  const all = new Map();
+  for (const { status, result } of ctx.services.engine.listSteps(ctx.runId)) {
+    const given = status === 'done' && isPlainObject(result) && Array.isArray(result.given) ? /** @type {LessonName[]} */ (result.given) : [];
+    for (const { id, title } of given) if (!all.has(id)) all.set(id, { id, title });
+  }
+  return [...all.values()];
+}
+
+/**
+ * The lessons that concern one file, for the prompt that asks for it: rules for code, checks for a test file.
+ * @param {{ lessons?: LessonMatch[], given?: LessonName[] }} env `given`: gets the names of those that are in the text
+ * @param {PlanFile} file
  * @returns {string} '' when none does
  */
-export function fileLessons({ lessons = [] }, file) {
+export function fileLessons({ lessons = [], given }, file) {
   if (lessons.length === 0) return '';
   // What a file exports often says more about it than its purpose: `signIn(email, password)`.
   const about = { path: file.path, purpose: [file.purpose, ...file.exports].join('\n') };
-  return lessonsForFile(lessons, about, { part: file.kind === 'test' ? 'checks' : 'rules' });
+  const text = lessonsForFile(lessons, about, { part: file.kind === 'test' ? 'checks' : 'rules' });
+  given?.push(...namesIn(text, lessons).filter(({ id }) => !given.some((known) => known.id === id)));
+  return text;
 }
 
 /**

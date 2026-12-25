@@ -111,14 +111,47 @@ test('an answer for a file of the foundation is refused, and a failure inside it
   assert.match(second.messages[1].content, /the answer was for a different file \(src\/foundation\/service\.js\)/);
 });
 
-test('a project whose own test changes the foundation is not verified, and the file is named', TIMEOUT, async (t) => {
+const MEDDLING = `import fs from 'node:fs';\n${ROUTES_TEST}\nfs.appendFileSync(new URL('../${SERVICE}', import.meta.url), '// changed\\n');\n`;
+const original = () => fs.readFileSync(path.join(TEMPLATE, SERVICE), 'utf8');
+
+test('a test that changes the foundation in every run keeps the project from being verified; the run and the test are named', TIMEOUT, async (t) => {
   const world = setup(t, { starters: true });
-  const meddling = `import fs from 'node:fs';\n${ROUTES_TEST}\nfs.appendFileSync(new URL('../${SERVICE}', import.meta.url), '// changed\\n');\n`;
-  world.llm.on({ purpose: 'build.test', match: TEST_FILE }, () => fileAnswer('test/routes.test.js', meddling));
+  world.llm.on({ purpose: /build\.(test|repair)/, match: TEST_FILE }, () => fileAnswer('test/routes.test.js', MEDDLING));
+  script(world.llm);
+  const { output, read, checks } = await build(world, { limits: { maxRepairRounds: 2 } });
+  assert.deepEqual([output.status, checks.files, checks.tests], ['unverified', false, true]);
+  assert.match(read('FORGE_REPORT.md'), /\[files\] src\/foundation\/service\.js is no longer the tested foundation code: running the tests changed it \(test\/routes\.test\.js\)/);
+  assert.equal(read(SERVICE), original(), 'the delivered project has the tested code all the same');
+  const repairs = world.llm.callsMatching({ purpose: 'build.repair' });
+  assert.ok(repairs.length >= 2 && repairs.every((/** @type {any} */ call) => TEST_FILE.test(call.messages[1].content)), 'only the test is written again');
+  assert.match(repairs[0].messages[1].content, /creates it in a temporary directory/);
+});
+
+test('a test that changed the foundation is corrected in the repair loop, and the project is verified', TIMEOUT, async (t) => {
+  const world = setup(t, { starters: true });
+  world.llm.on({ purpose: 'build.test', match: TEST_FILE }, () => fileAnswer('test/routes.test.js', MEDDLING));
+  world.llm.on({ purpose: 'build.repair', match: TEST_FILE }, () => fileAnswer('test/routes.test.js', ROUTES_TEST));
   script(world.llm);
   const { output, read, checks } = await build(world);
-  assert.deepEqual([output.status, checks.files, checks.tests], ['unverified', false, true]);
-  assert.match(read('FORGE_REPORT.md'), /\[files\] src\/foundation\/service\.js is no longer the tested foundation code/);
+  assert.deepEqual([output.status, checks.files], ['verified', true]);
+  assert.equal(read(SERVICE), original());
+  assert.equal(world.llm.callsMatching({ purpose: 'build.repair' }).length, 1);
+});
+
+test('damage from a test that was corrected since does not last', TIMEOUT, async (t) => {
+  const world = setup(t, { starters: true });
+  // The first version writes to package.json and is wrong for another reason; the reviewer has it corrected.
+  const wrong = `import fs from 'node:fs';\n${ROUTES_TEST}\ntest('the version is shown', () => {
+  const file = new URL('../package.json', import.meta.url);
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), version: '9.9.9' }));
+  assert.equal(routes.version, '9.9.9');\n});`;
+  world.llm.on({ purpose: 'build.test', match: TEST_FILE }, () => fileAnswer('test/routes.test.js', wrong), 1);
+  world.llm.on({ purpose: 'build.repair', match: ROUTES_FILE }, () => 'TEST_CONTRADICTS_SPEC: test/routes.test.js, "the version is shown": the specification has no version');
+  world.llm.on({ purpose: 'build.adjudicate' }, () => JSON.stringify({ fault: 'test', reason: 'the specification has no version', tests: ['the version is shown'] }));
+  script(world.llm);
+  const { output, read } = await build(world);
+  assert.equal(output.status, 'verified', JSON.stringify(output.verify?.failures));
+  assert.notEqual(JSON.parse(read('package.json')).version, '9.9.9');
 });
 
 test('a credential in the summary is found although the foundation is not searched', TIMEOUT, async (t) => {
@@ -142,4 +175,45 @@ test('a build whose starter was removed while it waited says so', TIMEOUT, async
   const done = await world.engine.runToCompletion(run.id);
   assert.equal(done.status, 'failed');
   assert.match(done.error?.message ?? '', /"tiny-web", which is not installed/);
+});
+
+test('pages that the real starter refuses: exactly those files are repaired, each with the complete list of its defects', TIMEOUT, async (t) => {
+  const starter = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'starters', 'node-web-service');
+  const example = Object.fromEntries((await listFiles(path.join(starter, 'example'))).map((name) => [name, fs.readFileSync(path.join(starter, 'example', name), 'utf8')]));
+  const world = setup(t);
+  fs.cpSync(starter, path.join(world.root, 'starters', 'node-web-service'), { recursive: true });
+  const { llm } = world;
+  const names = Object.keys(example);
+  const kindOf = (/** @type {string} */ name) => (name.startsWith('test/') ? 'test' : name.startsWith('public/') ? 'asset' : 'source');
+  llm.on({ purpose: 'build.spec' }, () => JSON.stringify({ ...SPEC, stack: 'node-web-service' }));
+  llm.on({ purpose: 'build.plan' }, () => JSON.stringify({
+    ...PLAN, files: names.map((name) => file(name, kindOf(name), kindOf(name) === 'source' ? [name === 'src/app.js' ? 'createApp({ dataDir, env })' : 'addAppointmentRoutes(service, env)'] : [],
+      { 'src/app.js': ['src/appointments.js'], 'test/appointments.test.js': ['src/app.js'] }[name] ?? [])),
+  }));
+  // What models write first: code and styles inside the page, and far more of it than fits into a shortened message.
+  const button = (/** @type {number} */ i) => `<button type="button" onclick="choose(${i})" style="order: ${i}">Time ${i}</button>`;
+  const inside = (/** @type {string} */ page) => page.replace('</body>', `${Array.from({ length: 20 }, (_, i) => button(i)).join('\n')}\n<script>const chosen = 1;</script>\n</body>`);
+  const pages = ['public/admin.html', 'public/index.html'];
+  for (const name of pages) llm.on({ purpose: 'build.source', match: new RegExp(`<file_to_write>\\npath: ${name}`) }, () => fileAnswer(name, inside(example[name])).replace('```js', '```html'));
+  for (const name of names) llm.on({ match: new RegExp(`<file_to_write>\\npath: ${name.replaceAll('.', '\\.')}\\n`) }, () => fileAnswer(name, example[name]));
+  llm.on({ purpose: 'build.review' }, () => JSON.stringify({ verdict: 'approve', issues: [] }));
+  const { output, read } = await build(world, { request: 'Appointments for my salon.' });
+
+  assert.equal(output.status, 'verified', JSON.stringify(output.verify?.failures));
+  assert.equal(read('public/index.html').trim(), example['public/index.html'].trim());
+  const repairs = llm.callsMatching({ purpose: 'build.repair' });
+  const target = (/** @type {any} */ call) => /<file_to_write>\npath: (\S+)/.exec(call.messages[1].content)?.[1] ?? '';
+  assert.deepEqual(repairs.map(target).sort(), pages, 'one request for each page and none for anything else');
+  for (const call of repairs) {
+    const name = target(call);
+    const [, failure = ''] = /<failure>\n([\s\S]*)\n<\/failure>/.exec(call.messages[1].content) ?? [];
+    const lines = failure.split('\n').filter((text) => text.startsWith('public/'));
+    assert.ok(lines.every((text) => text.startsWith(`${name}:`)), 'only its own defects');
+    const first = example[name].slice(0, example[name].indexOf('</body>')).split('\n').length;
+    for (let i = 0; i < 20; i++) {
+      for (const what of ['the attribute onclick="…" is blocked', 'the attribute style="…" is blocked']) assert.ok(lines.some((text) => text.startsWith(`${name}:${first + i}: ${what}`)), `${name}:${first + i}: ${what}`);
+    }
+    assert.ok(lines.some((text) => text.startsWith(`${name}:${first + 20}: the code inside this <script> is blocked`)));
+    assert.match(failure, /test\/foundation\/project-pages|fixed foundation code|the pages of the project work under the security policy/);
+  }
 });

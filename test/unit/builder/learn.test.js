@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SAME_LESSON, checkProposal, collectEvidence, learnFromBuild, learnMessages, similarity } from '../../../src/builder/learn.js';
+import { checkProposal, collectEvidence, learnFromBuild, learnMessages } from '../../../src/builder/learn.js';
 import { CancelledError, LlmUnavailableError } from '../../../src/core/errors.js';
 import { parseLesson } from '../../../src/lessons/format.js';
 import { createLessonStore } from '../../../src/lessons/store.js';
@@ -31,8 +31,8 @@ test('evidence is only what went wrong: failed final checks, fixed findings, and
   const verify = (/** @type {any[]} */ ...failures) => /** @type {any} */ ({ ok: failures.length === 0, failures });
   assert.deepEqual(collectEvidence({ verify: verify() }), []);
   assert.deepEqual(collectEvidence({ verify: null }), []);
-  const issue = (/** @type {any} */ more) => ({ severity: 'high', file: 'src/a.js', title: 'Wrong sum', detail: 'adds one', suggestion: 'do not', resolved: true, ...more });
-  const none = [issue({ resolved: false }), issue({ severity: 'low' })];
+  const issue = (/** @type {any} */ more) => ({ severity: 'high', file: 'src/a.js', title: 'Wrong sum', detail: 'adds one', suggestion: 'do not', resolved: true, confirmed: true, ...more });
+  const none = [issue({ resolved: false }), issue({ severity: 'low' }), issue({ confirmed: false })];
   assert.deepEqual(collectEvidence({ verify: verify(), issues: none }), [], 'open findings and small remarks prove nothing');
   const found = collectEvidence({
     verify: verify(failure('1\n2\n3\n4\n5\n6\n7')),
@@ -95,8 +95,28 @@ test('the same insight in other words is refused; every curated lesson passes ne
   }
   const news = checkProposal(answer({ title: 'Compare phone numbers only after bringing them into one form', rule: ['Store each phone number in international form.', 'Compare digits only.'] }), context(all));
   assert.ok(news.lesson, `a new insight about a known topic is no repetition: ${news.problem}`);
-  assert.ok(similarity(all[0], all[0]) === 1 && SAME_LESSON < 1);
-  assert.equal(similarity({ title: '日本', rule: [] }, { title: '日本', rule: [] }), 0, 'nothing to compare is no match');
+});
+
+test('a short lesson that is proposed again under another id is recognised', () => {
+  const short = { title: 'Return new values', rule: ['Return them.'] };
+  const known = [sampleLesson({ id: 'return-new-values', ...short })];
+  const context = { known, kind: 'web', source: 'x' };
+  const again = (/** @type {object} */ more) => checkProposal({ ...sampleLesson(), id: 'another-id', ...more }, context);
+  assert.match(again(short).problem, /it says the same as "return-new-values"/);
+  assert.match(again({ title: 'Return NEW values!', rule: ['Return them'] }).problem, /it says the same as/);
+  const other = again({ title: 'Ask before a file is deleted', rule: ['Show its name in the question.'], mistake: 'A folder was gone after one click.', counterCase: 'Somebody who empties a bin confirms once.', check: ['Given a file, when delete is pressed, then a question names it.'] });
+  assert.ok(other.lesson, `another short lesson is new: ${other.problem}`);
+});
+
+test('only what really happened is evidence: findings about real code, and repairs of the finished project', () => {
+  const issue = { severity: /** @type {const} */ ('medium'), file: 'src/a.js', title: 'SQL injection', detail: 'd', suggestion: 's', resolved: true };
+  const invented = collectEvidence({ issues: [{ ...issue, confirmed: false }], verify: null });
+  assert.deepEqual(invented, [], 'the code it talks about does not exist');
+  const [real] = collectEvidence({ issues: [{ ...issue, confirmed: true }], verify: null });
+  assert.match(real.what, /found a defect \(medium\), and it was fixed/);
+  const [repaired] = collectEvidence({ incidents: [{ kind: 'repair', file: 'src/a.js', text: '[tests] the total is right' }], verify: null });
+  assert.match(repaired.what, /the finished project failed a check, and the file had to be corrected/);
+  assert.deepEqual(collectEvidence({ incidents: [{ kind: 'test rewritten', file: 'test/a.test.js', text: 't' }], verify: null }), []);
 });
 
 test('the request holds the evidence as quoted data that cannot end the quotation', () => {
@@ -152,7 +172,10 @@ test('without evidence, a store or permission nobody is asked', async (t) => {
 
 test('at most two proposals from one request are stored, and wait for a person', async (t) => {
   const w = world(t);
-  const other = answer({ id: 'second', title: 'Close every database', rule: ['Close connections when the process ends.'] });
+  const other = answer({
+    id: 'second', title: 'Close every database', rule: ['Close connections when the process ends.'], mistake: 'A program kept its journal open and could not be started twice.',
+    counterCase: 'A long import may hold its connection.', check: ['Given a finished program, when it is started again, then no lock is left.'],
+  });
   const third = answer({ id: 'third', title: 'Escape markup in comments', rule: ['Encode foreign characters for output.'] });
   w.llm.on({ purpose: 'build.learn' }, () => JSON.stringify({ lessons: [answer(), other, third] }));
   const learned = await w.learn();

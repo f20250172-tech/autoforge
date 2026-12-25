@@ -976,6 +976,8 @@ export interface Failure {
   files: string[];
   /** The files themselves are at fault, also when they are tests (a test that is skipped or checks nothing). */
   ownFault?: boolean;
+  /** For files that a check has examined line by line: everything it said about each of them. */
+  lines?: Record<string, string[]>;
 }
 
 export interface VerifyResult {
@@ -1030,6 +1032,8 @@ export interface ProjectSummary {
   models?: string[];
   llmCalls?: number;
   reportFile?: string;
+  /** Every check passed, but no second model could read the code; the reason. Shown as "checks passed, not reviewed". */
+  notReviewed?: string;
 }
 
 export interface Project {
@@ -1072,6 +1076,8 @@ export interface BuildOutput {
   reportFile: string;
   capability?: { name: string; version: string; installed: boolean };
   workflowId?: string;
+  /** Every check passed, but nobody has reviewed the code; the reason. Shown as "checks passed, not reviewed". */
+  notReviewed?: string;
 }
 
 /** Starts / stops built projects on demand (src/builder/processes.js). */

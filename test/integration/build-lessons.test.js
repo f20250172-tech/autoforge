@@ -7,10 +7,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { LlmUnavailableError } from '../../src/core/errors.js';
+import { createLessonService } from '../../src/lessons/service.js';
+import { createResearchBase } from '../../src/research/kb.js';
 import { sampleLesson } from '../unit/lessons/sample.js';
-import { APP, COUNTER_BAD, PLAN, fileAnswer, script, setup } from './build-fixtures.js';
+import { APP, COUNTER_BAD, PLAN, SERVER, fileAnswer, script, setup } from './build-fixtures.js';
 
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const TIMEOUT = { timeout: 180_000 };
 const REQUEST = 'Build a click counter web app with a JSON API over HTTP.';
 const COUNTER_FILE = /path: src\/counter\.js/;
@@ -93,16 +97,24 @@ test('no store, an empty store, lessons switched off or nothing that fits: the s
   assert.doesNotMatch(seen[0], /earlier_projects|"lesson"|build\.learn/);
 });
 
-test('copies of lessons in the research base do not take the place of background notes', TIMEOUT, async (t) => {
+test('with every built-in lesson in the research base, a build still gets the notes of the owner and no copy of a lesson', TIMEOUT, async (t) => {
   const world = setup(t);
-  const copies = Array.from({ length: 10 }, (_, i) => ({ title: `Lesson ${i}`, text: 'copied rule', uri: `lesson:${i}` }));
-  const notes = Array.from({ length: 5 }, (_, i) => ({ title: `Note ${i}`, text: 'Counters count.', uri: i === 0 ? undefined : `https://example.org/${i}` }));
-  world.services.research.search = (/** @type {string} */ _query, /** @type {{ limit: number }} */ { limit }) => [...copies, ...notes].slice(0, limit);
+  const { db, clock, logger, settings } = world.services;
+  const research = createResearchBase({ db, clock, web: /** @type {any} */ ({}) });
+  world.services.research = research;
+  // Copies every built-in lesson into the research base, as the app does when it starts.
+  createLessonService({ db, clock, logger, research, paths: { ...world.services.paths, root: ROOT } });
+  settings.set('lessons.defaults', { enabled: false });
+  assert.ok(research.stats().lessons > 50);
+  const request = 'A website for my cake shop with orders, phone number, e-mail and a sign-in for me.';
+  research.addText({ title: 'How our shop takes orders', text: 'Customers of the shop order by phone or e-mail. Orders are confirmed by phone.' });
+  research.addText({ title: 'Opening hours and prices', text: 'The shop is open from 8 to 18. A cake costs 30 euros.' });
   script(world.llm);
-  await start(world, { limits: { maxReviewRounds: 0 } }).finish();
-  const spec = promptOf(world.llm.callsMatching({ purpose: 'build.spec' })[0]);
-  assert.doesNotMatch(spec, /copied rule/);
-  assert.deepEqual(spec.match(/\[Note \d\]/g), ['[Note 0]', '[Note 1]', '[Note 2]', '[Note 3]']);
+  await start(world, { request, limits: { maxReviewRounds: 0 } }).finish();
+  const [, notes] = /<background_notes>([\s\S]*)<\/background_notes>/.exec(promptOf(world.llm.callsMatching({ purpose: 'build.spec' })[0])) ?? [];
+  assert.match(notes, /\[How our shop takes orders\]/);
+  assert.match(notes, /\[Opening hours and prices\]/);
+  assert.equal(notes.match(/^\[/gm)?.length, 2, 'no lesson among them');
 });
 
 test('a paused build goes on with the lessons it started with, although others exist now', TIMEOUT, async (t) => {
@@ -116,6 +128,46 @@ test('a paused build goes on with the lessons it started with, although others e
   const { report } = await run.finish();
   assert.match(report, /answer-unknown-paths/);
   assert.doesNotMatch(report, /newer/);
+});
+
+test('the report names a lesson that models were given, also when it was deleted while the build waited', TIMEOUT, async (t) => {
+  const world = setup(t, { lessons: [APP_LESSON] });
+  script(world.llm);
+  const run = start(world, { gates: { plan: true } });
+  await world.engine.runToCompletion(run.id);
+  assert.match(promptOf(world.llm.callsMatching({ purpose: 'build.spec' })[0]), /\[answer-unknown-paths\]/);
+  world.services.lessons.remove('answer-unknown-paths');
+  world.engine.answerHumanTask(world.engine.listHumanTasks({ runId: run.id })[0].id, { approved: true }, 'test');
+  const { report } = await run.finish();
+  assert.match(report, /were given these lessons:\n\n- `answer-unknown-paths` — Unknown HTTP paths get an answer of their own/);
+  const review = promptOf(world.llm.callsMatching({ purpose: 'build.review' })[0]);
+  assert.doesNotMatch(review, /answer-unknown-paths/, 'and it was not given again');
+});
+
+test('a repair of the finished project is evidence; a finding about code that does not exist is none', TIMEOUT, async (t) => {
+  const world = setup(t, { lessons: [] });
+  // The gate of a file does not start the application, the check of the finished project does.
+  world.llm.on({ purpose: 'build.source', match: /path: server\.js/ }, () => fileAnswer('server.js', "import { createApp } from './src/app.js';\ncreateApp({});"));
+  world.llm.on({ purpose: 'build.learn' }, () => '{"lessons": []}');
+  world.llm.on({ purpose: 'build.repair', match: /<file_to_write>\npath: server\.js/ }, () => fileAnswer('server.js', SERVER));
+  world.llm.on({ purpose: 'build.repair', match: /<file_to_write>\npath: src\/app\.js/ }, () => fileAnswer('src/app.js', APP));
+  script(world.llm);
+  const { output } = await start(world).finish();
+  assert.equal(output.status, 'verified', JSON.stringify(output.verify?.failures));
+  const [call] = world.llm.callsMatching({ purpose: 'build.learn' });
+  assert.match(promptOf(call), /1\. the finished project failed a check, and the file had to be corrected\nFile: server\.js[^\n]*\n\[smoke\] the application does not start or answer/);
+
+  const honest = setup(t, { lessons: [] });
+  honest.llm.on({ purpose: 'build.review' }, () => JSON.stringify({ verdict: 'changes_needed', issues: [
+    { severity: 'medium', file: 'src/app.js', quote: "db.exec('SELECT * FROM users WHERE id = ' + id)", title: 'SQL injection', detail: 'The id is joined into the SQL text.', suggestion: 'Bind it.' },
+  ] }));
+  honest.llm.on({ purpose: 'build.review-fix' }, () => fileAnswer('src/app.js', APP.replace("error: 'not found'", "error: 'nothing here'")));
+  honest.llm.on({ purpose: 'build.review-check' }, () => JSON.stringify({ findings: [{ number: 1, resolved: true, reason: 'No SQL is joined.' }] }));
+  script(honest.llm);
+  const { report } = await start(honest).finish();
+  assert.equal(honest.llm.callsMatching({ purpose: 'build.learn' }).length, 0);
+  assert.match(report, /SQL injection: .* _\[remark only: the code it talks about was not found in that file/);
+  assert.doesNotMatch(report, /_\[resolved/);
 });
 
 test('a build that needed a rewrite proposes a lesson, which waits for a person', TIMEOUT, async (t) => {

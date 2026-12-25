@@ -164,6 +164,8 @@ describe('dashboard with the mock API', { skip: browser ? false : reason }, () =
     const task = mock.ask(id, { kind: 'approval', title: 'Approve the specification?', body: '## Plan\n\n- **Recipes** with photos' });
     await page.getByRole('link', { name: /^Inbox/ }).getByText('1').waitFor();
     await page.getByRole('link', { name: /^Inbox/ }).click();
+    // The run page shows the same approval card: wait for the Inbox itself before typing into "the" card.
+    await page.getByRole('heading', { level: 1, name: 'Inbox' }).waitFor();
     const card = page.getByRole('article', { name: 'Approve the specification?' });
     await card.locator('strong', { hasText: 'Recipes' }).waitFor();
     await card.getByLabel('Comment').fill('Add a shopping list');

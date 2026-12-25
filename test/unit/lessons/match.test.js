@@ -22,7 +22,7 @@ test('topics are found by whole words, plurals and spelling variants', () => {
   const cases = [
     [
       'Customers get a WhatsApp or SMS when their orders are ready',
-      ['customer-data', 'orders', 'messaging', 'whatsapp', 'phone-numbers'],
+      ['customer-data', 'orders', 'notifications', 'messaging', 'whatsapp', 'phone-numbers'],
     ],
     ['NOTIFY the owner by E-Mail', ['notifications', 'email']],
     ['Sign-in with a password', ['auth', 'sessions']],

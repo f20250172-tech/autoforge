@@ -42,8 +42,10 @@ import { listProjectFiles } from './projects.js';
  * @property {string[]} [secrets] credentials that the person wrote into the request
  * @property {string[]} [doubtful] values in the request that look generated, without being called a credential
  * @property {import('./foundation.js').Foundation} [foundation] files of a starter, which no model may change
+ * @property {Record<string, string>} [originals] their contents, to put them back when a test has changed them
  * @property {import('../lessons/match.js').LessonMatch[]} [lessons] lessons from earlier projects for this build
  * @property {import('./learn.js').Incident[]} [incidents] set by the steps that write files (`noteIncidents`)
+ * @property {import('./lessons.js').LessonName[]} [given] set there as well: the lessons that were put into a prompt
  * @property {Record<string, string>} [cleared] special cases that an independent model holds to be honest, with its
  *   reason (`fitted-opinion.js`)
  * @property {import('./tests-notice.js').NoticeMemory} [notice] what `tests-notice` has measured in this process
@@ -65,16 +67,18 @@ import { listProjectFiles } from './projects.js';
 const JS_EXT = new Set(['.js', '.mjs']);
 
 /**
- * Do the work of a step and return, with its result, what went wrong on the way. The list belongs to the step, so it
- * is stored and repeated with it when a run is resumed.
+ * Do the work of a step and return, with its result, what went wrong on the way and which lessons its prompts held.
+ * The lists belong to the step, so they are stored and repeated with it when a run is resumed.
  * @template T
- * @param {BuildEnv} env @param {(env: BuildEnv) => Promise<T>} work
- * @returns {Promise<T & { incidents: import('./learn.js').Incident[] }>}
+ * @param {BuildEnv} env @param {(env: BuildEnv) => Promise<T>} work gets the environment that keeps the lists
+ * @returns {Promise<T & { incidents: import('./learn.js').Incident[], given: import('./lessons.js').LessonName[] }>}
  */
 export async function noteIncidents(env, work) {
   /** @type {import('./learn.js').Incident[]} */
   const incidents = [];
-  return { ...await work({ ...env, incidents }), incidents };
+  /** @type {import('./lessons.js').LessonName[]} */
+  const given = [];
+  return { ...await work({ ...env, incidents, given }), incidents, given };
 }
 
 /** @param {string} projectDir @param {string} relPath @param {string} content */

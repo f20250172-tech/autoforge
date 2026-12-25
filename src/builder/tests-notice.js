@@ -33,6 +33,7 @@ import { runNodeTests } from './test-run.js';
  * @typedef {object} NoticeMemory
  * @property {Map<string, Measurement>} results by the digest of file and project
  * @property {Set<string>} untested files whose last measurement failed
+ * @property {Set<string>} files that were measured at least once
  * @property {number} spentMs
  */
 /** @typedef {{ state: 'noticed' | 'unnoticed' | 'not measured', reason?: string }} Measurement */
@@ -46,7 +47,7 @@ const TEST_TIMEOUT_MS = 10_000;
 const REAL = '.switched-on';
 
 /** @returns {NoticeMemory} */
-export const newNoticeMemory = () => ({ results: new Map(), untested: new Set(), spentMs: 0 });
+export const newNoticeMemory = () => ({ results: new Map(), untested: new Set(), files: new Set(), spentMs: 0 });
 
 /** The files to measure. @param {BuildEnv} env @returns {string[]} */
 export function measuredFiles(env) {
@@ -68,7 +69,6 @@ export async function checkTestsNotice(env, all) {
   const notes = [];
   /** @type {string[]} */
   const noticed = [];
-  let measured = 0;
   /** Tests that do not even pass in a copy prove nothing about the code. @type {string | null | undefined} */
   let obstacle;
   // Those that failed before come first, so that they are not the ones for which no time is left.
@@ -78,7 +78,7 @@ export async function checkTestsNotice(env, all) {
     let result = memory.results.get(key);
     if (!result) {
       const left = NOTICE_LIMITS.totalMs - memory.spentMs;
-      if (measured >= NOTICE_LIMITS.files || left < 1_000) {
+      if ((!memory.files.has(file) && memory.files.size >= NOTICE_LIMITS.files) || left < 1_000) {
         notes.push(`${file}: not measured whether its tests notice broken code, because the limit of ${NOTICE_LIMITS.files} files or ${NOTICE_LIMITS.totalMs / 60_000} minutes was reached.`);
         continue;
       }
@@ -86,7 +86,7 @@ export async function checkTestsNotice(env, all) {
       if (obstacle === undefined) obstacle = await whyNotMeasurable(env, all, left);
       result = obstacle ? { state: 'not measured', reason: obstacle } : await measure(env, file, all, left);
       memory.spentMs += Date.now() - from;
-      if (result.state !== 'not measured' || result.reason !== '') measured++;
+      if (result.state !== 'not measured' || result.reason !== '') memory.files.add(file);
       memory.results.set(key, result);
     }
     if (result.state === 'noticed') {

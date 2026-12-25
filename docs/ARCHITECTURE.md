@@ -326,13 +326,16 @@ Run kind `build`, input `BuildInput`, output `BuildOutput`. `pipeline.js` orches
 
 1. **Intake** — normalise the request, choose the mode. `auto` uses `blueprints.match()` (keywords) confirmed by a
    `fast` model call when a model is available; a confident match → blueprint mode, else scratch mode.
-2. **Research** (optional) — search the research base for the request's key topics (modes `auto` and `on`); in mode `on`
-   also run a child `research` run. Findings are passed to the next phases.
+2. **Research** (optional) — search the research base for the request's key topics (modes `auto` and `on`; the search
+   leaves out the copies of the lessons); in mode `on` also run a child `research` run. Findings are passed to the next
+   phases.
 3. **Spec** (scratch) — `plan` role produces a `Spec` (JSON, schema-validated): features with testable acceptance
    criteria, data model, interfaces, non-goals, assumptions, chosen stack. Optional human gate `gates.spec`.
 4. **Plan** (scratch) — `plan` role produces a `Plan`: a file manifest (small files, explicit exports, dependency
-   order, tests mapped to features). Mechanically validated: safe unique paths, acyclic dependencies, every
-   feature covered by at least one source and one test file, size limits. Optional gate `gates.plan`.
+   order, tests mapped to features). Mechanically validated: safe unique paths in their normal form, no folder in the
+   place of a file and no file of a tested foundation in any spelling, acyclic dependencies, every feature covered by at
+   least one source and one test file, size limits. Optional gate `gates.plan`. When the planned files cannot be written
+   all the same, that plan is marked as failed, and a retry asks for a new one (`replan.js`).
 5. **Scaffold** — the stack template writes the deterministic skeleton (package metadata, test runner wiring,
    ignore files) and a checkpoint is taken.
 6. **Implement, unit by unit** (`scratch.js`, `generate.js`) — source files are taken in dependency order. For each
@@ -354,15 +357,21 @@ Run kind `build`, input `BuildInput`, output `BuildOutput`. `pipeline.js` orches
    skipped tests or cut off by a time limit is not a pass), `no answers fitted to tests`, `smoke` (servers are started
    on a free port, with a data folder of their own that is removed afterwards, and probed; command-line tools are run
    with their help flag), `secrets`, and once all of these pass `tests-notice` (do the tests fail when a source file is
-   switched off?). Only what is certain fails a check; what rests on a guess is a note in the report (section 18).
+   switched off?). Only what is certain fails a check; what rests on a guess is a note in the report (section 18). Files
+   of a tested foundation are put back from the starter before every check. When a run of the check changes one again, the
+   check `files` names the run and the test, and that test is repaired.
 8. **Repair with regression control** — while checks fail and budget remains: failures are mapped to files, the
-   `code` role writes up to two of them again, and everything is verified again. A safe point is taken before each
+   `code` role writes up to two of them again, and everything is verified again. When a test of the foundation names
+   defects line by line (`public/page.html:12: …`), exactly those files are written again, up to six in a round, each with
+   the complete list of its lines. A safe point is taken before each
    round and restored when the result is worse. Files that no test notices get tests of their own (`cover.js`).
-9. **Review** (`review.js`, `findings.js`) — the `review` role reads the code against the specification and a fixed
+9. **Review** (`review.js`, `review-request.js`, `findings.js`) — the `review` role reads the code against the specification and a fixed
    checklist. Its findings go through the repair path, and a fix is kept only when the checks do not get worse and the
    reviewer confirms that it removes a defect. A serious finding about code that really exists blocks `verified` until it
    is resolved or dismissed by an independent verdict (section 18). A reviewer that gives no usable answer counts as "no
-   opinion", never as approval.
+   opinion", never as approval: when nobody has reviewed the project, report, README and status line say "checks passed,
+   not reviewed" with the reason, and a capability is not installed by itself, unless the person has switched the review
+   off (0 review rounds).
 10. **Package** (`report.js`) — README with run instructions and the build report `FORGE_REPORT.md`: what was
     built, each check with its real result, which models wrote it and how many calls failed over, known issues,
     and what the person must still do. Optional gate `gates.release`. Status becomes `verified` only if every
@@ -386,8 +395,8 @@ text, scaffold, conventions, run spec), `prompts.js` (messages and schemas of ev
 source audit, advice about files, smoke run), `test-run.js` with `test-guard.js` and `test-reporter.js` (test runner
 and its guards), `tests-notice.js` and `cover.js` (whether tests notice broken code, and tests for files where they do
 not), `commands.js` (blueprint commands taken apart), `fitted.js` with `js-structure.js`, `test-cases.js` and
-`fitted-opinion.js` (code fitted to tests), `repair.js` (repair loop), `review.js` and `findings.js` (review and the life
-of a finding), `adjudicate.js` (decision about a doubted test), `secrets.js` (secret scan),
+`fitted-opinion.js` (code fitted to tests), `repair.js` (repair loop), `replan.js` (a new plan for a failed one),
+`review.js`, `review-request.js` and `findings.js` (review and the life of a finding), `adjudicate.js` (decision about a doubted test), `secrets.js` (secret scan),
 `checkpoints.js`, `projects.js` (`ProjectStore`), `processes.js` (`ProcessManager`: starts and stops built projects on
 a free port and waits for health; they are given the address `http://localhost:<port>`, see section 15), `report.js`,
 `pipeline.js` (the run handlers).
@@ -577,6 +586,14 @@ Again, where an earlier sentence says otherwise, this part applies.
   file and round, and a verdict that comes from the same model as the finding when only one model is configured.
 - *No reviewer.* When no model can be reached for the review, the build waits once until one may answer and asks again;
   then it goes on without a review, and the report says so.
+- *A review that fits* (`builder/review-request.js`). One limit of 45 000 characters counts files, rules of the stack,
+  specification and lessons. Source files that do not fit follow in parts of 15 000 characters, each with a summary of the
+  specification. When a model refuses a request as too long, it is asked again without the lessons, then in parts, which
+  are halved as long as they are refused. The report names files that no review has seen. The price: at most 10 requests in
+  a round, and one for most projects.
+- *Text of lessons in prompts* (`lessonText` in `builder/prompts.js`). Only the names of real sections and the marks of
+  quoted data are written with other brackets; everything else reaches a model unchanged, because it copies what it reads.
+  Each step keeps the names of the lessons it has put into a prompt, and the report is written from that record.
 - *Code fitted to its own tests* (`builder/fitted.js`). In the first live builds a model made a wrong test pass with
   `text === "<the text of the test>" ? 10 : count(text)`. What counts is the shape of such code: an answer that is written
   into the code for some inputs, while the same function computes it for all others from the same input. It can block only

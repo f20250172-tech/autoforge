@@ -60,11 +60,11 @@ export function checksTable(verify) {
 
 /**
  * README for a from-scratch project.
- * @param {{ spec: Spec, plan: Plan, stack: Stack, verified: boolean, reason?: string }} input `reason`: why a project
- *   whose checks may all have passed is not verified
+ * @param {{ spec: Spec, plan: Plan, stack: Stack, verified: boolean, reason?: string, notReviewed?: string }} input
+ *   `reason`: why a project whose checks may all have passed is not verified; `notReviewed`: why nobody reviewed the code
  * @returns {string}
  */
-export function renderReadme({ spec, plan, stack, verified, reason = '' }) {
+export function renderReadme({ spec, plan, stack, verified, reason = '', notReviewed = '' }) {
   const run = stack.run
     ? [
         '```bash',
@@ -110,7 +110,9 @@ export function renderReadme({ spec, plan, stack, verified, reason = '' }) {
     '',
     '---',
     '',
-    verified
+    verified && notReviewed
+      ? `Built by AutoForge. **Checks passed, not reviewed**: ${notReviewed}. The verification record is in \`FORGE_REPORT.md\`.`
+      : verified
       ? 'Built and verified by AutoForge. The verification record is in `FORGE_REPORT.md`.'
       : `Built by AutoForge. **This project is not verified**${reason ? `: ${reason}` : ''} — read \`FORGE_REPORT.md\` before relying on it.`,
     '',
@@ -128,12 +130,13 @@ export function renderReadme({ spec, plan, stack, verified, reason = '' }) {
  * @property {LessonReport} [lessons]
  * @property {'verified' | 'unverified' | 'failed'} status
  * @property {string} [reason] why a project whose checks may all have passed is not verified
+ * @property {string} [notReviewed] why no review could take place; '' when there was one
  * @property {string[]} [secrets] credentials from the request, masked wherever they would appear in the report
  * @property {VerifyResult | null} verify
  * @property {Array<{ path: string, ok: boolean, problems: string[] }>} [files]
  * @property {Array<{ path: string, ok: boolean, detail: string }>} [units]
  * @property {{ rounds: number, reverted: number }} [repair]
- * @property {{ issues: ReviewIssue[], fixed: string[], abstained: boolean, verdicts?: number }} [review]
+ * @property {{ issues: ReviewIssue[], fixed: string[], abstained: boolean, unseen?: string[], verdicts?: number }} [review]
  * @property {import('./learn.js').Incident[]} [changedTests] test files that were written again, because somebody found
  *   a test in them wrong
  * @property {Array<{ path: string, purpose: string }>} [addedTests] written because no test noticed a broken file
@@ -153,14 +156,14 @@ function lessonsSection({ given, builtIn, learned }, issues) {
   const line = (/** @type {LessonName} */ { id, title }) => `- \`${id}\`${title ? ` — ${title}` : ''}`;
   /** @param {LessonName} lesson */
   const broken = ({ id }) => {
-    const about = issues.filter((issue) => issue.lesson === id);
-    if (about.length === 0) return '';
+    const named = issues.filter((issue) => issue.lesson === id);
+    if (named.length === 0) return '';
+    const about = named.filter((issue) => issue.confirmed);
+    if (about.length === 0) return ' _[the review named it, but the code it talks about was not found]_';
     const open = about.filter((issue) => !issue.resolved);
     if (open.length === 0) return ' _[broken according to the review; fixed and checked again]_';
     if (open.every((issue) => issue.end === 'dismissed')) return ' _[the review named it, but an independent verdict dismissed that]_';
-    return open.some((issue) => issue.confirmed)
-      ? ' _[broken according to the review; not fixed]_'
-      : ' _[the review named it, but the code it talks about was not found]_';
+    return ' _[broken according to the review; not fixed]_';
   };
   /** @type {string[]} */
   const parts = [];
@@ -189,7 +192,9 @@ function lessonsSection({ given, builtIn, learned }, issues) {
 export function renderReport(r) {
   const verdict =
     r.status === 'verified'
-      ? '**Verified** — every check listed below ran and passed.'
+      ? r.notReviewed
+        ? `**Checks passed, not reviewed** — every check listed below ran and passed, but nobody has reviewed the code: ${r.notReviewed}.`
+        : '**Verified** — every check listed below ran and passed.'
       : r.status === 'unverified'
         ? r.verify?.ok
           ? r.reason
@@ -256,12 +261,15 @@ export function renderReport(r) {
   }
   if (r.review) {
     out.push('', '## Independent review', '');
-    if (r.review.abstained) out.push('The reviewing model gave no usable answer, so no review was applied.');
+    if (r.review.abstained) out.push(`The code was not reviewed: ${r.notReviewed || 'the reviewing model gave no usable answer'}.`);
     else if (r.review.issues.length === 0) out.push('The reviewing model reported no defects.');
     else {
       for (const i of r.review.issues) out.push(`- (${i.severity}) \`${i.file}\` — ${`${i.title}: ${i.detail}`.replace(/\s+/g, ' ')} _[${endOfFinding(i)}]_`);
       if (r.review.verdicts) out.push('', `Independent verdicts about contested findings: ${r.review.verdicts} (at most ${MAX_VERDICTS_PER_BUILD} in a build).`);
     }
+  }
+  if (r.review && !r.review.abstained && r.review.unseen?.length) {
+    out.push('', `These files did not fit into the review or could not be reviewed: ${r.review.unseen.map((file) => `\`${file}\``).join(', ')}.`);
   }
   if (r.lessons) out.push(...lessonsSection(r.lessons, r.review?.issues ?? []));
   if (r.notes.length) out.push('', '## Notes', '', ...r.notes.map((n) => `- ${n}`));

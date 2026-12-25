@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { runCommand } from '../../src/core/proc.js';
+import { verifyBlueprintProject } from '../../src/builder/pipeline.js';
 import { validate } from '../../src/core/schema-validate.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -41,21 +41,15 @@ test('the support-site blueprint verifies with very different configurations', {
         filter: (source) => !/(^|[\\/])(node_modules|data)$/.test(source) && !/\.db(-wal|-shm)?$/.test(source),
       });
       fs.writeFileSync(path.join(dir, manifest.configFile), JSON.stringify(config, null, 2));
-      for (const step of manifest.verify) {
-        // The builder's own runner: its clean environment is also what lets a test run start inside this test run
-        // (with the inherited environment the inner `node --test` would skip every file and still exit with 0).
-        const { code, output } = await runCommand({ cmd: step.cmd, args: step.args, cwd: dir, timeoutMs: step.timeoutMs ?? 300_000 });
-        const failures = output.split('\n').filter((line) => /^not ok|FAIL|Smoke test FAILED|# fail [1-9]/.test(line)).slice(0, 12);
-        assert.equal(code, 0, `"${step.name}" failed with this configuration:\n${failures.join('\n') || output.slice(-1500)}`);
-        // An exit code of 0 proves nothing when no test ran.
-        if (step.name === 'tests') {
-          const passed = Number(/^# pass (\d+)/m.exec(output)?.[1] ?? 0);
-          assert.ok(passed > 500, `only ${passed} tests ran`);
-          assert.match(output, /^# fail 0$/m);
-        } else {
-          assert.match(output, /Smoke test passed: \d+ checks\./);
-        }
-      }
+      // The final verification as a build runs it, with the guard around the test run.
+      const { ok, checks: results, failures, testsPassed, testsFailed } = await verifyBlueprintProject(
+        /** @type {any} */ ({ manifest, dir: BLUEPRINT, source: 'builtin' }), dir, new AbortController().signal);
+      assert.deepEqual(failures.map((f) => `[${f.check}] ${f.title}\n${f.detail.slice(0, 1500)}`), []);
+      assert.deepEqual(results.map(({ name, ok: passed, skipped }) => [name, passed, skipped]),
+        [...manifest.verify.map((/** @type {{ name: string }} */ step) => [step.name, true, false]), ['secrets', true, false]]);
+      assert.equal(ok, true);
+      assert.ok((testsPassed ?? 0) > 500, `only ${testsPassed} tests ran`);
+      assert.equal(testsFailed, 0);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
     }

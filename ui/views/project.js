@@ -52,7 +52,7 @@ export function projectView(ctx) {
     };
     if (changed('header', [project, process.running, files.includes('capability.json')])) {
       replace(header, pageHeader(project.name, {
-        back: { href: '#/projects', text: 'All projects' }, badge: badge(projectStatus(project.status)), intro: project.summary?.description || undefined,
+        back: { href: '#/projects', text: 'All projects' }, badge: badge(projectStatus(project.status, project.summary)), intro: project.summary?.description || undefined,
         actions: actions(project, process, files),
       }));
     }
@@ -193,12 +193,21 @@ export function leftOutText(leftOut) {
     + (needsSettings ? ' The project needs its own settings file wherever you unpack it.' : '');
 }
 
+/** @param {any} project @returns {string} '' when the code was reviewed, or when the project is not verified anyway */
+export function notReviewedText(project) {
+  const why = project.status === 'verified' ? project.summary?.notReviewed : '';
+  return why ? `Nobody has looked at the code: ${why}.` : '';
+}
+
 /** @param {any} project */
 function warnings(project) {
   const todo = project.summary?.todo ?? [];
-  const issues = project.summary?.knownIssues ?? [];
+  // The same is said above, as a notice of its own.
+  const issues = (project.summary?.knownIssues ?? []).filter((/** @type {string} */ issue) => !issue.startsWith('Checks passed, not reviewed'));
   const list = (/** @type {string[]} */ items) => h('ul', null, items.map((t) => h('li', null, t)));
+  const notReviewed = notReviewedText(project);
   return [
+    notReviewed ? notice('warn', h('p', null, h('strong', null, 'Checks passed, not reviewed. '), notReviewed)) : null,
     project.status === 'unverified' ? notice('warn', h('p', null, h('strong', null, 'This project is not verified. '), 'Read the report before you rely on it.')) : null,
     project.status === 'failed' ? notice('bad', h('p', null, h('strong', null, 'This build failed. '), 'Open its run below to see why, and to try again.')) : null,
     todo.length > 0 ? notice('info', h('p', null, h('strong', null, 'Left for you to do')), list(todo)) : null,

@@ -43,16 +43,47 @@ const EXCEPTIONS = {
   ]),
 };
 
+/** Somebody takes a place or a date: "owners reserve a stay", but not "a nature reserve" or "a cook book". Who does it
+ * and what they do are two signs, as in "a booking page for customers". */
+const WHO = '(?:customers?|clients?|people|guests?|visitors?|users?|members?|owners?|parents?|patients?|players?'
+  + '|families|neighbou?rs)';
+const TAKES_A_PLACE = {
+  who: sentencePattern(`${WHO}(?=␣(?:can␣)?(?:book|reserve)s?${END})`),
+  what: sentencePattern(`(?<=${START}(?:to|can|${WHO})␣)(?:book|reserve)s?`),
+};
+const POSTS_TO_CHANNEL = sentencePattern('(?:post|send)(?:s|ing)?[^.!?\\n]{0,60}␣channels?');
+/** The software writes to somebody by itself: "gets a receipt by e-mail", "e-mails me the differences". */
+const MESSAGE_IS_SENT = [
+  sentencePattern(`(?:send|get|receive|sending|getting|receiving)s?(?:␣${WORD}){0,6}␣(?:emails?(?!␣address)|sms|text␣messages?)`),
+  sentencePattern('emails?␣(?:it|me|us|them|him|her|everyone|everybody)'),
+];
+/** Devices that report by themselves: whoever knows the address could do the same. */
+const DEVICE_SENDS = sentencePattern(
+  `(?:sensors?|devices?|machines?|meters?|stations?|trackers?)[^.!?:;\\n]{0,60}␣(?:send|post|push|upload|transmit)s?`
+  + `(?:␣${WORD}){0,2}␣(?:readings?|measurements?|values?|data|temperatures?|events?|status)`,
+);
+
 /** Things a sentence can say about a topic that a list of words cannot. @type {Record<string, RegExp[]>} */
 const SENTENCES = {
   // "clients log in", but not "an HTTP client"; "visitors who sign up", "people register with their name"
   'customer-data': [
     sentencePattern('(?<!(?:http|api|web)␣)clients'),
     sentencePattern('(?:visitors?|people|users?|anyone|everybody)[^.!?\\n]{0,40}␣(?:signs?[\\s-]?up|registers?|appl(?:y|ies))'),
+    TAKES_A_PLACE.who,
+  ],
+  forms: [TAKES_A_PLACE.what],
+  webhooks: [DEVICE_SENDS],
+  // Reading what others publish, not the pages of the owner: "from three competitor websites"
+  'web-content': [
+    sentencePattern(`(?:fetch|collect|gather|read|get|pull|extract|copy|import|load|download)(?:e?s|ing|ed)?`
+      + `(?:␣${WORD}){0,6}␣from␣(?!(?:the|our|my|this|your)␣)(?:${WORD}␣){0,4}web[\\s-]?(?:site|page)s?`),
+    sentencePattern(`(?:watch|monitor)(?:e?s|ing)?␣(?!(?:the|our|my|this|your)␣)(?:${WORD}␣){0,3}web[\\s-]?(?:site|page)s?`),
   ],
   // "posts a daily report to a chat channel"
-  messaging: [sentencePattern('(?:post|send)(?:s|ing)?[^.!?\\n]{0,60}␣channels?')],
+  messaging: [POSTS_TO_CHANNEL],
   notifications: [
+    POSTS_TO_CHANNEL,
+    ...MESSAGE_IS_SENT,
     // "get WhatsApp updates", but not "the tool updates the list"
     sentencePattern(`(?:get|receive|send|want)(?:s|ting|ing)?(?:␣${WORD}){0,3}␣updates`),
     // "we tell them when their table is free"
@@ -71,6 +102,9 @@ const SENTENCES = {
     // What is deleted has to be somebody's data or a file: an owner who can remove a sign-up is no such request.
     sentencePattern(`(?:delet|eras|remov)(?:e|es|ed|ing)(?:␣${WORD}){0,3}␣(?:data|accounts?|profiles?|records|history|files?|folders?|photos|duplicates)`),
     sentencePattern(`(?:data|accounts?|profiles?|records|files|photos)(?:␣${WORD}){0,3}␣(?:deleted|erased|removed)`),
+    // "finds duplicate files and deletes them"
+    sentencePattern('(?:data|accounts?|profiles?|records|files|folders|photos)[^.!?\\n]{0,60}'
+      + '␣(?:delet|eras|remov)(?:es?|ing)␣(?:them|these|those)'),
     sentencePattern(`(?:deletion|erasure)␣of␣(?:${WORD}␣){0,2}(?:data|accounts?|records|files)`),
   ],
 };
@@ -104,15 +138,15 @@ const NEGATED = (() => {
     + `(?:(?:\\s*,\\s*${item})*\\s*,?\\s*(?:or|nor|and\\s+no|and\\s+without)\\s+${item})?${END}`, 'giu');
 })();
 
-/** Topics that a website has only when people type something into it. */
-const INPUT_TOPICS = ['forms', 'chat', 'auth', 'admin', 'uploads', 'search'];
+/** Topics that a website has only when people type something into it, or when it shows what others wrote elsewhere. */
+const INPUT_TOPICS = ['forms', 'chat', 'auth', 'admin', 'uploads', 'search', 'web-content', 'webhooks'];
 /** What people do on pages that they type into. A word too many costs a build two places, one too few its protection. */
 const INPUT_WORDS = phrasePattern([
   'add', 'adding', 'enter', 'entering', 'type', 'typing', 'type in', 'submit', 'submitting', 'input', 'edit', 'editing',
   'fill in', 'fill out', 'comment', 'vote', 'voting', 'rate', 'rating', 'review', 'note', 'save', 'manage', 'managing',
   'track', 'tracker', 'tracking', 'log', 'record', 'register', 'registration', 'create', 'book', 'rename', 'write',
   'choose', 'pick', 'organise', 'organize', 'todo', 'to do list', 'guestbook', 'wiki', 'forum', 'blog', 'leave', 'post',
-  'report', 'paste', 'send in', 'send us', 'sign', 'answer', 'ask', 'apply', 'applies', 'upload', 'poll', 'petition',
+  'report', 'paste', 'send', 'sign', 'answer', 'ask', 'apply', 'applies', 'upload', 'poll', 'petition',
   'calculator', 'reserve', 'order', 'buy', 'reply', 'message', 'share', 'invite', 'request', 'let', 'allow',
 ]);
 /** People who do something: "a page where neighbours offer help". What they do is not known, so it may be typing. */

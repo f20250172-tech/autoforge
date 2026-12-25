@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { LlmUnavailableError } from '../../src/core/errors.js';
+import { LlmContextError, LlmUnavailableError } from '../../src/core/errors.js';
 import { F, fileAnswer, setup } from './build-fixtures.js';
 
 const TIMEOUT = { timeout: 180_000 };
@@ -281,4 +281,25 @@ test('a file that no test notices gets tests of its own, and the project is veri
   assert.match(promptOf(calls('build.test', more.match)[1]), /passed although every function of src\/m\.js was switched off/);
   assert.match(report, /## Tests that were added[\s\S]*`test\/src-m\.functions\.test\.js`/);
   assert.match(report, /test\/m\.test\.js: an assertion failed, but the test caught the error and passed/);
+});
+
+test('without any review a capability that passes its checks is not installed by itself, and every place says so', TIMEOUT, async (t) => {
+  const { output, outcome, report, read } = await build(t, {
+    prepare(llm) {
+      llm.fail({ purpose: 'build.review' }, new LlmContextError('prompt too long for every model'), 99);
+    },
+  });
+  assert.deepEqual(outcome, ['verified', 0]);
+  assert.match(output.notReviewed ?? '', /no configured model takes a request of this size/);
+  assert.match(report, /^\*\*Checks passed, not reviewed\*\* — every check listed below ran and passed, but nobody has reviewed the code: no configured model/m);
+  assert.doesNotMatch(report, /\*\*Verified\*\*|reported no defects/);
+  assert.match(report, /NOT installed by itself, because its code was not reviewed.*Add to AutoForge as a capability/);
+  assert.match(read('README.md'), /\*\*Checks passed, not reviewed\*\*/);
+});
+
+test('who switches the review off gets the capability installed, and the report still says that nobody reviewed it', TIMEOUT, async (t) => {
+  const { output, outcome, report, calls } = await build(t, { input: { limits: { maxReviewRounds: 0 } }, prepare() {} });
+  assert.deepEqual([outcome, calls('build.review').length], [['verified', 1], 0]);
+  assert.match(output.notReviewed ?? '', /switched off/);
+  assert.match(report, /\*\*Checks passed, not reviewed\*\* — .*the review is switched off for this build/);
 });

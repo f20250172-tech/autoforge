@@ -155,6 +155,11 @@ export function specDigest(spec, onlyFeatures) {
     .join('\n');
 }
 
+/** What the project is about, without the acceptance criteria. @param {Spec} spec @returns {string} */
+function specSummary(spec) {
+  return [`Product: ${spec.title}`, spec.summary, ...spec.features.map((f) => `${f.id} ${f.title}: ${f.description}`)].join('\n');
+}
+
 /** @param {PlanFile[]} files @returns {string} */
 export function fileList(files) {
   return files.map((f) => `- ${f.path} (${f.kind}): ${f.purpose}${f.exports.length ? `\n    exports: ${f.exports.join(' ; ')}` : ''}`).join('\n');
@@ -175,9 +180,32 @@ function withoutTags(text) {
   return text.replace(/<{3,}|>{3,}/g, '…').replace(/<(?=\s*[/!?a-z])/gi, '‹');
 }
 
-/** A section with lessons; '' without any. They are guidance a person has approved, but still written by others. @param {string | undefined} text */
+/** Every section that a prompt of the builder has. A test compares this list with the prompts. */
+export const SECTION_NAMES = Object.freeze([
+  'available_stacks', 'available_template', 'background_notes', 'check_results', 'checks_from_earlier_projects', 'contract',
+  'current_file', 'current_test_file', 'default_configuration', 'example_of_a_good_lesson', 'failure', 'file', 'file_to_write',
+  'files', 'files_that_exist', 'files_you_can_use', 'implementation', 'lessons_from_earlier_projects', 'lessons_that_exist',
+  'modules_under_test', 'new_version', 'objection', 'objection_of_the_engineer', 'old_version', 'previous_attempt_rejected',
+  'problems_in_your_previous_plan', 'project_files', 'reported_defect', 'reported_defects', 'request', 'required_files',
+  'reviewer_feedback', 'specification', 'stack_rules', 'template_guidance', 'test', 'tested_foundation', 'tests_read_only',
+  'tests_that_must_pass', 'tests_that_pass', 'values_given_by_the_customer', 'what_went_wrong',
+]);
+const SECTION_MARK = new RegExp(`<(\\s*/?\\s*(?:${SECTION_NAMES.join('|')})(?![\\w-])[^<>]*)(>?)`, 'gi');
+
+/**
+ * Text of a lesson for a prompt, whichever: rules, checks, counter-case, title. A person has approved it, but others
+ * wrote it, so it must not open or close a section of the prompt. Only the marks of real sections are written with other
+ * brackets. Everything else stays as it is, because a model copies what it reads: `<script type="module">` with another
+ * first character is a page that does nothing.
+ * @param {string} text @returns {string}
+ */
+export function lessonText(text) {
+  return text.replace(SECTION_MARK, (_, name, end) => `[${name}${end && ']'}`).replace(/<{3}(?=\s*DATA)/g, '[').replace(/(DATA\s*)>{3}/g, '$1]');
+}
+
+/** A section with lessons; '' without any. @param {string | undefined} text */
 function lessonSection(text) {
-  return text ? `<lessons_from_earlier_projects>\n${withoutTags(text)}\n</lessons_from_earlier_projects>` : '';
+  return text ? `<lessons_from_earlier_projects>\n${lessonText(text)}\n</lessons_from_earlier_projects>` : '';
 }
 
 /**
@@ -385,7 +413,7 @@ export function testFileMessages(c) {
         dependencySection(c.dependencies),
         c.lessons
           ? '<checks_from_earlier_projects>\nMistakes made in similar software. Test such a point only where the specification or the contract ' +
-            `describes that behaviour.\n\n${withoutTags(c.lessons)}\n</checks_from_earlier_projects>`
+            `describes that behaviour.\n\n${lessonText(c.lessons)}\n</checks_from_earlier_projects>`
           : '',
         c.current ? `<current_test_file path="${file.path}">\n${c.current.trimEnd()}\n</current_test_file>` : '',
         c.feedback ? `<previous_attempt_rejected>\n${c.feedback}\n</previous_attempt_rejected>` : '',
@@ -587,8 +615,9 @@ export function resolvedMessages(c) {
 
 /**
  * @param {{ spec: Spec, plan: Plan, files: Array<{ path: string, content: string }>, checks: string, stack?: Stack,
- *   lessons?: string, suspicions?: string[] }} c `lessons`: see `lessonsForReview`; `suspicions`: places that answer some
- *   inputs with a fixed value (`describeSuspicion` in fitted.js)
+ *   lessons?: string, suspicions?: string[], others?: string[] }} c `lessons`: see `lessonsForReview`; `suspicions`:
+ *   places that answer some inputs with a fixed value (`describeSuspicion` in fitted.js); `others`: the review is done in
+ *   parts, and these files are not in this one, so the request is kept short
  * @returns {ChatMessage[]}
  */
 export function reviewMessages(c) {
@@ -606,8 +635,12 @@ export function reviewMessages(c) {
     {
       role: 'user',
       content: [
-        `<specification>\n${specDigest(c.spec)}\n</specification>`,
-        foundationSection(c.stack),
+        `<specification>\n${c.others ? specSummary(c.spec) : specDigest(c.spec)}\n</specification>`,
+        c.others ? '' : foundationSection(c.stack),
+        c.others?.length
+          ? `This is one part of the project. Its other files exist and are reviewed on their own, so do not report that something in them is missing: ${c.others.join(', ')}.${
+            c.stack?.foundation ? ` It is built on a tested foundation that is not shown (${c.stack.title}).` : ''}`
+          : '',
         lessonSection(c.lessons),
         `<check_results>\n${c.checks}\n</check_results>`,
         `<files>\n${c.files.map((f) => `--- ${f.path} ---\n${f.content.trimEnd()}`).join('\n\n')}\n</files>`,

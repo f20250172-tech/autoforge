@@ -1,0 +1,40 @@
+// @ts-check
+/** What the command line says about a finished project. */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { printProject } from '../../../src/cli/outcome.js';
+
+/** @param {Record<string, unknown>} summary @param {string} [status] @returns {{ text: string, colours: (string | undefined)[] }} */
+function printed(summary, status = 'verified') {
+  /** @type {string[]} */
+  const lines = [];
+  /** @type {(string | undefined)[]} */
+  const colours = [];
+  const out = {
+    print: (/** @type {string} */ line = '', /** @type {string} */ colour) => { lines.push(line); colours.push(colour); },
+    hint: (/** @type {string} */ line = '') => { lines.push(line); },
+  };
+  const project = { id: 'prj_1', name: 'Shop', slug: 'shop', dir: '/tmp/shop', status, summary };
+  printProject(/** @type {any} */ ({ out, node: 'node', self: 'bin/forge.js' }), /** @type {any} */ (project));
+  return { text: lines.join('\n'), colours };
+}
+
+const verify = { ok: true, testsPassed: 12, testsFailed: 0, checks: [] };
+
+test('a verified project is called verified, in green', () => {
+  const { text, colours } = printed({ verify });
+  assert.match(text, /Status: {3}verified - every check ran and passed, 12 tests passed/);
+  assert.ok(colours.includes('green'));
+});
+
+test('a project that no second model could read is not simply called verified', () => {
+  const { text, colours } = printed({ verify, notReviewed: 'every model refused the size of the request' });
+  assert.match(text, /Status: {3}checks passed, not reviewed - every check ran and passed, 12 tests passed; no second model read the code \(every model refused the size of the request\)/);
+  assert.equal(colours.includes('green'), false, 'not shown like a verified one');
+  assert.doesNotMatch(text, /Status: {3}verified/);
+});
+
+test('a project that failed its checks says so whatever happened to the review', () => {
+  const { text } = printed({ verify: { ...verify, ok: false, testsFailed: 2 }, notReviewed: 'x' }, 'unverified');
+  assert.match(text, /NOT verified - something failed or was not checked, 12 tests passed, 2 failed/);
+});

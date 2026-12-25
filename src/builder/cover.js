@@ -51,6 +51,7 @@ export async function coverUntestedFiles(ctx, env, untested) {
   for (const file of env.plan.files.filter((f) => untested.includes(f.path))) {
     const test = testFileFor(file);
     let why = '';
+    if (rounds >= MAX_ROUNDS) why = `No tests were asked for, because a build has at most ${MAX_ROUNDS} rounds for this.`;
     for (let round = 1; round <= ROUNDS_PER_FILE && rounds < MAX_ROUNDS; round++) {
       rounds++;
       const complaint = why;

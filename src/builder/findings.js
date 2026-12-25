@@ -265,9 +265,13 @@ function passOn(env, err) {
 /** One line for the report. @param {ReviewIssue} issue @returns {string} */
 export function endOfFinding(issue) {
   const why = issue.why ? `: ${issue.why.replace(/\s+/g, ' ').slice(0, 400)}` : '';
+  // Without code that is really there nobody knows what was wrong, so nothing can be called fixed either.
+  if (!issue.confirmed) {
+    const what = 'remark only: the code it talks about was not found in that file';
+    return issue.resolved ? `${what}; something was changed because of it` : issue.end === 'dismissed' ? `${what}; dismissed${why}` : what;
+  }
   if (issue.end === 'resolved' || issue.resolved) return `resolved${why || ': the reviewer has compared the old and the new code'}`;
   if (issue.end === 'dismissed') return `dismissed${why}`;
-  if (!issue.confirmed) return 'remark only: the code it talks about was not found in that file';
   if (issue.end === 'upheld') return `upheld, not fixed${why}`;
   return `${issue.severity === 'low' ? 'noted' : 'open, not fixed'}${why}`;
 }

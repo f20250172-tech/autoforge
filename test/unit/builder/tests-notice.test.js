@@ -132,3 +132,17 @@ test('tests that only pass in the project folder make the file a note, not a fai
   assert.equal(result.ok, true);
   assert.match(notes[0], /src\/m\.js: not measured .* the tests do not pass in a copy of the project/);
 });
+
+test('at most 15 files are measured in a build, also when it is checked again after a change; the rest are notes', TIMEOUT, async (t) => {
+  const names = Array.from({ length: 17 }, (_, i) => `src/m${String(i).padStart(2, '0')}.js`);
+  const env = project(t, {
+    ...Object.fromEntries(names.map((name, i) => [name, `export const f = () => ${i};`])),
+    'test/all.test.js': `${HEAD}${names.map((name, i) => `import { f as f${i} } from '../${name}';`).join('\n')}\ntest('all', () => { assert.deepEqual([${names.map((_, i) => `f${i}()`).join(', ')}], [${names.map((_, i) => i).join(', ')}]); });`,
+  });
+  env.notice = newNoticeMemory();
+  const open = async () => (await check(env)).notes.map((note) => /^(\S+): not measured .* the limit of 15 files/.exec(note)?.[1]);
+  assert.deepEqual(await open(), names.slice(15));
+  fs.appendFileSync(path.join(env.projectDir, names[0]), '\n// changed');
+  assert.deepEqual(await open(), names.slice(15), 'a second check does not start another 15');
+  assert.equal(env.notice.files.size, 15);
+});

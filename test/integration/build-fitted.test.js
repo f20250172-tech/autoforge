@@ -223,7 +223,7 @@ test('a finding about code that does not exist is a remark and spoils nothing', 
   assert.doesNotMatch(report, /## Known issues/);
 });
 
-test('a review that the quota does not allow is made later; one that stays impossible holds nobody up', TIMEOUT, async (t) => {
+test('a review that the quota does not allow is made later; one that stays impossible holds nobody up, and it is said', TIMEOUT, async (t) => {
   for (const failures of [1, 9]) {
     const world = setup(t);
     world.llm.fail({ purpose: 'build.review' }, new LlmUnavailableError('quota used up', { retryAt: Date.now() + 50 }), failures);
@@ -235,7 +235,7 @@ test('a review that the quota does not allow is made later; one that stays impos
       assert.equal(output.status, 'unverified', 'the finding is not lost');
     } else {
       assert.equal(output.status, 'verified');
-      assert.match(report, /gave no usable answer, so no review was applied/);
+      assert.match(report, /\*\*Checks passed, not reviewed\*\* — .*nobody has reviewed the code: no reviewing model could be reached/);
     }
   }
 });

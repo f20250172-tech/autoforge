@@ -14,7 +14,7 @@ export const KEYWORDS = {
     'customer', 'client data', 'booking', 'reservation', 'appointment', 'crm', 'contact detail', 'personal data',
     'user profile', 'guest list', 'invoice', 'payment', 'shop', 'store front', 'checkout', 'guest', 'member', 'tenant',
     'parent', 'employee', 'patient', 'student', 'pupil', 'resident', 'applicant', 'attendee', 'participant', 'donor',
-    'subscriber', 'newsletter', 'mailing list', 'their name', 'full name', 'home address', 'date of birth',
+    'donation', 'volunteer', 'subscriber', 'newsletter', 'mailing list', 'their name', 'full name', 'home address', 'date of birth',
     'phone number', 'mobile number', 'guestbook',
   ],
   orders: [
@@ -23,7 +23,7 @@ export const KEYWORDS = {
   ],
   forms: [
     'form', 'contact us', 'questionnaire', 'survey', 'booking', 'checkout', 'input field', 'sign up', 'signs up',
-    'signed up', 'subscribe', 'opt in', 'guestbook', 'petition',
+    'signed up', 'subscribe', 'opt in', 'guestbook', 'petition', 'donate', 'donation page',
   ],
   chat: ['chat', 'chatbot', 'chat bot', 'live chat', 'support widget', 'support inbox', 'support bot'],
   notifications: [

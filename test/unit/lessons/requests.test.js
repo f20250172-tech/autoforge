@@ -7,6 +7,7 @@ import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { LESSON_TAGS, parseLesson } from '../../../src/lessons/format.js';
 import { inferTags, matchLessons } from '../../../src/lessons/match.js';
+import { lessonsForSpec } from '../../../src/lessons/prompt.js';
 import { sampleLesson } from './sample.js';
 
 const DIR = path.resolve(import.meta.dirname, '../../../knowledge/lessons');
@@ -383,6 +384,144 @@ const REQUESTS = [
     needs: ['servers-echo-secrets', 'private-files-get-private-modes'],
     not: ['login-limits-need-both-sides'],
   },
+  // Written down with what they should get before the matcher was asked
+  {
+    kind: 'web',
+    text: 'A website for our dog kennel: owners reserve a stay for their dog, upload the vaccination '
+      + 'certificate, and we approve or decline each request',
+    needs: [...BASELINE, 'contact-details-are-claims', 'limit-records-from-anonymous-input'],
+    not: ['login-limits-need-both-sides', 'a-waiting-question-blocks-only-itself'],
+  },
+  {
+    kind: 'web',
+    text: 'A donation page for our animal shelter that takes payments through Stripe and sends a receipt by '
+      + 'e-mail',
+    needs: [
+      ...BASELINE,
+      'webhooks-need-a-proven-sender',
+      'messages-go-to-addresses-of-the-request',
+      'stored-is-not-delivered',
+    ],
+    not: ['login-limits-need-both-sides', 'opt-out-understands-plain-words'],
+  },
+  {
+    kind: 'web',
+    text: 'An intranet page where employees request holidays, the manager approves them, and both get an e-mail',
+    needs: [...BASELINE, 'messages-go-to-addresses-of-the-request', 'stored-is-not-delivered'],
+    not: ['opt-out-understands-plain-words', 'an-opt-out-outlives-other-events', 'hours-gate-every-step'],
+  },
+  {
+    kind: 'web',
+    text: 'A photo gallery of my paintings with a short text beside each picture',
+    needs: [],
+    not: ['safe-point-before-every-change', 'no-stranger-text-in-business-messages'],
+  },
+  {
+    kind: 'cli',
+    text: 'A command-line program that finds duplicate files on a disk and deletes them after asking',
+    needs: ['deletion-says-what-really-happened', 'safe-point-before-every-change'],
+    not: ['deletion-covers-former-details', 'privacy-requests-cover-duplicates', 'archives-leave-secrets-behind'],
+  },
+  {
+    kind: 'web',
+    text: 'A Telegram bot that reminds my family to take out the bins every Tuesday evening',
+    needs: ['stored-is-not-delivered', 'build-messages-to-the-channel-length'],
+    not: ['consent-belongs-to-an-address', 'plan-for-the-messaging-window-and-price'],
+  },
+  {
+    kind: 'workflow',
+    text: 'Every night, fetch the prices from three competitor websites, compare them with ours and e-mail me '
+      + 'the differences',
+    needs: ['stored-is-not-delivered'],
+    not: [...BASELINE, 'consent-belongs-to-an-address', 'hours-gate-every-step'],
+  },
+  {
+    kind: 'capability',
+    text: 'A capability that checks whether an IBAN is valid',
+    needs: [],
+    not: NONE,
+  },
+  {
+    kind: 'web',
+    text: 'A doctor\'s practice website where patients can ask for a repeat prescription and see an answer after '
+      + 'logging in',
+    needs: [...BASELINE, 'login-limits-need-both-sides', 'recheck-password-before-session'],
+    not: ['deletion-covers-former-details', 'a-stopped-assistant-hands-over'],
+  },
+  {
+    kind: 'web',
+    text: 'A dashboard that shows live temperatures from our greenhouse sensors, which send their readings by '
+      + 'HTTP',
+    needs: ['webhooks-need-a-proven-sender', ENCODE],
+    not: ['contact-details-are-claims', 'login-limits-need-both-sides'],
+  },
+  // A second set, written after the first one had led to changes
+  {
+    kind: 'web',
+    text: 'A website where volunteers sign up for shifts at the food bank and get a text message the evening '
+      + 'before',
+    needs: [
+      ...BASELINE,
+      'messages-go-to-addresses-of-the-request',
+      'stored-is-not-delivered',
+      'consent-belongs-to-an-address',
+    ],
+    not: ['login-limits-need-both-sides'],
+  },
+  {
+    kind: 'web',
+    text: 'A page about our nature reserve with a map and the opening times',
+    needs: [],
+    not: ['contact-details-are-claims', 'names-belong-to-the-request', 'limit-records-from-anonymous-input'],
+  },
+  {
+    kind: 'web',
+    text: 'A cook book with forty recipes and photos',
+    needs: [],
+    not: ['contact-details-are-claims', 'names-belong-to-the-request', 'limit-records-from-anonymous-input'],
+  },
+  {
+    kind: 'web',
+    text: 'A photo contest where visitors upload pictures and vote once each',
+    needs: [...BASELINE],
+    not: ['safe-point-before-every-change'],
+  },
+  {
+    kind: 'workflow',
+    text: 'When a new order arrives by webhook, create an invoice PDF, e-mail it to the customer and post a '
+      + 'note to Slack',
+    needs: [
+      'webhooks-need-a-proven-sender',
+      'stored-is-not-delivered',
+      'messages-go-to-addresses-of-the-request',
+    ],
+    not: ['login-limits-need-both-sides'],
+  },
+  {
+    kind: 'web',
+    text: 'A price comparison site that shows the cheapest offers, collected every hour from a dozen online '
+      + 'shop websites',
+    needs: [ENCODE],
+    not: ['tracking-code-proves-one-order', 'login-limits-need-both-sides'],
+  },
+  {
+    kind: 'cli',
+    text: 'A command-line tool that checks a website for broken links',
+    needs: [],
+    not: NONE,
+  },
+  {
+    kind: 'web',
+    text: 'A support chat for our web shop answered by an AI assistant, which hands over to my colleagues when '
+      + 'it is stuck',
+    needs: [
+      ...BASELINE,
+      'a-stopped-assistant-hands-over',
+      'automatic-replies-need-a-ceiling',
+      'contact-details-are-claims',
+    ],
+    not: ['tracking-code-proves-one-order'],
+  },
 ];
 
 for (const { kind, text, needs, not } of REQUESTS) {
@@ -447,6 +586,29 @@ test('the baseline keeps its place however many other lessons fit better, but no
   assert.equal(matchLessons(collection, { text, kind: 'web', limit: 1 }).length, 1);
 });
 
+test('the two basic lessons are read, not only chosen: a prompt of the size that builds use holds both', () => {
+  for (const { kind, text } of REQUESTS) {
+    const matches = matchLessons(collection, { text, kind });
+    const spec = lessonsForSpec(matches, { maxChars: 5000 });
+    for (const id of BASELINE.filter((basic) => matches.some((match) => match.lesson.id === basic))) {
+      assert.ok(spec.includes(`[${id}]`), `${id} is cut from the prompt for: ${text}`);
+    }
+  }
+});
+
+test('at most two lessons stand before the basic ones: the best of each clear topic, one word for one place', () => {
+  const first = (/** @type {string} */ text) => idsFor(text).slice(0, 2);
+  // Many lessons fit any shop with e-mails and share more topics; the one about webhooks is the one it cannot do without.
+  const donation = 'A donation page that takes payments through Stripe and sends a receipt by e-mail';
+  assert.ok(first(donation).includes('webhooks-need-a-proven-sender'), first(donation).join());
+  assert.equal(idsFor(donation).slice(2, 4).filter((id) => BASELINE.includes(id)).length, 2);
+  // "WhatsApp" is one word: phone numbers and the price of messages do not push out what a chat bot is about.
+  assert.deepEqual(first('A chat bot on WhatsApp that answers questions of guests').sort(),
+    ['a-stopped-assistant-hands-over', 'automatic-replies-need-a-ceiling']);
+  // Without a better one, nothing is put in front of them.
+  assert.deepEqual(first('A poll for our club').sort(), [...BASELINE].sort());
+});
+
 test('an unrelated request gets at most the baseline', () => {
   const others = idsFor('A tic-tac-toe game for two players').filter((id) => !BASELINE.includes(id));
   assert.deepEqual(others, []);
@@ -481,11 +643,32 @@ test('topics are found in the words people use', () => {
     ['Call us by phone', []],
     ['No login and no newsletter', []],
     ['Without a form, a login or a chat', []],
-    ['Post the numbers to a channel', ['messaging']],
+    ['Post the numbers to a channel', ['notifications', 'messaging']],
     ['Send a line to Slack or Discord', ['messaging']],
     ['Remind me about unpaid invoices and payments', ['customer-data', 'notifications']],
     ...['guests', 'members', 'tenants', 'parents', 'employees', 'patients', 'students'].map((who) =>
       /** @type {[string, string[]]} */ ([`A list for ${who}`, ['customer-data']])),
+    // The software writes to somebody, or somebody only types an address
+    ['Both get an e-mail', ['notifications', 'email']],
+    ['It e-mails me the differences', ['notifications', 'email']],
+    ['Volunteers get a text message', ['customer-data', 'notifications', 'messaging']],
+    ['Enter an e-mail address', ['customer-data']],
+    ['We send it to an e-mail address', ['email']],
+    // Somebody takes a place, or the word means something else
+    ['Owners reserve a stay', ['customer-data', 'forms']],
+    ['To book a table', ['forms']],
+    ['Our nature reserve', []],
+    ['A cook book', []],
+    // What is deleted stands before the word
+    ['Finds old files and deletes them', ['deletion', 'files']],
+    ['Finds old jokes and deletes them', []],
+    // Pages of others, or the own ones
+    ['Collected from three competitor websites', ['web-content']],
+    ['Monitors web pages for changes', ['web-content']],
+    ['Download our brochure from the website', []],
+    // Devices that report by themselves, or people who report about devices
+    ['Sensors send their readings to it', ['webhooks']],
+    ['People see the vending machines and report faults', []],
     ['A page with a search box', ['search']],
     ['Search the web for recipes', ['web-content']],
     ['Search my notes and search the web', ['search', 'web-content']],

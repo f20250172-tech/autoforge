@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { changedFoundationFiles, digestsOf, foundationNote, isFoundationFile } from '../../../src/builder/foundation.js';
+import { changedFoundationFiles, digestsOf, foundationNote, isFoundationFile, restoreFoundation } from '../../../src/builder/foundation.js';
 import { findFittedFiles, generateFile } from '../../../src/builder/generate.js';
 import { pickRepairTargets } from '../../../src/builder/repair.js';
 import { validatePlan } from '../../../src/builder/scratch.js';
@@ -141,6 +141,59 @@ test('a plan cannot contain a file of the foundation, in any spelling, but may d
   for (const path_ of ['src/foundation/service.js', 'SRC/Foundation/Service.js']) {
     assert.match(validatePlan(plan(file(path_, 'source', [])), spec, stack, { maxFiles: 9 }).join('\n'), /already exists in this stack/, path_);
   }
+  // Other ways to write the same file, which would replace the tested code.
+  for (const path_ of ['src//foundation/service.js', 'src/./foundation/service.js', 'src/x/../foundation/service.js', 'src\\foundation\\service.js', 'SRC//foundation/service.js']) {
+    assert.match(validatePlan(plan(file(path_, 'source', [])), spec, stack, { maxFiles: 9 }).join('\n'), /not a clean project-relative path.*already exists in this stack, so remove it/, path_);
+    assert.equal(isFoundationFile({ foundation: digestsOf({ 'src/foundation/service.js': '' }) }, path_), true, path_);
+  }
+  assert.equal(isFoundationFile({ foundation: digestsOf({ 'src/foundation/service.js': '' }) }, 'src/service.js'), false);
+});
+
+test('a plan holds files only: folders, files below files and unclean paths are sent back with a reason', () => {
+  const [stack] = loadStarters(FIXTURES);
+  const spec = /** @type {any} */ ({ features: [{ id: 'F1' }] });
+  const file = (/** @type {string} */ p, kind = 'source') => ({ path: p, purpose: 'does something', kind, exports: ['x()'], dependsOn: kind === 'test' ? ['src/routes.js'] : [], approxLines: 10, covers: ['F1'] });
+  const errorsOf = (/** @type {string[]} */ ...paths) => validatePlan(/** @type {any} */ ({
+    overview: '', testStrategy: '', dependencies: [], files: [file('src/routes.js'), file('test/routes.test.js', 'test'), ...paths.map((p) => file(p))],
+  }), spec, stack, { maxFiles: 9 }).join('\n');
+  /** @type {Array<[string[], RegExp]>} */
+  const refused = [
+    [['src/foundation'], /"src\/foundation" is a folder, because the project has the file "src\/foundation\/service\.js"/],
+    [['SRC'], /"SRC" is a folder/],
+    [['server.js/x.js'], /"server\.js\/x\.js" cannot be written, because "server\.js" is a file and not a folder/],
+    [['src/pages', 'src/Pages/home.js'], /"src\/pages" is a folder[\s\S]*"src\/Pages\/home\.js" cannot be written/],
+    [['src/list.js/'], /"src\/list\.js\/" is not a clean .* write "src\/list\.js"/],
+    [['src//list.js'], /write "src\/list\.js"/], [['src/./list.js'], /write "src\/list\.js"/], [['src\\list.js'], /write "src\/list\.js"/],
+    [['../list.js'], /not a clean/], [['src/../../list.js'], /not a clean/], [['/etc/list.js'], /not a clean/], [['src/my list.js'], /not a clean/],
+    [['src/list.js', 'src/List.js'], /"src\/List\.js" is listed twice \(upper and lower case make no other file\)/],
+    [['src/list.js', 'src/list.js'], /"src\/list\.js" is listed twice/],
+    [['forge.spec.json'], /written by AutoForge itself/],
+  ];
+  for (const [paths, message] of refused) assert.match(errorsOf(...paths), message, paths.join(', '));
+  // Honest neighbours: a name that only begins like another one, deeper folders, dots in names.
+  assert.equal(errorsOf('src/foundation.js', 'src/foundation/extra.js', 'src/routes.js.map.js', 'src/a/b/c.d.js', 'server.json', 'lib/service.js'), '');
+});
+
+test('changed files of the foundation are put back, whatever took their place', (t) => {
+  const dir = useTempDir(t);
+  const originals = { 'package.json': '{}', 'lib/a.js': 'a', 'lib/b.js': 'b', 'lib/c.js': 'c' };
+  const env = { projectDir: dir, foundation: digestsOf(originals), originals };
+  assert.deepEqual(restoreFoundation(env), { restored: ['package.json', 'lib/a.js', 'lib/b.js', 'lib/c.js'], lost: [] });
+  assert.deepEqual(restoreFoundation(env), { restored: [], lost: [] });
+  fs.writeFileSync(path.join(dir, 'lib/a.js'), 'other');
+  fs.rmSync(path.join(dir, 'lib/b.js'));
+  fs.mkdirSync(path.join(dir, 'lib/b.js', 'x'), { recursive: true });
+  const outside = path.join(useTempDir(t), 'outside.js');
+  fs.writeFileSync(outside, 'mine');
+  fs.rmSync(path.join(dir, 'lib/c.js'));
+  if (process.platform === 'win32') fs.writeFileSync(path.join(dir, 'lib/c.js'), 'other');
+  else fs.symlinkSync(outside, path.join(dir, 'lib/c.js'));
+  assert.deepEqual(restoreFoundation(env), { restored: ['lib/a.js', 'lib/b.js', 'lib/c.js'], lost: [] });
+  assert.equal(fs.readFileSync(outside, 'utf8'), 'mine', 'nothing is written through a link');
+  // An update of AutoForge in the middle of a build: the starter does not hold the same file any more.
+  fs.writeFileSync(path.join(dir, 'lib/a.js'), 'other');
+  assert.deepEqual(restoreFoundation({ ...env, originals: { ...originals, 'lib/a.js': 'newer' } }), { restored: [], lost: ['lib/a.js'] });
+  assert.equal(fs.readFileSync(path.join(dir, 'lib/a.js'), 'utf8'), 'other');
 });
 
 test('nothing generates or repairs a file of the foundation', async (t) => {

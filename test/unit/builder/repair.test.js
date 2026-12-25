@@ -54,6 +54,15 @@ test('a test file is rewritten only when the file itself is at fault', () => {
   assert.deepEqual(targets(failure('tests', 'src/a.js'), failure('secrets', 'test/a.test.js')), ['test/a.test.js', 'src/a.js']);
 });
 
+test('files that a check names line by line are the targets, all of them and nothing else', () => {
+  const pages = ['public/a.html', 'public/b.html', 'public/c.js', 'public/d.js'];
+  const env = /** @type {any} */ ({ plan: { files: [...pages.map((p) => ({ path: p, kind: 'asset', dependsOn: [] })), { path: 'src/app.js', kind: 'source', dependsOn: [] }] } });
+  const named = { ...failure('tests', 'x'), files: pages, ownFault: true, lines: Object.fromEntries(pages.map((p) => [p, [`${p}:1: blocked`]])) };
+  const targets = (/** @type {any[]} */ ...failures) => pickRepairTargets(env, failures, 2).map((f) => f.path);
+  assert.deepEqual(targets(failure('tests', 'src/app.js'), named), pages);
+  assert.deepEqual(targets(failure('tests', 'src/app.js')), ['src/app.js'], 'the next round takes what is left');
+});
+
 test('a state that cannot be restored is reported and ends the repairs', async (t) => {
   const pathBefore = process.env.PATH;
   process.env.PATH = path.join(useTempDir(t), 'no-git-here');

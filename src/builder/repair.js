@@ -66,15 +66,21 @@ const MAX_FITTED_ROUNDS = 2;
 /** Checks that blame the named file itself. Only these allow rewriting a test: a failing test may be right. */
 const FILE_CHECKS = ['files', 'syntax', 'secrets', FITTED_CHECK];
 
+/** Files for one round when a check names them line by line. Then each request is about certain defects. */
+const MAX_NAMED_TARGETS = 6;
+
 /**
- * Choose the files to rewrite for a set of failures: those most often implicated.
- * @param {BuildEnv} env @param {Failure[]} failures @param {number} max
+ * Choose the files to rewrite for a set of failures: those that a check names line by line, or else those most often
+ * implicated.
+ * @param {BuildEnv} env @param {Failure[]} failures @param {number} max of the files that are only implicated
  * @returns {PlanFile[]}
  */
 export function pickRepairTargets(env, failures, max) {
   /** @type {Map<string, number>} */
   const votes = new Map();
+  const isNamed = failures.some((f) => f.lines);
   for (const f of failures) {
+    if (isNamed && !f.lines) continue; // the next round has fewer failures to choose from
     if (f.check === NOTICE_CHECK) continue; // nothing is wrong with the file: its tests are missing
     const own = FILE_CHECKS.includes(f.check) || f.ownFault === true;
     for (const file of f.files) {
@@ -85,8 +91,35 @@ export function pickRepairTargets(env, failures, max) {
   }
   return [...votes.entries()]
     .sort((a, b) => b[1] - a[1])
-    .slice(0, max)
+    .slice(0, isNamed ? MAX_NAMED_TARGETS : max)
     .map(([p]) => /** @type {PlanFile} */ (env.plan.files.find((f) => f.path === p)));
+}
+
+/**
+ * What a model is told about the failures of a file. A list of its defects is complete, however long it is: what is cut
+ * off would only come back in the next round.
+ * @param {Failure[]} failures @param {string} file
+ */
+function describeFailures(failures, file) {
+  const relevant = failures.filter((f) => f.files.includes(file) || f.files.length === 0);
+  const listed = relevant.flatMap(({ check, title, lines }) => (lines?.[file] ? [`[${check}] ${title}\n${lines[file].join('\n')}`] : []));
+  const others = relevant.filter((f) => !f.lines).slice(0, 5).map((f) => `[${f.check}] ${f.title}\n${f.detail}`).join('\n\n').slice(0, 5000);
+  return [...listed, others].filter(Boolean).join('\n\n');
+}
+
+/**
+ * What a repair round has put right, for the lessons of this build. What still fails is seen at the end of the build.
+ * @param {VerifyResult} before @param {VerifyResult} after @param {PlanFile[]} targets
+ * @returns {Incident[]}
+ */
+function solvedFailures(before, after, targets) {
+  const key = (/** @type {Failure} */ { check, title }) => `${check}|${title}`;
+  const left = new Set(after.failures.map(key));
+  return before.failures.filter((failure) => !left.has(key(failure))).slice(0, 4).flatMap((failure) => {
+    const file = targets.find((target) => failure.files.includes(target.path));
+    if (!file) return [];
+    return [{ kind: /** @type {const} */ ('repair'), file: file.path, text: `[${failure.check}] ${failure.title}\n${failure.detail.split('\n').slice(0, 6).join('\n')}` }];
+  });
 }
 
 /** Planned tests of a file that exist. @param {BuildEnv} env @param {PlanFile} file @returns {PlanFile[]} */
@@ -214,8 +247,7 @@ export async function repairProject(ctx, env, initial, options) {
       const blocked = await returnToSafePoint(env.projectDir, safe, env.signal);
       if (blocked) return { verify: before, undone: false, problem: blocked, worse: '' };
       for (const file of targets) {
-        const relevant = before.failures.filter((f) => f.files.includes(file.path) || f.files.length === 0).slice(0, 5);
-        const failureText = `${history}${relevant.map((f) => `[${f.check}] ${f.title}\n${f.detail}`).join('\n\n').slice(0, 5000)}`;
+        const failureText = `${history}${describeFailures(before.failures, file.path)}`;
         env.log('info', `repair round ${round}: rewriting ${file.path}`);
         await rewriteFile(own, file, failureText, { salt: `project-repair${round}`, purpose: 'build.repair' });
       }
@@ -226,6 +258,7 @@ export async function repairProject(ctx, env, initial, options) {
       return { verify: before, undone: true, problem: await returnToSafePoint(env.projectDir, safe, env.signal), worse };
     }));
     incidents.push(...(outcome.incidents ?? []).filter((i) => !outcome.undone || i.kind !== 'test rewritten'));
+    if (!outcome.undone && !outcome.problem) incidents.push(...solvedFailures(before, outcome.verify, targets));
     best = outcome.verify;
     if (outcome.undone) reverted++;
     history = outcome.undone

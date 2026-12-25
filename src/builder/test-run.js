@@ -30,6 +30,7 @@ import { codeOnly } from './js-text.js';
  * @property {string} file project-relative POSIX path when it could be determined, else ''
  * @property {number | null} line
  * @property {string} error trimmed error block
+ * @property {string} [message] the complete message, when `error` is only a part of it
  */
 
 /**
@@ -120,10 +121,10 @@ export function parseTap(output, projectDir) {
     const firstFrame = stackMatch
       ? (stackMatch[1].split('\n').map((l) => l.trim()).find((l) => l && !l.includes('node:internal') && !l.includes('node:async_hooks')) ?? '')
       : '';
-    const errorText = [errMatch ? errMatch[1].replace(/^\s{4,}/gm, '').trim() : body.trim().slice(0, 600), firstFrame ? `at ${firstFrame}` : '']
-      .filter(Boolean)
-      .join('\n');
-    failures.push({ name: m[2].trim(), file, line, error: trimLog(errorText, 1500) });
+    const message = errMatch ? errMatch[1].replace(/^\s{4,}/gm, '').trim() : '';
+    const errorText = [errMatch ? message : body.trim().slice(0, 600), firstFrame ? `at ${firstFrame}` : ''].filter(Boolean).join('\n');
+    const error = trimLog(errorText, 1500);
+    failures.push({ name: m[2].trim(), file, line, error, ...(error.includes(message) ? {} : { message }) });
   }
   return {
     tests: count('tests'),

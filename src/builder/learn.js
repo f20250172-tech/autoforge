@@ -11,12 +11,13 @@
  */
 import { ConfigError, errorMessage, isSuspend } from '../core/errors.js';
 import { isPlainObject, slugify, withTimeout } from '../core/util.js';
+import { SAME_LESSON, lessonLikeness } from '../lessons/alike.js';
 import {
   LESSON_KINDS, LESSON_LIMITS, LESSON_SEVERITIES, LESSON_TAGS, renderLesson, validateLesson,
 } from '../lessons/format.js';
 import { redactSecrets } from './gates.js';
 import { lessonSettings, lessonStore } from './lessons.js';
-import { asUntrustedData } from './prompts.js';
+import { asUntrustedData, lessonText } from './prompts.js';
 
 /**
  * @typedef {import('../types.js').RunContext<any>} RunContext
@@ -31,7 +32,7 @@ import { asUntrustedData } from './prompts.js';
 /**
  * Something that went wrong during generation, noted where it happens.
  * @typedef {object} Incident
- * @property {'wrong test' | 'fitted code' | 'rewrite' | 'test rewritten'} kind `test rewritten` is for the report only
+ * @property {'wrong test' | 'fitted code' | 'rewrite' | 'repair' | 'test rewritten'} kind `test rewritten` is for the report only
  * @property {string} file
  * @property {string} text what happened, in the words of the check or the reviewer
  * @property {string[]} [tests] names of the tests that were changed
@@ -48,20 +49,12 @@ const ANSWER_TIMEOUT_MS = 120_000;
 /** Shows the model what a good lesson looks like: general rule, concrete example, both sides in the checks. */
 const EXAMPLE_ID = 'recheck-password-before-session';
 
-/**
- * From this similarity on, two lessons teach the same. Measured on the lessons that come with AutoForge: two different
- * ones reach 0.43, one that is told again in other words 0.5 to 0.9. A repetition that slips through costs a person one
- * look at the proposal.
- */
-export const SAME_LESSON = 0.5;
-/** A text of eight words shares half of them with anything about the same topic, so a short one counts as this long. */
-const MIN_WORDS_COMPARED = 12;
-
 /** @type {Partial<Record<Incident['kind'], string>>} */
 const INCIDENTS = {
   'wrong test': 'a test expected something that the specification does not say',
   'fitted code': 'code was refused because it recognised the input of a test instead of doing the work',
   rewrite: 'three repairs did not help, and the file had to be written again from scratch',
+  repair: 'the finished project failed a check, and the file had to be corrected',
 };
 
 /**
@@ -79,7 +72,8 @@ export function collectEvidence({ incidents = [], issues = [], verify, files = [
       file: failure.files[0] ?? '',
       text: `${failure.title}\n${failure.detail.split('\n').slice(0, 6).join('\n')}`,
     })),
-    ...issues.filter((issue) => issue.resolved && issue.severity !== 'low').map((issue) => ({
+    // A finding about code that does not exist is no defect, whatever was changed because of it.
+    ...issues.filter((issue) => issue.confirmed && issue.resolved && issue.severity !== 'low').map((issue) => ({
       what: `the independent review found a defect (${issue.severity}), and it was fixed`,
       file: issue.file,
       text: `${issue.title}: ${issue.detail}\nFix: ${issue.suggestion}`,
@@ -197,30 +191,9 @@ export function checkProposal(answer, { known, kind, source, secrets = [] }) {
   }
   for (const other of known) {
     if (other.id === valid.id) return refuse(`there is a lesson with the id "${other.id}" already`);
-    if (similarity(valid, other) >= SAME_LESSON) return refuse(`it says the same as "${other.id}"`);
+    if (lessonLikeness(valid, other) >= SAME_LESSON) return refuse(`it says the same as "${other.id}"`);
   }
   return { lesson: valid, problem: '' };
-}
-
-/** Words that carry no topic, and the forms that every check and rule uses. */
-const FILLERS = new Set(('that this with from have when then than they them their there these those into only also each every '
-  + 'never always must should would could does done been being were will what which while where after before about over '
-  + 'under more most other same such some none your given keep make made used uses').split(' '));
-
-/**
- * How much of what the shorter of two lessons says is in the other one, by the words of title and rules. Topics do not
- * count: many different lessons are about the same ones.
- * @param {Pick<Lesson, 'title' | 'rule'>} a @param {Pick<Lesson, 'title' | 'rule'>} b
- * @returns {number} 0 to 1
- */
-export function similarity(a, b) {
-  const [first, second] = [a, b].map(({ title, rule }) => {
-    const words = [title, ...rule].join(' ').toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? [];
-    // Five letters stand for a word and its forms: "session" and "sessions", "deleted" and "deletion".
-    return new Set(words.filter((word) => !FILLERS.has(word)).map((word) => word.slice(0, 5)));
-  });
-  const shared = [...first].filter((word) => second.has(word)).length;
-  return shared / Math.max(MIN_WORDS_COMPARED, Math.min(first.size, second.size));
 }
 
 /**
@@ -290,8 +263,8 @@ export function learnMessages({ evidence, given, kind, example }) {
       role: 'user',
       content: [
         `<what_went_wrong>\nWhile software of the kind "${kind}" was built:\n${asUntrustedData(facts.join('\n\n'))}\n</what_went_wrong>`,
-        given.length ? `<lessons_that_exist>\n${given.map(({ id, title }) => `- ${title || id}`).join('\n')}\n</lessons_that_exist>` : '',
-        shown ? `<example_of_a_good_lesson>\n${JSON.stringify(shown, null, 1)}\n</example_of_a_good_lesson>` : '',
+        given.length ? `<lessons_that_exist>\n${given.map(({ id, title }) => `- ${lessonText(title || id)}`).join('\n')}\n</lessons_that_exist>` : '',
+        shown ? `<example_of_a_good_lesson>\n${lessonText(JSON.stringify(shown, null, 1))}\n</example_of_a_good_lesson>` : '',
         [
           `Write at most ${MAX_LESSONS} lessons that would have prevented this in other projects, too. Write none for a slip that `
             + 'only concerned one line, for something a lesson above already says, or when you would have to guess the cause.',

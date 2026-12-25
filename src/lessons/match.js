@@ -26,6 +26,7 @@ export { inferTags, isOnlyLookedAt };
  * @typedef {{ text?: string, kind?: string, tags?: string[], limit?: number, forFile?: boolean }} MatchOptions
  *   `forFile`: the lessons were already chosen for the build, and `text` describes one of its files: one shared topic is
  *   enough, and words have their technical meaning
+ * @typedef {LessonMatch & { baseline: boolean, clear: boolean }} Ranked `clear`: see `isClear`
  * @typedef {{ topics: Map<string, Set<string>>, words: Set<string>, tagPoints: (tag: string) => number,
  *   baseline: boolean, forFile: boolean }} Request
  */
@@ -67,13 +68,19 @@ const DEFAULT_LIMIT = 8;
 const MAX_WORDS_SHOWN = 6;
 /** Lessons with the same main topic are often variations of one insight: more of them only follow after the others. */
 const MAX_PER_FAMILY = 3;
+/**
+ * A prompt has room for four or five lessons and is cut from the end, so the order decides what a model reads. First the
+ * best lesson of each topic that says enough by itself: a shop with Stripe hears about webhooks before the many lessons
+ * that fit any shop. So many stand before the ones that every website needs, and all others after them.
+ */
+const MAX_IN_FRONT = 2;
 
 /**
  * @param {readonly Lesson[]} lessons
  * @param {MatchOptions} options `kind` is the kind of software that is built; without it (or with `any`) lessons of
  *   every kind are considered. `tags` are topics known from elsewhere, added to those found in `text`.
- * @returns {LessonMatch[]} best first; of one family (same first tag) at most three stand before the other lessons,
- *   so the scores are not always descending
+ * @returns {LessonMatch[]} the most important first, see `MAX_IN_FRONT`; of one family (same first tag) at most three
+ *   stand before the other lessons, so the scores are not always descending
  */
 export function matchLessons(lessons, { text = '', kind, tags = [], limit = DEFAULT_LIMIT, forFile = false }) {
   if (kind !== undefined && !LESSON_KINDS.includes(kind)) {
@@ -95,12 +102,13 @@ export function matchLessons(lessons, { text = '', kind, tags = [], limit = DEFA
   );
   const tagPoints = rarityPoints(candidates);
 
-  /** @type {Array<LessonMatch & { baseline: boolean }>} */
+  /** @type {Array<Ranked>} */
   const matches = [];
   for (const lesson of candidates) {
     const baseline = isWebsite && isBaseline(lesson);
     const match = scoreLesson(lesson, { topics, words, tagPoints, baseline, forFile });
-    if (match) matches.push({ ...match, baseline });
+    const [main] = lesson.applies;
+    if (match) matches.push({ ...match, baseline, clear: isClear(main, topics) });
   }
   matches.sort(
     (a, b) =>
@@ -121,19 +129,28 @@ function isBaseline({ applies }) {
 }
 
 /**
- * @template {LessonMatch & { baseline: boolean }} T
- * @param {T[]} matches best first
+ * Whether a topic says enough by itself and is really asked for: a word names it that names no other topic. "WhatsApp"
+ * is also about messages and phone numbers, and must not take a place in front for each of them.
+ * @param {string} topic @param {Map<string, Set<string>>} topics
+ */
+function isClear(topic, topics) {
+  if (BROAD_TOPICS.has(topic)) return false;
+  return [...(topics.get(topic) ?? [])].some((word) => [...topics.values()].filter((words) => words.has(word)).length === 1);
+}
+
+/**
+ * @param {Ranked[]} matches best first
  * @param {number} limit
- * @returns {T[]}
+ * @returns {Ranked[]}
  */
 function select(matches, limit) {
   /** @type {Map<string, number>} */
   const seen = new Map();
-  /** @type {T[]} */
+  /** @type {Ranked[]} */
   const first = [];
-  /** @type {T[]} */
+  /** @type {Ranked[]} */
   const later = [];
-  /** @param {T} match @returns {number} how many of its family were counted before it */
+  /** @param {Ranked} match @returns {number} how many of its family were counted before it */
   const count = ({ lesson: { applies: [family] } }) => {
     const before = seen.get(family) ?? 0;
     seen.set(family, before + 1);
@@ -142,13 +159,19 @@ function select(matches, limit) {
   // The baseline has its place in any case, so it is counted before the others of its family.
   for (const match of matches) if (match.baseline) count(match);
   for (const match of matches) (match.baseline || count(match) < MAX_PER_FAMILY ? first : later).push(match);
-  const ordered = [...first, ...later];
-  const chosen = ordered.slice(0, limit);
-  // The baseline stays in, at the end, however many other lessons fit; but never as more than half of the list.
-  const left = ordered.slice(limit).filter((match) => match.baseline).slice(0, Math.floor(limit / 2));
-  if (left.length === 0) return chosen;
-  const kept = new Set(chosen.filter((match) => !match.baseline).slice(0, -left.length));
-  return [...chosen.filter((match) => match.baseline || kept.has(match)), ...left];
+
+  const clear = first.filter((match, i) => match.clear && !match.baseline
+    && first.findIndex(({ baseline, lesson }) => !baseline && lesson.applies[0] === match.lesson.applies[0]) === i);
+  const ordered = [...new Set([...clear.slice(0, MAX_IN_FRONT), ...first, ...later])];
+
+  // The baseline stays in, however many other lessons fit; but never as more than half of the list.
+  const basic = ordered.filter((match) => match.baseline).slice(0, Math.max(1, Math.floor(limit / 2)));
+  const others = ordered.filter((match) => !match.baseline).slice(0, Math.max(0, limit - basic.length));
+  const chosen = ordered.filter((match) => basic.includes(match) || others.includes(match)).slice(0, limit);
+  const rest = chosen.slice(MAX_IN_FRONT);
+  return [
+    ...chosen.slice(0, MAX_IN_FRONT), ...rest.filter((match) => match.baseline), ...rest.filter((match) => !match.baseline),
+  ];
 }
 
 /**

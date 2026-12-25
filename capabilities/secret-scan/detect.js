@@ -230,6 +230,8 @@ const CAMEL_LABEL_BEFORE = /[a-z\d]Key["'\x60]*\s*[=:]\s*["'\x60]*$/;
 /** `… is my weather key`, `… (token)` */
 const LABEL_AFTER = new RegExp(String.raw`^["'\x60)>\]]*\s*(?:(?:is|as)\s+(?:(?:my|our|the|an?)\s+)?(?:[\w-]{1,30}\s+){0,2}|\(\s*)${SECRET_WORD}`, 'i');
 const PUBLIC_KEY_BEFORE = /\b(?:public|site|publishable|primary|foreign|cache|sort)[ _-]?keys?\b[^.!?\n]{0,60}$/i;
+/** Meant to be seen, whatever it is called: the address of a contract or wallet (a private key is longer), a publishable key. */
+const PUBLIC_VALUE = /^(?:0x[\da-f]{40}|pk_(?:live|test)_[A-Za-z\d]+)$/i;
 /** Words that introduce an example, close in front of the value. Somebody who writes "my key" does not mean an example. */
 const EXAMPLE_BEFORE = /(?:\b(?:for (?:example|instance)|such as|like(?! to\b)|examples?|samples?|gives?|becomes?|returns?|(?:turns?|converted) into|results? in|in the form(?: of)?|looks like|beispiel)\b|\be\.?\s?g\.|\bz\.\s?b\.)((?:(?![;!?\n]).){0,40})$/i;
 /** Shorter values beside such a word are as often a sample as a credential. */
@@ -258,7 +260,7 @@ export function valuesInRequest(text) {
       const introduced = EXAMPLE_BEFORE.exec(before);
       const isExample = introduced !== null && !/\b(?:my|our)\b/i.test(introduced[1]);
       const isNamed = LABEL_BEFORE.test(before) || CAMEL_LABEL_BEFORE.test(before) || LABEL_AFTER.test(text.slice(at + value.length, at + value.length + 120));
-      if (value.length >= MIN_LABELLED_CHARS && isNamed && !isExample && !PUBLIC_KEY_BEFORE.test(before)) {
+      if (value.length >= MIN_LABELLED_CHARS && isNamed && !isExample && !PUBLIC_VALUE.test(value) && !PUBLIC_KEY_BEFORE.test(before)) {
         sort = 'credentials';
         break;
       }

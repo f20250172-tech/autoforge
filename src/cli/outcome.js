@@ -89,12 +89,16 @@ function printBuild(ctx, app, output, project) {
 /** Details of a project, as after a build. @param {CommandContext} ctx @param {Project} project */
 export function printProject(ctx, project) {
   const { out } = ctx;
-  const { verify, run, todo = [], knownIssues = [], reportFile } = project.summary;
+  const { verify, run, todo = [], knownIssues = [], reportFile, notReviewed } = project.summary;
   const tests = verify?.testsPassed == null
     ? ''
     : `, ${verify.testsPassed} tests passed${verify.testsFailed ? `, ${verify.testsFailed} failed` : ''}`;
   const status = {
-    verified: `verified - every check ran and passed${tests}`,
+    // The checks decide "verified"; a review that could not take place is said at once, because the code was then
+    // read by nobody but the model that wrote it.
+    verified: notReviewed
+      ? `checks passed, not reviewed - every check ran and passed${tests}; no second model read the code (${notReviewed})`
+      : `verified - every check ran and passed${tests}`,
     unverified: `NOT verified - something failed or was not checked${tests}`,
     building: 'still being built',
     failed: 'the build failed',
@@ -103,7 +107,7 @@ export function printProject(ctx, project) {
   out.print(project.name, 'bold');
   out.print(
     `  Status:   ${status}`,
-    project.status === 'verified' ? 'green' : project.status === 'archived' ? undefined : 'yellow',
+    project.status === 'verified' && !notReviewed ? 'green' : project.status === 'archived' ? undefined : 'yellow',
   );
   out.print(`  Folder:   ${project.dir}`);
   if (reportFile) out.print(`  Report:   ${path.join(project.dir, reportFile)}`);

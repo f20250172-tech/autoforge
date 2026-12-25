@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../../../src/app.js';
 import { createFakeClock } from '../../../src/core/clock.js';
@@ -57,7 +58,9 @@ test('the app starts with its lessons; decisions and research copies survive a r
     assert.equal(copied(research).length, 3);
     lessons.setStatus(BUILTIN, 'off');
     lessons.add(sampleLesson(), PERSON);
-    assert.deepEqual(warnings.filter((message) => /lesson/i.test(message)), []);
+    // The folder for temporary files may have "lesson" in its name.
+    const texts = warnings.map((message) => message.replaceAll(os.tmpdir(), ''));
+    assert.deepEqual(texts.filter((message) => /lesson/i.test(message)), []);
   });
   await withApp(place, ({ lessons, research }) => {
     assert.equal(lessons.get(BUILTIN).status, 'off');
