@@ -227,6 +227,46 @@ function dataCard() {
         onClick: (b) => void busy(b, () => download(`export/${entity}.csv`)) }))));
 }
 
+/**
+ * Shows how the owner's own request reached the site. A wrong TRUST_PROXY or a missing PUBLIC_URL is otherwise only
+ * noticed when visitors are blocked together or links in messages do not open.
+ * @param {AbortSignal} signal
+ */
+function connectionCard(signal) {
+  const body = h('div', {}, h('p', { class: 'loading' }, 'Checking …'));
+  get('connection', { signal }).then((info) => {
+    const local = /^(127\.|::1$|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(info.ip);
+    const viaProxy = info.forwardedFor !== '';
+    /** @type {import('../dom.js').Child[]} */
+    const parts = [
+      h('p', {}, 'The site sees you as ', h('strong', {}, info.ip || 'unknown'), info.secure
+        ? ' over an encrypted connection (https).' : ' over a connection that is not encrypted (http).'),
+      h('p', { class: 'muted' }, 'This should be the address of your own device, as any “what is my IP” page shows '
+        + 'it. The site uses it to slow down spam and password guessing for each visitor separately.'),
+    ];
+    if (viaProxy && info.trustProxy === '0') {
+      parts.push(notice('warning', h('p', {}, 'A tunnel, proxy or host is in front of the site, but TRUST_PROXY is '
+        + '0. All visitors then count as one and block each other. Set TRUST_PROXY in the .env file as '
+        + 'docs/DEPLOY.md describes and restart the site.')));
+    } else if (viaProxy && local) {
+      parts.push(notice('warning', h('p', {}, 'The address above belongs to the proxy, not to you. Raise '
+        + 'TRUST_PROXY by one, or set it to the header your host uses for the visitor address (docs/DEPLOY.md).')));
+    }
+    if (!info.publicUrlSet) {
+      parts.push(notice(viaProxy ? 'warning' : 'info', h('p', {}, 'PUBLIC_URL is not set, so links in WhatsApp and '
+        + `e-mail messages begin with ${info.publicUrl}. Before the site goes public, set PUBLIC_URL in the .env `
+        + 'file to the address your visitors use.')));
+    }
+    parts.push(h('p', { class: 'hint' }, `TRUST_PROXY=${info.trustProxy}`
+      + `${viaProxy ? ` · forwarded for: ${info.forwardedFor}` : ' · no forwarding header'}`));
+    fill(body, parts);
+  }).catch((err) => {
+    fill(body, h('p', { class: 'muted' }, 'The check could not be run.'));
+    report(err);
+  });
+  return card('Visitor address', { class: 'settings-card' }, body);
+}
+
 /** @param {import('../../admin.js').ViewContext} ctx @returns {import('../../admin.js').View} */
 export function settingsView({ signal, overview, refreshOverview, onOverview }) {
   /** One place per section, so that saving one does not throw away what was typed in another. */
@@ -269,6 +309,6 @@ export function settingsView({ signal, overview, refreshOverview, onOverview }) 
     title: 'Settings',
     el: h('div', { class: 'page page-narrow' }, h('header', { class: 'page-head' }, h('h1', { tabindex: '-1' },
       'Settings')),
-      loading, Object.values(places), passwordCard(), dataCard()),
+      loading, Object.values(places), passwordCard(), dataCard(), connectionCard(signal)),
   };
 }

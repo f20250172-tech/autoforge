@@ -1,6 +1,6 @@
 // @ts-check
 /** Taking data out: CSV files for spreadsheets and database backups (SPEC §5, §11). */
-import { backupDatabase } from '../../scripts/backup.js';
+import { backupDatabase } from '../backup.js';
 import { formatCode } from '../orders.js';
 import { HttpError } from '../util.js';
 import { formatPhone } from '../whatsapp/phone.js';

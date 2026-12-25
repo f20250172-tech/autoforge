@@ -64,6 +64,10 @@ async function main() {
   // Windows sends these when the console window is closed. Elsewhere SIGHUP must keep its default, so `nohup` works.
   if (process.platform === 'win32') signals.push('SIGHUP', 'SIGBREAK');
   for (const signal of signals) process.on(signal, () => void shutDown(signal, 0));
+  // Process managers that cannot send signals (pm2 on Windows) ask this way.
+  process.on('message', (message) => {
+    if (message === 'shutdown') void shutDown('shutdown message', 0);
+  });
   process.on('unhandledRejection', (err) => log.error('Unhandled promise rejection', { err }));
   process.on('uncaughtException', (err) => {
     // The state is unknown now: stop, and let the service manager start a fresh process.

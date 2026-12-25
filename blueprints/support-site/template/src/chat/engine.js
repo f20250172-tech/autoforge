@@ -360,11 +360,32 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
   const optOut = (conversation, confirm) => {
     const customer = reachableCustomer(conversation);
     const wasIn = Boolean(customer?.wa_opt_in);
-    if (customer && wasIn) services.customers.update(customer.id, { waOptIn: false });
+    // Remembered on the person, so that nothing but their own word switches the updates on again (SPEC §8).
+    if (customer) services.customers.recordOptOut(customer.id);
     if (!confirm || (conversation.state.optedOut && !wasIn)) return null;
     changeState(conversation.id, (state) => ({ ...state, optedOut: true, awaiting: null }));
     const { name } = config.business;
-    return { text: `Done: ${name} will not send you any more updates here. You can still write to us.` };
+    return {
+      text: `Done: ${name} will not send you any more updates here. You can still write to us, and "start" switches `
+        + 'them on again.',
+    };
+  };
+
+  /**
+   * "start" from somebody who had asked to stop. For everybody else the word is an ordinary message.
+   * @param {Conversation} conversation @param {string} intent
+   * @returns {Answer | null} null: not ours to answer
+   */
+  const optIn = (conversation, intent) => {
+    if (intent !== 'opt_in' || conversation.channel !== 'whatsapp') return null;
+    const customer = reachableCustomer(conversation);
+    if (!customer || !(customer.phone || customer.wa_user_id)) return null;
+    if (customer.wa_opt_out_at === null && !conversation.state.optedOut) return null;
+    services.customers.update(customer.id, { waOptIn: true });
+    changeState(conversation.id, (state) => ({ ...state, optedOut: false }));
+    return {
+      text: `Done: ${config.business.name} will send you updates here again. Send "stop" at any time to end them.`,
+    };
   };
 
   /** Go back to what was open before the order was discussed. @param {Conversation} conversation */
@@ -678,12 +699,14 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
     const conversation = need(inbound.conversation_id);
     const mayAnswer = inbound.meta.autoReply !== false;
     // Counts at any time, also while a person is answering (SPEC §14).
-    const optingOut = detectIntent(inbound.body, { channel: conversation.channel }).intent === 'opt_out';
+    const { intent } = detectIntent(inbound.body, { channel: conversation.channel });
+    const optingOut = intent === 'opt_out';
     if (!optingOut && (conversation.mode === 'human' || !mayAnswer)) return [];
     /** @type {Answer | null} */
     let answer;
     try {
-      answer = optingOut ? optOut(conversation, mayAnswer) : await decide(conversation, inbound);
+      answer = optingOut ? optOut(conversation, mayAnswer)
+        : optIn(conversation, intent) ?? await decide(conversation, inbound);
     } catch (err) {
       log.error(`The chat engine failed: ${errorMessage(err)}`, { conversation: conversation.id, err });
       answer = { text: `Sorry, something went wrong on my side. ${ASK_PERSON}` };

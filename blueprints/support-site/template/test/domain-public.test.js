@@ -1,6 +1,7 @@
 // @ts-check
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { SAME_FORM_MS } from '../src/api/public.js';
 import { minimalConfig, startTestApp } from './helpers.js';
 
 const config = minimalConfig({
@@ -87,6 +88,26 @@ test('an order request also creates the order with tracking and WhatsApp links',
   assert.deepEqual(site.errors(), []);
 });
 
+test('the same form sent again is answered like the first time and stored once', async (t) => {
+  const { site, events, send, count } = await setUp(t);
+  const first = await send({ kind: 'order' });
+  const again = await send({ kind: 'order' });
+  assert.equal(again.status, 200);
+  assert.deepEqual(again.json, first.json, 'same code and links, so a retry after a lost answer shows the right page');
+  assert.deepEqual([count('interests'), count('orders'), count('customers')], [1, 1, 1]);
+  assert.deepEqual(events.filter((e) => e.type !== 'visitor.new').map((e) => e.type), ['interest.created', 'order.created']);
+
+  // Anything different is a new request: another text, another kind, another visitor, or later.
+  assert.notEqual((await send({ kind: 'order', message: 'Two of them, please' })).json.orderCode, first.json.orderCode);
+  assert.equal((await send({ kind: 'quote' })).json.orderCode, undefined);
+  const other = await site.request('POST', '/api/interest', { body: { ...FORM, kind: 'order' } });
+  assert.notEqual(other.json.orderCode, first.json.orderCode);
+  assert.deepEqual([count('interests'), count('orders'), count('customers')], [4, 3, 1]);
+  site.clock.advance(SAME_FORM_MS + 1);
+  assert.notEqual((await send({ kind: 'order' })).json.orderCode, first.json.orderCode);
+  assert.deepEqual([count('interests'), count('orders')], [5, 4]);
+});
+
 test('contact by e-mail only gives no WhatsApp consent and does not withdraw an earlier one', async (t) => {
   const { site, send } = await setUp(t, { config: minimalConfig() });
   const first = await send({ phone: '', offeringKey: null, quantity: '', message: undefined, kind: 'order' });
@@ -148,8 +169,8 @@ test('the honeypot answers like a success and stores nothing', async (t) => {
 
 test('the form accepts 5 submissions in 10 minutes and 30 attempts', async (t) => {
   const { site, send, count } = await setUp(t);
-  for (let i = 0; i < 5; i++) assert.equal((await send()).status, 200);
-  const refused = await send();
+  for (let i = 0; i < 5; i++) assert.equal((await send({ message: `Request ${i}` })).status, 200);
+  const refused = await send({ message: 'One more' });
   assert.deepEqual([refused.status, refused.headers['retry-after']], [429, '600']);
   assert.equal(count('interests'), 5);
   site.clock.advance(10 * 60_000);

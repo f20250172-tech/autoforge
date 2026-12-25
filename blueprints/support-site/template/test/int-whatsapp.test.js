@@ -171,7 +171,8 @@ test('stop is confirmed once, also while a person answers, and ends the updates'
   await s.write(ANN, 'stop');
   const replies = () => s.outbox({ purpose: 'chat_reply' }).map((m) => m.body);
   assert.deepEqual(replies(), ['A colleague is coming.',
-    'Done: Oak & Co will not send you any more updates here. You can still write to us.']);
+    'Done: Oak & Co will not send you any more updates here. You can still write to us, and "start" switches '
+      + 'them on again.']);
   assert.equal(s.customers.getByPhone(`+${ANN}`).wa_opt_in, 0);
   const before = s.outbox({ purpose: 'customer_update' }).length;
   s.orders.setStatus(id, 'ready');
@@ -183,6 +184,58 @@ test('stop is confirmed once, also while a person answers, and ends the updates'
   s.customers.update(s.customers.getByPhone(`+${ANN}`).id, { waOptIn: false });
   await s.whatsapp.processOutbox();
   assert.equal(s.outbox().find((m) => m.id === waiting.id)?.status, 'failed');
+});
+
+test('after stop a tracking code is answered but switches nothing on; only start or a new consent does', async (t) => {
+  const s = await startShop(t);
+  const { orderCode } = (await s.visitor().form({ kind: 'order' })).json;
+  const { id } = s.orders.getOrderByCode(orderCode);
+  const ann = () => s.customers.getByPhone(`+${ANN}`);
+  const updates = () => s.outbox({ purpose: 'customer_update' }).length;
+  assert.equal(ann().wa_opt_in, 1);
+  await s.write(ANN, 'stop');
+  assert.deepEqual([ann().wa_opt_in, ann().wa_opt_in_at, typeof ann().wa_opt_out_at], [0, null, 'number']);
+
+  // Asking about the order still works: the person wrote first, and the answer goes to them.
+  await s.write(ANN, `Where is ${orderCode}?`);
+  assert.match(s.outbox({ purpose: 'chat_reply' }).at(-1).body, new RegExp(`^Order ${orderCode}`));
+  assert.equal(ann().wa_opt_in, 0, 'a tracking code is no consent');
+  const before = updates();
+  s.orders.setStatus(id, 'confirmed');
+  assert.equal(updates(), before);
+
+  await s.write(ANN, 'start');
+  assert.match(s.outbox({ purpose: 'chat_reply' }).at(-1).body, /will send you updates here again/);
+  assert.deepEqual([ann().wa_opt_in, ann().wa_opt_out_at], [1, null]);
+  s.orders.setStatus(id, 'ready');
+  assert.equal(updates(), before + 1);
+
+  // The consent box of the form counts as well.
+  await s.write(ANN, 'STOP');
+  assert.equal(ann().wa_opt_in, 0);
+  await s.visitor().form({ kind: 'quote' });
+  assert.deepEqual([ann().wa_opt_in, ann().wa_opt_out_at, s.count('customers')], [1, null, 1]);
+  assert.deepEqual(s.site.errors(), []);
+});
+
+test('a stranger who wrote stop and later proves an order is linked to it without being subscribed', async (t) => {
+  const s = await startShop(t);
+  const { customer, order, code } = addOrder(s);
+  await s.write(ANN, 'stop', 'Annie');
+  const shell = s.customers.getByPhone(`+${ANN}`);
+  assert.equal(typeof shell.wa_opt_out_at, 'number');
+  await s.write(ANN, `It is about ${code}`);
+  const linked = s.customers.get(customer.id);
+  assert.deepEqual([linked.phone, linked.wa_opt_in, linked.wa_opt_out_at, s.count('customers')],
+    [ANN, 0, shell.wa_opt_out_at, 1]);
+  s.orders.setStatus(order.id, 'ready');
+  assert.equal(s.outbox({ purpose: 'customer_update' }).length, 0);
+
+  // What the admin records is the owner's own statement and wins.
+  s.customers.update(customer.id, { waOptIn: true });
+  assert.equal(s.customers.get(customer.id).wa_opt_out_at, null);
+  s.customers.update(customer.id, { name: 'Ann L.', waOptIn: false });
+  assert.equal(typeof s.customers.get(customer.id).wa_opt_out_at, 'number', 'switched off by hand: remembered too');
 });
 
 test('hand-off: silence, one alert, a reminder every ten minutes, and the answer of the team arrives', async (t) => {

@@ -30,6 +30,20 @@ function settingsView(app) {
 function registerSettings(app, routes) {
   routes.get('settings', () => settingsView(app));
 
+  // How this very request reached the site, so the owner can check TRUST_PROXY and PUBLIC_URL without a terminal.
+  routes.get('connection', (ctx) => {
+    const trust = app.env.TRUST_PROXY;
+    const forwarded = ctx.req.headers['x-forwarded-for'];
+    return {
+      ip: ctx.ip,
+      secure: ctx.secure,
+      trustProxy: trust === false ? '0' : String(trust),
+      forwardedFor: String((Array.isArray(forwarded) ? forwarded.join(', ') : forwarded) ?? '').slice(0, 300),
+      publicUrl: app.publicUrl,
+      publicUrlSet: app.env.explicit.includes('PUBLIC_URL'),
+    };
+  });
+
   routes.put('settings', async (ctx) => {
     const body = await ctx.readJson();
     const view = settingsView(app);

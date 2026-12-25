@@ -1,6 +1,6 @@
 // @ts-check
 /** Customer routes: search, details with timeline, editing, data export and anonymisation (SPEC §5, §9). */
-import { isPlainObject, validationError } from '../util.js';
+import { validationError } from '../util.js';
 import {
   audit, changedKeys, Fields, found, interestView, notifyOptions, orderView, readId, readListQuery,
 } from './admin-util.js';
@@ -8,23 +8,6 @@ import {
 /** @typedef {import('../app.js').App} App */
 
 const MISSING = 'This customer does not exist.';
-
-/**
- * A visitor id opens that visitor's chat, so an exported file must not contain it; short labels keep the connection
- * between the parts of the export.
- * @param {any} value @param {Map<string, string>} labels @param {string} [parent] key of the surrounding list
- * @returns {any}
- */
-function withoutVisitorIds(value, labels, parent = '') {
-  if (Array.isArray(value)) return value.map((item) => withoutVisitorIds(item, labels, parent));
-  if (!isPlainObject(value)) return value;
-  return Object.fromEntries(Object.entries(value).map(([key, child]) => {
-    const isId = key === 'visitor_id' || (key === 'id' && parent === 'visitors');
-    if (!isId || typeof child !== 'string') return [key, withoutVisitorIds(child, labels, key)];
-    if (!labels.has(child)) labels.set(child, `visitor-${labels.size + 1}`);
-    return [key, labels.get(child)];
-  }));
-}
 
 /** @param {App} app @param {import('./admin-util.js').AdminRoutes} routes */
 export function register(app, routes) {
@@ -72,7 +55,7 @@ export function register(app, routes) {
 
   routes.get('customers/:id/export', (ctx) => {
     const customer = need(readId(ctx));
-    const data = withoutVisitorIds(app.services.customers.exportData(customer.id), new Map());
+    const data = app.services.customers.exportData(customer.id); // carries labels instead of visitor ids
     audit(app, ctx, 'customer.exported', `customer:${customer.id}`);
     ctx.send(200, `${JSON.stringify(data, null, 2)}\n`, 'application/json; charset=utf-8', {
       'Content-Disposition': `attachment; filename="customer-${customer.id}.json"`,

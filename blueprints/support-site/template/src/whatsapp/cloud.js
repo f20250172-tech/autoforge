@@ -93,8 +93,10 @@ export function sanitizeTemplateParam(value) {
  */
 export function createCloudDriver({ settings, fetch, log, isWindowOpen }) {
   const { cloudPhoneNumberId, cloudAccessToken, cloudApiBase, cloudApiVersion } = settings;
+  // Named as on the settings page of the admin area, with the name for the .env file behind it.
   const missing = [
-    [cloudPhoneNumberId, 'WA_CLOUD_PHONE_NUMBER_ID'], [cloudAccessToken, 'WA_CLOUD_ACCESS_TOKEN'],
+    [cloudPhoneNumberId, 'Phone number ID (WA_CLOUD_PHONE_NUMBER_ID)'],
+    [cloudAccessToken, 'Access token (WA_CLOUD_ACCESS_TOKEN)'],
   ].filter(([value]) => !value).map(([, name]) => name);
   const url = `${cloudApiBase}/${cloudApiVersion}/${encodeURIComponent(cloudPhoneNumberId)}/messages`;
   let stopping = new AbortController();
@@ -205,9 +207,9 @@ export function createCloudDriver({ settings, fetch, log, isWindowOpen }) {
       const canReceive = settings.cloudVerifyToken !== '';
       if (accountProblem) return { state: 'error', detail: accountProblem, canReceive };
       const hints = [
-        canReceive ? '' : 'Set WA_CLOUD_VERIFY_TOKEN to receive messages.',
-        settings.cloudAppSecret ? '' : 'WA_CLOUD_APP_SECRET is not set, so incoming notifications cannot be verified '
-          + 'and anyone could forge them.',
+        canReceive ? '' : 'Enter a Verify token (WA_CLOUD_VERIFY_TOKEN) to receive messages.',
+        settings.cloudAppSecret ? '' : 'The App secret (WA_CLOUD_APP_SECRET) is not set, so incoming notifications '
+          + 'cannot be verified and anyone could forge them.',
       ].filter(Boolean);
       return { state: 'ready', detail: ['Connected to the WhatsApp Cloud API.', ...hints].join(' '), canReceive };
     },

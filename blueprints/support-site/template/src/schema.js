@@ -27,6 +27,7 @@ CREATE TABLE customers (
   email TEXT UNIQUE CHECK (email IS NULL OR (email <> '' AND email = lower(email))),
   wa_opt_in INTEGER NOT NULL DEFAULT 0 CHECK (wa_opt_in IN (0, 1)),
   wa_opt_in_at INTEGER,
+  wa_opt_out_at INTEGER,
   notes TEXT NOT NULL DEFAULT '',
   source TEXT NOT NULL DEFAULT '',
   anonymized_at INTEGER,

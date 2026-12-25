@@ -297,3 +297,26 @@ test('a backup is a complete database that names no path', async (t) => {
   }
   assert.deepEqual([lastAudit()?.action, lastAudit()?.target], ['backup.created', res.json.file]);
 });
+
+/* -------------------------------------------------------------------------------- connection check */
+
+test('the connection check shows how the request reached the site', async (t) => {
+  const direct = await setUp(t);
+  const plain = (await direct.api('GET', 'connection')).json;
+  assert.deepEqual([plain.ip, plain.secure, plain.trustProxy, plain.forwardedFor, plain.publicUrlSet],
+    ['127.0.0.1', false, '0', '', false]);
+  assert.match(plain.publicUrl, /^http:\/\/localhost:\d+$/);
+
+  // Behind a host that adds its own address: with two hops the visitor is found, and https is believed.
+  const hosted = await setUp(t, { env: { TRUST_PROXY: '2', PUBLIC_URL: 'https://shop.example.com' } });
+  const admin = await loginAsAdmin(hosted.site);
+  const res = await hosted.site.request('GET', '/admin/api/connection', {
+    ...admin,
+    headers: { ...admin.headers, 'x-forwarded-for': '9.9.9.9, 198.51.100.20, 203.0.113.77', 'x-forwarded-proto': 'https' },
+  });
+  assert.deepEqual(res.json, {
+    ip: '198.51.100.20', secure: true, trustProxy: '2', forwardedFor: '9.9.9.9, 198.51.100.20, 203.0.113.77',
+    publicUrl: 'https://shop.example.com', publicUrlSet: true,
+  });
+  assert.equal((await hosted.site.request('GET', '/admin/api/connection')).status, 401);
+});

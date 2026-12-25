@@ -7,7 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { backupDatabase, backupStamp, listBackups } from '../scripts/backup.js';
+import { backupDatabase, backupStamp, isBackupDue, listBackups } from '../scripts/backup.js';
 import { openDb } from '../src/db.js';
 import { migrate } from '../src/schema.js';
 import { removeDir, startTestApp, tempDir } from './helpers.js';
@@ -159,4 +159,34 @@ test('the command prints the path of the backup, without warnings', async (t) =>
   assert.equal(stderr, '');
   await assert.rejects(run(process.execPath, [SCRIPT, '--keep', 'x'], { env }),
     (/** @type {any} */ err) => err.code === 1 && /at least 1/.test(err.stderr) && !/\n\s+at /.test(err.stderr));
+});
+
+test('the daily job writes one backup a day, also after the computer was off, and none for a site in memory', async (t) => {
+  const site = await startTestApp({ clock: Date.UTC(2027, 0, 10, 9, 0, 0) });
+  t.after(site.close);
+  const dir = path.join(site.dataDir, 'backups');
+  assert.ok(site.app.jobs.names().includes('backup.daily'));
+  assert.equal(isBackupDue(site.dataDir, site.clock.now(), 24 * 60 * 60 * 1000), true, 'no backup yet');
+
+  const first = await site.app.jobs.runNow('backup.daily');
+  assert.equal(first.ok, true);
+  assert.deepEqual(listBackups(dir), [first.ok ? first.value : '']);
+  assert.match(listBackups(dir)[0], /^site-\d{8}-\d{6}\.db$/);
+
+  // Hourly checks during the same day change nothing.
+  site.clock.advance(23 * 60 * 60 * 1000);
+  assert.deepEqual(await site.app.jobs.runNow('backup.daily'), { ok: true, value: 'recent backup exists' });
+  assert.equal(listBackups(dir).length, 1);
+
+  // Switched off for three days: the first check afterwards makes the missing backup, and only one.
+  site.clock.advance(3 * 24 * 60 * 60 * 1000);
+  const later = await site.app.jobs.runNow('backup.daily');
+  assert.equal(later.ok, true);
+  assert.equal(listBackups(dir).length, 2);
+  assert.deepEqual(await site.app.jobs.runNow('backup.daily'), { ok: true, value: 'recent backup exists' });
+  assert.equal(site.errors().length, 0);
+
+  const copy = openDb(path.join(dir, listBackups(dir)[0]));
+  t.after(() => copy.close());
+  assert.ok(Number(copy.get('SELECT COUNT(*) AS n FROM admin_users')?.n) >= 1, 'the backup opens and holds the data');
 });

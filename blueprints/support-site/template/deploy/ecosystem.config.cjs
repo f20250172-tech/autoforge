@@ -25,7 +25,9 @@ module.exports = {
     max_restarts: 10,
     min_uptime: 10000,
     restart_delay: 3000,
-    // The site ends by itself within 8 seconds.
+    // Asks the site to stop with a message instead of a signal, which also works on Windows. The site then finishes
+    // what it is doing and ends by itself within 8 seconds.
+    shutdown_with_message: true,
     kill_timeout: 12000,
     time: true,
   }],

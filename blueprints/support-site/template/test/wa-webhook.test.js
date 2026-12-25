@@ -82,7 +82,7 @@ test('webhook: without an app secret notifications are accepted and the status w
   const body = JSON.stringify(notification({ messages: [textMessage({ from: ANN, body: 'Hi' })] }));
   assert.equal((await site.request('POST', PATH, { body })).status, 200);
   await waitUntil(() => inbound().length === 1);
-  assert.match(whatsapp.status().detail, /WA_CLOUD_APP_SECRET is not set/);
+  assert.match(whatsapp.status().detail, /App secret \(WA_CLOUD_APP_SECRET\) is not set/);
 });
 
 test('webhook: size and format limits', async (t) => {

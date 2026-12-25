@@ -130,22 +130,39 @@ function isInternalIp(ip) {
 }
 
 /**
- * Address of the visitor. With `trustProxy` the `X-Forwarded-For` list is read from the RIGHT, skipping internal
- * proxies: entries further left are supplied by the visitor and can be forged to dodge rate limits.
+ * How far forwarding headers are believed (the TRUST_PROXY setting):
+ *  - `false`: not at all; the address of the connection counts.
+ *  - a number N (or `true` = 1): the site is behind proxies. `X-Forwarded-For` is read from the RIGHT, because entries
+ *    further left are supplied by the visitor and can be forged to dodge rate limits. Internal addresses are proxies
+ *    of ours and are skipped; the visitor is the Nth public address from the right. One proxy (Caddy, nginx, a
+ *    Cloudflare tunnel) needs 1; hosts whose edge adds its own public address behind the visitor's (Fly.io, Railway)
+ *    need 2.
+ *  - a header name such as `fly-client-ip` or `cf-connecting-ip`: the host puts the visitor's address there.
+ * @typedef {boolean | number | string} TrustProxy
+ */
+
+/**
+ * Address of the visitor.
  * @param {IncomingMessage} req
- * @param {boolean} trustProxy
+ * @param {TrustProxy} trustProxy
  * @returns {string}
  */
 export function clientIp(req, trustProxy) {
   const peer = normalizeIp(req.socket.remoteAddress ?? '');
   if (!trustProxy) return peer;
+  if (typeof trustProxy === 'string') {
+    const value = req.headers[trustProxy.toLowerCase()];
+    return normalizeIp(String((Array.isArray(value) ? value[0] : value) ?? '').split(',')[0]) || peer;
+  }
+  const hops = trustProxy === true ? 1 : Math.max(1, Math.floor(trustProxy));
   const chain = String(req.headers['x-forwarded-for'] ?? '').split(',').map(normalizeIp).filter(Boolean);
-  return chain.findLast((ip) => !isInternalIp(ip)) ?? chain[0] ?? peer;
+  const visible = chain.filter((ip) => !isInternalIp(ip));
+  return visible[Math.max(0, visible.length - hops)] ?? chain[0] ?? peer;
 }
 
 /**
  * @param {IncomingMessage} req
- * @param {boolean} trustProxy
+ * @param {TrustProxy} trustProxy
  * @returns {boolean} whether the visitor's connection uses https
  */
 export function isHttps(req, trustProxy) {

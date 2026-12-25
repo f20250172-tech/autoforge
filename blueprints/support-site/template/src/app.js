@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import * as adminApi from './api/admin.js';
 import * as publicApi from './api/public.js';
 import * as auth from './auth.js';
+import * as backup from './backup.js';
 import * as chatEngine from './chat/engine.js';
 import * as chatRoutes from './chat/routes.js';
 import { loadConfig, normalizeConfig } from './config.js';
@@ -261,6 +262,7 @@ async function assemble({ options, log, clock, env, config, dataDir, db, bus, se
 
   auth.install(app);
   jobs.every('events.prune', 60 * 60 * 1000, () => pruneEventLog(db));
+  backup.install(app);
   installHealthCheck(app, startedAt);
   for (const module of MODULES) await module.install(app);
 
@@ -295,7 +297,7 @@ function installHealthCheck(app, startedAt) {
 
 /**
  * @param {import('./settings.js').Settings} settings
- * @param {boolean} trustProxy
+ * @param {import('./http/security.js').TrustProxy} trustProxy
  * @returns {App['requestInfo']}
  */
 function createRequestInfo(settings, trustProxy) {

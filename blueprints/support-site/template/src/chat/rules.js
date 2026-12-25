@@ -16,7 +16,7 @@ import { formatMoney } from '../util.js';
 /** @typedef {(raw: string) => string | null} NormalizePhone   returns digits with country code, or null */
 
 /**
- * @typedef {'opt_out' | 'handoff' | 'track_order' | 'contact' | 'decline' | 'hours' | 'location' | 'price'
+ * @typedef {'opt_out' | 'opt_in' | 'handoff' | 'track_order' | 'contact' | 'decline' | 'hours' | 'location' | 'price'
  *   | 'lead_time' | 'offerings' | 'offering' | 'buy' | 'identity' | 'greeting' | 'thanks' | 'bye' | 'ack'
  *   | 'unknown'} Intent
  *
@@ -273,6 +273,12 @@ const OPT_OUT = any([
     + raw`|(?:sending|messaging|texting)(?: me)?(?: (?:any |more |any more )?(?:messages|updates|texts))?))*$`,
 ]);
 
+/** The explicit way back after "stop". */
+const OPT_IN = any([
+  raw`^(?:please )?(?:start|unstop|subscribe|resume|opt[ -]?in)(?: (?:again|now|please|it|me|messages|updates|texts`
+    + raw`|(?:sending|messaging|texting)(?: me)?(?: (?:messages|updates|texts))?))*$`,
+]);
+
 /** Words that may stand between "talk" and "a person". */
 const LINK = raw`(?:(?:to|with|a|an|the|one of|your|you|some|real|live|actual|human|me|us|through|speak|talk|chat`
   + raw`|directly|over|in|touch|contact)\s+){0,7}`;
@@ -504,6 +510,7 @@ export function detectIntent(text, {
   const result = (intent) => ({ intent, ...base });
 
   if (channel === 'whatsapp' && OPT_OUT.test(bare)) return result('opt_out');
+  if (channel === 'whatsapp' && OPT_IN.test(bare)) return result('opt_in');
 
   const asked = BARE_PERSON.test(bare.replace(/ ?please$/, ''))
     || wants(flat.replace(OTHER_PERSON, ' ').replace(IDENTITY, ' '), HANDOFF);

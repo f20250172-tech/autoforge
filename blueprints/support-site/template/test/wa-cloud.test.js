@@ -289,7 +289,8 @@ test('cloud: status without and with incomplete settings', async (t) => {
   const status = whatsapp.status();
   assert.deepEqual([status.driver, status.state, status.canReceive, status.ownerConfigured],
     ['cloud', 'unconfigured', false, true]);
-  assert.match(status.detail, /WA_CLOUD_PHONE_NUMBER_ID, WA_CLOUD_ACCESS_TOKEN/);
+  assert.equal(status.detail,
+    'Still missing: Phone number ID (WA_CLOUD_PHONE_NUMBER_ID), Access token (WA_CLOUD_ACCESS_TOKEN).');
   const { id } = whatsapp.enqueue({ text: 'x', purpose: 'owner_alert' });
   await whatsapp.processOutbox();
   assert.equal(whatsapp.listMessages().items[0].status, 'queued', 'waits for the settings');
@@ -303,7 +304,7 @@ test('cloud: status without and with incomplete settings', async (t) => {
   });
   await site.app.bus.idle();
   assert.equal(whatsapp.status().state, 'ready');
-  assert.match(whatsapp.status().detail, /WA_CLOUD_VERIFY_TOKEN.*WA_CLOUD_APP_SECRET is not set/);
+  assert.match(whatsapp.status().detail, /Verify token \(WA_CLOUD_VERIFY_TOKEN\).*App secret \(WA_CLOUD_APP_SECRET\) is not set/);
   await waitUntil(() => whatsapp.listMessages().items[0].attempts === 1, { what: `message ${id}` });
   assert.match(whatsapp.listMessages().items[0].error ?? 'pending', /no network|pending/);
 });

@@ -574,6 +574,23 @@ test('client address: forwarding headers count only behind a trusted proxy and c
   ];
   for (const [header, expected] of chains) assert.equal(clientIp(fakeRequest({ 'x-forwarded-for': header }), true), expected, header);
   assert.equal(clientIp(/** @type {any} */ ({ headers: {}, socket: {} }), true), '');
+
+  // Hosts whose edge appends its own public address (Fly.io, Railway): the visitor is the second from the right.
+  const edge = { 'x-forwarded-for': '1.1.1.1, 198.51.100.20, 203.0.113.77' };
+  assert.equal(clientIp(fakeRequest(edge), 1), '203.0.113.77', 'with one hop every visitor would share the edge address');
+  assert.equal(clientIp(fakeRequest(edge), 2), '198.51.100.20');
+  assert.equal(clientIp(fakeRequest({ 'x-forwarded-for': '198.51.100.20, 10.0.0.9, 203.0.113.77, 172.16.0.3' }), 2), '198.51.100.20');
+  assert.equal(clientIp(fakeRequest({ 'x-forwarded-for': '198.51.100.20' }), 2), '198.51.100.20', 'a shorter chain than expected');
+  assert.equal(clientIp(fakeRequest({}, '198.51.100.7'), 2), '198.51.100.7', 'no header at all: the connection counts');
+
+  // A header the host fills with the visitor address.
+  const named = { 'fly-client-ip': '198.51.100.20', 'x-forwarded-for': '9.9.9.9, 203.0.113.77' };
+  assert.equal(clientIp(fakeRequest(named), 'Fly-Client-IP'), '198.51.100.20');
+  assert.equal(clientIp(fakeRequest({ 'cf-connecting-ip': '2001:db8::5' }), 'cf-connecting-ip'), '2001:db8::5');
+  assert.equal(clientIp(fakeRequest({ 'fly-client-ip': '<script>' }, '198.51.100.7'), 'fly-client-ip'), '198.51.100.7');
+  assert.equal(clientIp(fakeRequest({}, '198.51.100.7'), 'fly-client-ip'), '198.51.100.7');
+  assert.equal(isHttps(fakeRequest({ 'x-forwarded-proto': 'https' }), 2), true);
+  assert.equal(isHttps(fakeRequest({ 'x-forwarded-proto': 'https' }), 'fly-client-ip'), true);
   assert.equal(isHttps(fakeRequest({ 'x-forwarded-proto': 'https' }), false), false);
   assert.equal(isHttps(fakeRequest({ 'x-forwarded-proto': 'HTTPS, http' }), true), true);
   assert.equal(isHttps(fakeRequest({ 'x-forwarded-proto': 'http' }), true), false);

@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createApp } from '../src/app.js';
+import { CHAT_ALERTS_PER_WINDOW } from '../src/notify/index.js';
 import { OWNER, SHOP_CONFIG, startShop } from './fake-graph-api.js';
 import {
   ADMIN, CookieJar, createCollectingLogger, createFakeClock, FAST_COST, httpRequest, removeDir, tempDir, waitUntil,
@@ -89,7 +90,10 @@ test('50 visitors chatting at the same time: nothing is lost and nobody hears so
   }));
   assert.deepEqual([s.count('visitors'), s.count('conversations'), s.count('messages')], [50, 50, 350]);
   assert.equal(s.eventsOf('visitor.new').length, 50);
-  assert.equal(s.alerts().length, 50);
+  // 50 chats within seconds: the owner hears about the first ones, then once that alerts are paused (SPEC §7).
+  const alerts = s.alerts();
+  assert.equal(alerts.length, CHAT_ALERTS_PER_WINDOW + 1);
+  assert.equal(alerts.filter((line) => /alerts about chats are paused/.test(line)).length, 1);
   assert.deepEqual(s.site.errors(), []);
 });
 

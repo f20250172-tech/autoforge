@@ -23,6 +23,9 @@ import { VISITOR_COOKIE } from '../visitors.js';
  */
 
 const MINUTE_MS = 60 * 1000;
+
+/** The same form from the same visitor within this time is the same request, sent again. */
+export const SAME_FORM_MS = 10 * MINUTE_MS;
 const RULES = Object.freeze({
   visit: { limit: 60, windowMs: MINUTE_MS },
   track: { limit: 30, windowMs: MINUTE_MS },
@@ -132,32 +135,55 @@ export function saveInterest(app, ctx, form) {
     name: form.name, phone: form.phone, email: form.email, waOptIn: form.phone !== null, source: 'web_form',
   });
   visitors.linkCustomer(visitor.id, customer.id);
-  const interest = orders.createInterest({
-    customerId: customer.id,
-    visitorId: visitor.id,
-    kind: form.kind,
-    offeringKey: form.offeringKey,
-    message: form.message,
-    quantity: form.quantity,
-    sourceChannel: 'web_form',
-  });
-  chat.formSubmitted(visitor.id, customer.id, { kind: form.kind, offeringKey: form.offeringKey });
   const offering = offerings.find((o) => o.key === form.offeringKey);
 
+  // The same form again within a few minutes is a retry after a lost answer, a double click or a reloaded
+  // confirmation page: it gets the first answer, and nothing is stored or announced twice.
+  const earlier = app.db.get(
+    'SELECT i.id, o.code AS order_code FROM interests i LEFT JOIN orders o ON o.id = i.order_id '
+      + "WHERE i.visitor_id = ? AND i.customer_id = ? AND i.source_channel = 'web_form' AND i.kind = ? "
+      + "AND coalesce(i.offering_key, '') = ? AND i.message = ? AND coalesce(i.quantity, 0) = ? AND i.created_at > ? "
+      + 'ORDER BY i.id DESC LIMIT 1',
+    visitor.id, customer.id, form.kind, form.offeringKey ?? '', form.message, form.quantity ?? 0,
+    app.clock.now() - SAME_FORM_MS,
+  );
+  const repeated = earlier !== undefined && (form.kind !== 'order' || typeof earlier.order_code === 'string');
+
   /** @type {{ ok: true, interestId: number, orderCode?: string, trackUrl?: string, whatsappLink?: string }} */
-  const answer = { ok: true, interestId: interest.id };
+  const answer = { ok: true, interestId: 0 };
+  /** @type {string | null} */
+  let orderCode = null;
+  if (repeated) {
+    answer.interestId = Number(earlier.id);
+    orderCode = typeof earlier.order_code === 'string' ? earlier.order_code : null;
+  } else {
+    const interest = orders.createInterest({
+      customerId: customer.id,
+      visitorId: visitor.id,
+      kind: form.kind,
+      offeringKey: form.offeringKey,
+      message: form.message,
+      quantity: form.quantity,
+      sourceChannel: 'web_form',
+    });
+    answer.interestId = interest.id;
+    chat.formSubmitted(visitor.id, customer.id, { kind: form.kind, offeringKey: form.offeringKey });
+    if (form.kind === 'order') {
+      orderCode = orders.createOrder({
+        customerId: customer.id,
+        interestId: interest.id,
+        // Shown on the public tracking page, so nothing the visitor typed belongs in here.
+        title: offering?.name ?? 'Custom order',
+        details: [form.quantity ? `Quantity: ${form.quantity}` : '', form.message].filter(Boolean).join('\n'),
+        by: 'system',
+      }).code;
+    }
+  }
+
   const topic = offering ? ` about ${offering.name}` : '';
   let text = `Hi ${business.name}! I just sent you a request${topic} on your website.`;
-  if (form.kind === 'order') {
-    const order = orders.createOrder({
-      customerId: customer.id,
-      interestId: interest.id,
-      // Shown on the public tracking page, so nothing the visitor typed belongs in here.
-      title: offering?.name ?? 'Custom order',
-      details: [form.quantity ? `Quantity: ${form.quantity}` : '', form.message].filter(Boolean).join('\n'),
-      by: 'system',
-    });
-    answer.orderCode = formatCode(order.code);
+  if (orderCode !== null) {
+    answer.orderCode = formatCode(orderCode);
     answer.trackUrl = `${app.publicUrl}/track?code=${answer.orderCode}`;
     text = `Hi ${business.name}! I just placed the order ${answer.orderCode} on your website.`;
   }

@@ -70,7 +70,11 @@ async function setup(t, { ai, env, clock = true, config = CONFIG } = {}) {
       return customers.get(lastInsertRowid);
     },
     update(/** @type {number} */ id, /** @type {any} */ patch) {
-      db.run('UPDATE customers SET wa_opt_in = ? WHERE id = ?', patch.waOptIn, id);
+      db.run('UPDATE customers SET wa_opt_in = ?, wa_opt_out_at = NULL WHERE id = ?', patch.waOptIn, id);
+      return customers.get(id);
+    },
+    recordOptOut(/** @type {number} */ id) {
+      db.run('UPDATE customers SET wa_opt_in = 0, wa_opt_out_at = 5 WHERE id = ?', id);
       return customers.get(id);
     },
   };
@@ -503,6 +507,26 @@ test('WhatsApp: opting out works in every mode and is confirmed once', async (t)
   s.db.run('UPDATE customers SET wa_opt_in = 1 WHERE id = 1');
   assert.deepEqual((await s.write('stop', { autoReply: false })).replies, [], 'nothing may be answered');
   assert.equal(optedIn(), 0);
+});
+
+test('WhatsApp: "start" is the way back after "stop", and an ordinary word for everybody else', async (t) => {
+  const s = await whatsapp(t);
+  const row = () => ({ ...s.db.get('SELECT wa_opt_in, wa_opt_out_at FROM customers WHERE id = 1') });
+  assert.doesNotMatch((await s.write('start')).replies[0].body, /updates here again/, 'never asked to stop');
+  assert.equal(row().wa_opt_in, 0);
+
+  // Somebody who is not subscribed can still say stop, and it is remembered.
+  assert.match((await s.write('stop')).replies[0].body, /"start" switches them on again/);
+  assert.deepEqual(row(), { wa_opt_in: 0, wa_opt_out_at: 5 });
+  assert.match((await s.write('Start')).replies[0].body, /^Done: .* will send you updates here again\. Send "stop"/);
+  assert.deepEqual(row(), { wa_opt_in: 1, wa_opt_out_at: null });
+  assert.doesNotMatch((await s.write('start')).replies[0].body, /updates here again/, 'already on: nothing to do');
+
+  // While a person answers, the assistant stays silent about it; the team records consent in the admin page.
+  await s.write('stop');
+  s.chat.setMode(s.conversation.id, 'human');
+  assert.deepEqual((await s.write('start')).replies, []);
+  assert.equal(row().wa_opt_in, 0);
 });
 
 test('WhatsApp: a conversation follows its number, in every spelling, to another customer', async (t) => {

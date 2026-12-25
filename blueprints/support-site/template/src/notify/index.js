@@ -39,8 +39,19 @@ const SAME_HANDOFF_MS = MINUTE_MS;
 
 export const VISITOR_ALERTS_PER_DAY = 30;
 
+/** More alerts about chats than this within the window pause them: a bot opening chat after chat must not become a
+ * message storm on the owner's phone, nor use up the month's free WhatsApp messages in an hour. */
+export const CHAT_ALERTS_PER_WINDOW = 12;
+export const CHAT_ALERT_WINDOW_MS = 10 * MINUTE_MS;
+export const CHAT_ALERT_PAUSE_MS = 30 * MINUTE_MS;
+
+/** Ceiling for all alerts to the owner in 24 hours, whatever they are about. */
+export const OWNER_ALERTS_PER_DAY = 200;
+
 const SENT_KEY = 'internal.notify.sent';
 const VISITORS_KEY = 'internal.notify.visitors';
+const FLOOD_KEY = 'internal.notify.flood';
+const CHAT_ALERTS = new Set(['chat.started', 'chat.handoff', 'chat.message']);
 const EMAILS_KEY = 'internal.notify.emails';
 const MAX_REMEMBERED = 500;
 
@@ -250,6 +261,60 @@ function createVisitorLimit({ settings, clock }) {
   };
 }
 
+/* --------------------------------------------------------------------------------------- flood guard */
+
+/**
+ * Decides whether one more alert may go to the owner. Counts survive a restart (settings table) and hold no personal
+ * data, only times.
+ * @param {App} app
+ */
+function createFloodGuard({ settings, clock }) {
+  const read = () => {
+    const now = clock.now();
+    const saved = settings.get(FLOOD_KEY, null);
+    /** @param {unknown} value @param {number} span @returns {number[]} */
+    const recent = (value, span) => (Array.isArray(value)
+      ? value.filter((t) => typeof t === 'number' && t <= now && t > now - span) : []);
+    return {
+      now,
+      chat: recent(saved?.chat, CHAT_ALERT_WINDOW_MS),
+      all: recent(saved?.all, DAY_MS),
+      chatPausedUntil: Number.isFinite(saved?.chatPausedUntil) ? Number(saved.chatPausedUntil) : 0,
+      dayNoticeAt: Number.isFinite(saved?.dayNoticeAt) ? Number(saved.dayNoticeAt) : 0,
+    };
+  };
+  /** @param {ReturnType<typeof read>} state */
+  const write = ({ chat, all, chatPausedUntil, dayNoticeAt }) => {
+    settings.set(FLOOD_KEY, { chat, all, chatPausedUntil, dayNoticeAt });
+  };
+  return {
+    /**
+     * @param {string} type event type of the alert
+     * @returns {'send' | 'skip' | 'chat-paused' | 'day-limit'} the last two: say so once, then stay quiet
+     */
+    check(type) {
+      const state = read();
+      if (state.all.length >= OWNER_ALERTS_PER_DAY) {
+        if (state.now - state.dayNoticeAt < DAY_MS) return 'skip';
+        write({ ...state, dayNoticeAt: state.now });
+        return 'day-limit';
+      }
+      if (!CHAT_ALERTS.has(type)) return 'send';
+      if (state.now < state.chatPausedUntil) return 'skip';
+      if (state.chat.length >= CHAT_ALERTS_PER_WINDOW) {
+        write({ ...state, chatPausedUntil: state.now + CHAT_ALERT_PAUSE_MS });
+        return 'chat-paused';
+      }
+      return 'send';
+    },
+    /** @param {string} type */
+    count(type) {
+      const state = read();
+      write({ ...state, all: [...state.all, state.now], chat: CHAT_ALERTS.has(type) ? [...state.chat, state.now] : state.chat });
+    },
+  };
+}
+
 /* ------------------------------------------------------------------------------------------ service */
 
 /**
@@ -261,6 +326,7 @@ export function install(app) {
   const ledger = createLedger(app);
   const emails = createEmailQueue(app);
   const visitors = createVisitorLimit(app);
+  const flood = createFloodGuard(app);
 
   const context = () => ({ config: app.config, publicUrl: app.publicUrl });
   const switches = () => settings.effective('notifications');
@@ -307,8 +373,28 @@ export function install(app) {
   const alertOwner = (type, payload, id, isSame, related) => {
     const text = renderOwner(type, payload, context());
     if (!text) return false;
+    const verdict = flood.check(type);
+    if (verdict === 'skip') return false;
+    if (verdict !== 'send') {
+      const inbox = `${app.publicUrl}/admin/#/inbox`;
+      const minutes = Math.round(CHAT_ALERT_PAUSE_MS / MINUTE_MS);
+      sendOwner(verdict === 'chat-paused' ? {
+        subject: 'Alerts about chats are paused',
+        text: `Many chats need attention at once (more than ${CHAT_ALERTS_PER_WINDOW} alerts in `
+          + `${Math.round(CHAT_ALERT_WINDOW_MS / MINUTE_MS)} minutes). To keep your phone usable, alerts about chats `
+          + `are paused for ${minutes} minutes. Nothing is lost: ${inbox}`,
+      } : {
+        subject: 'Alerts are paused for today',
+        text: `More than ${OWNER_ALERTS_PER_DAY} alerts were sent in 24 hours, so further ones are held back for now. `
+          + `Nothing is lost: ${inbox}`,
+      });
+      log.warn(`Owner alerts held back (${verdict})`, { type });
+      return false;
+    }
     const subject = renderSubject('owner', type, payload, context());
-    return sendOwner({ text, subject, key: `${type}:${id}`, isSame, related });
+    const accepted = sendOwner({ text, subject, key: `${type}:${id}`, isSame, related });
+    if (accepted) flood.count(type);
+    return accepted;
   };
 
   /** @param {string} type @param {any} payload @param {SameEvent} isSame @param {Related} related */

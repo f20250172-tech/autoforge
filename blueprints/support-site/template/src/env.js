@@ -19,7 +19,7 @@ import { ConfigError, errorMessage, readTextFile } from './util.js';
  * @property {string} HOST
  * @property {string} PUBLIC_URL            no trailing slash; prefer `app.publicUrl`, which knows the real port
  * @property {string} DATA_DIR              absolute path
- * @property {boolean} TRUST_PROXY
+ * @property {false | number | string} TRUST_PROXY   false, the number of proxies, or the header with the visitor address
  * @property {string} ADMIN_USERNAME
  * @property {string} ADMIN_PASSWORD
  * @property {string} AI_BASE_URL
@@ -68,6 +68,19 @@ const parsers = {
     if (/^(1|true|yes|on)$/i.test(raw)) return true;
     if (/^(0|false|no|off)$/i.test(raw)) return false;
     throw new Error('must be 1 or 0');
+  },
+  /**
+   * How many proxies stand in front of the site, or which header carries the visitor's address (src/http/security.js).
+   * @param {string} raw @returns {false | number | string}
+   */
+  trustProxy(raw) {
+    if (/^(0|false|no|off)$/i.test(raw)) return false;
+    if (/^(true|yes|on)$/i.test(raw)) return 1;
+    if (/^[1-9]$/.test(raw)) return Number(raw);
+    // Header names always contain a hyphen (Fly-Client-IP, CF-Connecting-IP, X-Real-IP); a typo such as "ture" does not.
+    if (/^[A-Za-z][A-Za-z0-9]*(-[A-Za-z0-9]+)+$/.test(raw) && raw.length <= 64) return raw.toLowerCase();
+    throw new Error('must be 0, the number of proxies in front of the site (1 or 2), or the name of the header that '
+      + 'carries the visitor address, such as Fly-Client-IP');
   },
   /** @param {number} min @returns {(raw: string) => number} */
   port: (min) => (raw) => {
@@ -136,7 +149,7 @@ export const ENV_VARS = Object.freeze({
   },
   PUBLIC_URL: { default: '', parse: url },
   DATA_DIR: { default: './data', parse: parsers.text },
-  TRUST_PROXY: { default: false, parse: parsers.bool },
+  TRUST_PROXY: { default: false, parse: parsers.trustProxy },
   ADMIN_USERNAME: {
     default: 'admin',
     parse: parsers.match(/^[A-Za-z0-9._@+-]{1,64}$/, 'must be 1–64 letters, digits or . _ @ + -'),

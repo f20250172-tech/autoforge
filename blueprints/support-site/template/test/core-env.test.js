@@ -64,7 +64,7 @@ test('loadEnv: the real environment wins over .env, even when it is empty', (t) 
   assert.equal(env.PORT, 4000);
   assert.equal(env.SMTP_HOST, '');
   assert.equal(env.AI_MODEL, 'from-file');
-  assert.equal(env.TRUST_PROXY, true);
+  assert.equal(env.TRUST_PROXY, 1);
   assert.equal(env.DATA_DIR, path.join(dir, 'store'));
   assert.deepEqual([...env.explicit].sort(), ['AI_MODEL', 'DATA_DIR', 'PORT', 'TRUST_PROXY']);
   assert.deepEqual(real, { PORT: '4000', SMTP_HOST: '' }, 'the environment is not modified');

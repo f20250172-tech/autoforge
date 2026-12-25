@@ -80,7 +80,9 @@ function customerForm(customer, reload) {
     waOptIn: field('Has agreed to receive WhatsApp messages', {
       type: 'checkbox', value: customer.wa_opt_in === 1,
       hint: customer.wa_opt_in_at ? `Since ${dateTime(customer.wa_opt_in_at)}.`
-        : 'Tick this only when the person has really agreed.',
+        : customer.wa_opt_out_at ? `Asked to stop on ${dateTime(customer.wa_opt_out_at)}. Tick this only when the `
+          + 'person has agreed again; writing “start” on WhatsApp does the same.'
+          : 'Tick this only when the person has really agreed.',
     }),
     notes: field('Notes', { type: 'textarea', rows: 4, value: customer.notes, maxlength: 4000, hint: 'Only you '
       + 'see this.' }),

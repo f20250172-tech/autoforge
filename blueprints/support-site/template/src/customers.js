@@ -15,8 +15,10 @@ import { clamp, HttpError, isPlainObject, nowIso, safeJsonParse, validationError
 
 /**
  * @typedef {{ id: number, name: string, phone: string | null, wa_user_id: string | null, email: string | null,
- *   wa_opt_in: number, wa_opt_in_at: number | null, notes: string, source: string, anonymized_at: number | null,
- *   created_at: number, updated_at: number }} Customer row of `customers`
+ *   wa_opt_in: number, wa_opt_in_at: number | null, wa_opt_out_at: number | null, notes: string, source: string,
+ *   anonymized_at: number | null, created_at: number, updated_at: number }} Customer row of `customers`;
+ *   `wa_opt_out_at`: when the person asked not to be written to ("stop"). Until they agree again in so many words
+ *   (the consent box of a form, "start" on WhatsApp, or the admin records it), nothing switches the updates back on
  *
  * @typedef {{ name?: string | null, phone?: string | null, waUserId?: string | null, email?: string | null,
  *   waOptIn?: boolean, source?: string }} ContactInput
@@ -36,8 +38,10 @@ import { clamp, HttpError, isPlainObject, nowIso, safeJsonParse, validationError
  *   name, phone, email, notes, waOptIn; column names (`wa_opt_in`) work too, other keys are ignored
  * @property {(id: number, sender: { phone?: string | null, userId?: string | null, name?: string },
  *   isShell: (holder: Customer) => boolean) => Customer | null} linkWhatsapp
- *   give a customer the WhatsApp address the person writes from, and consent. A record that only exists because of an
- *   earlier message from there (`isShell`) is merged into the customer; null when the address belongs to somebody else
+ *   give a customer the WhatsApp address the person writes from, and consent unless they asked to stop before. A
+ *   record that only exists because of an earlier message from there (`isShell`) is merged into the customer; null
+ *   when the address belongs to somebody else
+ * @property {(id: number) => Customer} recordOptOut                the person asked not to be written to
  * @property {(id: number, options?: { limit?: number }) => TimelineEntry[]} timeline  newest first, 200 by default
  * @property {(id: number) => Record<string, any> | null} exportData
  * @property {(id: number) => Customer} anonymize                   cannot be undone
@@ -193,6 +197,23 @@ function scrubDeep(value, scrub) {
   if (Array.isArray(value)) return value.map((item) => scrubDeep(item, scrub));
   if (!isPlainObject(value)) return value;
   return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, scrubDeep(child, scrub)]));
+}
+
+/**
+ * A visitor id is the value of that visitor's cookie and opens their chat, so a file that leaves the site must not
+ * contain it; short labels keep the connection between the parts of an export.
+ * @param {any} value @param {Map<string, string>} labels @param {string} [parent] key of the surrounding list
+ * @returns {any}
+ */
+function withoutVisitorIds(value, labels, parent = '') {
+  if (Array.isArray(value)) return value.map((item) => withoutVisitorIds(item, labels, parent));
+  if (!isPlainObject(value)) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, child]) => {
+    const isId = key === 'visitor_id' || (key === 'id' && parent === 'visitors');
+    if (!isId || typeof child !== 'string') return [key, withoutVisitorIds(child, labels, key)];
+    if (!labels.has(child)) labels.set(child, `visitor-${labels.size + 1}`);
+    return [key, labels.get(child)];
+  }));
 }
 
 /* ------------------------------------------------------------------------------------ service */
@@ -370,9 +391,21 @@ function createCustomerService(app) {
         if (contact.waOptIn === true && (!phone || !found.phone || samePhone(found.phone, phone))) {
           values.wa_opt_in = 1;
           values.wa_opt_in_at = now;
+          values.wa_opt_out_at = null; // ticking the consent box is agreeing again
         }
         write(found.id, values);
         return need(found.id);
+      });
+    },
+
+    recordOptOut(id) {
+      return db.tx(() => {
+        const customer = need(id);
+        if (customer.anonymized_at !== null) return customer;
+        if (customer.wa_opt_in || customer.wa_opt_out_at === null) {
+          write(customer.id, { wa_opt_in: 0, wa_opt_in_at: null, wa_opt_out_at: clock.now() });
+        }
+        return need(customer.id);
       });
     },
 
@@ -400,13 +433,17 @@ function createCustomerService(app) {
           absorb(shell.id, customer.id);
         }
         const freeUserId = !byUser || shells.has(byUser.id) ? userId : null;
+        // Sending a tracking code is no new consent: somebody who wrote "stop" from this number stays out.
+        const optedOutAt = Math.max(0, ...[customer, ...shells.values()].map((c) => c.wa_opt_out_at ?? 0)) || null;
         write(customer.id, {
           name: customer.name || cleanText(name, MAX_NAME) || [...shells.values()].find((s) => s.name)?.name || '',
           phone: customer.phone ?? phone,
           wa_user_id: customer.wa_user_id ?? freeUserId,
           notes,
-          wa_opt_in: 1,
-          wa_opt_in_at: customer.wa_opt_in ? customer.wa_opt_in_at : clock.now(),
+          ...(optedOutAt === null ? {
+            wa_opt_in: 1,
+            wa_opt_in_at: customer.wa_opt_in ? customer.wa_opt_in_at : clock.now(),
+          } : { wa_opt_in: 0, wa_opt_in_at: null, wa_opt_out_at: optedOutAt }),
         });
         return need(customer.id);
       });
@@ -439,8 +476,14 @@ function createCustomerService(app) {
         if (optIn !== undefined) {
           if (![true, false, 0, 1].includes(optIn)) throw validationError({ waOptIn: 'Must be true or false.' });
           values.wa_opt_in = Boolean(optIn);
-          if (!optIn) values.wa_opt_in_at = null;
-          else if (!customer.wa_opt_in) values.wa_opt_in_at = clock.now();
+          if (optIn) {
+            if (!customer.wa_opt_in) values.wa_opt_in_at = clock.now();
+            values.wa_opt_out_at = null;
+          } else {
+            values.wa_opt_in_at = null;
+            // Only a real change counts as "asked to stop"; saving a form with the box still empty does not.
+            if (customer.wa_opt_in) values.wa_opt_out_at = clock.now();
+          }
         }
         if (values.phone === null && !customer.wa_user_id) Object.assign(values, { wa_opt_in: 0, wa_opt_in_at: null });
         if (customer.anonymized_at !== null) {
@@ -474,7 +517,7 @@ function createCustomerService(app) {
       if (!customer) return null;
       const key = own(customer);
       const byId = { id: customer.id };
-      return {
+      return withoutVisitorIds({
         exportedAt: nowIso(clock.now()),
         customer,
         visitors: db.all('SELECT id, first_seen, last_seen, visits, landing_path, referrer, utm, ua FROM visitors '
@@ -494,7 +537,7 @@ function createCustomerService(app) {
         })),
         whatsappMessages: db.all('SELECT w.id, w.direction, w.phone, w.wa_user_id, w.body, w.purpose, w.status, '
           + `w.created_at FROM wa_messages w WHERE ${OWN_WA_MESSAGES} ORDER BY w.id`, key),
-      };
+      }, new Map());
     },
 
     anonymize(id) {
@@ -504,7 +547,7 @@ function createCustomerService(app) {
         scrubRecords(app, customer, own(customer));
         write(customer.id, {
           name: '', phone: null, wa_user_id: null, email: null, notes: '', wa_opt_in: 0, wa_opt_in_at: null,
-          anonymized_at: clock.now(),
+          wa_opt_out_at: null, anonymized_at: clock.now(),
         });
         return need(customer.id);
       });
