@@ -538,11 +538,27 @@ async function buildFromBlueprint(ctx, input, blueprint, name, options) {
     }
     let usedDefaults = config === null;
     let final = config === null ? structuredClone(defaults) : config;
+    /** @type {Set<string>} */
+    const mentioned = new Set();
     if (config !== null) {
       const blanked = enforceNoInvent(final, manifest.customization.noInvent ?? [], input.request, input.config);
-      for (const p of blanked) todo.push(`Fill in \`${p}\` in \`${manifest.configFile}\` (it was not stated in the request, so it was left empty rather than invented).`);
+      for (const p of blanked) {
+        mentioned.add(p);
+        todo.push(`Fill in \`${p}\` in \`${manifest.configFile}\` (it was not stated in the request, so it was left empty rather than invented).`);
+      }
     }
     if (input.config && isPlainObject(input.config)) final = deepMerge(/** @type {Record<string, unknown>} */ (final), input.config);
+    // Facts only the person knows (address, phone, opening hours) stay empty unless they were given: say so, or the
+    // site goes live without a way to reach the business.
+    if (!usedDefaults) {
+      for (const p of manifest.customization.noInvent ?? []) {
+        if (p.includes('*') || mentioned.has(p)) continue;
+        const value = getPath(final, p);
+        if (value === '' || value === null || value === undefined) {
+          todo.push(`Fill in \`${p}\` in \`${manifest.configFile}\` if it applies (it was not in the request, so it is empty).`);
+        }
+      }
+    }
     const check = validate(manifest.configSchema, final);
     if (!check.ok) {
       notes.push(`The generated configuration was invalid (${check.errors.slice(0, 3).map((e) => `${e.path}: ${e.message}`).join('; ')}); the sample content was kept.`);

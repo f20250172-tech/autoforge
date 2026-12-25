@@ -122,7 +122,8 @@ test('providers can be added, tested and removed, and their keys are never shown
     assert.ok(reloads > 0);
 
     const listed = await api('GET', '/api/providers');
-    assert.deepEqual(listed.json.routes.plan, [{ provider: 'freellmapi', model: 'auto:smart' }]);
+    assert.deepEqual(listed.json.routes.plan,
+      [{ provider: 'freellmapi', model: 'auto:smart' }, { provider: 'freellmapi', model: 'auto' }]);
     const tested = await api('POST', '/api/providers/freellmapi/test');
     assert.equal(tested.json.ok, true);
 

@@ -49,7 +49,8 @@ test('wizard: FreeLLMAPI with key, production hours, next steps; the key is stor
     assert.equal(provider.id, 'freellmapi');
     assert.equal(providers.secretOf(provider), KEY);
     assert.deepEqual(provider.options.models, ['auto', 'gemini-test', 'llama-test']);
-    assert.deepEqual(services.settings.get('llm.routes', {}).code, [{ provider: 'freellmapi', model: 'auto:smart' }]);
+    assert.deepEqual(services.settings.get('llm.routes', {}).code,
+      [{ provider: 'freellmapi', model: 'auto:smart' }, { provider: 'freellmapi', model: 'auto' }]);
     const production = services.settings.get('production', {});
     assert.deepEqual(production.windows, [{ days: [1, 2, 3, 4, 5], start: '08:00', end: '16:30' }]);
     assert.equal(production.enabled, true);

@@ -1,0 +1,140 @@
+{
+  "business": {
+    "name": "Willow & Wick",
+    "tagline": "Handcrafted scented candles and gift boxes",
+    "description": "Willow & Wick is a small studio that makes scented candles and gift boxes. Every piece is carefully crafted to bring soothing aromas and warmth to your space.",
+    "industry": "candles and gifts",
+    "email": "",
+    "phone": "",
+    "address": "",
+    "whatsappNumber": "",
+    "hours": "",
+    "currency": "USD",
+    "locale": "en"
+  },
+  "brand": {
+    "primaryColor": "#2d3748",
+    "accentColor": "#b7791f",
+    "logoText": "Willow & Wick"
+  },
+  "hero": {
+    "headline": "Handcrafted scented candles and curated gift boxes",
+    "subheadline": "Explore our artisanal candle collections and gift boxes, crafted for everyday moments and special occasions. Chat with us or follow your order progress online.",
+    "ctaLabel": "Browse offerings",
+    "secondaryCtaLabel": "Track my order"
+  },
+  "offerings": [
+    {
+      "key": "scented-candles",
+      "name": "Scented Candles",
+      "description": "Hand-poured scented candles made with quality wax and fine fragrance oils for a clean, long-lasting burn.",
+      "tags": [
+        "candles",
+        "home fragrance",
+        "handmade"
+      ]
+    },
+    {
+      "key": "gift-boxes",
+      "name": "Curated Gift Boxes",
+      "description": "Thoughtfully assembled gift boxes featuring our signature candles and complementary items, ready for any occasion.",
+      "tags": [
+        "gifts",
+        "gift sets",
+        "curated"
+      ]
+    }
+  ],
+  "process": [
+    {
+      "title": "Choose your items",
+      "text": "Browse our scented candles and gift boxes on the website or ask our support chat for recommendations."
+    },
+    {
+      "title": "Place your order",
+      "text": "Submit your enquiry or order through our website. We receive it instantly and start preparing your items."
+    },
+    {
+      "title": "Track progress",
+      "text": "Follow the live progress of your order right on the website and receive updates directly on WhatsApp."
+    },
+    {
+      "title": "Enjoy your delivery",
+      "text": "Receive your handcrafted candles and gift boxes, ready to enjoy or gift to someone special."
+    }
+  ],
+  "testimonials": [],
+  "faq": [
+    {
+      "q": "How do I place an order?",
+      "a": "You can place an order or enquiry directly through our website, or chat with our customer support team for assistance."
+    },
+    {
+      "q": "How can I track my order?",
+      "a": "Enter your tracking code on our website's order tracking page, or ask our chat assistant for the latest status."
+    },
+    {
+      "q": "Will I receive updates about my order?",
+      "a": "Yes, you will receive progress updates and replies directly on WhatsApp as your order moves through each stage."
+    },
+    {
+      "q": "Can I talk to a person if I have questions?",
+      "a": "Certainly! Our customer-support chat can answer your questions at any time and can hand over your conversation to a person when needed."
+    },
+    {
+      "q": "What products do you make?",
+      "a": "We specialize in handcrafted scented candles and curated gift boxes made in our small studio."
+    }
+  ],
+  "orderStages": [
+    {
+      "key": "received",
+      "label": "Order received",
+      "customerMessage": "We have received your order {code}. Thank you for choosing {business}!"
+    },
+    {
+      "key": "in_progress",
+      "label": "In progress",
+      "customerMessage": "Your order {code} is currently in progress. We are preparing your items."
+    },
+    {
+      "key": "shipped",
+      "label": "On its way",
+      "customerMessage": "Your order {code} is on its way to you!"
+    },
+    {
+      "key": "delivered",
+      "label": "Delivered",
+      "customerMessage": "Your order {code} has been delivered. We hope you love your items!"
+    }
+  ],
+  "chat": {
+    "enabled": true,
+    "assistantName": "Willow",
+    "greeting": "Hello! Welcome to Willow & Wick. How can I help you with our scented candles and gift boxes today?",
+    "quickReplies": [
+      "What do you offer?",
+      "Track my order",
+      "Talk to a person"
+    ],
+    "handoffMessage": "I am connecting you with a member of our team who will reply shortly.",
+    "tone": "warm and helpful"
+  },
+  "notifications": {
+    "owner": {
+      "newVisitor": "instant",
+      "chatStarted": true,
+      "interest": true,
+      "order": true,
+      "handoff": true
+    },
+    "customer": {
+      "interestConfirmation": true,
+      "orderUpdates": true
+    }
+  },
+  "legal": {
+    "consentText": "I agree to be contacted about my enquiry and order, including via WhatsApp.",
+    "privacyContact": ""
+  }
+}

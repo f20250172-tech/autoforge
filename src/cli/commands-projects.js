@@ -119,13 +119,27 @@ export const projectCommands = [
       interrupt.addEventListener('abort', stop, { once: true });
       ctx.out.info(`Starting "${project.name}"...`);
       const { url, port, pid } = await processes.start(project.id);
-      if (!ctx.out.json({ url, port, pid })) ctx.out.print(`Running at ${url}`, 'green');
+      const asJson = ctx.out.json({ url, port, pid });
+      if (!asJson) ctx.out.print(`Running at ${url}`, 'green');
       ctx.out.info('Press Ctrl+C to stop it.');
+      // The project's own messages belong on the screen: a first start may print something that is shown only once,
+      // such as a generated password.
+      let shown = '';
+      const showMessages = () => {
+        const recent = processes.status(project.id).recentOutput ?? '';
+        if (asJson || recent === shown) return;
+        const fresh = recent.startsWith(shown) ? recent.slice(shown.length) : recent;
+        shown = recent;
+        for (const line of fresh.split('\n')) if (line.trim() !== '') ctx.out.print(`  | ${line.trimEnd()}`);
+      };
+      showMessages();
       while (!interrupt.aborted && processes.status(project.id).running) {
         await sleep(ctx.pollMs, interrupt).catch(() => {});
+        showMessages();
       }
       if (!interrupt.aborted) {
-        ctx.out.error(`"${project.name}" ended by itself. Start it by hand in ${project.dir} to see its messages.`);
+        showMessages();
+        ctx.out.error(`"${project.name}" ended by itself. Its last messages are above; the folder is ${project.dir}.`);
         return 1;
       }
       await processes.stop(project.id);

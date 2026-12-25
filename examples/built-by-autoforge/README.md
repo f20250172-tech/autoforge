@@ -35,3 +35,24 @@ cd csv-to-json
 npm test
 node bin/cli.js --help
 ```
+
+## `support-site-demo/`
+
+The demonstration: `node bin/forge.js demo`, run on 2026-12-25 with a free Google Gemini model
+(`gemini-flash-lite-latest`; the larger free models had used up their daily allowance by then, and AutoForge moved
+on to the next model by itself). AutoForge copied the tested `support-site` blueprint, let the model write the
+texts, colours and order stages for an imaginary candle studio, refused to invent contact details, ran the site's
+653 tests and its end-to-end smoke check, and reported "verified" after 26 seconds.
+
+- `FORGE_REPORT.md`: the report AutoForge wrote.
+- `site.config.json`: everything the model wrote. The rest of the project is the blueprint in
+  `blueprints/support-site/template/`.
+- `screenshots/`: the built site in a browser, driven by a script as a visitor and as the owner: home page, the
+  support chat with a hand-over to a person, an order placed through the form, the admin overview, the owner moving
+  the order with a note, the WhatsApp outbox (demo mode: messages are recorded, not sent), the inbox, and the
+  customer's tracking page showing the note.
+
+The first attempt of this demo ended with the sample content instead: two test files of the blueprint assumed the
+sample furniture shop, so the customised site failed its own checks and the builder fell back, as designed. The
+blueprint was fixed and `test/integration/blueprint-configs.test.js` now runs its checks with three very different
+businesses.
