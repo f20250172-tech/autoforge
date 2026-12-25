@@ -93,7 +93,7 @@ The switches are on the page **Lessons**. They are stored under the key `lessons
 | --- | --- |
 | `forge lessons` | Lists the lessons in use. `--proposed`, `--off` or `--all` shows others; `--tag` and `--kind` filter |
 | `forge lessons show <id>` | Shows a whole lesson |
-| `forge lessons match "<request>"` | Shows the lessons for the specification of this request, and why. With `--kind web`, `cli`, `capability` or `workflow` also those for files, tests and review |
+| `forge lessons match "<request>"` | Shows the lessons for the specification of this request, and why. With `--kind web`, `cli`, `capability` or `workflow` also those for files, tests and review. For an application the specification is written before its kind is known, so that first choice looks at every kind; for a capability the kind is certain from the start |
 | `forge lessons add <file.md>` | Checks and adds a lesson that you wrote. Every problem in the file is named |
 | `forge lessons approve <id>` | Uses a proposed lesson from now on |
 | `forge lessons off <id>`, `on <id>` | Stops using a lesson, or uses it again |

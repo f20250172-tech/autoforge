@@ -70,6 +70,9 @@ import { HttpError, validationError } from './util.js';
  * @property {(options?: ListOptions) => { items: (Interest & CustomerColumns & { order_code: string | null })[],
  *   total: number }} listInterests   newest first
  * @property {(id: number, patch: Record<string, any>) => Interest} updateInterest
+ * @property {(id: number, contact: { name?: string, phone?: string | null, email?: string | null, consent?: boolean })
+ *   => Interest} replaceInterestContact   the visitor's own details take the place of those that an open, bound enquiry
+ *   was stored with (taken over from an earlier request of the same browser); other enquiries are left as they are
  *   status, note, message, quantity, offeringKey; other keys are ignored
  * @property {(input: OrderInput) => Order} createOrder
  * @property {(id: number) => Order | null} getOrder
@@ -376,6 +379,17 @@ export function createOrderService(app, { randomCode = generateCode } = {}) {
         Object.assign(values, { offering_key: offering.key, offering_name: offering.name });
       }
       write('interests', interest.id, values);
+      return needInterest(interest.id);
+    },
+
+    replaceInterestContact(id, { name = '', phone = null, email = null, consent = false }) {
+      const interest = needInterest(id);
+      // Only an open request that is bound to what came with it: a released or finished one follows other rules.
+      if (!interest.contact_bound || ['converted', 'lost'].includes(interest.status)) return interest;
+      write('interests', interest.id, {
+        contact_name: name, contact_phone: phone, contact_email: email, contact_wa_user_id: null,
+        contact_consent: consent ? 1 : 0,
+      });
       return needInterest(interest.id);
     },
 

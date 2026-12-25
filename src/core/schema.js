@@ -99,7 +99,7 @@ CREATE TABLE llm_route_state (
   consecutive_failures INTEGER NOT NULL DEFAULT 0,
   last_error           TEXT,
   last_ok_at           INTEGER,
-  disabled_reason      TEXT,              -- set on auth errors until the user fixes the key
+  disabled_reason      TEXT,              -- set when two requests were refused (401/403); the router asks again about once an hour
   updated_at           INTEGER NOT NULL
 );
 

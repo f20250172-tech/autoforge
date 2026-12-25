@@ -328,6 +328,8 @@ ends a `stop`: a number that asked to stop gets nothing by WhatsApp, also no con
 once asked us to stop writing on WhatsApp, send START to our WhatsApp number." The price: somebody who forgot about an old `stop`
 hears nothing on WhatsApp until they send `start`; with an e-mail address the confirmation goes there.
 
+`stop` and `start` count for the number they were sent from, and only for it. A customer with two numbers, for example after you merged two records, can stop one and go on getting updates on the other; to stop both, they send `stop` from each. The two buttons on the customer's page are your own decision and count for all numbers of that customer.
+
 The site never sends updates to customers who did not agree. If you enter a customer by hand, tick the consent only when the
 person really gave it.
 

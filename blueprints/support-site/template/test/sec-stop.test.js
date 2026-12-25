@@ -219,3 +219,20 @@ test('a tracking code from a second number that stopped does not silence the fir
   await s.write(VERA, `Where is ${s.orders.formatCode(s.first().code)}?`);
   assert.deepEqual([s.first().contact_wa, s.second().contact_wa], ['stopped', 'agreed']);
 });
+
+test('stop and start sent on WhatsApp count for the number they came from, also for a merged customer', async (t) => {
+  const s = await merged(t);
+  const words = () => [s.first().contact_wa, s.second().contact_wa];
+  assert.deepEqual(words(), ['stopped', 'agreed'], 'as the merge left it');
+  await s.write(VERA, 'start');
+  assert.deepEqual(words(), ['agreed', 'agreed']);
+  await s.write(SECOND, 'stop');
+  assert.deepEqual(words(), ['agreed', 'stopped'], 'the other number is still written to');
+  await s.write(VERA, 'stop');
+  await s.write(SECOND, 'start');
+  assert.deepEqual(words(), ['stopped', 'agreed']);
+  // Saying it twice from the same number is answered once and changes nothing else.
+  await s.write(VERA, 'stop');
+  assert.deepEqual(words(), ['stopped', 'agreed']);
+});
+

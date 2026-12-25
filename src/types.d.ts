@@ -331,7 +331,7 @@ export interface RouteStatus {
   /**
    * Why the route is not used right now, in words for a person; absent when it may be used. `gone_once`: the provider
    * answered once that it does not offer the model and is asked again; `gone`: confirmed, rests a day; `missing`:
-   * not installed on a local server; `resting`: an ordinary pause; `disabled`: refused until a test succeeds.
+   * not installed on a local server; `resting`: an ordinary pause; `disabled`: refused twice; asked again about once an hour.
    */
   note?: { state: 'gone_once' | 'gone' | 'missing' | 'resting' | 'disabled'; until: number | null; text: string };
 }

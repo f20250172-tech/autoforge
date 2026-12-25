@@ -473,9 +473,7 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
         email: row.contact_email !== email,
       };
       if (!changed.phone && !changed.email && row.contact_name === name) continue;
-      db.run('UPDATE interests SET contact_name = ?, contact_phone = ?, contact_email = ?, contact_wa_user_id = NULL, '
-        + 'contact_consent = ?, updated_at = ? WHERE id = ?', name, phone, email, consent ? 1 : 0, clock.now(), row.id);
-      const interest = /** @type {any} */ (services.orders.getInterest(row.id));
+      const interest = /** @type {any} */ (services.orders.replaceInterestContact(row.id, { name, phone, email, consent }));
       const source = services.orders.getInterest(from);
       const isFirst = source !== null && source.contact_phone === row.contact_phone
         && source.contact_email === row.contact_email;
@@ -612,14 +610,26 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
   });
 
   /**
+   * Who writes, where that is certain: on WhatsApp the number or account of the conversation. A web chat has no such
+   * proof, so what is said there counts for the customer as a whole.
+   * @param {Conversation} conversation
+   * @returns {{ phone: string | null, userId: string | null } | undefined}
+   */
+  const senderOf = ({ channel, wa_phone: phone, wa_user_id: userId }) => (
+    channel === 'whatsapp' ? { phone, userId } : undefined);
+
+  /**
    * @param {Conversation} conversation @param {boolean} confirm whether the person may get an answer
    * @returns {Answer | null} null: stay silent
    */
   const optOut = (conversation, confirm) => {
     const customer = reachableCustomer(conversation);
-    const wasIn = Boolean(customer?.wa_opt_in);
-    // Remembered on the person, so that nothing but their own word switches the updates on again (SPEC §8).
-    if (customer) services.customers.recordOptOut(customer.id);
+    const sender = senderOf(conversation);
+    // A stop belongs to the number that said it (SPEC §15): a customer with two numbers may stop one of them.
+    const wasIn = sender && services.customers.consentOf
+      ? services.customers.consentOf(sender) !== 'stopped' : Boolean(customer?.wa_opt_in);
+    // Remembered, so that nothing but their own word switches the updates on again (SPEC §8).
+    if (customer) services.customers.recordOptOut(customer.id, sender);
     if (!confirm || (conversation.state.optedOut && !wasIn)) return null;
     changeState(conversation.id, (state) => ({ ...state, optedOut: true, awaiting: null }));
     const { name } = config.business;
@@ -638,8 +648,11 @@ export function createChatService(app, { aiTimeoutMs } = {}) {
     if (intent !== 'opt_in' || conversation.channel !== 'whatsapp') return null;
     const customer = reachableCustomer(conversation);
     if (!customer || !(customer.phone || customer.wa_user_id)) return null;
-    if (customer.wa_opt_out_at === null && !conversation.state.optedOut) return null;
-    services.customers.update(customer.id, { waOptIn: true });
+    const sender = senderOf(conversation);
+    const stopped = sender && services.customers.consentOf
+      ? services.customers.consentOf(sender) === 'stopped' : customer.wa_opt_out_at !== null;
+    if (!stopped && !conversation.state.optedOut) return null;
+    services.customers.update(customer.id, { waOptIn: true }, { sender });
     changeState(conversation.id, (state) => ({ ...state, optedOut: false }));
     return {
       text: `Done: ${config.business.name} will send you updates here again. Send "stop" at any time to end them.`,

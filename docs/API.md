@@ -80,8 +80,9 @@ FreeLLMAPI gets one request, for its model `auto`.
 In `RouterStatus.routes`, a route that is not used at the moment has a `note`: `{ state, until, text }`. `state` is
 `gone_once` (the provider said that it does not offer the model and is asked once more after 10 minutes), `gone` (it said
 so again; the model rests for 24 hours), `missing` (not installed on a local server; asked again after a minute),
-`resting` (any other pause) or `disabled` (refused by the provider until a test or a change); `until` is null for
-`disabled`, and `text` is a sentence for a person. `lastError` holds the provider's words. `modelGone: true` marks `gone`.
+`resting` (any other pause; the text names a used-up daily allowance and the model that does the work meanwhile) or
+`disabled` (two different requests were refused with 401 or 403; asked again about once an hour, and at once by a test
+or a change); `until` is null for `disabled`, and `text` is a sentence for a person. `lastError` holds the provider's words. `modelGone: true` marks `gone`.
 A test in which the model answers ends every rest.
 
 ### Settings

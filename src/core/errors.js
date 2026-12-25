@@ -125,7 +125,7 @@ export class LlmError extends ForgeError {
   }
 }
 
-/** 401/403: the key or token is wrong, revoked or lacks access. Not retryable until the user fixes it. */
+/** 401/403: the key or token is wrong, revoked or lacks access. The router rests such a route and asks again about once an hour. */
 export class LlmAuthError extends LlmError {
   /** @param {string} message @param {{ status?: number, details?: ErrorDetails }} [o] */
   constructor(message, o = {}) {
