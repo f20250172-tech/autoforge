@@ -267,7 +267,7 @@ test('starter.json is complete and names only things that exist', () => {
 
 test('the conventions fit into every prompt and name only files that exist', () => {
   const lines = conventions.trimEnd().split('\n');
-  assert.ok(lines.length <= 105, `${lines.length} lines`);
+  assert.ok(lines.length <= 106, `${lines.length} lines`);
   assert.deepEqual(lines.filter((line) => line.length > 118), []);
   const exists = conventions.slice(conventions.indexOf('ALREADY THERE'), conventions.indexOf('They do:'));
   const named = (exists.match(/[\w./-]*[\w/]/g) ?? [])

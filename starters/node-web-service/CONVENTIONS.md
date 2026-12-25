@@ -35,6 +35,7 @@ TESTS - site.request(method, path, { body, ip, headers }) returns { status, head
 await site.signInAsAdmin() into the options for the owner. site.clock.advance(ms) moves the time.
 - Give each request of a test its own address ({ ip: '203.0.113.' + n }) unless the test is about the limit.
 - A stranger gets 401 on an owner's route before any field is checked. Test that each feature works and refuses.
+- Test YOUR routes only: sign-in, its limits, sessions, CSRF and the headers have their tests in test/foundation/.
 RULES THAT STAY YOUR JOB
 - Every public route that stores something calls a limit after readFields. Without one a network is stopped only after
   100 changes in 10 minutes (in a test: only with ip). Messages say what the person can do.
