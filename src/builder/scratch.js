@@ -1,6 +1,7 @@
 // @ts-check
 /**
  * From-scratch builds: specification → plan → test-first generation of each unit with bounded repair.
+ * Lessons from earlier projects reach the specification and every file; a starter's foundation is never planned.
  * The control flow is a fixed workflow with programmatic gates; no model ever decides that work is finished.
  */
 import path from 'node:path';
@@ -10,7 +11,9 @@ import { adjudicate, objectionRejected, rewriteTest } from './adjudicate.js';
 import { returnToSafePoint, takeSafePoint } from './checkpoints.js';
 import { describeFitted } from './fitted.js';
 import { runNodeTests } from './gates.js';
-import { dependencyContext, findFittedFiles, generateFile, readProjectFile } from './generate.js';
+import { foundationNote } from './foundation.js';
+import { dependencyContext, findFittedFiles, generateFile, noteIncidents, readProjectFile } from './generate.js';
+import { fileLessons } from './lessons.js';
 import { isProjectFile } from './projects.js';
 import {
   PLAN_SCHEMA,
@@ -21,7 +24,7 @@ import {
   specSchema,
   testFileMessages,
 } from './prompts.js';
-import { STACKS, getStack } from './stacks.js';
+import { getStack, listStacks } from './stacks.js';
 
 /**
  * @typedef {import('../types.js').RunContext} RunContext
@@ -31,20 +34,33 @@ import { STACKS, getStack } from './stacks.js';
  * @typedef {import('./stacks.js').Stack} Stack
  * @typedef {import('./generate.js').BuildEnv} BuildEnv
  * @typedef {import('./gates.js').TestRun} TestRun
+ * @typedef {import('./learn.js').Incident} Incident
  */
+
+/** @param {import('../types.js').Services} services @returns {import('./stacks.js').StarterSource} */
+export function starterSource({ paths, logger }) {
+  return { dir: path.join(paths.root, 'starters'), logger };
+}
+
+/** @param {RunContext} ctx @returns {string[]} every stack for applications */
+export function applicationStacks(ctx) {
+  return listStacks(starterSource(ctx.services)).map((s) => s.id).filter((id) => id !== 'forge-capability');
+}
 
 /**
  * @param {RunContext} ctx
  * @param {string} request
- * @param {{ research?: string, feedback?: string, salt?: string, stacks?: string[] }} [extra] `stacks` restricts
- *   the stacks the model may choose from (default: every application stack)
+ * @param {{ research?: string, feedback?: string, salt?: string, stacks?: string[], lessons?: string,
+ *   recommendation?: string }} [extra] `stacks` restricts the stacks the model may choose from (default: every
+ *   application stack); `lessons` and `recommendation`: see `specMessages`
  * @returns {Promise<Spec>}
  */
 export async function writeSpec(ctx, request, extra = {}) {
-  const stacks = extra.stacks ?? STACKS.filter((s) => s.id !== 'forge-capability').map((s) => s.id);
+  const stacks = extra.stacks ?? applicationStacks(ctx);
+  const available = listStacks(starterSource(ctx.services));
   const { value } = await ctx.services.llm.completeJson({
     role: 'plan',
-    messages: specMessages(request, { ...extra, stacks }),
+    messages: specMessages(request, { ...extra, stacks, available }),
     schema: specSchema(stacks),
     schemaName: 'specification',
     purpose: 'build.spec',
@@ -81,13 +97,15 @@ export function validatePlan(plan, spec, stack, limits) {
   const files = plan.files;
   /** @type {Map<string, PlanFile>} */
   const byPath = new Map();
+  /** `SRC/App.js` and `src/app.js` are one file on Windows and macOS. */
+  const provided = new Set(stack.scaffolded.map((p) => p.toLowerCase()));
   for (const f of files) {
     const clean = cleanPath(f.path);
     if (clean !== f.path) errors.push(`"${f.path}" is not a clean project-relative path (use forward slashes, no leading "./", no spaces)`);
     else if (!isProjectFile(f.path)) errors.push(`"${f.path}" would not be delivered with the project (the top-level folder data/ is for runtime data; settings files such as .env and .npmrc, and databases, are never included); put source files under src/ or public/`);
     if (byPath.has(f.path)) errors.push(`"${f.path}" is listed twice`);
     byPath.set(f.path, f);
-    if (stack.scaffolded.includes(f.path)) errors.push(`"${f.path}" already exists in this stack; remove it from the plan`);
+    if (provided.has(f.path.toLowerCase())) errors.push(`"${f.path}" already exists in this stack; remove it from the plan`);
     if (/(^|\/)README(\.md)?$/i.test(f.path)) errors.push(`"${f.path}": the README is written automatically; remove it from the plan`);
     if (f.approxLines > 250) errors.push(`"${f.path}" is planned with ${f.approxLines} lines; split it so no file exceeds 200 lines`);
     const isJs = /\.(js|mjs)$/.test(f.path);
@@ -222,7 +240,8 @@ export function describeTestRun(run) {
  *
  * @param {RunContext} ctx
  * @param {BuildEnv} env
- * @returns {Promise<{ files: Array<{ path: string, ok: boolean, problems: string[] }>, units: Array<{ path: string, ok: boolean, detail: string }> }>}
+ * @returns {Promise<{ files: Array<{ path: string, ok: boolean, problems: string[] }>, units: Array<{ path: string, ok: boolean, detail: string }>,
+ *   incidents: Incident[] }>} `incidents`: what went wrong on the way, solved or not
  */
 export async function buildUnits(ctx, env) {
   const order = /** @type {PlanFile[]} */ (orderFiles(env.plan));
@@ -240,6 +259,8 @@ export async function buildUnits(ctx, env) {
   const files = [];
   /** @type {Array<{ path: string, ok: boolean, detail: string }>} */
   const units = [];
+  /** @type {Incident[]} */
+  const incidents = [];
   const sources = order.filter((f) => f.kind !== 'test');
   /** Units whose tests failed while other files were still missing; settled once everything exists. */
   /** @type {Array<{ file: PlanFile, tests: PlanFile[] }>} */
@@ -255,31 +276,38 @@ export async function buildUnits(ctx, env) {
     for (const t of tests) {
       const subjects = /** @type {PlanFile[]} */ (t.dependsOn.map((d) => byPath.get(d)).filter((d) => d && d.kind === 'source'));
       const written = t.dependsOn.filter((d) => d !== file.path);
-      const res = await ctx.step(`gen:${t.path}`, () =>
+      const res = await ctx.step(`gen:${t.path}`, () => noteIncidents(env, (own) =>
         generateFile(
-          env,
+          own,
           t,
-          (feedback) => testFileMessages({ spec: env.spec, stack: env.stack, plan: env.plan, file: t, subjects, dependencies: dependencyContext(env, written), feedback }),
+          (feedback) => testFileMessages({
+            spec: env.spec, stack: env.stack, plan: env.plan, file: t, subjects, dependencies: dependencyContext(env, written),
+            lessons: fileLessons(env, t), feedback,
+          }),
           { purpose: 'build.test' },
         ),
-      );
+      ));
       files.push({ path: t.path, ok: res.ok, problems: res.problems });
+      incidents.push(...(res.incidents ?? []));
     }
 
     // 2. The file itself, with the tests it must satisfy in view.
     const testContents = tests
       .map((t) => ({ path: t.path, content: readProjectFile(env.projectDir, t.path) ?? '' }))
       .filter((t) => t.content !== '');
-    const res = await ctx.step(`gen:${file.path}`, () =>
+    const res = await ctx.step(`gen:${file.path}`, () => noteIncidents(env, (own) =>
       generateFile(
-        env,
+        own,
         file,
-        (feedback) =>
-          sourceFileMessages({ spec: env.spec, stack: env.stack, plan: env.plan, file, dependencies: dependencyContext(env, file.dependsOn), tests: testContents, feedback }),
+        (feedback) => sourceFileMessages({
+          spec: env.spec, stack: env.stack, plan: env.plan, file, dependencies: dependencyContext(env, file.dependsOn), tests: testContents,
+          lessons: fileLessons(env, file), feedback,
+        }),
         { purpose: 'build.source' },
       ),
-    );
+    ));
     files.push({ path: file.path, ok: res.ok, problems: res.problems });
+    incidents.push(...(res.incidents ?? [])); // absent in a step that an earlier version of AutoForge has finished
 
     // 3. Run the unit's tests. A failure while other planned files are still missing (a page the server should
     //    serve, a module loaded at run time) is not evidence against this file: re-check after generation.
@@ -311,8 +339,9 @@ export async function buildUnits(ctx, env) {
     const unit = await ctx.step(`unit:${file.path}`, async () => {
       const blocked = await returnToSafePoint(env.projectDir, safe, env.signal);
       if (blocked) throw new ForgeError(`${blocked} Check that the project folder can be written to, then retry.`, { code: 'E_RESTORE' });
-      return settleUnit(env, file, tests);
+      return noteIncidents(env, (own) => settleUnit(own, file, tests));
     });
+    incidents.push(...(unit.incidents ?? []));
     units.push({ path: file.path, ok: unit.ok, detail: unit.detail });
     const entry = files.find((f) => f.path === file.path);
     if (entry && unit.ok) {
@@ -320,7 +349,7 @@ export async function buildUnits(ctx, env) {
       entry.problems = [];
     }
   }
-  return { files, units };
+  return { files, units, incidents };
 }
 
 /**
@@ -333,10 +362,11 @@ async function checkUnit(env, file, testPaths) {
   const run = await runNodeTests(env.projectDir, testPaths, { signal: env.signal, timeoutMs: 120_000 });
   const fitted = (await findFittedFiles(env)).filter((hit) => hit.file === file.path);
   const problems = [...run.problems, ...fitted.map((hit) => `${hit.file} ${describeFitted(hit)}`)];
+  const report = run.ok ? '' : describeTestRun(run);
   return {
     ok: run.ok && fitted.length === 0,
     pass: run.summary.pass,
-    failure: [run.ok ? '' : describeTestRun(run), ...fitted.map((hit) => `FAILED: ${hit.file} ${describeFitted(hit)}.`)].filter(Boolean).join('\n\n'),
+    failure: [foundationNote(env, report), report, ...fitted.map((hit) => `FAILED: ${hit.file} ${describeFitted(hit)}.`)].filter(Boolean).join('\n\n'),
     failingFile: run.summary.failures[0]?.file || run.atFault[0]?.file || fitted[0]?.test || '',
     problems,
     atFault: run.summary.failures.length === 0 && fitted.length === 0 ? run.atFault : [],
@@ -384,6 +414,7 @@ async function settleUnit(env, file, tests) {
       tests: testContents(),
       feedback: feedback
         ?? `An earlier implementation kept failing these tests. Write the file again from scratch, reading every test assertion carefully.\nLast failure:\n${failure.slice(0, 2000)}`,
+      lessons: fileLessons(env, file),
       mayDispute: options.mayDispute,
     }),
     { ...options, purpose: 'build.fresh', maxAttempts: 2 },
@@ -421,6 +452,7 @@ async function settleUnit(env, file, tests) {
   if (claim === '') {
     // Fresh start: a rewrite without the failed history often succeeds where further patching does not.
     env.log('info', `unit ${file.path}: rewriting from scratch after ${repairs} failed repairs`);
+    env.incidents?.push({ kind: 'rewrite', file: file.path, text: result.failure.slice(0, 1000) });
     repairs++;
     claim = (await startAfresh(result.failure, { salt: 'fresh', mayDispute: true })).dispute ?? '';
     if (claim === '') result = await check();
@@ -452,10 +484,13 @@ async function settleUnit(env, file, tests) {
   return { ok: false, detail: result.failure.slice(0, 1200), repairs, verdict: verdict.fault };
 }
 
-/** @param {string} id @returns {Stack} */
-export function requireStack(id) {
-  const stack = getStack(id);
-  if (!stack) throw new ForgeError(`Unknown stack "${id}"`, { code: 'E_STACK' });
+/** @param {string} id @param {import('./stacks.js').StarterSource} [source] @returns {Stack} */
+export function requireStack(id, source) {
+  const stack = getStack(id, source);
+  if (!stack) {
+    throw new ForgeError(`This build uses the project template "${id}", which is not installed (any more). Put its folder back into `
+      + '"starters" and retry the build, or start a new one.', { code: 'E_STACK' });
+  }
   return stack;
 }
 

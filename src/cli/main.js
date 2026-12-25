@@ -7,6 +7,7 @@ import { ForgeError, errorMessage, isCancelled } from '../core/errors.js';
 import { GLOBAL_FLAGS, UsageError, didYouMean, parseArgs, splitCommand } from './args.js';
 import { buildCommands } from './commands-build.js';
 import { capabilityCommands } from './commands-capabilities.js';
+import { lessonCommands } from './commands-lessons.js';
 import { projectCommands } from './commands-projects.js';
 import { providerCommands } from './commands-providers.js';
 import { researchCommands } from './commands-research.js';
@@ -31,6 +32,7 @@ export const SECTIONS = [
   { title: 'Projects', commands: projectCommands },
   { title: 'Workflows', commands: workflowCommands },
   { title: 'Capabilities', commands: capabilityCommands },
+  { title: 'Lessons', commands: lessonCommands },
   { title: 'Research and backlog', commands: researchCommands },
   { title: 'Model providers and secrets', commands: providerCommands },
 ];
@@ -47,6 +49,25 @@ function kindOf(words) {
   const name = words.join(' ');
   if (COMMANDS.has(name)) return 'command';
   return words.length === 0 || commandsIn(name).length > 0 ? 'group' : 'none';
+}
+
+/**
+ * A few commands work alone and also have commands below them: `lessons` and `lessons show`. Global switches may stand
+ * between the two words.
+ * @param {string[]} words @param {string[]} rest
+ * @returns {{ words: string[], rest: string[] }}
+ */
+function withSubcommand(words, rest) {
+  const name = words.join(' ');
+  if (!COMMANDS.has(name) || commandsIn(name).length === 0) return { words, rest };
+  const at = rest.findIndex((token) => !['--json', '--quiet', '-q', '--debug', '--help', '-h'].includes(token));
+  const next = rest[at];
+  if (next === undefined || next.startsWith('-')) return { words, rest };
+  if (COMMANDS.has(`${name} ${next}`)) return { words: [...words, next], rest: rest.toSpliced(at, 1) };
+  const names = commandsIn(name).map((c) => c.name.slice(name.length + 1));
+  throw new UsageError(
+    `Unknown command "${name} ${next.slice(0, 40)}".${didYouMean(next, names, `${name} `)}`,
+  );
 }
 
 /**
@@ -67,9 +88,12 @@ export async function main(argv, io, deps = {}) {
       if (!out.json({ version: readVersion() })) out.print(readVersion());
       return 0;
     }
-    const { words, rest, globals } = splitCommand(argv, kindOf);
-    const name = words.join(' ');
     const program = io.program ?? 'forge';
+    const split = splitCommand(argv, kindOf);
+    const { globals } = split;
+    helpCommand = split.words.length > 0 ? `${program} ${split.words.join(' ')} --help` : helpCommand;
+    const { words, rest } = withSubcommand(split.words, split.rest);
+    const name = words.join(' ');
     const wantsHelp = globals.help || rest.includes('--help') || rest.includes('-h');
 
     if (words[0] === 'help' || (words.length === 0 && (globals.help || argv.length === 0))) {
@@ -97,7 +121,7 @@ export async function main(argv, io, deps = {}) {
     const flags = { ...globals, ...parsed.flags };
     isDebugging = flags.debug === true;
     if (flags.help) {
-      for (const line of commandHelp(command, program)) out.print(line);
+      for (const line of commandHelp(command, program, commandsIn(command.name))) out.print(line);
       return 0;
     }
     // `answer --json '{…}'` is the answer; without a value it means the same as everywhere else.
@@ -124,7 +148,7 @@ function showHelp(out, program, words) {
     throw new UsageError(`There is no command "${name.slice(0, 40)}".${didYouMean(name, COMMANDS.keys())}`);
   }
   const lines = command
-    ? commandHelp(command, program)
+    ? commandHelp(command, program, group)
     : group.length > 0 ? groupHelp(name, group, program) : generalHelp(SECTIONS, program, GLOBAL_FLAGS);
   for (const line of lines) out.print(line);
   return 0;

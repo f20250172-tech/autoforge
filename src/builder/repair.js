@@ -2,13 +2,19 @@
 /**
  * The bounded repair loop with regression control, and the independent review. A model proposes changes; whether they
  * are kept is decided by running every check again.
+ *
+ * Files of a tested foundation are never repaired: a failure that points into one has its cause in the project's own
+ * files, and the model is told so. Lessons from earlier projects are a checklist for the reviewer, nothing more: a
+ * finding that rests on one needs a quoted line like any other before it can block a project.
  */
 import { ForgeError, LlmUnavailableError, rethrowIfControl } from '../core/errors.js';
 import { adjudicate, objectionRejected, rewriteTest } from './adjudicate.js';
 import { returnToSafePoint, takeSafePoint } from './checkpoints.js';
-import { dependencyContext, findFittedFiles, generateFile, readProjectFile } from './generate.js';
+import { foundationNote, isFoundationFile } from './foundation.js';
+import { dependencyContext, findFittedFiles, generateFile, noteIncidents, readProjectFile } from './generate.js';
 import { codeOnly, scanText } from './js-text.js';
-import { REVIEW_SCHEMA, repairMessages, reviewMessages, sourceFileMessages, testFileMessages } from './prompts.js';
+import { fileLessons, knownLessonId, reviewLessons } from './lessons.js';
+import { repairMessages, reviewSchema, reviewMessages, sourceFileMessages, testFileMessages } from './prompts.js';
 import { FITTED_CHECK, verifyProject } from './verify.js';
 
 /**
@@ -18,6 +24,7 @@ import { FITTED_CHECK, verifyProject } from './verify.js';
  * @typedef {import('../types.js').ReviewIssue} ReviewIssue
  * @typedef {import('../types.js').PlanFile} PlanFile
  * @typedef {import('./generate.js').BuildEnv} BuildEnv
+ * @typedef {import('./learn.js').Incident} Incident
  */
 
 /** @param {VerifyResult} result @param {string[]} checks */
@@ -62,7 +69,7 @@ export function pickRepairTargets(env, failures, max) {
     const own = FILE_CHECKS.includes(f.check) || f.ownFault === true;
     for (const file of f.files) {
       const planned = env.plan.files.find((p) => p.path === file);
-      if (!planned || (planned.kind === 'test' && !own)) continue;
+      if (!planned || isFoundationFile(env, file) || (planned.kind === 'test' && !own)) continue;
       votes.set(file, (votes.get(file) ?? 0) + (own ? 3 : 1));
     }
   }
@@ -102,7 +109,7 @@ async function rewriteFile(env, file, failure, options) {
       env,
       file,
       (feedback) => {
-        const reason = feedback ? `${why}\n\n${feedback}` : why;
+        const reason = [foundationNote(env, why), why, feedback].filter(Boolean).join('\n\n');
         const dependencies = dependencyContext(env, file.dependsOn, { fullBudgetChars: 8000 });
         if (file.kind === 'test') {
           const subjects = plan.files.filter((p) => p.kind === 'source' && file.dependsOn.includes(p.path));
@@ -110,7 +117,7 @@ async function rewriteFile(env, file, failure, options) {
           return testFileMessages({ spec, stack, plan, file, subjects, dependencies, current, feedback: reason });
         }
         const context = { spec, stack, plan, file, dependencies, tests, mayDispute: how.mayDispute };
-        if (!exists) return sourceFileMessages({ ...context, feedback: reason });
+        if (!exists) return sourceFileMessages({ ...context, lessons: fileLessons(env, file), feedback: reason });
         return repairMessages({ ...context, failure: reason, current: readProjectFile(env.projectDir, file.path) ?? '' });
       },
       { purpose: options.purpose, salt: how.salt, mayDispute: how.mayDispute, maxAttempts: 2 },
@@ -144,8 +151,8 @@ async function rewriteFile(env, file, failure, options) {
  * @param {BuildEnv} env
  * @param {VerifyResult} initial
  * @param {{ maxRounds: number }} options
- * @returns {Promise<{ verify: VerifyResult, rounds: number, reverted: number, problems: string[] }>} `problems`:
- *   changes that could not be undone
+ * @returns {Promise<{ verify: VerifyResult, rounds: number, reverted: number, problems: string[], incidents: Incident[] }>}
+ *   `problems`: changes that could not be undone; `incidents`: wrong tests and the like that came to light
  */
 export async function repairProject(ctx, env, initial, options) {
   let best = initial;
@@ -153,6 +160,8 @@ export async function repairProject(ctx, env, initial, options) {
   let rounds = 0;
   /** @type {string[]} */
   const problems = [];
+  /** @type {Incident[]} */
+  const incidents = [];
   /** What earlier rounds tried in vain, so that no round repeats the request of the one before. */
   let history = '';
   while (!best.ok && rounds < options.maxRounds && problems.length === 0) {
@@ -162,21 +171,22 @@ export async function repairProject(ctx, env, initial, options) {
     const before = best;
     const safe = await ctx.step(`repair:${round}:checkpoint`, () =>
       takeSafePoint(env.projectDir, mayChange(env, targets), `before repair round ${round}`, env.signal));
-    const outcome = await ctx.step(`repair:${round}:rewrite`, async () => {
+    const outcome = await ctx.step(`repair:${round}:rewrite`, () => noteIncidents(env, async (own) => {
       const blocked = await returnToSafePoint(env.projectDir, safe, env.signal);
       if (blocked) return { verify: before, undone: false, problem: blocked, worse: '' };
       for (const file of targets) {
         const relevant = before.failures.filter((f) => f.files.includes(file.path) || f.files.length === 0).slice(0, 5);
         const failureText = `${history}${relevant.map((f) => `[${f.check}] ${f.title}\n${f.detail}`).join('\n\n').slice(0, 5000)}`;
         env.log('info', `repair round ${round}: rewriting ${file.path}`);
-        await rewriteFile(env, file, failureText, { salt: `project-repair${round}`, purpose: 'build.repair' });
+        await rewriteFile(own, file, failureText, { salt: `project-repair${round}`, purpose: 'build.repair' });
       }
       const after = await verifyProject(env);
       if (!isWorse(after, before)) return { verify: after, undone: false, problem: null, worse: '' };
       env.log('warn', `repair round ${round} made things worse (${after.score} < ${before.score}); restoring the previous state`);
       const worse = after.failures.slice(0, 3).map((f) => f.title).join('; ').slice(0, 600);
       return { verify: before, undone: true, problem: await returnToSafePoint(env.projectDir, safe, env.signal), worse };
-    });
+    }));
+    incidents.push(...(outcome.incidents ?? []));
     best = outcome.verify;
     if (outcome.undone) reverted++;
     history = outcome.undone
@@ -185,7 +195,7 @@ export async function repairProject(ctx, env, initial, options) {
     if (outcome.problem) problems.push(outcome.problem);
     ctx.progress({ phase: 'repair', detail: `round ${round}: score ${best.score}` });
   }
-  return { verify: best, rounds, reverted, problems };
+  return { verify: best, rounds, reverted, problems, incidents };
 }
 
 /* ─────────────────────────── independent review ─────────────────────────── */
@@ -233,7 +243,8 @@ function differsInCode(file, a, b) {
  * @param {BuildEnv} env
  * @param {VerifyResult} current
  * @param {{ maxRounds: number }} options
- * @returns {Promise<{ verify: VerifyResult, issues: ReviewIssue[], fixed: string[], abstained: boolean, problems: string[] }>}
+ * @returns {Promise<{ verify: VerifyResult, issues: ReviewIssue[], fixed: string[], abstained: boolean, problems: string[],
+ *   incidents: Incident[] }>}
  */
 export async function reviewProject(ctx, env, current, options) {
   /** @type {ReviewIssue[]} */
@@ -242,6 +253,8 @@ export async function reviewProject(ctx, env, current, options) {
   const fixed = [];
   /** @type {string[]} */
   const problems = [];
+  /** @type {Incident[]} */
+  const incidents = [];
   let verify = current;
   let abstained = false;
   for (let round = 1; round <= options.maxRounds && problems.length === 0; round++) {
@@ -273,12 +286,12 @@ export async function reviewProject(ctx, env, current, options) {
       const before = verify;
       const safe = await ctx.step(`review:${round}:${filePath}:checkpoint`, () =>
         takeSafePoint(env.projectDir, mayChange(env, [file]), `before the review fix of ${filePath}`, env.signal));
-      const outcome = await ctx.step(`review:${round}:${filePath}:fix`, async () => {
+      const outcome = await ctx.step(`review:${round}:${filePath}:fix`, () => noteIncidents(env, async (own) => {
         const blocked = await returnToSafePoint(env.projectDir, safe, env.signal);
         if (blocked) return { verify: before, kept: false, problem: blocked };
-        const findings = issues.map((i) => `- (${i.severity}) ${i.title}: ${i.detail}\n  Fix: ${i.suggestion}`).join('\n');
+        const findings = issues.map((i) => `- (${i.severity}) ${i.title}: ${i.detail}\n  Fix: ${i.suggestion}${stillAllowed(env, i)}`).join('\n');
         const res = await rewriteFile(
-          env, file, `A code review found these defects in ${filePath}:\n${findings}`,
+          own, file, `A code review found these defects in ${filePath}:\n${findings}`,
           { salt: `review-fix${round}`, purpose: 'build.review-fix' },
         );
         // The same code again is no fix, however well it passes.
@@ -287,7 +300,8 @@ export async function reviewProject(ctx, env, current, options) {
         if (after && !isWorse(after, before)) return { verify: after, kept: true, problem: null };
         env.log('warn', `review fix for ${filePath} was not kept (it failed its checks or broke something)`);
         return { verify: before, kept: false, problem: await returnToSafePoint(env.projectDir, safe, env.signal) };
-      });
+      }));
+      incidents.push(...(outcome.incidents ?? []));
       verify = outcome.verify;
       if (outcome.problem) {
         problems.push(outcome.problem);
@@ -301,7 +315,13 @@ export async function reviewProject(ctx, env, current, options) {
     }
     if (review.abstained || fixes === 0) break;
   }
-  return { verify, issues: allIssues, fixed, abstained, problems };
+  return { verify, issues: allIssues, fixed, abstained, problems, incidents };
+}
+
+/** Whom the fix must not hurt, when the finding rests on a lesson. @param {BuildEnv} env @param {ReviewIssue} issue */
+function stillAllowed(env, issue) {
+  const lesson = env.lessons?.find((match) => match.lesson.id === issue.lesson)?.lesson;
+  return lesson ? `\n  The fix must not be too strict: ${lesson.counterCase}` : '';
 }
 
 /**
@@ -320,6 +340,8 @@ export function isBlocking(issue) {
 async function askReviewer(ctx, env, verify, round) {
   /** @type {Array<{ path: string, content: string }>} */
   const files = [];
+  const lessons = env.lessons ?? [];
+  const checklist = reviewLessons(env);
   let budget = 26_000;
   const ordered = [...env.plan.files].sort((a, b) => Number(a.kind === 'test') - Number(b.kind === 'test'));
   for (const f of ordered) {
@@ -334,8 +356,8 @@ async function askReviewer(ctx, env, verify, round) {
   try {
     const { value } = await env.llm.completeJson({
       role: 'review',
-      messages: reviewMessages({ spec: env.spec, plan: env.plan, files, checks }),
-      schema: REVIEW_SCHEMA,
+      messages: reviewMessages({ spec: env.spec, plan: env.plan, files, checks, stack: env.stack, lessons: checklist }),
+      schema: reviewSchema(checklist !== ''),
       schemaName: 'review',
       purpose: 'build.review',
       runId: env.runId,
@@ -343,9 +365,10 @@ async function askReviewer(ctx, env, verify, round) {
       cacheSalt: `review#${round}`,
       maxRepairs: 1,
     });
-    const issues = /** @type {{ issues: ReviewIssue[] }} */ (value).issues.map((issue) => {
+    const issues = /** @type {{ issues: ReviewIssue[] }} */ (value).issues.map(({ lesson: named, ...issue }) => {
       const file = issue.file.replace(/\\/g, '/').replace(/^\.\//, '');
-      return { ...issue, file, confirmed: quotesRealCode(issue, files.find((f) => f.path === file)?.content) };
+      const lesson = knownLessonId(named, lessons);
+      return { ...issue, file, ...(lesson ? { lesson } : {}), confirmed: quotesRealCode(issue, files.find((f) => f.path === file)?.content) };
     });
     return { abstained: false, issues };
   } catch (err) {

@@ -6,6 +6,10 @@
  *  - blueprint: the request matches a tested project template → copy it and generate only its configuration;
  *  - scratch:   specification → plan → test-first generation → verification → repair → review → package.
  * Every phase is a durable step, so a run survives restarts, exhausted quotas and human approval gates.
+ *
+ * A from-scratch build gets the lessons of earlier projects that fit it (`lessons.js`), and may start on a tested
+ * foundation (`starters.js`). After its outcome is decided, a build that went wrong somewhere may propose lessons of
+ * its own (`learn.js`).
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,14 +22,21 @@ import { trimLog } from '../llm/text.js';
 import { checkpoint } from './checkpoints.js';
 import { resolveTestCommands } from './commands.js';
 import { redactSecrets, requestSecrets, runTestCommand } from './gates.js';
+import { digestsOf } from './foundation.js';
 import { writeProjectFile } from './generate.js';
+import { collectEvidence, learnFromBuild } from './learn.js';
+import {
+  chooseLessons, kindOfStack, lessonsGiven, nameLessons, readLessons, recommendStack, specLessons, specTopicText,
+} from './lessons.js';
 import { isProjectFile, listProjectFiles } from './projects.js';
 import { INTAKE_SCHEMA, blueprintConfigMessages, intakeMessages } from './prompts.js';
 import { llmUsageForRun, renderReadme, renderReport } from './report.js';
 import { isBlocking, repairProject, reviewProject } from './repair.js';
 import { withRunCache } from './run-cache.js';
-import { buildUnits, requireStack, writePlan, writeSpec } from './scratch.js';
+import { applicationStacks, buildUnits, requireStack, starterSource, writePlan, writeSpec } from './scratch.js';
+import { listStacks } from './stacks.js';
 import { checkSecrets, verifyProject } from './verify.js';
+import { URI_PREFIX } from '../lessons/service.js';
 
 /**
  * @typedef {import('../types.js').RunContext<BuildInput>} Ctx
@@ -40,6 +51,9 @@ import { checkSecrets, verifyProject } from './verify.js';
  */
 
 const DEFAULTS = { gates: { spec: false, plan: false, release: false }, maxRepairRounds: 6, maxReviewRounds: 1, maxFiles: 40, research: 'auto' };
+
+/** How the sources of the research base begin that are copies of lessons (src/lessons/service.js). */
+const LESSON_SOURCE = URI_PREFIX;
 
 /** @param {Engine} engine */
 export function registerBuildKind(engine) {
@@ -180,13 +194,16 @@ async function buildFromScratch(ctx, input, name, options, kind) {
   const request = isCapability
     ? `Build a capability (a tool) for AutoForge, to be called by its workflows, agents and builds.\n\n${input.request}`
     : input.request;
-  const specOptions = isCapability ? { stacks: ['forge-capability'] } : {};
+  const stacks = isCapability ? ['forge-capability'] : applicationStacks(ctx);
 
   // Background knowledge: what the research base already knows (cheap), or a full research run when asked.
   const research = await ctx.step('research', async () => {
     if (options.research === 'off') return '';
     try {
-      const hits = services.research.search(input.request.slice(0, 300), { limit: 4 });
+      // The research base also holds a copy of the lessons. They have a way of their own into a build, whole and
+      // subject to the settings; here they would be cut and take the place of what was found out about the topic.
+      const hits = services.research.search(input.request.slice(0, 300), { limit: 50 })
+        .filter((hit) => !hit.uri?.startsWith(LESSON_SOURCE)).slice(0, 4);
       return hits.map((h) => `[${h.title}] ${h.text.slice(0, 700)}`).join('\n\n');
     } catch (err) {
       rethrowIfControl(err);
@@ -202,6 +219,12 @@ async function buildFromScratch(ctx, input, name, options, kind) {
   }
 
   ctx.progress({ phase: 'specify', percent: 6, detail: 'writing the specification' });
+  const early = readLessons(ctx, await chooseLessons(ctx, 'lessons:request', { text: input.request }));
+  const specOptions = {
+    stacks,
+    lessons: specLessons(early),
+    recommendation: recommendStack(early, input.request, listStacks(starterSource(services)).filter((s) => stacks.includes(s.id))),
+  };
   let spec = await ctx.step('spec', () => writeSpec(ctx, request, { research: notes, ...specOptions }));
   if (options.gates.spec) {
     let gate = await approvalGate(ctx, 'gate:spec', `Approve the specification for "${spec.title}"?`, specMarkdown(spec));
@@ -211,7 +234,13 @@ async function buildFromScratch(ctx, input, name, options, kind) {
     }
     if (!gate.approved) throw new ForgeError('The specification was not approved, so the build was stopped.', { code: 'E_REJECTED' });
   }
-  const stack = requireStack(spec.stack);
+  const stack = requireStack(spec.stack, starterSource(services));
+  // Now it is known what is built, so the lessons are chosen again, for this kind of software.
+  const kindOfSoftware = kindOfStack(stack);
+  const lessons = readLessons(ctx, await chooseLessons(ctx, 'lessons:spec', {
+    text: specTopicText(spec), kind: kindOfSoftware, without: stack.implementsLessons,
+  }));
+  if (lessons.length > 0) ctx.log('info', `lessons from earlier projects that fit this build: ${lessons.map(({ lesson }) => lesson.id).join(', ')}`);
 
   const project = /** @type {Project} */ (
     await ctx.step('project', () => services.projects.create({ name: input.name?.trim() || spec.title, kind, request: input.request, stack: stack.id, runId: ctx.runId }))
@@ -227,13 +256,13 @@ async function buildFromScratch(ctx, input, name, options, kind) {
     if (!gate.approved) throw new ForgeError('The plan was not approved, so the build was stopped.', { code: 'E_REJECTED' });
   }
 
-  await ctx.step('scaffold', async () => {
+  const scaffolded = await ctx.step('scaffold', async () => {
     const files = stack.scaffold({ name: project.name, slug: project.slug, spec });
     for (const [rel, content] of Object.entries(files)) writeProjectFile(project.dir, rel, content);
     // The specification may repeat a key that was pasted into the request; the project must not carry it on.
     writeProjectFile(project.dir, 'forge.spec.json', redactSecrets(`${JSON.stringify({ spec, plan }, null, 2)}\n`, { known }));
     await checkpoint(project.dir, 'scaffold', ctx.signal);
-    return Object.keys(files);
+    return { foundation: stack.foundation ? digestsOf(files) : null };
   });
 
   /** @type {import('./generate.js').BuildEnv} */
@@ -245,7 +274,9 @@ async function buildFromScratch(ctx, input, name, options, kind) {
     spec,
     plan,
     stack,
-    known: new Set([...plan.files.map((f) => f.path), ...stack.scaffolded]),
+    foundation: scaffolded.foundation ?? undefined,
+    lessons,
+    known: new Set([...plan.files.map((f) => f.path), ...stack.scaffolded, ...Object.keys(scaffolded.foundation ?? {})]),
     log: (level, message, data) => ctx.log(level, message, data),
     secrets: known,
   };
@@ -256,10 +287,10 @@ async function buildFromScratch(ctx, input, name, options, kind) {
   ctx.progress({ phase: 'verify', percent: 78, detail: 'running every check' });
   const first = await ctx.step('verify:initial', () => verifyProject(env));
   ctx.log('info', `verification: ${first.ok ? 'all checks pass' : `score ${first.score}, ${first.failures.length} failure(s)`}`);
-  const repaired = first.ok ? { verify: first, rounds: 0, reverted: 0, problems: [] } : await repairProject(ctx, env, first, { maxRounds: options.maxRepairRounds });
+  const repaired = first.ok ? { verify: first, rounds: 0, reverted: 0, problems: [], incidents: [] } : await repairProject(ctx, env, first, { maxRounds: options.maxRepairRounds });
 
   ctx.progress({ phase: 'review', percent: 88, detail: 'independent review' });
-  const review = options.maxReviewRounds > 0 ? await reviewProject(ctx, env, repaired.verify, { maxRounds: options.maxReviewRounds }) : { verify: repaired.verify, issues: [], fixed: [], abstained: true, problems: [] };
+  const review = options.maxReviewRounds > 0 ? await reviewProject(ctx, env, repaired.verify, { maxRounds: options.maxReviewRounds }) : { verify: repaired.verify, issues: [], fixed: [], abstained: true, problems: [], incidents: [] };
 
   ctx.progress({ phase: 'package', percent: 95, detail: 'running every check once more' });
   const final = await ctx.step('verify:final', () => verifyProject(env));
@@ -320,6 +351,21 @@ async function buildFromScratch(ctx, input, name, options, kind) {
     }
   }
 
+  const given = lessonsGiven({ early, lessons, files: plan.files, reviewed: options.maxReviewRounds > 0 });
+  const learned = await learnFromBuild(ctx, {
+    evidence: collectEvidence({
+      incidents: [...generation.incidents, ...repaired.incidents, ...review.incidents],
+      issues: review.issues,
+      verify: final,
+      files: plan.files,
+      secrets: known,
+    }),
+    given,
+    kind: kindOfSoftware,
+    projectId: project.id,
+    secrets: known,
+  });
+
   return ctx.step('package', async () => {
     writeReadme();
     const usage = llmUsageForRun(services.db, ctx.runId);
@@ -343,6 +389,12 @@ async function buildFromScratch(ctx, input, name, options, kind) {
         request: input.request,
         mode: 'scratch',
         stack: stack.id,
+        foundation: stack.foundation ? stack.title : undefined,
+        lessons: {
+          given,
+          builtIn: { name: stack.title, lessons: nameLessons(services, stack.implementsLessons ?? []) },
+          learned,
+        },
         status,
         reason,
         secrets: known,
@@ -675,6 +727,15 @@ async function buildFromBlueprint(ctx, input, blueprint, name, options) {
     }
   }
 
+  const implemented = nameLessons(services, manifest.implementsLessons ?? []);
+  const learned = await learnFromBuild(ctx, {
+    evidence: collectEvidence({ verify, secrets: known }),
+    given: implemented,
+    kind: 'web',
+    projectId: project.id,
+    secrets: known,
+  });
+
   return ctx.step('package', async () => {
     const usage = llmUsageForRun(services.db, ctx.runId);
     const todo = [...generated.todo];
@@ -692,6 +753,7 @@ async function buildFromBlueprint(ctx, input, blueprint, name, options) {
         request: input.request,
         mode: 'blueprint',
         blueprint: `${manifest.name}@${manifest.version}`,
+        lessons: { given: [], builtIn: { name: manifest.title, lessons: implemented }, learned },
         status,
         reason,
         secrets: known,

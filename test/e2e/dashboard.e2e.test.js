@@ -343,7 +343,7 @@ describe('dashboard with the mock API', { skip: browser ? false : reason }, () =
     await until(() => remove.evaluate((/** @type {Element} */ n) => n === document.activeElement), 'the focus returns to the button');
     assert.equal(mock.state.projects[0].status, 'verified');
 
-    for (const hash of ['', 'setup', 'setup/hours', 'runs', 'runs/run_failed', 'inbox', 'projects', 'projects/prj_shop?file=src/server.js', 'workflows', 'workflows/idea-to-backlog', 'new-workflow', 'capabilities', 'research', 'backlog', 'settings/providers', 'settings/hours', 'settings/builder', 'settings/safety', 'settings/research']) {
+    for (const hash of ['', 'setup', 'setup/hours', 'runs', 'runs/run_failed', 'inbox', 'projects', 'projects/prj_shop?file=src/server.js', 'workflows', 'workflows/idea-to-backlog', 'new-workflow', 'capabilities', 'research', 'lessons', 'backlog', 'settings/providers', 'settings/hours', 'settings/builder', 'settings/safety', 'settings/research']) {
       await page.goto(`${mock.origin}/#/${hash}`);
       await page.waitForFunction(() => document.querySelector('#main .skeleton') === null);
       const { over, unnamed } = await page.evaluate(() => ({
@@ -428,7 +428,7 @@ describe('dashboard with the real server', { skip: browser ? false : reason }, (
     fs.writeFileSync(path.join(project.dir, 'FORGE_REPORT.md'), '# Report\n\n**Verified** by a test.');
     services.projects.update(project.id, { status: 'verified' });
     const { page, close } = await openPage(info.link);
-    for (const hash of ['', 'runs', 'inbox', 'projects', 'workflows', 'workflows/daily-research-digest', 'capabilities', 'research', 'backlog', 'settings/providers', 'settings/hours', 'settings/builder', 'settings/safety', 'settings/research', 'setup', 'setup/hours']) {
+    for (const hash of ['', 'runs', 'inbox', 'projects', 'workflows', 'workflows/daily-research-digest', 'capabilities', 'research', 'lessons', 'backlog', 'settings/providers', 'settings/hours', 'settings/builder', 'settings/safety', 'settings/research', 'setup', 'setup/hours']) {
       await page.goto(`${info.url}/#/${hash}`);
       await page.waitForFunction(() => document.querySelector('#main .skeleton') === null);
       assert.equal(await page.getByRole('alert').filter({ hasText: /\S/ }).count(), 0, `no error on #/${hash}`);

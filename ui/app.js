@@ -13,6 +13,7 @@ import { backlogView } from './views/backlog.js';
 import { capabilitiesView } from './views/capabilities.js';
 import { homeView } from './views/home.js';
 import { inboxView } from './views/inbox.js';
+import { lessonView, lessonsView } from './views/lessons.js';
 import { projectView } from './views/project.js';
 import { projectsView } from './views/projects.js';
 import { researchView } from './views/research.js';
@@ -40,6 +41,8 @@ const ROUTES = [
   { pattern: '/workflows/:id', value: { title: 'Workflow', view: workflowView, nav: 'workflows' } },
   { pattern: '/capabilities', value: { title: 'Capabilities', view: capabilitiesView, nav: 'capabilities' } },
   { pattern: '/research', value: { title: 'Research', view: researchView, nav: 'research' } },
+  { pattern: '/lessons', value: { title: 'Lessons', view: lessonsView, nav: 'lessons' } },
+  { pattern: '/lessons/:id', value: { title: 'Lesson', view: lessonView, nav: 'lessons' } },
   { pattern: '/backlog', value: { title: 'Backlog', view: backlogView, nav: 'backlog' } },
   { pattern: '/settings', value: { title: 'Settings', view: settingsView, nav: 'settings' } },
   { pattern: '/settings/:section', value: { title: 'Settings', view: settingsView, nav: 'settings' } },
@@ -47,7 +50,7 @@ const ROUTES = [
 const NAV = [
   ['home', '#/', 'Home'], ['inbox', '#/inbox', 'Inbox'], ['runs', '#/runs', 'Runs'], ['projects', '#/projects', 'Projects'],
   ['workflows', '#/workflows', 'Workflows'], ['backlog', '#/backlog', 'Backlog'], ['research', '#/research', 'Research'],
-  ['capabilities', '#/capabilities', 'Capabilities'], ['settings', '#/settings', 'Settings'],
+  ['lessons', '#/lessons', 'Lessons'], ['capabilities', '#/capabilities', 'Capabilities'], ['settings', '#/settings', 'Settings'],
 ];
 const THEMES = /** @type {Record<string, { next: string, label: string }>} */ ({
   system: { next: 'light', label: 'Theme: system' }, light: { next: 'dark', label: 'Theme: light' }, dark: { next: 'system', label: 'Theme: dark' },

@@ -1,0 +1,154 @@
+// @ts-check
+/**
+ * The foundation in one import. A project describes its data and its routes:
+ *
+ *   export function createApp({ dataDir, env }) {
+ *     const service = createService({ dataDir, env, migrations: [NOTES_SQL], admin: true });
+ *     service.router.get('/api/notes', () => service.db.all('SELECT * FROM notes'));
+ *     return service.server;
+ *   }
+ */
+import http from 'node:http';
+import path from 'node:path';
+import { createAuth } from './auth.js';
+import { openDatabase } from './database.js';
+import { createLog } from './log.js';
+import { createRouter } from './router.js';
+import { createLimit, sha256 } from './security.js';
+import { readSettings } from './settings.js';
+import { TEST_HOOKS } from './test-hooks.js';
+
+export { isUniqueViolation } from './database.js';
+export { HttpError, validationError } from './errors.js';
+export { csvFile, reply } from './reply.js';
+export { cookie } from './security.js';
+export { csv, escapeHtml, safeFileName } from './text.js';
+export { field, readFields } from './validate.js';
+
+/** @typedef {ReturnType<typeof createService>} Service */
+
+const PUBLIC_DIR = path.join(import.meta.dirname, '..', 'public');
+/** A visitor has this long to send a whole request; slower ones only hold a connection. */
+const REQUEST_MS = 30_000;
+/** A connection on which nothing moves is cut. */
+const SILENCE_MS = 120_000;
+/** Service managers and containers kill a program about 10 seconds after asking it to stop. */
+const STOP_MS = 8000;
+
+/** @type {WeakMap<http.Server, { close(): Promise<void> }>} */
+const services = new WeakMap();
+
+/**
+ * @param {object} options
+ * @param {string} options.dataDir                       folder of the database
+ * @param {readonly string[]} [options.migrations]       SQL texts, only ever extended at the end
+ * @param {boolean} [options.admin]                      sign-in for the owner and `router.admin`
+ * @param {string} [options.publicDir]                   default: public/ of the project
+ * @param {import('./settings.js').Env} [options.env]    default: the environment
+ */
+export function createService({ dataDir, migrations = [], admin = false, publicDir = PUBLIC_DIR, env = process.env }) {
+  if (typeof dataDir !== 'string' || dataDir === '') throw new TypeError('createService needs { dataDir }');
+  const settings = readSettings(env);
+  const hooks = TEST_HOOKS in env ? /** @type {import('./test-hooks.js').Hooks} */ (env[TEST_HOOKS]) : {};
+  const now = hooks.now ?? Date.now;
+  const log = createLog({ now, write: hooks.write });
+  const db = openDatabase(dataDir, migrations, now());
+  const cookieSuffix = sha256(path.resolve(dataDir)).slice(0, 8);
+  const auth = admin ? createAuth({ db, now, cookieSuffix, cost: hooks.passwordCost }) : null;
+  const router = createRouter({ log, settings, publicDir, auth });
+
+  /** @type {Map<string, { rule: string, limit: ReturnType<typeof createLimit> }>} */
+  const limits = new Map();
+  let active = 0;
+  const requestTimeout = hooks.requestMs ?? REQUEST_MS;
+  const server = http.createServer({
+    requestTimeout,
+    headersTimeout: Math.min(15_000, requestTimeout),
+    connectionsCheckingInterval: Math.min(5000, requestTimeout),
+    keepAliveTimeout: 65_000, // longer than that of common proxies, which would use a connection we are just closing
+  }, (req, res) => {
+    active++;
+    res.once('close', () => active--);
+    void router.handle(req, res);
+  });
+  server.setTimeout(SILENCE_MS);
+
+  /** @type {Promise<void> | undefined} */
+  let closing;
+  const shutDown = async () => {
+    if (server.listening) {
+      const deadline = Date.now() + STOP_MS;
+      const closed = new Promise((resolve) => server.close(resolve));
+      // Connections without a request (kept open, or opened by a browser in advance) would hold the server for minutes.
+      const cut = () => {
+        if (active === 0 || Date.now() > deadline) server.closeAllConnections();
+      };
+      cut();
+      const timer = setInterval(cut, 25);
+      await closed;
+      clearInterval(timer);
+    }
+    db.close();
+  };
+
+  const service = {
+    server,
+    router,
+    db,
+    auth,
+    log,
+    /** The time in milliseconds. Use it for `created_at`: tests can move it. */
+    now,
+
+    /**
+     * A limit with a name. Call the result with the address (or another key) before doing the work: it throws 429 when
+     * there were too many. The same name always means the same counter, so two routes can share one.
+     * @param {string} name @param {import('./security.js').Rule} rule at most `max` within `windowMs`
+     */
+    limiter(name, rule) {
+      const text = JSON.stringify([rule?.max, rule?.windowMs]);
+      const known = limits.get(name);
+      if (known && known.rule !== text) throw new Error(`There is already a limiter "${name}" with other numbers`);
+      const limit = known?.limit ?? createLimit(name, rule, now);
+      limits.set(name, { rule: text, limit });
+      return limit;
+    },
+
+    /** Answer what is running, end all connections and close the database. */
+    close() {
+      closing ??= shutDown();
+      return closing;
+    },
+  };
+  services.set(server, service);
+  // Somebody who only has the server closes it alone; the database must not stay open then.
+  server.on('close', () => db.close());
+
+  try {
+    router.get('/healthz', () => ({ ok: db.get('SELECT 1 AS yes')?.yes === 1 }));
+    if (auth) {
+      const generated = auth.prepareAccount(settings.adminPassword);
+      if (generated) {
+        (hooks.write ?? console.log)('\n  Password for the owner\'s sign-in (shown until somebody has signed in once): '
+          + `${generated}\n  Lost it? Run: npm run reset-password\n`);
+      }
+      router.login(auth.login);
+      router.admin('POST', '/api/admin/logout', auth.logout);
+      router.admin('POST', '/api/admin/password', auth.changePassword);
+      router.admin('GET', '/api/admin/me', ({ session }) => (
+        { signedIn: true, csrf: session.csrf, expiresAt: session.expiresAt }));
+    }
+  } catch (err) {
+    db.close();
+    throw err;
+  }
+  return service;
+}
+
+/** Close the service that a server belongs to. @param {http.Server} server @returns {Promise<void>} */
+export async function closeServer(server) {
+  const service = services.get(server);
+  if (service) return service.close();
+  server.closeAllConnections();
+  return new Promise((resolve) => void server.close(() => resolve(undefined)));
+}

@@ -1,0 +1,15 @@
+{
+  "name": "__PROJECT_SLUG__",
+  "version": "1.0.0",
+  "description": "__PROJECT_SUMMARY__",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test \"test/*.test.js\" \"test/foundation/*.test.js\"",
+    "reset-password": "node lib/reset-password.js"
+  }
+}

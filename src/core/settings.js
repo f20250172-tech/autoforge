@@ -39,6 +39,7 @@ import { deepMerge, isPlainObject, safeJsonParse } from './util.js';
  *     allowLocal: boolean,
  *     maxPagesPerQuestion: number,
  *   },
+ *   'lessons.defaults': { enabled: boolean, maxPerBuild: number, proposeAfterBuilds: boolean, autoApprove: boolean },
  * }} SettingsMap
  */
 
@@ -51,6 +52,7 @@ export const SETTINGS = Object.freeze({
   BUILDER_DEFAULTS: /** @type {const} */ ('builder.defaults'),
   SAFETY: /** @type {const} */ ('safety'),
   RESEARCH: /** @type {const} */ ('research'),
+  LESSONS_DEFAULTS: /** @type {const} */ ('lessons.defaults'),
 });
 
 /**
@@ -94,6 +96,8 @@ export const DEFAULT_SETTINGS = deepFreeze(
       allowLocal: false,
       maxPagesPerQuestion: 6,
     },
+    // A proposed lesson may contain text that came from the web, so by default a person decides about it.
+    'lessons.defaults': { enabled: true, maxPerBuild: 8, proposeAfterBuilds: true, autoApprove: false },
   }),
 );
 

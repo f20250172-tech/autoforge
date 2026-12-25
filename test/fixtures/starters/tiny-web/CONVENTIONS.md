@@ -1,0 +1,4 @@
+- server.js and src/foundation/service.js exist already. Never plan or write them.
+- createService({ routes }) from src/foundation/service.js returns a node:http server that is not listening yet.
+- src/routes.js exports const routes: an object from "METHOD /path" to (body) => a plain object, which is sent as JSON.
+- Tests: test/<name>.test.js using node:test and node:assert/strict.

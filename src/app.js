@@ -16,6 +16,7 @@ import { createProviderStore } from './llm/providers.js';
 import { createLlmRouter } from './llm/router.js';
 import { registerBuiltinTools } from './tools/builtin.js';
 import { createToolRegistry } from './tools/registry.js';
+import { createLessonService } from './lessons/service.js';
 import { createResearchBase } from './research/kb.js';
 import { registerResearchKind } from './research/researcher.js';
 import { createWebClient } from './research/web.js';
@@ -94,6 +95,7 @@ export async function createApp(options = {}) {
   /** Filled below; modules resolve their collaborators through it at call time. @type {Services} */
   const services = /** @type {any} */ ({ paths, clock, logger, db, bus, settings, secrets, llm, tools, research, web });
 
+  const lessons = createLessonService({ db, paths, clock, research, logger: logger.child('lessons') });
   const engine = createEngine({ db, bus, clock, logger: logger.child('engine'), getServices: () => services, getConcurrency: () => getConcurrency(settings) });
   const blueprints = createBlueprintLibrary({ logger: logger.child('blueprints') });
   const projects = createProjectStore({ db, clock, paths });
@@ -103,7 +105,7 @@ export async function createApp(options = {}) {
   const backlog = createBacklogStore({ db, clock });
   const capabilities = createCapabilityRegistry({ db, clock, paths, logger: logger.child('capabilities'), getServices: () => services });
   const scheduler = createScheduler({ engine, triggers, backlog, settings, clock, logger: logger.child('scheduler') });
-  Object.assign(services, { engine, blueprints, projects, processes, workflows, triggers, backlog, capabilities, scheduler });
+  Object.assign(services, { engine, blueprints, projects, processes, workflows, triggers, backlog, capabilities, scheduler, lessons });
 
   registerBuildKind(engine);
   registerResearchKind(engine);

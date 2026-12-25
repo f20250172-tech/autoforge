@@ -304,7 +304,8 @@ test('the research base can be filled and searched', async (t) => {
 
   const listed = (await api('GET', '/api/research/sources?limit=1')).json;
   assert.equal(listed.sources.length, 1);
-  assert.equal(listed.stats.sources, 2);
+  // The research base also holds a copy of every active lesson; the person's own sources are these two.
+  assert.equal(services.research.listSources({ limit: 500 }).filter((s) => s.collection !== 'lessons').length, 2);
   assert.equal((await api('GET', '/api/research/search?q=readers')).json.hits[0].sourceId, source.id);
   assert.deepEqual((await api('GET', '/api/research/search?q=readers&collection=x')).json.hits, []);
   assert.deepEqual((await api('GET', '/api/research/search?q=')).json.hits, []);

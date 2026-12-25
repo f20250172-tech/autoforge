@@ -6,6 +6,14 @@
 
 import { redactSecrets } from './gates.js';
 
+/** @typedef {import('./lessons.js').LessonName} LessonName */
+/**
+ * @typedef {object} LessonReport
+ * @property {LessonName[]} given lessons that the models of this build received
+ * @property {{ name: string, lessons: LessonName[] }} [builtIn] lessons that the template of the project was built with
+ * @property {import('./learn.js').Learned} learned
+ */
+
 /**
  * @typedef {import('../types.js').Spec} Spec
  * @typedef {import('../types.js').Plan} Plan
@@ -67,6 +75,9 @@ export function renderReadme({ spec, plan, stack, verified, reason = '' }) {
     : stack.cliSmoke
       ? ['```bash', `node ${stack.cliSmoke.args.join(' ')}`, '```']
       : [];
+  const foundation = stack.foundation
+    ? ['', `The other files are the tested foundation "${stack.title}". Its own tests are part of \`npm test\`.`]
+    : [];
   return [
     `# ${spec.title}`,
     '',
@@ -93,6 +104,7 @@ export function renderReadme({ spec, plan, stack, verified, reason = '' }) {
     '## Files',
     '',
     ...plan.files.map((f) => `- \`${f.path}\` — ${f.purpose}`),
+    ...foundation,
     ...(spec.assumptions.length ? ['', '## Assumptions', '', ...spec.assumptions.map((a) => `- ${a}`)] : []),
     '',
     '---',
@@ -111,6 +123,8 @@ export function renderReadme({ spec, plan, stack, verified, reason = '' }) {
  * @property {'blueprint' | 'scratch'} mode
  * @property {string} [blueprint]
  * @property {string} [stack]
+ * @property {string} [foundation] title of the starter, when the project is built on one
+ * @property {LessonReport} [lessons]
  * @property {'verified' | 'unverified' | 'failed'} status
  * @property {string} [reason] why a project whose checks may all have passed is not verified
  * @property {string[]} [secrets] credentials from the request, masked wherever they would appear in the report
@@ -126,6 +140,42 @@ export function renderReadme({ spec, plan, stack, verified, reason = '' }) {
  * @property {string} howToRun markdown
  * @property {number} finishedAt epoch ms
  */
+
+/**
+ * @param {LessonReport} lessons @param {ReviewIssue[]} issues
+ * @returns {string[]} lines; none when there is nothing to say
+ */
+function lessonsSection({ given, builtIn, learned }, issues) {
+  const line = (/** @type {LessonName} */ { id, title }) => `- \`${id}\`${title ? ` — ${title}` : ''}`;
+  /** @param {LessonName} lesson */
+  const broken = ({ id }) => {
+    const about = issues.filter((issue) => issue.lesson === id);
+    if (about.length === 0) return '';
+    const open = about.filter((issue) => !issue.resolved);
+    if (open.length === 0) return ' _[broken according to the review; fixed and checked again]_';
+    return open.some((issue) => issue.confirmed)
+      ? ' _[broken according to the review; not fixed]_'
+      : ' _[the review named it, but the code it talks about was not found]_';
+  };
+  /** @type {string[]} */
+  const parts = [];
+  if (builtIn && builtIn.lessons.length > 0) {
+    parts.push('', `The template "${builtIn.name}" was built with these lessons:`, '', ...builtIn.lessons.map(line));
+  }
+  if (given.length > 0) {
+    parts.push('', 'The models that specified, wrote and reviewed this project were given these lessons:', '',
+      ...given.map((lesson) => line(lesson) + broken(lesson)));
+  }
+  const { proposed, active } = learned;
+  if (proposed.length > 0) {
+    const one = proposed.length === 1;
+    parts.push('', `AutoForge proposed ${proposed.length} ${one ? 'lesson' : 'lessons'} from this build: ${proposed.map((l) => l.title).join('; ')}. `
+      + (active
+        ? `${one ? 'It is' : 'They are'} used in later builds from now on, because approval is switched off in the settings. To read or stop ${one ? 'it' : 'them'}: forge lessons`
+        : `${one ? 'It is' : 'They are'} used only after you approve ${one ? 'it' : 'them'}: forge lessons`));
+  }
+  return parts.length === 0 ? [] : ['', '## Lessons from earlier projects', ...parts];
+}
 
 /**
  * @param {ReportInput} r
@@ -149,7 +199,9 @@ export function renderReport(r) {
     verdict,
     '',
     `- Built: ${new Date(r.finishedAt).toISOString().replace('T', ' ').slice(0, 16)} UTC`,
-    `- Mode: ${r.mode === 'blueprint' ? `customised from the tested blueprint \`${r.blueprint}\`` : `written from scratch (stack \`${r.stack}\`)`}`,
+    `- Mode: ${r.mode === 'blueprint' ? `customised from the tested blueprint \`${r.blueprint}\`` : r.foundation
+      ? `written on the tested foundation \`${r.stack}\` (${r.foundation})`
+      : `written from scratch (stack \`${r.stack}\`)`}`,
     `- Model calls: ${r.usage.calls} successful${r.usage.failedCalls ? `, ${r.usage.failedCalls} failed and retried elsewhere` : ''}${r.usage.tokens ? `, about ${r.usage.tokens.toLocaleString('en-US')} tokens` : ''}`,
     r.usage.models.length ? `- Models that wrote this project: ${r.usage.models.join(', ')}` : '- Models: none (no model was available or needed)',
     '',
@@ -201,6 +253,7 @@ export function renderReport(r) {
       }
     }
   }
+  if (r.lessons) out.push(...lessonsSection(r.lessons, r.review?.issues ?? []));
   if (r.notes.length) out.push('', '## Notes', '', ...r.notes.map((n) => `- ${n}`));
   out.push('');
   return redactSecrets(out.join('\n'), { known: r.secrets }); // the output of a program may contain credentials as well

@@ -1,0 +1,15 @@
+{
+  "id": "tiny-web",
+  "title": "Tiny web foundation",
+  "whenToUse": "Web applications that take input from the public or store data about people.",
+  "kind": "web",
+  "conventions": "CONVENTIONS.md",
+  "template": "template",
+  "entryFiles": ["server.js"],
+  "requiredFiles": [{ "path": "src/routes.js", "purpose": "routes: the paths of the project and what they answer" }],
+  "run": { "cmd": "node", "args": ["server.js"], "portEnv": "PORT", "defaultPort": 3000, "healthPath": "/healthz" },
+  "probes": [{ "path": "/healthz", "expectStatus": 200, "expectText": "\"ok\"" }],
+  "cliSmoke": null,
+  "needsTests": true,
+  "implementsLessons": ["csrf-check-on-every-changing-route"]
+}

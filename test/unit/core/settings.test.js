@@ -52,6 +52,7 @@ test('defaults are exactly the documented ones', () => {
       allowLocal: false,
       maxPagesPerQuestion: 6,
     },
+    'lessons.defaults': { enabled: true, maxPerBuild: 8, proposeAfterBuilds: true, autoApprove: false },
   });
   assert.deepStrictEqual(Object.values(SETTINGS).sort(), Object.keys(DEFAULT_SETTINGS).sort());
 });

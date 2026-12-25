@@ -1,0 +1,258 @@
+// @ts-check
+import assert from 'node:assert/strict';
+import net from 'node:net';
+import test from 'node:test';
+import { createService, HttpError, reply, validationError } from '../../lib/service.js';
+import { startTestService } from '../../lib/testing.js';
+import { start } from './helper.js';
+
+/** Everything a handler can read, sent back. @param {import('../../lib/service.js').Service} service */
+const echo = ({ router }) => {
+  router.post('/api/echo', ({ body, query, method, path }) => ({ body, query, method, path }));
+};
+
+test('a handler reads parameters, query and body, and what it returns is sent as JSON', async (t) => {
+  const site = await start(t, ({ router }) => {
+    router.put('/api/notes/:id/lines/:line', ({ params, query, body }) => ({ params, query, body }));
+  });
+  const res = await site.request('PUT', '/api/notes/a%20b/lines/2?sort=new&sort=old', { body: { text: 'Grüße' } });
+  assert.equal(res.status, 200);
+  assert.match(String(res.headers['content-type']), /^application\/json/);
+  assert.deepEqual(res.json, { params: { id: 'a b', line: '2' }, query: { sort: 'new' }, body: { text: 'Grüße' } });
+});
+
+test('a text is sent as plain text, so that typed HTML never becomes a page', async (t) => {
+  const site = await start(t, ({ router }) => router.get('/hello', ({ query }) => `Hello ${query.name}`));
+  const res = await site.request('GET', '/hello?name=%3Cscript%3E');
+  assert.deepEqual([res.text, res.headers['content-type']], ['Hello <script>', 'text/plain; charset=utf-8']);
+});
+
+test('a prepared answer sets status, headers and several cookies', async (t) => {
+  const site = await start(t, ({ router }) => {
+    router.post('/api/things', () => reply(201, { id: 7 },
+      { Location: '/api/things/7', 'Set-Cookie': ['a=1', 'b=2'] }));
+  });
+  const res = await site.request('POST', '/api/things');
+  assert.deepEqual([res.status, res.json, res.headers.location], [201, { id: 7 }, '/api/things/7']);
+  assert.deepEqual(res.headers['set-cookie'], ['a=1', 'b=2']);
+});
+
+test('data that happens to have a status and a body is data, not a prepared answer', async (t) => {
+  const site = await start(t, ({ router }) => router.get('/api/order', () => ({ status: 404, body: 'x' })));
+  const res = await site.request('GET', '/api/order');
+  assert.deepEqual([res.status, res.json], [200, { status: 404, body: 'x' }]);
+});
+
+test('a handler that returns nothing answers 204, and null is JSON', async (t) => {
+  const site = await start(t, ({ router }) => {
+    router.delete('/api/a', () => {});
+    router.get('/api/null', async () => null);
+  });
+  assert.deepEqual([(await site.request('DELETE', '/api/a')).status, (await site.request('GET', '/api/null')).text],
+    [204, 'null']);
+});
+
+test('errors thrown by a handler carry their message and fields', async (t) => {
+  const site = await start(t, ({ router }) => {
+    router.get('/api/gone', () => { throw new HttpError(410, 'This offer has ended.'); });
+    router.post('/api/form', async () => { throw validationError({ day: 'We are closed on that day.' }); });
+  });
+  const gone = await site.request('GET', '/api/gone');
+  assert.deepEqual([gone.status, gone.json], [410, { error: { message: 'This offer has ended.' } }]);
+  const form = await site.request('POST', '/api/form');
+  assert.equal(form.status, 400);
+  assert.deepEqual(form.json.error.fields, { day: 'We are closed on that day.' });
+});
+
+test('an unexpected error is logged with its stack, and the visitor sees none of it', async (t) => {
+  const site = await start(t, ({ router }) => {
+    router.get('/api/broken', () => { throw new Error('no such table: secret_plans'); });
+  });
+  const res = await site.request('GET', '/api/broken');
+  assert.equal(res.status, 500);
+  assert.doesNotMatch(res.text, /secret_plans|router\.test|at /);
+  assert.match(site.logs.join(''), /ERROR GET \/api\/broken failed: no such table: secret_[\s\S]*router\.test\.js/);
+});
+
+test('an answer that cannot be turned into JSON is a 500 and the service goes on', async (t) => {
+  const site = await start(t, ({ router }) => router.get('/api/big', () => ({ n: 1n })));
+  assert.equal((await site.request('GET', '/api/big')).status, 500);
+  assert.equal((await site.request('GET', '/healthz')).status, 200);
+});
+
+test('a header made of typed text cannot add a second header', async (t) => {
+  const site = await start(t, ({ router }) => {
+    router.get('/go', ({ query }) => reply(303, '', { Location: `/x?${query.to}` }));
+  });
+  const res = await site.request('GET', '/go?to=a%0d%0aSet-Cookie:%20evil=1');
+  assert.deepEqual([res.status, res.headers['set-cookie']], [500, undefined]);
+});
+
+test('unknown addresses are 404 and known ones with another method 405 with Allow', async (t) => {
+  const site = await start(t, ({ router }) => {
+    router.get('/api/notes/:id', () => 1);
+    router.delete('/api/notes/:id', () => 1);
+  });
+  assert.equal((await site.request('GET', '/api/nothing')).json.error.message, 'There is nothing at this address.');
+  const res = await site.request('POST', '/api/notes/5');
+  assert.deepEqual([res.status, res.headers.allow], [405, 'GET, DELETE, HEAD']);
+  assert.equal((await site.request('OPTIONS', '/api/notes/5')).headers.allow, 'GET, DELETE, HEAD');
+});
+
+test('HEAD answers like GET without the content', async (t) => {
+  const site = await start(t, ({ router }) => router.get('/api/list', () => [1, 2, 3]));
+  const res = await site.request('HEAD', '/api/list');
+  assert.deepEqual([res.status, res.text, res.headers['content-length']], [200, '', '7']);
+});
+
+test('a fixed path wins over a pattern, whatever was registered first', async (t) => {
+  const site = await start(t, ({ router }) => {
+    router.get('/api/notes/:id', ({ params }) => `id ${params.id}`);
+    router.get('/api/notes/newest', () => 'newest');
+    router.get('/api/notes/:id.csv', ({ params }) => `csv ${params.id}`);
+  });
+  assert.equal((await site.request('GET', '/api/notes/newest')).text, 'newest');
+  assert.equal((await site.request('GET', '/api/notes/old')).text, 'id old');
+});
+
+test('a dot in a path is only a dot', async (t) => {
+  const site = await start(t, ({ router }) => router.get('/api/notes.csv', () => 'csv'));
+  assert.equal((await site.request('GET', '/api/notesxcsv')).status, 404);
+});
+
+test('an address that cannot be decoded is refused politely', async (t) => {
+  const site = await start(t, ({ router }) => router.get('/api/notes/:id', () => 1));
+  assert.equal((await site.request('GET', '/api/notes/%E0%A4%A')).status, 400);
+  assert.equal((await site.request('GET', 'http://evil.example/api/notes/1')).status, 400);
+});
+
+test('a page that does not exist is a readable page for browsers and JSON for programs', async (t) => {
+  const site = await start(t);
+  const page = await site.request('GET', '/nothing', { headers: { accept: 'text/html,*/*' } });
+  assert.deepEqual([page.status, page.headers['content-type']], [404, 'text/html; charset=utf-8']);
+  assert.match(page.text, /There is nothing at this address\./);
+  assert.ok((await site.request('GET', '/nothing')).json.error.message);
+});
+
+test('mistakes in a route stop the program at its start', async (t) => {
+  await start(t, ({ router }) => {
+    router.get('/api/a', () => 1);
+    assert.throws(() => router.get('/api/a', () => 2), /GET \/api\/a exists already/);
+    assert.throws(() => router.get('api/b', () => 1), /begins with "\/"/);
+    assert.throws(() => router.post('/api/c', /** @type {any} */ (undefined)), /must be a function/);
+    assert.throws(() => reply(/** @type {any} */ ({ id: 1 }), 201), /status first/);
+    assert.throws(() => new HttpError(/** @type {any} */ ('Not found'), /** @type {any} */ (404)), /needs a status/);
+  });
+});
+
+test('a project that returns something else than the server is told so', async () => {
+  const create = (/** @type {any} */ options) => createService({ ...options, admin: false });
+  await assert.rejects(startTestService(/** @type {any} */ (create)), /must return the server: return service\.server/);
+  await assert.rejects(startTestService(() => { throw new Error('mistake in src/app.js'); }), /mistake in src\/app\.js/);
+});
+
+test('healthz answers while the database works', async (t) => {
+  let db = /** @type {any} */ (null);
+  const site = await start(t, (service) => { db = service.db; });
+  assert.deepEqual((await site.request('GET', '/healthz')).json, { ok: true });
+  db.close();
+  assert.equal((await site.request('GET', '/healthz')).status, 500);
+});
+
+/* ------------------------------------------------------------------------------------------------- bodies */
+
+test('a form without JavaScript is read like JSON', async (t) => {
+  const site = await start(t, echo);
+  const res = await site.request('POST', '/api/echo', {
+    body: 'name=O%27Brien+%26+Sons&name=second&day=', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+  });
+  assert.deepEqual(res.json.body, { name: 'O\'Brien & Sons', day: '' });
+});
+
+test('broken bodies are refused with 400 and the service goes on', async (t) => {
+  const site = await start(t, echo);
+  const headers = { 'content-type': 'application/json' };
+  for (const body of ['{"a":', '[1]', 'null', '"text"', Buffer.from('{"a":"\xff"}', 'latin1'),
+    '['.repeat(60_000)]) {
+    const res = await site.request('POST', '/api/echo', { body, headers });
+    assert.equal(res.status, 400, String(body).slice(0, 10));
+    assert.ok(res.json.error.message);
+  }
+  assert.deepEqual((await site.request('POST', '/api/echo', { body: { a: 1 } })).json.body, { a: 1 });
+});
+
+test('a body may have 100 kB and not more, whether its size is announced or not', async (t) => {
+  const site = await start(t, echo);
+  const fits = JSON.stringify({ a: 'x'.repeat(100_000 - 8) });
+  assert.equal(fits.length, 100_000);
+  const headers = { 'content-type': 'application/json' };
+  assert.equal((await site.request('POST', '/api/echo', { body: fits, headers })).status, 200);
+  const announced = await site.request('POST', '/api/echo', { body: `${fits} `, headers });
+  assert.deepEqual([announced.status, announced.json.error.message], [413, 'This is too much data (at most 100 kB).']);
+  const chunked = await site.request('POST', '/api/echo', {
+    body: `${fits} `, headers: { ...headers, 'content-length': undefined, 'transfer-encoding': 'chunked' },
+  });
+  assert.equal(chunked.status, 413);
+});
+
+test('other kinds of data are refused with 415, also JSON that pretends to be a text', async (t) => {
+  const site = await start(t, echo);
+  for (const type of ['text/plain', 'multipart/form-data; boundary=x', 'application/json; charset=utf-16', undefined]) {
+    const res = await site.request('POST', '/api/echo', { body: '{"a":1}', headers: { 'content-type': type } });
+    assert.equal(res.status, 415, type);
+  }
+  const packed = { 'content-type': 'application/json', 'content-encoding': 'gzip' };
+  assert.equal((await site.request('POST', '/api/echo', { body: '{}', headers: packed })).status, 415);
+});
+
+test('a "__proto__" in the body changes no object', async (t) => {
+  const site = await start(t, ({ router }) => {
+    router.post('/api/merge', ({ body }) => {
+      const merged = Object.assign({}, body, body.inner);
+      return { admin: merged.isAdmin ?? null, keys: Object.keys(body) };
+    });
+  });
+  const body = '{"__proto__":{"isAdmin":true},"inner":{"\\u005f_proto__":{"isAdmin":true}},"name":"x"}';
+  const res = await site.request('POST', '/api/merge', { body, headers: { 'content-type': 'application/json' } });
+  assert.deepEqual(res.json, { admin: null, keys: ['inner', 'name'] });
+});
+
+test('the exact bytes are there to check the signature of a webhook', async (t) => {
+  const site = await start(t, ({ router }) => router.post('/hooks/pay', ({ rawBody }) => rawBody.toString('utf8')));
+  const body = '{ "paid" :  true }';
+  const headers = { 'content-type': 'application/json', origin: undefined };
+  assert.equal((await site.request('POST', '/hooks/pay', { body, headers })).text, body);
+});
+
+test('somebody who sends a request too slowly is cut off', { timeout: 10_000 }, async (t) => {
+  const site = await start(t, echo, { requestMs: 200 });
+  const socket = net.connect(Number(new URL(site.url).port), '127.0.0.1');
+  t.after(() => socket.destroy());
+  socket.write('POST /api/echo HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: 50\r\n\r\n{');
+  const ended = new Promise((resolve) => {
+    let text = '';
+    socket.on('data', (chunk) => { text += chunk; }).on('error', () => {}).on('close', () => resolve(text));
+  });
+  assert.equal((await site.request('POST', '/api/echo', { body: {} })).status, 200);
+  assert.match(String(await ended), /^HTTP\/1\.1 408|^$/);
+});
+
+test('closing waits for a running answer and not for idle connections', { timeout: 5000 }, async (t) => {
+  let release = () => {};
+  /** @type {Promise<void>} */
+  const started = new Promise((resolve) => { release = resolve; });
+  const site = await start(t, ({ router, db }) => {
+    router.get('/api/slow', async () => {
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      return db.get('SELECT 5 AS five');
+    });
+  });
+  const idle = net.connect(Number(new URL(site.url).port), '127.0.0.1').on('error', () => {});
+  await new Promise((resolve) => idle.once('connect', resolve));
+  const slow = site.request('GET', '/api/slow');
+  await started;
+  await site.close();
+  assert.deepEqual((await slow).json, { five: 5 });
+  await assert.rejects(site.request('GET', '/healthz'));
+});

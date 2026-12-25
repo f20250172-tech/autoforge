@@ -14,6 +14,9 @@ const SPEC_INTRO =
   'LESSONS from earlier, similar software. Follow the rules that apply, and copy the checks that apply into the ' +
   'acceptance criteria:';
 const FILE_INTRO = 'LESSONS from earlier, similar software that concern this file. Follow the rules that apply:';
+const TEST_FILE_INTRO =
+  'LESSONS from earlier, similar software that concern what this file tests. Write a test for each check that ' +
+  'applies and that the specification supports:';
 const REVIEW_INTRO =
   'LESSONS from earlier, similar software. Check each one that applies. "But" names who an over-strict ' +
   'version hurts: do not demand that version.';
@@ -40,16 +43,17 @@ export function lessonsForSpec(matches, { maxChars = 3500 } = {}) {
  * For the model that writes one file: only the lessons that match its path and purpose.
  * @param {readonly LessonMatch[]} matches the lessons of the whole build
  * @param {{ path: string, purpose?: string }} file
- * @param {{ maxChars?: number }} [options]
+ * @param {{ maxChars?: number, part?: 'rules' | 'checks' }} [options] `part`: the rules for code that is written
+ *   (default), or the checks for a test file
  * @returns {string} '' when none concerns the file
  */
-export function lessonsForFile(matches, { path, purpose = '' }, { maxChars = 1200 } = {}) {
+export function lessonsForFile(matches, { path, purpose = '' }, { maxChars = 1200, part = 'rules' } = {}) {
   // "src/rateLimit.js" is about a "rate limit"; the path as written is kept for names like "WhatsApp".
   const text = `${path} ${path.replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2')}\n${purpose}`;
   const lessons = matches.map((match) => match.lesson);
   const relevant = matchLessons(lessons, { text, limit: lessons.length });
-  return assemble(FILE_INTRO, relevant, maxChars, (lesson) =>
-    [`[${lesson.id}] ${lesson.title}`, ...lesson.rule.map(bullet)].join('\n'),
+  return assemble(part === 'checks' ? TEST_FILE_INTRO : FILE_INTRO, relevant, maxChars, (lesson) =>
+    [`[${lesson.id}] ${lesson.title}`, ...(part === 'checks' ? lesson.check : lesson.rule).map(bullet)].join('\n'),
   );
 }
 

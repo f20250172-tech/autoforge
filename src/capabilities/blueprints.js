@@ -23,6 +23,8 @@ const MAX_KEYWORD_WEIGHT = 3;
  * lists. Two single words (2/14) stay below MIN_SCORE when the list is long; a word plus a phrase (3/14) pass.
  */
 const FULL_SCORE_WEIGHT = 14;
+/** Whether a lesson with this id exists here is not checked: a blueprint may come from another installation. */
+const LESSON_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 /** Lets `loadBuiltinBlueprints` report through the library's logger. @type {WeakMap<BlueprintLibrary, Logger>} */
 const loggers = new WeakMap();
@@ -131,6 +133,11 @@ function readBlueprint(root) {
     throw new ValidationError(`Invalid blueprint ${file}: ${problems}`, errors, { file });
   }
   const valid = /** @type {BlueprintManifest} */ (manifest);
+  const lessons = valid.implementsLessons;
+  if (lessons !== undefined && !(Array.isArray(lessons) && lessons.every((id) => typeof id === 'string' && LESSON_ID.test(id)))) {
+    const message = 'must be a list of lesson ids such as "contact-details-are-claims"';
+    throw new ValidationError(`Invalid blueprint ${file}: implementsLessons ${message}`, [{ path: 'implementsLessons', message }], { file });
+  }
   const problem = templateProblem(root, valid.templateDir);
   if (problem) {
     const message = `the template folder "${valid.templateDir}" ${problem}`;

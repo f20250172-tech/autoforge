@@ -182,3 +182,45 @@ test('callers get copies', (t) => {
   assert.equal(store.get(BUILTIN)?.lesson.rule.length, 2);
   assert.equal(store.get(BUILTIN)?.lesson.applies.length, 3);
 });
+
+test('counts by status, and what was skipped, with one line in the log however often it is read', (t) => {
+  const { store, builtinDir, db, warnings } = setup(t);
+  store.add(sampleLesson(), BUILD);
+  store.add(sampleLesson({ id: 'mine' }), PERSON);
+  store.setStatus(BUILTIN, 'off');
+  assert.deepEqual(store.counts(), { proposed: 1, active: 3, off: 1 });
+  assert.deepEqual(store.skipped(), []);
+
+  fs.writeFileSync(path.join(builtinDir, 'broken.md'), 'no lesson');
+  db.run("UPDATE lessons SET lesson = '{}' WHERE id = 'mine'");
+  db.run(`UPDATE lessons SET origin = '{"type":"build","runId":{}}' WHERE id = 'sample-lesson'`);
+  store.reload();
+  for (let i = 0; i < 3; i++) store.active();
+  assert.deepEqual(store.skipped().map(({ where, id }) => [where, id]), [
+    ['broken.md', undefined], ['database', 'mine'], ['database', 'sample-lesson'],
+  ]);
+  assert.equal(warnings.length, 3);
+  store.remove('mine');
+  assert.deepEqual(store.skipped().map(({ id }) => id), [undefined, 'sample-lesson']);
+});
+
+test('every change is announced after it is stored, and a failing listener changes nothing', (t) => {
+  const { db, builtinDir, clock, warnings } = setup(t);
+  /** @type {string[]} */
+  const seen = [];
+  const store = createLessonStore({
+    db, builtinDir, clock, logger: { warn: (message) => void warnings.push(message) },
+    onChange() {
+      seen.push(String(db.get("SELECT status FROM lessons WHERE id = 'sample-lesson'")?.status));
+      throw new Error('disk full');
+    },
+  });
+  assert.deepEqual(seen, [], 'reading at the start is no change');
+  assert.equal(store.add(sampleLesson(), BUILD).status, 'proposed');
+  assert.equal(store.setStatus('sample-lesson', 'active').status, 'active');
+  store.remove('sample-lesson');
+  store.reload();
+  assert.deepEqual(seen, ['proposed', 'active', 'undefined', 'undefined']);
+  assert.equal(store.get('sample-lesson'), null);
+  assert.match(warnings[0], /lessons were changed.*disk full/);
+});

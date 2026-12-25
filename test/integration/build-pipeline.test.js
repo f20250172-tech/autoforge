@@ -44,12 +44,15 @@ test('from scratch: a failing unit is repaired and the project ends verified', {
 
 test('from scratch: quota exhaustion suspends and the build resumes without redoing finished steps', { timeout: 180_000 }, async (t) => {
   const { engine, llm } = setup(t);
+  // The time is set when the model is asked: on a busy computer it would otherwise be over before.
+  llm.on({ purpose: 'build.plan' }, () => {
+    throw new LlmUnavailableError('no model right now', { retryAt: Date.now() + 300 });
+  }, 1);
   script(llm);
-  llm.fail({ purpose: 'build.plan' }, new LlmUnavailableError('no model right now', { retryAt: Date.now() + 50 }), 1);
   const run = engine.createRun({ kind: 'build', title: 'Counter', input: { request: 'Build a click counter web app with a JSON API.', mode: 'scratch', limits: { maxReviewRounds: 0 } } });
   const waiting = await engine.runToCompletion(run.id, { waitForTimers: false });
   assert.equal(waiting.status, 'waiting_quota');
-  await new Promise((r) => setTimeout(r, 80));
+  await new Promise((r) => setTimeout(r, 350));
   const done = await engine.runToCompletion(run.id);
   assert.equal(done.status, 'succeeded', JSON.stringify(done.error));
   assert.equal(llm.callsMatching({ purpose: 'build.spec' }).length, 1, 'the specification was written once');

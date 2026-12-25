@@ -57,8 +57,11 @@ function usage(command) {
   return [command.name, ...positionals, ...options].join(' ');
 }
 
-/** @param {Command} command @param {string} program @returns {string[]} */
-export function commandHelp(command, program) {
+/**
+ * @param {Command} command @param {string} program @param {Command[]} [subcommands] such as `lessons show` of `lessons`
+ * @returns {string[]}
+ */
+export function commandHelp(command, program, subcommands = []) {
   const flags = Object.entries(command.flags ?? {}).map(([name, spec]) => flagRow(name, spec));
   const globals = Object.entries(GLOBAL_FLAGS).filter(([name]) => !Object.hasOwn(command.flags ?? {}, name))
     .map(([name, spec]) => flagRow(name, spec));
@@ -68,6 +71,9 @@ export function commandHelp(command, program) {
     `Usage: ${program} ${usage(command)}`,
     ...(command.details ? ['', ...command.details.split('\n').flatMap((line) => wrap(line, WIDTH))] : []),
     ...(flags.length > 0 ? ['', 'Options:', ...columns(flags)] : []),
+    ...(subcommands.length > 0
+      ? ['', 'Related commands:', ...columns(subcommands.map((c) => [usage(c), c.summary]))]
+      : []),
     '',
     'Options of every command:',
     ...columns(globals),

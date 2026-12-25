@@ -3,13 +3,20 @@
  * Stack templates for from-scratch builds. A stack fixes the things models are bad at deciding consistently:
  * layout, entry points, how the project is tested and started. Everything else is generated.
  *
+ * The stacks in this file are built in. `listStacks` and `getStack` add the installed starters (`starters.js`):
+ * stacks that also bring a tested foundation, whose files are part of every project and are never generated.
+ *
  * All stacks are zero-dependency (Node.js built-ins only). Package hallucination is one of the most common
  * failures of unattended code generation, so third-party imports are rejected mechanically and `npm install`
  * is never run on generated code.
  */
+import path from 'node:path';
+import { resolvePaths } from '../core/paths.js';
 import { PROJECT_GITIGNORE } from './projects.js';
+import { loadStarters } from './starters.js';
 
 /**
+ * @typedef {import('../types.js').Logger} Logger
  * @typedef {import('../types.js').Spec} Spec
  * @typedef {import('../types.js').PlanFile} PlanFile
  */
@@ -29,8 +36,10 @@ import { PROJECT_GITIGNORE } from './projects.js';
  * @property {Array<{ path: string, expectStatus?: number, expectText?: string }>} probes HTTP checks for the smoke gate
  * @property {{ args: string[], expectText: string } | null} cliSmoke command-line smoke check (CLI stacks)
  * @property {boolean} needsTests whether the plan must contain model-written test files
+ * @property {boolean} [foundation] a starter: `scaffolded` is tested code that no model may change
+ * @property {'web' | 'cli'} [kind] kind of software (starters only; see `kindOfStack` in lessons.js)
+ * @property {string[]} [implementsLessons] ids of the lessons that the foundation was built with
  */
-
 
 /** @param {string} slug @param {string} description @param {Record<string, string>} scripts @param {Record<string, unknown>} [extra] */
 function packageJson(slug, description, scripts, extra = {}) {
@@ -146,7 +155,7 @@ const COMMON_RULES = `- Node.js 22 or newer, ES modules ("type": "module" is alr
 - Keep every file under 200 lines. Small functions, clear names, input validation at the edges, errors handled.
 - package.json and .gitignore already exist. Do not plan or write them.`;
 
-/** @type {readonly Stack[]} */
+/** The built-in stacks, without starters. @type {readonly Stack[]} */
 export const STACKS = Object.freeze([
   {
     id: 'node-web',
@@ -289,17 +298,42 @@ export const STACKS = Object.freeze([
   },
 ]);
 
-/** @param {string} id @returns {Stack | undefined} */
-export function getStack(id) {
-  return STACKS.find((s) => s.id === id);
+/**
+ * Where starters are looked for.
+ * @typedef {{ dir?: string, logger?: Pick<Logger, 'warn'> }} StarterSource `dir`: default `<root>/starters` of this
+ *   installation; `logger` is told about starters that cannot be used, the first time they are read
+ */
+
+/** Starters by folder: they are read once per process. @type {Map<string, Stack[]>} */
+const installed = new Map();
+
+/** Read the starters again when they are needed next. */
+export function reloadStarters() {
+  installed.clear();
+}
+
+/** @param {StarterSource} [source] @returns {readonly Stack[]} the built-in stacks, then the installed starters */
+export function listStacks({ dir = path.join(resolvePaths({ env: {} }).root, 'starters'), logger } = {}) {
+  let starters = installed.get(dir);
+  if (!starters) {
+    starters = loadStarters(dir, { logger, taken: STACKS.map((s) => s.id) });
+    installed.set(dir, starters);
+  }
+  return [...STACKS, ...starters];
+}
+
+/** @param {string} id @param {StarterSource} [source] @returns {Stack | undefined} */
+export function getStack(id, source) {
+  return STACKS.find((s) => s.id === id) ?? listStacks(source).find((s) => s.id === id);
 }
 
 /**
  * Prompt-ready list of stacks for the model that writes the spec.
  * @param {string[]} [only] restrict the choice to these stack ids
+ * @param {readonly Stack[]} [stacks]
  */
-export function describeStacks(only) {
-  return STACKS.filter((s) => !only || only.includes(s.id))
+export function describeStacks(only, stacks = listStacks()) {
+  return stacks.filter((s) => !only || only.includes(s.id))
     .map((s) => `- "${s.id}": ${s.title}. Use for: ${s.whenToUse}`)
     .join('\n');
 }

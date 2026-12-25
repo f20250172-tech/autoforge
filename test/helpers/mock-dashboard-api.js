@@ -9,6 +9,9 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_SETTINGS } from '../../src/core/settings.js';
+import { ValidationError } from '../../src/core/errors.js';
+import { parseLesson, renderLesson } from '../../src/lessons/format.js';
+import { matchLessons } from '../../src/lessons/match.js';
 import { PROVIDER_PRESETS } from '../../src/llm/providers.js';
 
 const UI_DIR = fileURLToPath(new URL('../../ui/', import.meta.url));
@@ -38,6 +41,15 @@ export function makeRun(id, patch = {}) {
     id, kind: 'build', title: id, status: 'queued', input: {}, output: null, error: null, priority: 0, parentRunId: null, projectId: null,
     workflowId: null, backlogId: null, trigger: 'manual', ignoreWindow: false, progress: {}, attempt: 1, wakeAt: null, waitReason: null,
     cancelRequested: false, pauseRequested: false, createdAt: now, startedAt: null, finishedAt: null, updatedAt: now, ...patch,
+  };
+}
+
+/** A lesson as the store keeps it, with what the API adds. @param {string} id @param {any} [patch] */
+export function makeLesson(id, patch = {}) {
+  return {
+    id, title: `Lesson ${id}`, applies: ['forms'], kinds: ['web'], severity: 'medium', source: 'a review', mistake: 'Something went wrong.',
+    rule: ['Do it right.'], counterCase: 'Somebody honest.', check: ['Given a form, when it is sent, then it is stored.'],
+    status: 'active', origin: { type: 'builtin' }, ...patch,
   };
 }
 
@@ -96,6 +108,11 @@ function initialState(configured) {
       { id: 'blg_1', title: 'Newsletter page', kind: 'build', input: { request: 'A small page where people subscribe to my newsletter.' }, status: 'pending', priority: 0, runId: null, note: '', createdAt: now - 90 * MIN, updatedAt: now },
       { id: 'blg_2', title: 'Stock list', kind: 'build', input: { request: 'A list of the spare parts in my workshop, with a warning when something runs out.' }, status: 'pending', priority: 0, runId: null, note: '', createdAt: now - 80 * MIN, updatedAt: now },
     ]),
+    lessons: /** @type {any[]} */ ([
+      makeLesson('encode-output', { title: 'Encode foreign text where it is written', applies: ['ui', 'forms'], severity: 'high' }),
+      makeLesson('count-the-tests', { title: 'An exit code of 0 does not show that a test ran', applies: ['testing'], kinds: ['any'], status: 'off' }),
+    ]),
+    skippedLessons: /** @type {any[]} */ ([]),
     usage: { calls: 148, okCalls: 141, promptTokens: 412_000, completionTokens: 96_500 },
   };
 }
@@ -177,6 +194,10 @@ export async function startMockDashboard({ configured = true } = {}) {
     if (!Array.isArray(definition?.steps) || definition.steps.length === 0) errors.push({ path: 'steps', message: 'needs at least one step' });
     if (errors.length > 0) throw new HttpError(400, 'E_VALIDATION', 'The workflow is not valid.', { errors });
   };
+  /** @param {any} l */
+  const lessonOf = ({ status: _status, origin: _origin, ...lesson }) => lesson;
+  /** @param {any} l */
+  const wholeLesson = (l) => ({ lesson: { ...l, markdown: renderLesson(lessonOf(l)) } });
   /** @param {any} p */
   const withRunning = (p) => ({ ...p, running: state.running[p.id] ?? null });
   const childOf = (/** @type {string} */ id) => state.runs.filter((r) => r.parentRunId === id);
@@ -251,7 +272,40 @@ export async function startMockDashboard({ configured = true } = {}) {
     ['POST', '/api/projects/:id/start', ([id]) => (state.running[id] = { port: 5123, url: 'http://localhost:5123', pid: 1 })],
     ['POST', '/api/projects/:id/stop', ([id]) => ({ ok: delete state.running[id] })],
     ['POST', '/api/projects/:id/incorporate', () => ({ capability: { name: 'word-count', version: '1.0.0' } })],
-    ['DELETE', '/api/projects/:id', ([id]) => ({ ok: Boolean(Object.assign(find(state.projects, id, 'project'), { status: 'archived' })) })],
+    ['DELETE', '/api/projects/:id', ([id], _b, q) => {
+      const project = find(state.projects, id, 'project');
+      const filesDeleted = q.get('files') === '1';
+      project.status = 'archived';
+      return { ok: true, filesDeleted, dir: project.dir, message: filesDeleted ? 'Its files were deleted.' : `Its files are still in ${project.dir} .` };
+    }],
+    ['GET', '/api/lessons', (_p, _b, q) => {
+      const list = (/** @type {string} */ name) => q.get(name)?.split(',').filter(Boolean) ?? [];
+      const count = (/** @type {string} */ s) => state.lessons.filter((l) => l.status === s).length;
+      const found = state.lessons.filter((l) => (list('status').length === 0 || list('status').includes(l.status))
+        && (list('tag').length === 0 || list('tag').some((t) => l.applies.includes(t)))
+        && (list('kind').length === 0 || l.kinds.includes('any') || list('kind').some((k) => l.kinds.includes(k)))
+        && JSON.stringify(l).toLowerCase().includes((q.get('q') ?? '').toLowerCase()));
+      return { lessons: found, counts: { proposed: count('proposed'), active: count('active'), off: count('off') }, skipped: state.skippedLessons, settings: state.settings['lessons.defaults'] };
+    }],
+    ['GET', '/api/lessons/:id', ([id]) => wholeLesson(find(state.lessons, id, 'lesson'))],
+    ['POST', '/api/lessons', (_p, body) => {
+      const lesson = { ...parseLesson(body.markdown), status: 'active', origin: { type: 'person' } };
+      state.lessons.push(lesson);
+      return wholeLesson(lesson);
+    }],
+    ['POST', '/api/lessons/match', (_p, body) => ({
+      enabled: state.settings['lessons.defaults'].enabled,
+      matches: matchLessons(state.lessons.filter((l) => l.status === 'active').map(lessonOf), { text: body.text, kind: body.kind })
+        .map(({ lesson, score, why }) => ({ id: lesson.id, title: lesson.title, severity: lesson.severity, tags: lesson.applies, score, why })),
+    })],
+    ['PUT', '/api/lessons/settings', (_p, body) => ({ key: 'lessons.defaults', value: Object.assign(state.settings['lessons.defaults'], body.value) })],
+    ['POST', '/api/lessons/:id/status', ([id], body) => wholeLesson(Object.assign(find(state.lessons, id, 'lesson'), { status: body.status }))],
+    ['DELETE', '/api/lessons/:id', ([id]) => {
+      const lesson = find(state.lessons, id, 'lesson');
+      if (lesson.origin.type === 'builtin') throw new HttpError(409, 'E_CONFLICT', `"${id}" is a built-in lesson and cannot be removed; switch it off instead.`);
+      state.lessons.splice(state.lessons.indexOf(lesson), 1);
+      return { ok: true };
+    }],
     ['GET', '/api/workflows', () => ({ workflows: state.workflows, upcoming: state.workflows.filter((w) => w.enabled).flatMap((w) => (w.definition.triggers ?? []).filter((/** @type {any} */ t) => t.type === 'schedule').map((/** @type {any} */ t) => ({ workflowId: w.id, name: w.name, at: Date.now() + 600 * MIN, cron: t.cron }))) })],
     ['POST', '/api/workflows', (_p, body) => {
       checkWorkflow(body.definition);
@@ -354,7 +408,7 @@ export async function startMockDashboard({ configured = true } = {}) {
     handle(req, res).catch((err) => {
       if (res.headersSent) return res.end();
       const error = { code: err.code ?? 'E_UNEXPECTED', message: err.message, details: err.details ?? {} };
-      return res.writeHead(err.status ?? 500, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error }));
+      return res.writeHead(err.status ?? (err instanceof ValidationError ? 400 : 500), { 'Content-Type': 'application/json' }).end(JSON.stringify({ error }));
     });
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(undefined)));

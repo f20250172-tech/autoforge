@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Appointment requests</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/admin.js"></script>
+</head>
+<body>
+  <main class="wide">
+    <h1>Appointment requests</h1>
+    <p id="message" role="status"></p>
+    <form id="login" hidden>
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+      <button type="submit">Sign in</button>
+    </form>
+    <section id="area" hidden>
+      <p class="actions">
+        <a href="/api/admin/appointments.csv" download>Download as CSV</a>
+        <button type="button" id="logout">Sign out</button>
+      </p>
+      <ul id="list"></ul>
+      <p class="actions">
+        <button type="button" id="previous">Newer</button>
+        <span id="position"></span>
+        <button type="button" id="next">Older</button>
+      </p>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,7 +1,7 @@
 // @ts-check
 /** What AutoForge does now, what it needs, and the box to ask for something new. */
 import { append, h, replace, syncList } from '../dom.js';
-import { formatCompact, formatNumber } from '../format.js';
+import { formatCompact, formatNumber, plural } from '../format.js';
 import { href } from '../router.js';
 import { overallStatus, phaseLabel, runStatus } from '../status.js';
 import { buildForm } from '../components/build-form.js';
@@ -19,6 +19,8 @@ export function homeView(ctx) {
   const more = inboxLink.querySelector('span');
   const tasksSection = section('Waiting for you', { actions: inboxLink }, tasks);
   tasksSection.hidden = true;
+  const lessonsWaiting = h('div', { class: 'card lessons-waiting', role: 'status' });
+  lessonsWaiting.hidden = true;
   const activeList = h('div', { class: 'stack' });
   const activeSection = section('In progress', {}, activeList);
   activeSection.hidden = true;
@@ -30,6 +32,7 @@ export function homeView(ctx) {
     h('h1', { tabindex: '-1', class: 'visually-hidden' }, 'Home'),
     headline,
     tasksSection,
+    lessonsWaiting,
     buildForm(ctx),
     activeSection,
     h(
@@ -64,6 +67,17 @@ export function homeView(ctx) {
         signature: (t) => t.status,
         render: (t) => humanTaskCard(ctx, t, { showRun: true, compact: true, onAnswered: () => inbox.refresh() }),
       });
+    },
+  });
+
+  ctx.live(lessonsWaiting, {
+    topics: ['run.status'],
+    load: async (signal) => (await ctx.api.get('/api/lessons?status=proposed', signal)).counts.proposed,
+    update(/** @type {number} */ count) {
+      lessonsWaiting.hidden = count === 0;
+      replace(lessonsWaiting,
+        h('p', null, `${plural(count, 'lesson')} from your builds ${count === 1 ? 'waits' : 'wait'} for your decision. Later builds use ${count === 1 ? 'it' : 'them'} only if you approve.`),
+        linkButton('#/lessons', count === 1 ? 'Read it' : 'Read them', { small: true }));
     },
   });
 

@@ -1,12 +1,16 @@
 // @ts-check
 /**
  * Project-level verification of a from-scratch build. What happens when a check fails is in `repair.js`.
+ *
+ * In a project with a tested foundation the foundation's own tests run and count with the others, and its files must
+ * be exactly as they were delivered. Unchanged, they are not searched for credentials and fitted answers again.
  */
 import { findPlaceholders } from '../agent/protocol.js';
 import { runCommand } from '../core/proc.js';
 import { trimLog } from '../llm/text.js';
 import { checkSyntax, runNodeTests, scanSecrets, smokeServer } from './gates.js';
 import { describeFitted } from './fitted.js';
+import { FILLED_IN_FILE, changedFoundationFiles, isFoundationFile } from './foundation.js';
 import { findFittedFiles, readProjectFile } from './generate.js';
 import { listProjectFiles } from './projects.js';
 import { describeTestRun } from './scratch.js';
@@ -56,6 +60,14 @@ function checkPlannedFiles(env) {
     }
   }
   return { check: checkOf('files', started, failures), failures };
+}
+
+/** @param {string} file @returns {Failure} */
+function foundationChanged(file) {
+  return {
+    check: 'files', title: `${file} is no longer the tested foundation code`, files: [file],
+    detail: 'This file came with the project template and nobody may change it. Something changed or deleted it, probably a test that writes into the project folder.',
+  };
 }
 
 /** Name of the check that finds answers written into the code for the inputs of the tests. */
@@ -135,9 +147,10 @@ export async function verifyProject(env) {
   const planned = checkPlannedFiles(env);
   checks.push(planned.check);
   failures.push(...planned.failures);
+  const changedBefore = changedFoundationFiles(env);
 
   // 3. Tests, and no code that only recognises what they ask.
-  const testFiles = all.filter((f) => /^test\/[^/]+\.test\.js$/.test(f));
+  const testFiles = all.filter((f) => /^test\/[^/]+\.test\.js$/.test(f) || (isFoundationFile(env, f) && /^test\/.+\.test\.js$/.test(f)));
   let testsPassed = null;
   let testsFailed = null;
   let testRatio = 0;
@@ -192,8 +205,16 @@ export async function verifyProject(env) {
     if (!smokeOk) failures.push({ check: 'smoke', title: `"node ${env.stack.cliSmoke.args.join(' ')}" must exit 0 and print its usage`, detail: trimLog(res.output, 2000), files: env.stack.requiredFiles.map((f) => f.path) });
   }
 
-  // 5. Nothing that must not be passed on.
-  const secrets = checkSecrets(env.projectDir, all, env.secrets);
+  // 5. The foundation is untouched, also after the tests and the application have run.
+  const changed = [...new Set([...changedBefore, ...changedFoundationFiles(env)])].map(foundationChanged);
+  if (changed.length > 0) Object.assign(planned.check, checkOf('files', started, [...planned.failures, ...changed]));
+  failures.push(...changed);
+
+  // 6. Nothing that must not be passed on.
+  const unread = changed.flatMap((failure) => failure.files);
+  const secrets = checkSecrets(
+    env.projectDir, all.filter((f) => !isFoundationFile(env, f) || f === FILLED_IN_FILE || unread.includes(f)), env.secrets,
+  );
   checks.push(secrets.check);
   failures.push(...secrets.failures);
 

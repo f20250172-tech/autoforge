@@ -3,7 +3,9 @@
  * A small project and a scripted model that builds it, shared by the build tests. Only the model is scripted: every
  * gate (syntax check, import smoke, node:test, server smoke) is real.
  */
+import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createEngine } from '../../src/engine/engine.js';
 import { createEventBus } from '../../src/core/events.js';
 import { createLogger } from '../../src/core/log.js';
@@ -14,6 +16,7 @@ import { openDatabase } from '../../src/core/db.js';
 import { createMockLlm } from '../../src/llm/mock.js';
 import { createProjectStore } from '../../src/builder/projects.js';
 import { registerBuildKind } from '../../src/builder/pipeline.js';
+import { createLessonStore } from '../../src/lessons/store.js';
 import { useTempDir } from '../helpers/tmp.js';
 
 export const F = '```';
@@ -132,9 +135,16 @@ export const INDEX = `<!doctype html>
 <body><h1>Count: <span id="count">0</span></h1><button id="inc">+1</button></body>
 </html>`;
 
-/** @param {import('node:test').TestContext} t @param {{ llm?: any }} [options] `llm`: use another router */
+const STARTERS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'starters');
+
+/**
+ * @param {import('node:test').TestContext} t
+ * @param {{ llm?: any, lessons?: any[], starters?: boolean }} [options] `llm`: use another router; `lessons`: with a
+ *   lesson store that holds these as active lessons; `starters`: with the starters of test/fixtures
+ */
 export function setup(t, options = {}) {
   const root = useTempDir(t, 'forge-build-');
+  if (options.starters) fs.cpSync(STARTERS, path.join(root, 'starters'), { recursive: true });
   const paths = resolvePaths({ root, home: path.join(root, 'data'), env: {} });
   ensureDirs(paths);
   const clock = systemClock;
@@ -161,6 +171,12 @@ export function setup(t, options = {}) {
       },
     },
   };
+  if (options.lessons) {
+    const builtinDir = path.join(root, 'lessons');
+    fs.mkdirSync(builtinDir);
+    services.lessons = createLessonStore({ db, builtinDir, clock, logger });
+    for (const lesson of options.lessons) services.lessons.add(lesson, { origin: { type: 'person' }, status: 'active' });
+  }
   services.projects = createProjectStore({ db, clock, paths });
   const engine = createEngine({ db, bus: services.bus, clock, logger, getServices: () => services, sleepFn: async () => {} });
   services.engine = engine;

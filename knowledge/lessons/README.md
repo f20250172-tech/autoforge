@@ -106,14 +106,12 @@ Choose the tags a request for such software would bring up, not every topic the 
 6. Save the file and check that it is accepted. From the folder of AutoForge:
 
    ```sh
-   node --input-type=module -e "
-   import fs from 'node:fs';
-   import { parseLesson } from './src/lessons/format.js';
-   const file = process.argv[1];
-   console.log(parseLesson(fs.readFileSync(file, 'utf8'), { file }).title);
-   " knowledge/lessons/<area>/<id>.md
+   node bin/forge.js lessons match "a booking site with SMS reminders" --kind web
    ```
 
+   A built-in lesson (a file in this folder) is read at the next start; the command lists it when it matches and
+   names the file and every problem when it does not parse. A lesson of your own that should not live in this folder
+   is added with `node bin/forge.js lessons add <file.md>`; it is checked the same way and used at once.
 7. Add its row to the index, and correct the numbers on this page.
 
 ## Index

@@ -12,6 +12,7 @@ import {
   HANDLED, createRouter, errorBody, parseTarget, readBody, readJson, sendJson, setSecurityHeaders, statusOf,
 } from './http.js';
 import { registerCapabilityRoutes, registerResearchRoutes } from './routes-library.js';
+import { registerLessonRoutes } from './routes-lessons.js';
 import { registerProjectRoutes } from './routes-projects.js';
 import { registerProviderRoutes } from './routes-providers.js';
 import { registerBacklogRoutes, registerHumanTaskRoutes, registerRunRoutes } from './routes-runs.js';
@@ -159,7 +160,7 @@ function createHandler({ app, auth, stream, logger, stopSignal }) {
   for (const register of [
     registerStatusRoutes, registerProviderRoutes, registerSettingsRoutes, registerRunRoutes, registerHumanTaskRoutes,
     registerProjectRoutes, registerWorkflowRoutes, registerCapabilityRoutes, registerResearchRoutes,
-    registerBacklogRoutes,
+    registerLessonRoutes, registerBacklogRoutes,
   ]) register(router, { app, stream });
   /** Answers being written to each session, among them the event stream, which never ends by itself.
    * @type {Map<string, Set<ServerResponse>>} */

@@ -17,9 +17,12 @@
  *   workflows workflows, trigger_state
  *   capabilities  capabilities
  *   research  kb_sources, kb_chunks, kb_fts, kb_notes
+ *   lessons   lessons (LESSONS_TABLE_SQL in src/lessons/store.js)
  *   server    dashboard_sessions (created by src/server/sessions.js itself, not by a migration: nothing else reads
  *             it, and losing it only means signing in again)
  */
+
+import { LESSONS_TABLE_SQL } from '../lessons/store.js';
 
 /**
  * @typedef {{ version: number, name: string, sql: string }} Migration
@@ -288,6 +291,7 @@ CREATE TABLE kb_notes (
 CREATE INDEX kb_notes_created ON kb_notes (created_at);
 `,
   },
+  { version: 2, name: 'lessons', sql: LESSONS_TABLE_SQL },
 ];
 
 /** Run statuses that will never change again. */

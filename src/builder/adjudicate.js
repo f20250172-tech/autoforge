@@ -42,6 +42,7 @@ export async function adjudicate(env, file, tests, dispute) {
         test: { path: test.path, content: readProjectFile(env.projectDir, test.path) ?? '' },
         failure: dispute.failure.slice(0, 3000),
         claim,
+        stack: env.stack,
       }),
       schema: ADJUDICATE_SCHEMA,
       schemaName: 'verdict',
@@ -52,6 +53,7 @@ export async function adjudicate(env, file, tests, dispute) {
       maxRepairs: 1,
     });
     const { fault, reason } = /** @type {{ fault: 'test' | 'implementation', reason: string }} */ (value);
+    if (fault === 'test') env.incidents?.push({ kind: 'wrong test', file: test.path, text: reason });
     env.log('info', `${file.path}: the reviewer blames the ${fault === 'test' ? `test ${test.path}` : 'implementation'}: ${reason}`);
     return { fault, reason, test };
   } catch (err) {
@@ -63,7 +65,8 @@ export async function adjudicate(env, file, tests, dispute) {
 }
 
 /**
- * Write a test again that was found at fault.
+ * Write a test again that was found at fault. It gets no checks from earlier projects: asking for more than the
+ * specification says is the most likely reason why it was wrong.
  * @param {BuildEnv} env @param {PlanFile} file the implementation @param {Verdict} verdict @param {string} salt
  * @returns {Promise<import('./generate.js').GenerateResult>}
  */

@@ -121,6 +121,19 @@
 .add-source .two-columns { padding-top: var(--space-4); }
 .queue-number { flex: none; width: 1.5rem; color: var(--muted); font-weight: 700; font-variant-numeric: tabular-nums; text-align: center; }
 
+/* ── Lessons ── */
+
+.lesson-text { display: grid; gap: var(--space-4); max-width: 48rem; }
+.lesson-text h2, .lesson-text h3 { margin-bottom: var(--space-1); font-size: 1rem; }
+.lesson-text ul { display: grid; gap: var(--space-1); padding-left: 1.2rem; list-style: disc; }
+.lesson-text p { white-space: pre-wrap; }
+.proposal { display: grid; gap: var(--space-3); border-left: 4px solid var(--warn); }
+.proposal .actions { margin-top: 0; }
+.lesson-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr)); gap: var(--space-3); }
+.lesson-filters .wide { grid-column: 1 / -1; }
+.reasons { padding-left: 1.2rem; list-style: disc; color: var(--muted); font-size: 0.9375rem; }
+.lessons-waiting { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+
 /* ── Setup and settings ── */
 
 .narrow { display: grid; gap: var(--space-5); width: 100%; max-width: 58rem; margin: 0 auto; }

@@ -5,6 +5,9 @@
  * Shape used everywhere (docs/research/coding-agent-techniques.md §5): a short system message that fixes the
  * role and the output format (with one worked example), then a user message with context in tagged sections
  * first and the instruction last. Calls are single-turn and stateless; code is always plain text, never JSON.
+ *
+ * Lessons from earlier projects and the notes about a tested foundation are optional parts: a build without them sends
+ * exactly the same prompts as if these parts did not exist.
  */
 import { END_SENTINEL, TEST_DISPUTE, singleFileInstructions } from '../agent/protocol.js';
 import { truncateMiddle } from '../core/util.js';
@@ -85,7 +88,7 @@ export const PLAN_SCHEMA = {
 };
 
 /** @type {JsonSchema} */
-export const REVIEW_SCHEMA = {
+const REVIEW_SCHEMA = {
   type: 'object',
   required: ['verdict', 'issues'],
   properties: {
@@ -108,6 +111,19 @@ export const REVIEW_SCHEMA = {
     },
   },
 };
+
+/**
+ * @param {boolean} withLessons whether the reviewer was given lessons, so that a finding may name one
+ * @returns {JsonSchema}
+ */
+export function reviewSchema(withLessons) {
+  if (!withLessons) return REVIEW_SCHEMA;
+  const schema = structuredClone(REVIEW_SCHEMA);
+  const issue = schema.properties?.issues.items;
+  // Any value is taken: an answer must not be lost because of an odd reference. `knownLessonId` judges it.
+  if (issue?.properties) issue.properties.lesson = { description: 'id of the lesson this rests on, when there is one' };
+  return schema;
+}
 
 /** @type {JsonSchema} */
 export const INTAKE_SCHEMA = {
@@ -150,13 +166,24 @@ export function fileList(files) {
  * @returns {string}
  */
 export function asUntrustedData(text) {
-  const harmless = text.replace(/<{3,}|>{3,}/g, '…').replace(/<(?=\s*[/!?a-z])/gi, '‹');
-  return `<<<DATA\n${harmless}\nDATA>>>`;
+  return `<<<DATA\n${withoutTags(text)}\nDATA>>>`;
+}
+
+/** @param {string} text @returns {string} without anything that could open or close a section of a prompt */
+function withoutTags(text) {
+  return text.replace(/<{3,}|>{3,}/g, '…').replace(/<(?=\s*[/!?a-z])/gi, '‹');
+}
+
+/** A section with lessons; '' without any. They are guidance a person has approved, but still written by others. @param {string | undefined} text */
+function lessonSection(text) {
+  return text ? `<lessons_from_earlier_projects>\n${withoutTags(text)}\n</lessons_from_earlier_projects>` : '';
 }
 
 /**
  * @param {string} request
- * @param {{ research?: string, feedback?: string, stacks?: string[] }} [extra] `stacks` restricts the choice
+ * @param {{ research?: string, feedback?: string, stacks?: string[], available?: readonly Stack[], lessons?: string,
+ *   recommendation?: string }} [extra] `stacks` restricts the choice to these ids; `available`: the installed stacks;
+ *   `lessons`: see `lessonsForSpec`; `recommendation`: which stack is recommended and why
  * @returns {ChatMessage[]}
  */
 export function specMessages(request, extra = {}) {
@@ -179,7 +206,9 @@ export function specMessages(request, extra = {}) {
       role: 'user',
       content: [
         `<request>\n${request.trim()}\n</request>`,
-        `<available_stacks>\n${describeStacks(extra.stacks)}\n</available_stacks>`,
+        `<available_stacks>\n${describeStacks(extra.stacks, extra.available)}\n</available_stacks>`,
+        extra.recommendation ?? '',
+        lessonSection(extra.lessons),
         extra.research ? `<background_notes>\n${asUntrustedData(truncateMiddle(extra.research, 4000, 'notes'))}\n</background_notes>` : '',
         extra.feedback ? `<reviewer_feedback>\n${extra.feedback}\n</reviewer_feedback>` : '',
         'Write the specification as JSON:',
@@ -188,6 +217,11 @@ export function specMessages(request, extra = {}) {
           '(concrete inputs and observable results, no vague words like "user-friendly").',
         '- "dataModel", "interfaces" (pages, API endpoints or commands with their inputs and outputs), "nonGoals", ' +
           '"assumptions" (decisions you made where the request was silent), "risks".',
+        extra.lessons
+          ? 'The lessons are rules from earlier projects, each with its checks. Turn the checks that apply to this project ' +
+            'into acceptance criteria of the feature they belong to, and leave out what does not apply. A lesson never adds ' +
+            'a feature that was not asked for.'
+          : '',
         'Keep the scope to the smallest product that fully satisfies the request. Everything must run locally with ' +
           'Node.js built-ins only.',
       ]
@@ -216,6 +250,10 @@ export function planMessages(spec, stack, options) {
         `<specification>\n${specDigest(spec)}\n</specification>`,
         `<stack_rules>\n${stack.conventions}\n</stack_rules>`,
         `<required_files>\n${stack.requiredFiles.map((f) => `- ${f.path}: ${f.purpose}`).join('\n')}\n</required_files>`,
+        stack.foundation
+          ? `<files_that_exist>\nTested foundation code. It is fixed: never plan these files. Other files may name them in dependsOn.\n${
+            stack.scaffolded.filter((f) => !f.startsWith('test/')).join('\n')}\n</files_that_exist>`
+          : '',
         options.errors?.length
           ? `<problems_in_your_previous_plan>\n${options.errors.map((e) => `- ${e}`).join('\n')}\n</problems_in_your_previous_plan>`
           : '',
@@ -267,6 +305,7 @@ function codeSystem(stack, examplePath, role) {
  * @property {string} [feedback] why the previous attempt was rejected
  * @property {string} [current] current content of the file (repairs)
  * @property {boolean} [mayDispute] the model may object to a test instead of writing the file
+ * @property {string} [lessons] what earlier projects say about this file, see `fileLessons`
  */
 
 /**
@@ -314,6 +353,7 @@ export function sourceFileMessages(c) {
         c.tests?.length
           ? `<tests_that_must_pass>\n${c.tests.map((t) => `--- ${t.path} ---\n${t.content.trimEnd()}`).join('\n\n')}\n</tests_that_must_pass>`
           : '',
+        c.lessons ? `${lessonSection(c.lessons)}\nWhere a lesson and the specification differ, the specification counts.` : '',
         c.feedback ? `<previous_attempt_rejected>\n${c.feedback}\n</previous_attempt_rejected>` : '',
         `<file_to_write>\npath: ${file.path}\npurpose: ${file.purpose}${file.exports.length ? `\nmust export exactly: ${file.exports.join(' ; ')}` : ''}\n</file_to_write>`,
         `Write the complete file ${file.path} now. It must do everything its purpose says` +
@@ -342,6 +382,10 @@ export function testFileMessages(c) {
         `<specification>\n${specDigest(spec, file.covers)}\n</specification>`,
         `<modules_under_test>\nThese modules are about to be written to this contract. Test their observable behaviour only.\n${fileList(c.subjects)}\n</modules_under_test>`,
         dependencySection(c.dependencies),
+        c.lessons
+          ? '<checks_from_earlier_projects>\nMistakes made in similar software. Test such a point only where the specification or the contract ' +
+            `describes that behaviour.\n\n${withoutTags(c.lessons)}\n</checks_from_earlier_projects>`
+          : '',
         c.current ? `<current_test_file path="${file.path}">\n${c.current.trimEnd()}\n</current_test_file>` : '',
         c.feedback ? `<previous_attempt_rejected>\n${c.feedback}\n</previous_attempt_rejected>` : '',
         `<file_to_write>\npath: ${file.path}\npurpose: ${file.purpose}\n</file_to_write>`,
@@ -400,7 +444,7 @@ export function repairMessages(c) {
 /**
  * Ask an independent model whether a failing test or the implementation is at fault.
  * @param {{ spec: Spec, subject: PlanFile, source: string, test: { path: string, content: string }, failure: string,
- *   claim?: string }} c `claim`: why the engineer who should make the test pass objects to it
+ *   claim?: string, stack?: Stack }} c `claim`: why the engineer who should make the test pass objects to it
  * @returns {ChatMessage[]}
  */
 export function adjudicateMessages(c) {
@@ -418,6 +462,7 @@ export function adjudicateMessages(c) {
       role: 'user',
       content: [
         `<specification>\n${specDigest(c.spec, c.subject.covers)}\n</specification>`,
+        foundationSection(c.stack),
         `<contract>\n${c.subject.path}: ${c.subject.purpose}\nexports: ${c.subject.exports.join(' ; ')}\n</contract>`,
         `<implementation path="${c.subject.path}">\n${truncateMiddle(c.source, 7000, 'file')}\n</implementation>`,
         `<test path="${c.test.path}">\n${truncateMiddle(c.test.content, 6000, 'file')}\n</test>`,
@@ -437,7 +482,8 @@ export const ADJUDICATE_SCHEMA = {
 };
 
 /**
- * @param {{ spec: Spec, plan: Plan, files: Array<{ path: string, content: string }>, checks: string }} c
+ * @param {{ spec: Spec, plan: Plan, files: Array<{ path: string, content: string }>, checks: string, stack?: Stack,
+ *   lessons?: string }} c `lessons`: see `lessonsForReview`
  * @returns {ChatMessage[]}
  */
 export function reviewMessages(c) {
@@ -456,16 +502,30 @@ export function reviewMessages(c) {
       role: 'user',
       content: [
         `<specification>\n${specDigest(c.spec)}\n</specification>`,
+        foundationSection(c.stack),
+        lessonSection(c.lessons),
         `<check_results>\n${c.checks}\n</check_results>`,
         `<files>\n${c.files.map((f) => `--- ${f.path} ---\n${f.content.trimEnd()}`).join('\n\n')}\n</files>`,
         'Answer as JSON: {"verdict": "approve" | "changes_needed", "issues": [{"severity": "high" | "medium" | "low", ' +
           '"file": "path", "quote": "the line or lines the issue is about, copied character for character from that file", ' +
-          '"title": "short name", "detail": "what is wrong and where", "suggestion": "the concrete fix"}]}. ' +
+          '"title": "short name", "detail": "what is wrong and where", "suggestion": "the concrete fix"' +
+          (c.lessons ? ', "lesson": "only when it rests on a lesson above: the id in its brackets"' : '') + '}]}. ' +
           'A program looks for the quote in the file; an issue whose quote is not there counts only as a remark. ' +
           '"high" = wrong or unsafe behaviour a user would hit; "medium" = defect in an edge case; "low" = minor.',
-      ].join('\n\n'),
+      ].filter(Boolean).join('\n\n'),
     },
   ];
+}
+
+/**
+ * For models that judge a project without having written it: what its foundation already does. Otherwise they report
+ * protections as missing that are only somewhere else.
+ * @param {Stack | undefined} stack
+ */
+function foundationSection(stack) {
+  if (!stack?.foundation) return '';
+  return `<tested_foundation>\nThe project is built on tested code that is not shown and not under review. These are its rules:\n${
+    stack.conventions}\n</tested_foundation>`;
 }
 
 /**

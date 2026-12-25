@@ -839,6 +839,8 @@ export interface BlueprintManifest {
   run: { cmd: string; args: string[]; env?: Record<string, string>; portEnv: string; defaultPort: number; healthPath: string };
   /** Project-relative docs the final report should point to. */
   docs?: string[];
+  /** Ids of the lessons (`knowledge/lessons`) that the template was built with; build reports list them. */
+  implementsLessons?: string[];
 }
 
 export interface BlueprintRecord {
@@ -987,6 +989,8 @@ export interface ReviewIssue {
   confirmed?: boolean;
   /** Whether a fix was applied that passed every check. */
   resolved?: boolean;
+  /** Id of the lesson from earlier projects that the finding rests on. Only ids that the reviewer was given. */
+  lesson?: string;
 }
 
 export interface ProjectSummary {
@@ -1245,6 +1249,8 @@ export interface Services {
   web: WebClient;
   capabilities: CapabilityRegistry;
   blueprints: BlueprintLibrary;
+  /** Lessons from earlier projects. May be absent in tests: treat that as "no lessons". */
+  lessons?: import('./lessons/store.js').LessonStore;
   projects: ProjectStore;
   processes: ProcessManager;
   workflows: WorkflowStore;

@@ -25,6 +25,8 @@ import { matchLessons } from './match.js';
  * @typedef {{ type: 'builtin' | 'person' | 'build', runId?: string, projectId?: string }} LessonOrigin
  * @typedef {{ lesson: Lesson, status: LessonStatus, origin: LessonOrigin, file?: string }} LessonRecord
  *   `file` is the path of a built-in lesson inside the folder of built-in lessons, POSIX style
+ * @typedef {{ where: string, message: string, id?: string }} SkippedLesson something that was left out because it is
+ *   damaged or cannot be read; with `id` when it is a stored lesson, which can be removed
  * @typedef {{ id: string, lesson: string | null, status: LessonStatus, origin: string }} Row
  * @typedef {{
  *   list(options?: { status?: LessonStatus }): LessonRecord[],
@@ -35,9 +37,12 @@ import { matchLessons } from './match.js';
  *   active(): Lesson[],
  *   match(options: MatchOptions): LessonMatch[],
  *   reload(): void,
+ *   counts(): Record<LessonStatus, number>,
+ *   skipped(): SkippedLesson[],
  * }} LessonStore
  */
 
+/** Migration 2 of src/core/schema.js: once released it stays as it is; a change needs a migration of its own. */
 export const LESSONS_TABLE_SQL = /* sql */ `
 CREATE TABLE lessons (
   id         TEXT PRIMARY KEY,
@@ -49,20 +54,45 @@ CREATE TABLE lessons (
 );
 `;
 
-const STATUSES = ['proposed', 'active', 'off'];
+export const LESSON_STATUSES = Object.freeze(['proposed', 'active', 'off']);
 
 /**
- * @param {{ db: Db, builtinDir: string, clock: Clock, logger: Pick<Logger, 'warn'> }} deps
+ * @param {{ db: Db, builtinDir: string, clock: Clock, logger: Pick<Logger, 'warn'>, onChange?: () => void }} deps
+ *   `onChange` is called after every change of the store, once the change is stored; it must not throw, but nothing
+ *   is lost when it does
  * @returns {LessonStore}
  */
-export function createLessonStore({ db, builtinDir, clock, logger }) {
+export function createLessonStore({ db, builtinDir, clock, logger, onChange }) {
   /** Built-in lessons by id. @type {Map<string, { lesson: Lesson, file: string }>} */
   let builtins = new Map();
+  /** Built-in files that were left out at the last reading. @type {SkippedLesson[]} */
+  let skippedFiles = [];
+  /** Damaged rows by id. Rows are read for every build, and the log needs one line about each, not one per reading.
+   * @type {Map<string, SkippedLesson>} */
+  const skippedRows = new Map();
 
-  function reload() {
+  /** The change is made; whoever follows it must not be able to turn it into a failure. */
+  function changed() {
+    try {
+      onChange?.();
+    } catch (err) {
+      logger.warn(`The lessons were changed, but not everything that follows from it was done. ${errorMessage(err)}`);
+    }
+  }
+
+  function readBuiltins() {
     /** @type {typeof builtins} */
     const found = new Map();
-    for (const file of findLessonFiles(builtinDir, logger)) {
+    skippedFiles = [];
+    skippedRows.clear();
+    /** @param {string} where @param {string} message @param {Record<string, unknown>} details */
+    const skip = (where, message, details) => {
+      skippedFiles.push({ where, message });
+      logger.warn(message, details);
+    };
+    const files = findLessonFiles(builtinDir, (dir, err) =>
+      skip(dir, `Cannot read the folder of built-in lessons ${dir}: ${errorMessage(err)}`, { dir }));
+    for (const file of files) {
       const name = toPosix(path.relative(builtinDir, file));
       try {
         const lesson = parseLesson(fs.readFileSync(file, 'utf8'), { file: name });
@@ -70,7 +100,7 @@ export function createLessonStore({ db, builtinDir, clock, logger }) {
         if (twin) throw new ConflictError(`The lesson ${name} has the same id as ${twin.file}`);
         found.set(lesson.id, { lesson, file: name });
       } catch (err) {
-        logger.warn(`Skipped the built-in lesson ${name}. ${errorMessage(err)}`, { file });
+        skip(name, `Skipped the built-in lesson ${name}. ${errorMessage(err)}`, { file });
       }
     }
     builtins = found;
@@ -88,9 +118,14 @@ export function createLessonStore({ db, builtinDir, clock, logger }) {
     const { ok, errors } = validateLesson(lesson);
     if (!ok || !isOrigin(origin)) {
       const reason = errors.join('; ') || 'its origin is unreadable';
-      logger.warn(`Skipped the stored lesson "${row.id}": ${reason}.`, { id: row.id });
+      const message = `Skipped the stored lesson "${row.id}": ${reason}.`;
+      if (skippedRows.get(row.id)?.message !== message) {
+        skippedRows.set(row.id, { where: 'database', message, id: row.id });
+        logger.warn(message, { id: row.id });
+      }
       return null;
     }
+    skippedRows.delete(row.id);
     return { lesson: /** @type {Lesson} */ (/** @type {unknown} */ (lesson)), status: row.status, origin };
   }
 
@@ -137,12 +172,27 @@ export function createLessonStore({ db, builtinDir, clock, logger }) {
     });
   }
 
-  reload();
+  readBuiltins();
 
   return {
     get,
     active,
-    reload,
+
+    reload() {
+      readBuiltins();
+      changed();
+    },
+
+    counts() {
+      const counts = { proposed: 0, active: 0, off: 0 };
+      for (const { status } of readAll().records) counts[status] += 1;
+      return counts;
+    },
+
+    skipped() {
+      const { rows } = readAll();
+      return [...skippedFiles, ...[...skippedRows.values()].filter(({ id }) => id !== undefined && rows.has(id))];
+    },
 
     list({ status } = {}) {
       if (status !== undefined) assertStatus(status);
@@ -177,13 +227,14 @@ export function createLessonStore({ db, builtinDir, clock, logger }) {
           [clean.id, JSON.stringify(clean), initial, JSON.stringify(cleanOrigin), now, now],
         );
       });
+      changed();
       return { lesson: clean, status: initial, origin: cleanOrigin };
     },
 
     setStatus(id, status) {
       assertStatus(status);
       const now = clock.now();
-      return db.tx(() => {
+      const updated = db.tx(() => {
         const row = findRow(id);
         if (row && row.lesson !== null) {
           db.run('UPDATE lessons SET status = ?, updated_at = ? WHERE id = ?', [status, now, id]);
@@ -202,10 +253,16 @@ export function createLessonStore({ db, builtinDir, clock, logger }) {
         if (!record) throw new NotFoundError(`readable lesson ${id}`);
         return record;
       });
+      changed();
+      return updated;
     },
 
     remove(id) {
-      if (db.run('DELETE FROM lessons WHERE id = ? AND lesson IS NOT NULL', [id]).changes > 0) return;
+      if (db.run('DELETE FROM lessons WHERE id = ? AND lesson IS NOT NULL', [id]).changes > 0) {
+        skippedRows.delete(id);
+        changed();
+        return;
+      }
       if (builtins.has(id)) {
         throw new ConflictError(`"${id}" is a built-in lesson and cannot be removed; switch it off instead.`, { id });
       }
@@ -222,35 +279,36 @@ export function createLessonStore({ db, builtinDir, clock, logger }) {
  * Every Markdown file below `dir` except README.md, sorted by path. A folder that cannot be read is reported and
  * skipped: AutoForge must start without its lessons rather than not at all.
  * @param {string} dir
- * @param {Pick<Logger, 'warn'>} logger
+ * @param {(dir: string, err: unknown) => void} onUnreadable
  * @returns {string[]}
  */
-function findLessonFiles(dir, logger) {
+function findLessonFiles(dir, onUnreadable) {
   /** @type {fs.Dirent[]} */
   let entries;
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
   } catch (err) {
-    logger.warn(`Cannot read the folder of built-in lessons ${dir}: ${errorMessage(err)}`, { dir });
+    onUnreadable(dir, err);
     return [];
   }
   return entries
     .sort((a, b) => (a.name < b.name ? -1 : 1))
     .flatMap((entry) => {
       const file = path.join(dir, entry.name);
-      if (entry.isDirectory()) return findLessonFiles(file, logger);
+      if (entry.isDirectory()) return findLessonFiles(file, onUnreadable);
       return entry.isFile() && /\.md$/i.test(entry.name) && !/^readme\.md$/i.test(entry.name) ? [file] : [];
     });
 }
 
 /** @param {unknown} status */
 function assertStatus(status) {
-  if (typeof status !== 'string' || !STATUSES.includes(status)) {
-    throw new ValidationError(`Unknown lesson status "${status}". Use one of: ${STATUSES.join(', ')}.`);
+  if (typeof status !== 'string' || !LESSON_STATUSES.includes(status)) {
+    throw new ValidationError(`Unknown lesson status "${status}". Use one of: ${LESSON_STATUSES.join(', ')}.`);
   }
 }
 
 /** @param {unknown} value @returns {value is LessonOrigin} */
 function isOrigin(value) {
-  return isPlainObject(value) && ['builtin', 'person', 'build'].includes(String(value.type));
+  if (!isPlainObject(value) || !['builtin', 'person', 'build'].includes(String(value.type))) return false;
+  return [value.runId, value.projectId].every((id) => id === undefined || typeof id === 'string');
 }

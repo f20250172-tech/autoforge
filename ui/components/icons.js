@@ -11,6 +11,7 @@ const PATHS = /** @type {Record<string, string[]>} */ ({
   workflows: ['M4 4h6v5H4z', 'M14 15h6v5h-6z', 'M7 9v4a3 3 0 003 3h4'],
   capabilities: ['M9 4v5', 'M15 4v5', 'M6 9h12v3a6 6 0 01-12 0z', 'M12 18v3'],
   research: ['M10.5 4a6.5 6.5 0 100 13 6.5 6.5 0 000-13z', 'M15.5 15.5L20 20'],
+  lessons: ['M4 5h6a2 2 0 012 2v13a2 2 0 00-2-2H4z', 'M20 5h-6a2 2 0 00-2 2v13a2 2 0 012-2h6z'],
   backlog: ['M4 6h2', 'M9 6h11', 'M4 12h2', 'M9 12h11', 'M4 18h2', 'M9 18h7'],
   settings: ['M4 7h9', 'M17 7h3', 'M4 17h3', 'M11 17h9', 'M15 5v4', 'M9 15v4'],
   menu: ['M4 7h16', 'M4 12h16', 'M4 17h16'],

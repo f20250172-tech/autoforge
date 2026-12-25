@@ -2,7 +2,8 @@
 /**
  * File generation with gates: one model call per file, parsed tolerantly and verified strictly.
  * A file is accepted only when it parses, passes the syntax check, the import audit, the placeholder scan and —
- * for modules — loads in a child process and exports what the plan promised.
+ * for modules — loads in a child process and exports what the plan promised. Files of a tested foundation are never
+ * written here, whoever asks for it.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,6 +12,7 @@ import {
   END_SENTINEL, TEST_DISPUTE, cutToLastCompleteLine, exportSurface, parseDispute, parseSingleFile, stitchContinuation,
 } from '../agent/protocol.js';
 import { describeFitted, findFittedCode } from './fitted.js';
+import { isFoundationFile } from './foundation.js';
 import { auditSource, checkSyntax, fileAdvice, importSmoke } from './gates.js';
 import { listProjectFiles } from './projects.js';
 
@@ -36,6 +38,9 @@ import { listProjectFiles } from './projects.js';
  * @property {Set<string>} known project-relative paths that exist or are planned
  * @property {(level: 'debug' | 'info' | 'warn' | 'error', message: string, data?: Record<string, unknown>) => void} log
  * @property {string[]} [secrets] credentials that the person wrote into the request
+ * @property {import('./foundation.js').Foundation} [foundation] files of a starter, which no model may change
+ * @property {import('../lessons/match.js').LessonMatch[]} [lessons] lessons from earlier projects for this build
+ * @property {import('./learn.js').Incident[]} [incidents] set by the steps that write files (`noteIncidents`)
  */
 
 /**
@@ -49,6 +54,19 @@ import { listProjectFiles } from './projects.js';
  */
 
 const JS_EXT = new Set(['.js', '.mjs']);
+
+/**
+ * Do the work of a step and return, with its result, what went wrong on the way. The list belongs to the step, so it
+ * is stored and repeated with it when a run is resumed.
+ * @template T
+ * @param {BuildEnv} env @param {(env: BuildEnv) => Promise<T>} work
+ * @returns {Promise<T & { incidents: import('./learn.js').Incident[] }>}
+ */
+export async function noteIncidents(env, work) {
+  /** @type {import('./learn.js').Incident[]} */
+  const incidents = [];
+  return { ...await work({ ...env, incidents }), incidents };
+}
 
 /** @param {string} projectDir @param {string} relPath @param {string} content */
 export function writeProjectFile(projectDir, relPath, content) {
@@ -110,7 +128,7 @@ export function dependencyContext(env, paths, options = {}) {
 
 /**
  * Source code of the project that recognises the inputs of its tests, see `fitted.js`.
- * @param {Pick<BuildEnv, 'projectDir' | 'spec' | 'plan'>} env
+ * @param {Pick<BuildEnv, 'projectDir' | 'spec' | 'plan' | 'foundation'>} env
  * @param {string[]} [files] all files of the project, when they are already listed
  * @returns {Promise<import('./fitted.js').Fitted[]>}
  */
@@ -119,13 +137,18 @@ export async function findFittedFiles(env, files) {
   const read = (/** @type {string[]} */ names) => names.map((file) => ({ file, content: readProjectFile(env.projectDir, file) ?? '' }));
   const isTest = (/** @type {string} */ file) => file.startsWith('test/');
   const isJs = (/** @type {string} */ file) => /\.(?:js|mjs|cjs)$/.test(file);
-  const tests = read(all.filter((f) => isTest(f) && isJs(f)));
+  // The foundation was not written for these tests. Its texts are part of the project's vocabulary like those of a page.
+  const [foundation, own] = [true, false].map((wanted) => all.filter((f) => isFoundationFile(env, f) === wanted));
+  const tests = read(own.filter((f) => isTest(f) && isJs(f)));
   if (tests.length === 0) return [];
   return findFittedCode({
     tests,
-    sources: read(all.filter((f) => !isTest(f) && isJs(f))),
+    sources: read(own.filter((f) => !isTest(f) && isJs(f))),
     // The saved specification is weighed on its own below, and the manifest of a capability holds sample inputs.
-    others: read(all.filter((f) => !isTest(f) && /\.(?:html?|json|css|svg)$/.test(f) && !['forge.spec.json', 'capability.json'].includes(f))).map((f) => f.content),
+    others: read([
+      ...all.filter((f) => !isTest(f) && /\.(?:html?|json|css|svg)$/.test(f) && !['forge.spec.json', 'capability.json'].includes(f)),
+      ...foundation.filter((f) => !isTest(f) && isJs(f)),
+    ]).map((f) => f.content),
     specification: { spec: env.spec, plan: env.plan },
   });
 }
@@ -149,6 +172,7 @@ export async function gateFile(env, file, content) {
   if (!syntax.ok) problems.push(`syntax error:\n${syntax.detail}`);
   if (file.kind !== 'test' && JS_EXT.has(ext)) {
     const fitted = (await findFittedFiles(env)).filter((hit) => hit.file === file.path);
+    for (const hit of fitted) env.incidents?.push({ kind: 'fitted code', file: file.path, text: describeFitted(hit) });
     problems.push(...fitted.map((hit) => `${describeFitted(hit)}. If the test expects something wrong, follow the specification; a failing test is examined`));
   }
   const isModule = JS_EXT.has(ext) && file.kind === 'source' && !env.stack.entryFiles.includes(file.path) && !file.path.startsWith('public/');
@@ -219,6 +243,10 @@ async function finishFile(env, file, messages, answer, partial, options) {
  * @returns {Promise<GenerateResult>}
  */
 export async function generateFile(env, file, buildMessages, options = {}) {
+  if (isFoundationFile(env, file.path)) {
+    env.log('warn', `${file.path} belongs to the tested foundation of this project, so it was not written again`);
+    return { ok: false, attempts: 0, problems: ['this file is fixed foundation code and must not be changed'], model: null };
+  }
   const maxAttempts = options.maxAttempts ?? 3;
   const purpose = options.purpose ?? 'build.file';
   /** @type {string | undefined} */
