@@ -27,6 +27,7 @@ its tests running: `npm test`.
 | `public/lib/api.js` | For the pages: `api()`, `el()`, `showFieldErrors()` |
 | `public/lib/sign-in.html`, `sign-in.js` | Uses the one-time link of `npm run reset-password`, then opens `/admin.html` |
 | `test/foundation/project-pages.test.js` | Checks the pages of the project: nothing that the browser would block, also in scripts and style sheets, no file or address that does not exist, every element that a script looks up by its id is in a page that runs the script, and every address that a script calls with `api()` or `fetch()` is a route of the service with that method. Only what is certain is reported. When a script of a page gives an element an id that is worked out while it runs, or a route makes a page with the same script, ids are left alone; of an address, a part that is worked out is compared only when it stands between two slashes or at the end |
+| `test/foundation/project-routes.test.js` | Calls every route of the project once, as a visitor or, for the owner's routes, as the owner, with nothing or an empty body. Whatever the route answers is right, except an error of its own (status 500 that the code did not choose): then the test fails with what the service logged. It exists because a project's own tests may check its functions and never call a route |
 
 ## Lessons that are built in
 

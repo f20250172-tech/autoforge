@@ -141,6 +141,37 @@ test('a copy of the printed example whose page names an element differently fail
   assert.match(result.output, /public\/index\.html has "form", "text", "message", "entries"/);
 });
 
+test('a route that fails on every call fails the tests of its project, with the cause', { timeout: 200_000 }, async (t) => {
+  // From a real build: the project's own test called its functions and never a route, the owner's export crashed on
+  // every call, and the project was called verified.
+  const keepRouteCheckOnly = (/** @type {string} */ dir) => {
+    const folder = path.join(dir, 'test', 'foundation');
+    for (const name of filesIn(folder)) if (name !== 'project-routes.test.js') fs.rmSync(path.join(folder, name));
+  };
+  const example = printedExample();
+  const good = createProject(t, { from: '', files: example });
+  keepRouteCheckOnly(good);
+  fs.rmSync(path.join(good, 'test', 'guestbook.test.js'));
+  const fine = await runTests(good);
+  assert.deepEqual([fine.code, fine.passed, fine.failed], [0, 1, 0], fine.output.slice(-3000));
+
+  const app = example['src/app.js'];
+  assert.ok(app.includes('  return server;'), 'the printed example changed: adapt this test');
+  const broken = createProject(t, { from: '', files: {
+    ...example,
+    'src/app.js': `import { csvFile } from '../lib/service.js';\n${app.replace('  return server;',
+      "  router.admin('GET', '/api/admin/export', () => csvFile('guests.csv', 'not a list of rows'));\n  return server;")}`,
+  } });
+  keepRouteCheckOnly(broken);
+  fs.rmSync(path.join(broken, 'test', 'guestbook.test.js'));
+  const result = await runTests(broken);
+  assert.deepEqual([result.code, result.passed, result.failed], [1, 0, 1], result.output.slice(-3000));
+  for (const text of ['1 route(s) of the project fail when they are called', 'GET /api/admin/export: the service failed',
+    'defect in the project\'s code, not in the test', 'src/app.js:']) {
+    assert.ok(result.output.includes(text), `${text}\n${result.output.slice(-2500)}`);
+  }
+});
+
 test('the started service answers its probes', { timeout: 60_000 }, async (t) => {
   const dir = createProject(t);
   const smoke = await smokeServer(dir, { ...starter.run, cmd: process.execPath, probes: starter.probes });
