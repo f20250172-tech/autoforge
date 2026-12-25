@@ -38,7 +38,8 @@ export const GLOBAL_FLAGS = {
   home: {
     type: 'string',
     value: 'dir',
-    help: 'data directory to use (default: FORGE_HOME, or "data" next to AutoForge)',
+    help: 'data directory to use (default: FORGE_HOME, or "data" next to AutoForge); built projects go to '
+      + '"projects" inside it unless FORGE_PROJECTS is set',
   },
   json: { type: 'boolean', help: 'print machine-readable JSON' },
   quiet: { type: 'boolean', short: 'q', help: 'print results only, no progress or hints' },

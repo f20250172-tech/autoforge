@@ -241,6 +241,35 @@ test('a capability project can be incorporated', async (t) => {
   assert.equal(report.json.error.details.report.ok, false);
 });
 
+test('a capability from another project is replaced only after an explicit yes', async (t) => {
+  const { api, addProject } = await startWorld(t);
+  /** @param {string} answer what the tool returns */
+  const capabilityFiles = (answer) => ({
+    'capability.json': JSON.stringify({
+      name: 'shout', version: '1.0.0', kind: 'tool', description: 'Writes text in capitals.', entry: 'index.js',
+      tools: [{ name: 'run', description: 'Shout', inputSchema: { type: 'object', properties: { text: { type: 'string' } } } }],
+      test: { cmd: 'node', args: ['--check', 'index.js'] },
+      selfcheck: [{ tool: 'run', input: { text: 'a' }, expect: { const: answer } }],
+    }),
+    'package.json': '{"type":"module"}',
+    'index.js': `export const tools = { run: async () => ${JSON.stringify(answer)} };`,
+  });
+  const first = addProject(capabilityFiles('A'));
+  const second = addProject(capabilityFiles('B'));
+  assert.equal((await api('POST', `/api/projects/${first.id}/incorporate`)).status, 200);
+
+  const conflict = await api('POST', `/api/projects/${second.id}/incorporate`);
+  assert.equal(conflict.status, 409, conflict.text);
+  assert.equal(conflict.json.error.details.replaceable, true, 'the dashboard asks a second time when it sees this');
+  assert.deepEqual((await api('GET', '/api/capabilities')).json.capabilities[0].origin, { projectId: first.id });
+
+  assert.equal((await api('POST', `/api/projects/${second.id}/incorporate`, { replace: 'yes' })).status, 400);
+  assert.equal((await api('POST', `/api/projects/${second.id}/incorporate`, { replace: true, force: true })).status, 400);
+  const replaced = await api('POST', `/api/projects/${second.id}/incorporate`, { replace: true });
+  assert.equal(replaced.status, 200, replaced.text);
+  assert.deepEqual(replaced.json.capability.origin, { projectId: second.id });
+});
+
 test('the research base can be filled and searched', async (t) => {
   const { api, services } = await startWorld(t);
   const source = (await api('POST', '/api/research/sources', {

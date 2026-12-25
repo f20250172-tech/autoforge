@@ -127,7 +127,8 @@ export function register(app, routes) {
     };
     if (contact.waOptIn && !contact.phone) fields.problems.waOptIn = 'Enter a phone number for WhatsApp messages.';
     fields.done();
-    return app.services.customers.upsertByContact({ ...contact, source: 'admin' }).id;
+    // The owner states who the customer is: this may complete a record that exists.
+    return app.services.customers.upsertByContact({ ...contact, source: 'admin' }, { trusted: true }).id;
   };
 
   routes.post('orders', async (ctx) => {

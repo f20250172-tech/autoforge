@@ -287,11 +287,17 @@ function createCustomerService(app) {
   /** @param {string | null} a @param {string | null} b @returns {boolean} */
   const samePhone = (a, b) => a !== null && b !== null && spellings(a).includes(b);
 
-  /** @param {unknown} raw @returns {string | null} */
-  const normalizePhone = (raw) => {
+  /**
+   * @param {unknown} raw
+   * @param {{ stored?: boolean }} [options] `stored`: the caller is the site itself (a lookup, the admin area) and may
+   *   pass digits exactly as they are on file. Never for what a visitor typed: accepting a number only because a
+   *   customer has it would tell a stranger which numbers are known here.
+   * @returns {string | null}
+   */
+  const normalizePhone = (raw, { stored = false } = {}) => {
     if (typeof raw !== 'string' || raw.trim() === '' || raw.length > 60) return null;
     // Digits as we store them; adding the default country to them once more would make another number.
-    if (/^\d{5,15}$/.test(raw) && findByPhone(raw)) return raw;
+    if (stored && /^\d{5,15}$/.test(raw) && findByPhone(raw)) return raw;
     const { defaultCountry } = app.settings.effective('whatsapp');
     const service = app.services.whatsapp;
     if (typeof service?.normalizePhone !== 'function') return normalizePhoneFallback(raw, defaultCountry);
@@ -323,8 +329,10 @@ function createCustomerService(app) {
     return value;
   };
   /** @param {unknown} raw */
-  const readPhone = (raw) => contactValue(
-    raw, normalizePhone, 'phone', 'Enter a valid phone number including the country code, for example +1 555 010 0200.',
+  /** @param {unknown} raw @param {{ stored?: boolean }} [options] */
+  const readPhone = (raw, options) => contactValue(
+    raw, (value) => normalizePhone(value, options), 'phone',
+    'Enter a valid phone number including the country code, for example +1 555 010 0200.',
   );
   /** @param {unknown} raw */
   const readEmail = (raw) => contactValue(raw, normalizeEmail, 'email', 'Enter a valid e-mail address.');
@@ -441,10 +449,10 @@ function createCustomerService(app) {
   };
 
   return {
-    normalizePhone,
+    normalizePhone: (raw) => normalizePhone(raw),
     get,
 
-    getByPhone: (phone) => findByPhone(normalizePhone(phone)),
+    getByPhone: (phone) => findByPhone(normalizePhone(phone, { stored: true })),
 
     upsertByContact(contact, options = {}) {
       const { actingCustomerId = null, trusted = contact.source === 'admin' } = options;
@@ -606,7 +614,7 @@ function createCustomerService(app) {
         const values = {};
         if (pick(patch, 'name') !== undefined) values.name = cleanText(patch.name, MAX_NAME);
         if (pick(patch, 'notes') !== undefined) values.notes = cleanText(patch.notes, MAX_NOTES, { multiline: true });
-        if (pick(patch, 'phone') !== undefined) values.phone = readPhone(patch.phone);
+        if (pick(patch, 'phone') !== undefined) values.phone = readPhone(patch.phone, { stored: true });
         if (pick(patch, 'email') !== undefined) values.email = readEmail(patch.email);
         const optIn = pick(patch, 'waOptIn', 'wa_opt_in');
         if (optIn !== undefined) {

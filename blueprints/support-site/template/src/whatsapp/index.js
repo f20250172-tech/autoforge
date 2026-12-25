@@ -71,12 +71,6 @@ export function install(app) {
   const pending = new Set();
   /** Last work per sender: messages of one person are handled in order. @type {Map<string, Promise<unknown>>} */
   const lanes = new Map();
-  /**
-   * Results of `normalizePhone` in this very turn. The form checks a number and hands the digits on to the customer
-   * service, which reads them again: there they are complete, although nobody could tell by looking at them.
-   * @type {Set<string>}
-   */
-  const justRead = new Set();
   /** Inbound messages already shown as read. @type {Set<string>} */
   const marked = new Set();
 
@@ -485,13 +479,7 @@ export function install(app) {
     },
     /** For numbers typed by people; those of WhatsApp are passed with "+". @param {unknown} input */
     normalizePhone(input) {
-      if (typeof input === 'string' && justRead.has(input)) return input;
-      const phone = normalizePhone(input, defaultCountry());
-      if (phone) {
-        if (justRead.size === 0) queueMicrotask(() => justRead.clear());
-        justRead.add(phone);
-      }
-      return phone;
+      return normalizePhone(input, defaultCountry());
     },
     phoneVariants,
     handleInbound,

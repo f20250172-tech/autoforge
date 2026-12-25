@@ -276,16 +276,19 @@ async function buildFromScratch(ctx, input, name, options, kind) {
     const installed = await ctx.step('install', async () => {
       try {
         writeReadme(); // the installed copy gets it too
+        // Never with `replace`: a build must not push aside a capability that came from somewhere else.
         const record = await services.capabilities.installFromDir(project.dir, { origin: { projectId: project.id, runId: ctx.runId }, signal: ctx.signal });
-        return { ok: true, name: record.name, version: record.version, problem: '' };
+        const switchedOff = record.validation?.checks?.find((check) => check.name === 'automatic workflows');
+        return { ok: true, name: record.name, version: record.version, problem: '', notice: switchedOff?.detail ?? '' };
       } catch (err) {
         rethrowIfControl(err);
-        return { ok: false, name: '', version: '', problem: err instanceof Error ? err.message : String(err) };
+        return { ok: false, name: '', version: '', problem: err instanceof Error ? err.message : String(err), notice: '' };
       }
     });
     if (installed.ok) {
       capability = { name: installed.name, version: installed.version, installed: true };
       notes2.push(`Installed as capability \`${installed.name}\` version ${installed.version}; its tools are now available to workflows, agents and builds.`);
+      if (installed.notice) notes2.push(installed.notice);
     } else {
       status = 'unverified';
       notes2.push(`The capability could not be installed: ${installed.problem}`);

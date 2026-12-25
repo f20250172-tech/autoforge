@@ -182,6 +182,24 @@ test('Google-style errors: array wrapper, daily quota wording and "retry in" pro
   });
 });
 
+test('blank lines before the answer are taken off the text but reported, with and without streaming', async (t) => {
+  /** @type {import('../../helpers/fake-llm-server.js').FakeReply} */
+  let reply = { text: '\n\n## Next heading\nmore' };
+  const server = await startFakeLlmServer(() => reply);
+  t.after(() => server.close());
+  const p = provider(server.baseUrl);
+  for (const stream of [true, false]) {
+    reply = { text: '\n\n## Next heading\nmore' };
+    const plain = await chatCompletion(p, 'k', { ...REQ, stream });
+    assert.deepEqual([plain.text, plain.leading], ['## Next heading\nmore', '\n\n'], `stream ${stream}`);
+    reply = { text: '<think>hm\n</think>\n \nAnswer' };
+    const thought = await chatCompletion(p, 'k', { ...REQ, stream });
+    assert.deepEqual([thought.text, thought.leading], ['Answer', '\n \n'], `stream ${stream}, after a think block`);
+    reply = { text: 'No break' };
+    assert.equal((await chatCompletion(p, 'k', { ...REQ, stream })).leading, '');
+  }
+});
+
 test('parseRetryAfter accepts seconds and HTTP dates', () => {
   assert.equal(parseRetryAfter('12'), 12000);
   assert.equal(parseRetryAfter(''), undefined);

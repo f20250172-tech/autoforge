@@ -17,6 +17,8 @@
  *   workflows workflows, trigger_state
  *   capabilities  capabilities
  *   research  kb_sources, kb_chunks, kb_fts, kb_notes
+ *   server    dashboard_sessions (created by src/server/sessions.js itself, not by a migration: nothing else reads
+ *             it, and losing it only means signing in again)
  */
 
 /**

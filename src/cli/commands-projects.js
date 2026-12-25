@@ -7,6 +7,7 @@ import { ConfigError, ConflictError, NotFoundError } from '../core/errors.js';
 import { RUN_STATUSES, TERMINAL_RUN_STATUSES } from '../core/schema.js';
 import { sleep } from '../core/util.js';
 import { UsageError, didYouMean } from './args.js';
+import { SWITCHED_OFF_CHECK } from '../capabilities/workflows.js';
 import { printProject, warnRestart } from './outcome.js';
 import { formatTime, oneLine } from './output.js';
 
@@ -182,7 +183,10 @@ export const projectCommands = [
     summary: 'Install a built capability into AutoForge itself',
     details: 'Works for projects built with --kind capability. They are tested again before they are installed.',
     positionals: PROJECT,
-    examples: ['incorporate markdown-to-html'],
+    flags: {
+      replace: { type: 'boolean', help: 'replace a capability with the same name that came from somewhere else' },
+    },
+    examples: ['incorporate markdown-to-html', 'incorporate markdown-to-html --replace'],
     async run(ctx) {
       const app = await ctx.openApp({ capabilities: true });
       const project = requireProject(ctx, app);
@@ -196,10 +200,13 @@ export const projectCommands = [
       const origin = { projectId: project.id, ...(project.lastRunId ? { runId: project.lastRunId } : {}) };
       const capability = await app.services.capabilities.installFromDir(
         project.dir,
-        { origin, signal: ctx.interruptible() },
+        { origin, signal: ctx.interruptible(), replace: ctx.flags.replace === true },
       );
       if (!ctx.out.json({ capability })) {
         ctx.out.print(`Installed ${capability.name} ${capability.version}. See: ${ctx.cmd('tools')}`, 'green');
+        // Workflows that would start by themselves are installed switched off; the person has to know.
+        const switchedOff = capability.validation.checks.find((check) => check.name === SWITCHED_OFF_CHECK);
+        if (switchedOff?.detail) ctx.out.warn(switchedOff.detail);
       }
       warnRestart(ctx, 'it');
       return 0;

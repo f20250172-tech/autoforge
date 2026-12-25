@@ -32,7 +32,7 @@ export const SECTIONS = [
   { title: 'Workflows', commands: workflowCommands },
   { title: 'Capabilities', commands: capabilityCommands },
   { title: 'Research and backlog', commands: researchCommands },
-  { title: 'Model providers', commands: providerCommands },
+  { title: 'Model providers and secrets', commands: providerCommands },
 ];
 
 /** @type {ReadonlyMap<string, Command>} */

@@ -26,7 +26,7 @@ import {
   LlmTimeoutError,
 } from '../core/errors.js';
 import { HIDDEN, createRedactor, redactData, redactError, revealHeaders } from '../core/redact.js';
-import { estimateMessagesTokens, estimateTokens, stripThink } from './text.js';
+import { estimateMessagesTokens, estimateTokens, splitThink } from './text.js';
 
 /**
  * @typedef {import('../types.js').ProviderConfig} ProviderConfig
@@ -56,6 +56,7 @@ import { estimateMessagesTokens, estimateTokens, stripThink } from './text.js';
  * @property {string | null} routedVia actual upstream `<platform>/<model>` when the proxy reports it
  * @property {number} status
  * @property {number} latencyMs
+ * @property {string} [leading] blank lines that stood before `text`; they matter when the text continues another one
  */
 
 /**
@@ -429,7 +430,9 @@ export async function chatCompletion(provider, secret, request, options = {}) {
             return;
           }
           const choice = json.choices?.[0] ?? {};
-          const content = stripThink(typeof choice.message?.content === 'string' ? choice.message.content : '');
+          const { text: content, leading } = splitThink(
+            typeof choice.message?.content === 'string' ? choice.message.content : '',
+          );
           const finishReason = normalizeFinish(choice.finish_reason);
           if (content.trim() === '') {
             fail(
@@ -446,6 +449,7 @@ export async function chatCompletion(provider, secret, request, options = {}) {
             routedVia,
             status,
             latencyMs: now() - started,
+            leading,
           });
         });
         return;
@@ -522,7 +526,7 @@ export async function chatCompletion(provider, secret, request, options = {}) {
           );
           return;
         }
-        const text = stripThink(content);
+        const { text, leading } = splitThink(content);
         const finishReason = normalizeFinish(finish ?? 'stop');
         if (text.trim() === '') {
           fail(
@@ -539,6 +543,7 @@ export async function chatCompletion(provider, secret, request, options = {}) {
           routedVia,
           status,
           latencyMs: now() - started,
+          leading,
         });
       });
     });

@@ -12,10 +12,22 @@
  * @returns {string}
  */
 export function stripThink(text) {
-  return String(text ?? '')
+  return splitThink(text).text;
+}
+
+/**
+ * Like `stripThink`, but also says which blank lines stood before the visible answer. When an answer continues a
+ * text that was cut off, these line breaks belong to the text: without them "…ends here." and "## Next heading"
+ * would be joined into one line.
+ * @param {unknown} text
+ * @returns {{ text: string, leading: string }}
+ */
+export function splitThink(text) {
+  const visible = String(text ?? '')
     .replace(/<think>[\s\S]*?<\/think>/gi, '')
-    .replace(/^[\s\S]*?<\/think>/i, (m) => (m.includes('<think>') ? m : ''))
-    .replace(/^(?:[ \t]*\n)+/, '');
+    .replace(/^[\s\S]*?<\/think>/i, (m) => (m.includes('<think>') ? m : ''));
+  const leading = /^(?:[ \t]*\n)+/.exec(visible)?.[0] ?? '';
+  return { text: visible.slice(leading.length), leading };
 }
 
 /**

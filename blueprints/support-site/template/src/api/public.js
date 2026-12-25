@@ -134,7 +134,9 @@ export function saveInterest(app, ctx, form) {
   // Nothing in a form proves who sent it. What it adds to a customer who is known already is kept apart, unless this
   // browser belongs to that customer.
   const customer = customers.upsertByContact({
-    name: form.name, phone: form.phone, email: form.email, waOptIn: form.phone !== null, source: 'web_form',
+    // With the plus: the digits are complete, and the customer service reads them once more.
+    name: form.name, phone: form.phone && `+${form.phone}`, email: form.email, waOptIn: form.phone !== null,
+    source: 'web_form',
   }, { actingCustomerId: visitor.customer_id, trusted: false });
   visitors.linkCustomer(visitor.id, customer.id);
   const offering = offerings.find((o) => o.key === form.offeringKey);

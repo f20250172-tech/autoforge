@@ -111,19 +111,41 @@ export function projectView(ctx) {
   }
 
   async function incorporate() {
-    const sure = await askDialog({
+    /** A capability of the same name from somewhere else is installed: replacing it needs a second yes. @type {any} */
+    let conflict = null;
+    /** @param {boolean} replace @returns {Promise<boolean>} whether the dialog may close */
+    const install = async (replace) => {
+      try {
+        const answer = await ctx.api.post(path`/api/projects/${id}/incorporate`, replace ? { replace: true } : {});
+        const { name, version, validation } = answer.capability;
+        const off = validation?.checks?.find((/** @type {any} */ c) => c.name === 'automatic workflows');
+        ctx.toast([`${name} ${version} was added.`, off?.detail].filter(Boolean).join(' '));
+        return true;
+      } catch (err) {
+        const failure = /** @type {any} */ (err);
+        if (!replace && failure?.status === 409 && failure?.details?.replaceable === true) {
+          conflict = failure;
+          return true;
+        }
+        ctx.report(err);
+        return false;
+      }
+    };
+    let sure = await askDialog({
       title: 'Add this project to AutoForge?', confirm: 'Check and add',
       body: h('p', null, 'AutoForge runs the tests of this project first. If they pass, its tools can be used by later builds and workflows. You can switch it off again under Capabilities.'),
-      onConfirm: async () => {
-        const answer = await ctx.attempt(() => ctx.api.post(path`/api/projects/${id}/incorporate`));
-        if (answer) {
-          const { name, version, validation } = answer.capability;
-          const off = validation?.checks?.find((/** @type {any} */ c) => c.name === 'automatic workflows');
-          ctx.toast([`${name} ${version} was added.`, off?.detail].filter(Boolean).join(' '));
-        }
-        return Boolean(answer);
-      },
+      onConfirm: () => install(false),
     });
+    if (sure && conflict) {
+      sure = await askDialog({
+        title: 'Replace the capability that is installed?', confirm: 'Replace it', danger: true,
+        body: [
+          h('p', null, conflict.message),
+          h('p', null, 'Workflows and builds that use the installed one will use this project instead. You can go back under Capabilities.'),
+        ],
+        onConfirm: () => install(true),
+      });
+    }
     if (sure) ctx.navigate('#/capabilities');
   }
 
@@ -150,7 +172,7 @@ function warnings(project) {
   const issues = project.summary?.knownIssues ?? [];
   const list = (/** @type {string[]} */ items) => h('ul', null, items.map((t) => h('li', null, t)));
   return [
-    project.status === 'unverified' ? notice('warn', h('p', null, h('strong', null, 'Not every check passed. '), 'Read the report before you rely on this project.')) : null,
+    project.status === 'unverified' ? notice('warn', h('p', null, h('strong', null, 'This project is not verified. '), 'Read the report before you rely on it.')) : null,
     project.status === 'failed' ? notice('bad', h('p', null, h('strong', null, 'This build failed. '), 'Open its run below to see why, and to try again.')) : null,
     todo.length > 0 ? notice('info', h('p', null, h('strong', null, 'Left for you to do')), list(todo)) : null,
     issues.length > 0 ? notice('warn', h('p', null, h('strong', null, 'Known problems')), list(issues)) : null,

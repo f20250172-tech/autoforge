@@ -204,3 +204,20 @@ test('tracking: missing, malformed and unknown codes, and the limit of 30 per mi
   site.clock.advance(60_000);
   assert.equal((await track('?code=AAAA-AAAA')).status, 404);
 });
+
+test('a number without country code is refused, also when a customer happens to have these digits', async (t) => {
+  const { site, send, count } = await setUp(t);
+  // A customer whose stored digits look like a North American number typed without +1.
+  site.app.services.customers.upsertByContact({ name: 'Mei', phone: '+60 45550100', source: 'admin' }, { trusted: true });
+  assert.equal(site.app.services.customers.getByPhone('6045550100')?.name, 'Mei', 'internal lookups still find it');
+  const refused = await send({ phone: '(604) 555-0100', email: '' });
+  assert.equal(refused.status, 400);
+  assert.match(refused.json.error.fields.phone, /country code/);
+  const unknown = await send({ phone: '(604) 555-0199', email: '' });
+  assert.deepEqual([unknown.status, unknown.json.error.fields.phone], [400, refused.json.error.fields.phone],
+    'the answer does not tell whether a number is on file');
+  assert.equal(count('interests'), 0);
+  assert.equal((await send({ phone: '+1 604 555 0100', email: '' })).status, 200);
+  assert.equal(site.app.services.customers.getByPhone('+16045550100')?.name, 'Ann Lee');
+});
+

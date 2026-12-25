@@ -12,12 +12,14 @@ import { listProjectFiles, packProject } from '../builder/projects.js';
 import { NotFoundError, PolicyError, ValidationError } from '../core/errors.js';
 import { isProbablyBinary, removeDir, resolveInside } from '../core/fsx.js';
 import { slugify } from '../core/util.js';
-import { HANDLED, reportFailuresAs, requireText } from './http.js';
+import { HANDLED, reportFailuresAs, requireText, strictObject } from './http.js';
 import { toRunView } from './routes-runs.js';
 
 /** @typedef {import('./server.js').RouteDeps} RouteDeps */
 /** @typedef {import('./http.js').Router} Router */
 /** @typedef {import('../types.js').Project} Project */
+
+const INCORPORATE_SCHEMA = strictObject({ replace: { type: 'boolean' } });
 
 const MAX_FILES = 2_000;
 const MAX_FILE_BYTES = 400_000;
@@ -88,7 +90,9 @@ export function registerProjectRoutes(router, { app }) {
     return HANDLED;
   });
 
-  router.add('POST', '/api/projects/:id/incorporate', async ({ params, stopSignal }) => {
+  router.add('POST', '/api/projects/:id/incorporate', async ({ params, stopSignal, json }) => {
+    // `replace`: the person confirmed that a capability of the same name from somewhere else may be replaced.
+    const { replace } = await json(INCORPORATE_SCHEMA, 'request');
     const project = need(params.id);
     if (!fs.existsSync(project.dir)) throw filesAreGone(project);
     if (!fs.existsSync(path.join(project.dir, 'capability.json'))) {
@@ -98,7 +102,9 @@ export function registerProjectRoutes(router, { app }) {
       );
     }
     const origin = { projectId: project.id };
-    return { capability: await capabilities.installFromDir(project.dir, { origin, signal: stopSignal }) };
+    return {
+      capability: await capabilities.installFromDir(project.dir, { origin, signal: stopSignal, replace: replace === true }),
+    };
   });
 
   router.add('DELETE', '/api/projects/:id', async ({ params, query }) => {
