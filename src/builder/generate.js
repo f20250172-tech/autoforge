@@ -1,0 +1,219 @@
+// @ts-check
+/**
+ * File generation with gates: one model call per file, parsed tolerantly and verified strictly.
+ * A file is accepted only when it parses, passes the syntax check, the import audit, the placeholder scan and —
+ * for modules — loads in a child process and exports what the plan promised.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { resolveInside } from '../core/fsx.js';
+import { END_SENTINEL, cutToLastCompleteLine, exportSurface, parseSingleFile, stitchContinuation } from '../agent/protocol.js';
+import { auditSource, checkSyntax, importSmoke, testFileProblems } from './gates.js';
+
+/**
+ * @typedef {import('../types.js').LlmRouter} LlmRouter
+ * @typedef {import('../types.js').ChatMessage} ChatMessage
+ * @typedef {import('../types.js').PlanFile} PlanFile
+ * @typedef {import('../types.js').Plan} Plan
+ * @typedef {import('../types.js').Spec} Spec
+ * @typedef {import('./stacks.js').Stack} Stack
+ */
+
+/**
+ * Everything a generation call needs to know about the project being built.
+ * @typedef {object} BuildEnv
+ * @property {LlmRouter} llm
+ * @property {string} runId
+ * @property {AbortSignal} signal
+ * @property {string} projectDir
+ * @property {Spec} spec
+ * @property {Plan} plan
+ * @property {Stack} stack
+ * @property {Set<string>} known project-relative paths that exist or are planned
+ * @property {(level: 'debug' | 'info' | 'warn' | 'error', message: string, data?: Record<string, unknown>) => void} log
+ */
+
+/**
+ * @typedef {object} GenerateResult
+ * @property {boolean} ok
+ * @property {number} attempts
+ * @property {string[]} problems problems of the last attempt (empty when ok)
+ * @property {string | null} model model that wrote the accepted (or last) version
+ */
+
+const JS_EXT = new Set(['.js', '.mjs']);
+
+/** @param {string} projectDir @param {string} relPath @param {string} content */
+export function writeProjectFile(projectDir, relPath, content) {
+  const abs = resolveInside(projectDir, relPath);
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  fs.writeFileSync(abs, content, 'utf8');
+}
+
+/** @param {string} projectDir @param {string} relPath @returns {string | null} */
+export function readProjectFile(projectDir, relPath) {
+  try {
+    return fs.readFileSync(resolveInside(projectDir, relPath), 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Names a plan entry promises to export, taken from signatures such as `createApp({ dataDir }) → Server`.
+ * @param {PlanFile} file
+ * @returns {string[]}
+ */
+export function plannedExportNames(file) {
+  /** @type {string[]} */
+  const names = [];
+  for (const sig of file.exports) {
+    const m = /^(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\s*\*?\s*|class\s+|const\s+|let\s+)?([A-Za-z_$][\w$]*)/.exec(sig.trim());
+    if (m && !['function', 'class', 'const', 'let', 'async', 'default', 'export'].includes(m[1])) names.push(m[1]);
+  }
+  return [...new Set(names)];
+}
+
+/**
+ * Real context for a generation prompt: export surfaces of already-written dependencies, with full content for
+ * small ones (the model should read real code, not its memory of the plan).
+ * @param {BuildEnv} env
+ * @param {string[]} paths
+ * @param {{ fullBudgetChars?: number }} [options]
+ * @returns {Array<{ path: string, surface: string[], content?: string }>}
+ */
+export function dependencyContext(env, paths, options = {}) {
+  let budget = options.fullBudgetChars ?? 14_000;
+  /** @type {Array<{ path: string, surface: string[], content?: string }>} */
+  const out = [];
+  for (const p of paths) {
+    const content = readProjectFile(env.projectDir, p);
+    if (content === null) continue;
+    const ext = path.posix.extname(p).toLowerCase();
+    const surface = JS_EXT.has(ext) ? exportSurface(content) : [];
+    if (content.length <= budget && content.length <= 9000) {
+      budget -= content.length;
+      out.push({ path: p, surface, content });
+    } else {
+      out.push({ path: p, surface: surface.length ? surface : [`(${content.split('\n').length} lines; not shown)`] });
+    }
+  }
+  return out;
+}
+
+/**
+ * Run the gates on a file that has just been written to disk.
+ * @param {BuildEnv} env
+ * @param {PlanFile} file
+ * @param {string} content
+ * @returns {Promise<string[]>} problems (empty = accepted)
+ */
+export async function gateFile(env, file, content) {
+  /** @type {string[]} */
+  const problems = [];
+  const ext = path.posix.extname(file.path).toLowerCase();
+  const lines = content.split('\n').length;
+  if (lines > 420) problems.push(`the file has ${lines} lines; keep it under 300 by moving logic into the other planned files or simplifying`);
+  const audit = auditSource(file.path, content, { zeroDependency: env.stack.zeroDependency, knownFiles: env.known });
+  problems.push(...audit.problems);
+  const syntax = await checkSyntax(env.projectDir, file.path, { signal: env.signal });
+  if (!syntax.ok) problems.push(`syntax error:\n${syntax.detail}`);
+  if (file.kind === 'test') problems.push(...testFileProblems(content));
+  const isModule = JS_EXT.has(ext) && file.kind === 'source' && !env.stack.entryFiles.includes(file.path) && !file.path.startsWith('public/');
+  if (isModule && syntax.ok && audit.ok) {
+    const smoke = await importSmoke(env.projectDir, file.path, { signal: env.signal });
+    if (!smoke.ok) problems.push(`the module cannot be imported:\n${smoke.detail}`);
+    else {
+      const missing = plannedExportNames(file).filter((n) => !smoke.exports.includes(n));
+      if (missing.length) problems.push(`missing export(s): ${missing.join(', ')} (the file exports: ${smoke.exports.join(', ') || 'nothing'})`);
+    }
+  }
+  return problems;
+}
+
+/**
+ * Generate one file: up to `maxAttempts` model calls, each followed by the gates; rejected attempts are fed back.
+ * The best attempt stays on disk even when no attempt passes, so later steps and the final report can see it.
+ * @param {BuildEnv} env
+ * @param {PlanFile} file
+ * @param {(feedback: string | undefined) => ChatMessage[]} buildMessages
+ * @param {{ salt?: string, purpose?: string, maxAttempts?: number }} [options]
+ * @returns {Promise<GenerateResult>}
+ */
+export async function generateFile(env, file, buildMessages, options = {}) {
+  const maxAttempts = options.maxAttempts ?? 3;
+  /** @type {string | undefined} */
+  let feedback;
+  /** @type {{ content: string, problems: string[] } | null} */
+  let best = null;
+  /** @type {string | null} */
+  let model = null;
+  /** @type {string[]} */
+  let problems = [];
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const messages = buildMessages(feedback);
+    const salt = `${file.path}#${options.salt ?? 'gen'}#${attempt}`;
+    const result = await env.llm.complete({
+      role: 'code',
+      messages,
+      purpose: options.purpose ?? 'build.file',
+      runId: env.runId,
+      signal: env.signal,
+      continueOnLength: false,
+      cacheSalt: salt,
+    });
+    model = result.routedVia ?? `${result.providerId}/${result.model}`;
+    let parsed = parseSingleFile(result.text, { expectedPath: file.path, finishReason: result.finishReason });
+
+    if (!parsed.ok && parsed.reason === 'truncated' && parsed.partial && parsed.partial.trim() !== '') {
+      // One continuation turn, stitched on the last complete line.
+      const { kept, lastLines } = cutToLastCompleteLine(parsed.partial);
+      const more = await env.llm.complete({
+        role: 'code',
+        messages: [
+          ...messages,
+          { role: 'assistant', content: result.text },
+          {
+            role: 'user',
+            content:
+              `Your answer was cut off before the file was complete. Continue the file ${file.path} from exactly after ` +
+              `these last lines (do not repeat them, no commentary), then close the code fence and write ${END_SENTINEL}:\n\n${lastLines}`,
+          },
+        ],
+        purpose: `${options.purpose ?? 'build.file'}.continue`,
+        runId: env.runId,
+        signal: env.signal,
+        continueOnLength: false,
+        cacheSalt: `${salt}#cont`,
+      });
+      const stitched = stitchContinuation(kept, more.text);
+      if (stitched.complete || more.finishReason === 'stop') parsed = { ok: true, path: file.path, content: stitched.content, warnings: ['stitched from a continuation'] };
+    }
+
+    if (!parsed.ok) {
+      problems =
+        parsed.reason === 'truncated'
+          ? ['your answer was cut off before the file ended: write a shorter, simpler file that fits in one answer']
+          : parsed.reason === 'no-fence'
+            ? ['the answer contained no fenced code block: reply with the path line, ONE fenced block with the complete file, then ' + END_SENTINEL]
+            : parsed.reason === 'empty'
+              ? ['the code block was empty']
+              : [`the answer was for a different file (${parsed.path ?? 'no path'}); write ${file.path}`];
+      env.log('warn', `rejected output for ${file.path} (attempt ${attempt}): ${problems[0]}`, { model });
+      feedback = problems.join('\n');
+      continue;
+    }
+
+    writeProjectFile(env.projectDir, file.path, parsed.content);
+    problems = await gateFile(env, file, parsed.content);
+    if (!best || problems.length < best.problems.length) best = { content: parsed.content, problems };
+    if (problems.length === 0) {
+      env.log('info', `wrote ${file.path} (${parsed.content.split('\n').length} lines, attempt ${attempt})`, { model });
+      return { ok: true, attempts: attempt, problems: [], model };
+    }
+    env.log('warn', `${file.path} failed its gates (attempt ${attempt}): ${problems[0].split('\n')[0]}`, { model, problems: problems.length });
+    feedback = `Your previous version of ${file.path} was rejected by the automatic checks:\n${problems.slice(0, 8).map((p) => `- ${p}`).join('\n')}\nFix every point and write the complete file again.`;
+  }
+  if (best) writeProjectFile(env.projectDir, file.path, best.content);
+  return { ok: false, attempts: maxAttempts, problems: best ? best.problems : problems, model };
+}

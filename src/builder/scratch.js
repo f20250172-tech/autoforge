@@ -1,0 +1,438 @@
+// @ts-check
+/**
+ * From-scratch builds: specification → plan → test-first generation of each unit with bounded repair.
+ * The control flow is a fixed workflow with programmatic gates; no model ever decides that work is finished.
+ */
+import path from 'node:path';
+import { ForgeError, LlmInvalidOutputError, rethrowIfControl } from '../core/errors.js';
+import { cleanPath } from '../agent/protocol.js';
+import { runNodeTests } from './gates.js';
+import { dependencyContext, generateFile, readProjectFile } from './generate.js';
+import {
+  ADJUDICATE_SCHEMA,
+  PLAN_SCHEMA,
+  adjudicateMessages,
+  planMessages,
+  repairMessages,
+  sourceFileMessages,
+  specMessages,
+  specSchema,
+  testFileMessages,
+} from './prompts.js';
+import { STACKS, getStack } from './stacks.js';
+
+/**
+ * @typedef {import('../types.js').RunContext} RunContext
+ * @typedef {import('../types.js').Spec} Spec
+ * @typedef {import('../types.js').Plan} Plan
+ * @typedef {import('../types.js').PlanFile} PlanFile
+ * @typedef {import('./stacks.js').Stack} Stack
+ * @typedef {import('./generate.js').BuildEnv} BuildEnv
+ * @typedef {import('./gates.js').TestRun} TestRun
+ */
+
+/**
+ * @param {RunContext} ctx
+ * @param {string} request
+ * @param {{ research?: string, feedback?: string, salt?: string }} [extra]
+ * @returns {Promise<Spec>}
+ */
+export async function writeSpec(ctx, request, extra = {}) {
+  const { value } = await ctx.services.llm.completeJson({
+    role: 'plan',
+    messages: specMessages(request, extra),
+    schema: specSchema(STACKS.map((s) => s.id)),
+    schemaName: 'specification',
+    purpose: 'build.spec',
+    runId: ctx.runId,
+    signal: ctx.signal,
+    cacheSalt: extra.salt,
+  });
+  const raw = /** @type {Partial<Spec> & Pick<Spec, 'title' | 'summary' | 'stack' | 'features'>} */ (value);
+  return {
+    title: raw.title.trim(),
+    summary: raw.summary.trim(),
+    stack: raw.stack,
+    users: raw.users ?? [],
+    features: raw.features,
+    dataModel: raw.dataModel ?? [],
+    interfaces: raw.interfaces ?? [],
+    nonGoals: raw.nonGoals ?? [],
+    assumptions: raw.assumptions ?? [],
+    risks: raw.risks ?? [],
+  };
+}
+
+/**
+ * Mechanical validation of a plan. Returns messages a model can act on; empty = valid.
+ * @param {Plan} plan
+ * @param {Spec} spec
+ * @param {Stack} stack
+ * @param {{ maxFiles: number }} limits
+ * @returns {string[]}
+ */
+export function validatePlan(plan, spec, stack, limits) {
+  /** @type {string[]} */
+  const errors = [];
+  const files = plan.files;
+  /** @type {Map<string, PlanFile>} */
+  const byPath = new Map();
+  for (const f of files) {
+    const clean = cleanPath(f.path);
+    if (clean !== f.path) errors.push(`"${f.path}" is not a clean project-relative path (use forward slashes, no leading "./", no spaces)`);
+    if (byPath.has(f.path)) errors.push(`"${f.path}" is listed twice`);
+    byPath.set(f.path, f);
+    if (stack.scaffolded.includes(f.path)) errors.push(`"${f.path}" already exists in this stack; remove it from the plan`);
+    if (/(^|\/)README(\.md)?$/i.test(f.path)) errors.push(`"${f.path}": the README is written automatically; remove it from the plan`);
+    if (f.approxLines > 250) errors.push(`"${f.path}" is planned with ${f.approxLines} lines; split it so no file exceeds 200 lines`);
+    const isJs = /\.(js|mjs)$/.test(f.path);
+    if (f.kind === 'test') {
+      if (!stack.needsTests) errors.push(`"${f.path}": this stack already has its tests; do not plan test files`);
+      if (!/^test\/[\w.-]+\.test\.js$/.test(f.path)) errors.push(`"${f.path}": test files must be named test/<name>.test.js`);
+    } else if (/^test\//.test(f.path)) {
+      errors.push(`"${f.path}": files under test/ must have kind "test"`);
+    }
+    if (f.kind === 'source' && isJs && f.exports.length === 0 && !stack.entryFiles.includes(f.path) && !f.path.startsWith('public/')) {
+      errors.push(`"${f.path}": list the exact exported signatures in "exports"`);
+    }
+  }
+  if (files.length > limits.maxFiles) errors.push(`the plan has ${files.length} files; the limit is ${limits.maxFiles}`);
+  for (const req of stack.requiredFiles) if (!byPath.has(req.path)) errors.push(`required file "${req.path}" (${req.purpose}) is missing`);
+  if (Array.isArray(plan.dependencies) && plan.dependencies.length > 0 && stack.zeroDependency) {
+    errors.push('"dependencies" must be empty: only Node.js built-ins are allowed');
+  }
+  for (const f of files) {
+    for (const dep of f.dependsOn) {
+      if (dep === f.path) errors.push(`"${f.path}" depends on itself`);
+      else if (!byPath.has(dep) && !stack.scaffolded.includes(dep)) errors.push(`"${f.path}" depends on "${dep}", which is not in the plan`);
+    }
+    if (f.kind === 'test') {
+      const subjects = f.dependsOn.map((d) => byPath.get(d)).filter((d) => d && d.kind === 'source');
+      if (subjects.length === 0) errors.push(`"${f.path}": dependsOn must name the source module it tests`);
+    }
+  }
+  if (errors.length === 0 && orderFiles(plan) === null) errors.push('the dependsOn relations form a cycle; a file can only depend on files that do not depend on it');
+  const featureIds = spec.features.map((f) => f.id);
+  for (const id of featureIds) {
+    if (!files.some((f) => f.kind !== 'test' && f.covers.includes(id))) errors.push(`feature ${id} is not covered by any source or asset file ("covers")`);
+    if (stack.needsTests && !files.some((f) => f.kind === 'test' && f.covers.includes(id))) errors.push(`feature ${id} is not covered by any test file ("covers")`);
+  }
+  return [...new Set(errors)].slice(0, 25);
+}
+
+/**
+ * Topological order of the plan (dependencies first, ties in plan order). Null when there is a cycle.
+ * @param {Plan} plan
+ * @returns {PlanFile[] | null}
+ */
+export function orderFiles(plan) {
+  const byPath = new Map(plan.files.map((f) => [f.path, f]));
+  /** @type {PlanFile[]} */
+  const out = [];
+  /** @type {Map<string, 'visiting' | 'done'>} */
+  const state = new Map();
+  /** @param {PlanFile} f @returns {boolean} */
+  const visit = (f) => {
+    const s = state.get(f.path);
+    if (s === 'done') return true;
+    if (s === 'visiting') return false;
+    state.set(f.path, 'visiting');
+    for (const dep of f.dependsOn) {
+      const d = byPath.get(dep);
+      if (d && !visit(d)) return false;
+    }
+    state.set(f.path, 'done');
+    out.push(f);
+    return true;
+  };
+  for (const f of plan.files) if (!visit(f)) return null;
+  return out;
+}
+
+/**
+ * @param {RunContext} ctx
+ * @param {Spec} spec
+ * @param {Stack} stack
+ * @param {{ maxFiles: number }} limits
+ * @returns {Promise<Plan>}
+ */
+export async function writePlan(ctx, spec, stack, limits) {
+  /** @type {string[]} */
+  let errors = [];
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const { value } = await ctx.services.llm.completeJson({
+      role: 'plan',
+      messages: planMessages(spec, stack, { maxFiles: limits.maxFiles, errors }),
+      schema: PLAN_SCHEMA,
+      schemaName: 'plan',
+      purpose: 'build.plan',
+      runId: ctx.runId,
+      signal: ctx.signal,
+      cacheSalt: `plan#${attempt}`,
+    });
+    const raw = /** @type {Plan} */ (value);
+    /** @type {Plan} */
+    const plan = {
+      overview: raw.overview,
+      testStrategy: raw.testStrategy ?? '',
+      dependencies: [],
+      files: raw.files.map((f) => ({
+        ...f,
+        path: String(f.path).replace(/\\/g, '/').replace(/^\.\//, ''),
+        dependsOn: [...new Set(f.dependsOn.map((d) => String(d).replace(/\\/g, '/').replace(/^\.\//, '')))],
+        covers: f.covers ?? [],
+        exports: f.exports ?? [],
+      })),
+    };
+    if (Array.isArray(raw.dependencies) && raw.dependencies.length > 0) plan.dependencies = raw.dependencies;
+    errors = validatePlan(plan, spec, stack, limits);
+    if (errors.length === 0) return plan;
+    ctx.log('warn', `plan attempt ${attempt} rejected: ${errors.length} problem(s)`, { errors: errors.slice(0, 6) });
+  }
+  throw new LlmInvalidOutputError(`The model could not produce a valid plan after 3 attempts. Last problems: ${errors.slice(0, 5).join('; ')}`, {
+    details: { errors },
+  });
+}
+
+/**
+ * Compact failure text for a repair prompt.
+ * @param {TestRun} run
+ * @returns {string}
+ */
+export function describeTestRun(run) {
+  const parts = [];
+  if (run.problems.length) parts.push(`Problems: ${run.problems.join('; ')}`);
+  for (const f of run.summary.failures.slice(0, 6)) {
+    parts.push(`FAILED: ${f.name}${f.file ? ` (${f.file}${f.line ? `:${f.line}` : ''})` : ''}\n${f.error}`);
+  }
+  if (run.summary.failures.length === 0 && run.output) parts.push(`Output:\n${run.output.slice(-2500)}`);
+  return parts.join('\n\n');
+}
+
+/**
+ * Generate every planned file unit by unit. A unit is a source module plus the test files written for it:
+ * tests first (from the specification and the planned contract), then the module, then the unit's tests are run
+ * and the module is repaired at most three times, rewritten once from scratch, and — if a test still fails — an
+ * independent model decides whether the test or the implementation is wrong.
+ *
+ * @param {RunContext} ctx
+ * @param {BuildEnv} env
+ * @returns {Promise<{ files: Array<{ path: string, ok: boolean, problems: string[] }>, units: Array<{ path: string, ok: boolean, detail: string }> }>}
+ */
+export async function buildUnits(ctx, env) {
+  const order = /** @type {PlanFile[]} */ (orderFiles(env.plan));
+  const position = new Map(order.map((f, i) => [f.path, i]));
+  const byPath = new Map(env.plan.files.map((f) => [f.path, f]));
+  /** Tests grouped under the dependency that is written last. @type {Map<string, PlanFile[]>} */
+  const testsFor = new Map();
+  for (const t of order.filter((f) => f.kind === 'test')) {
+    const subjects = t.dependsOn.filter((d) => byPath.get(d)?.kind === 'source');
+    const owner = subjects.sort((a, b) => (position.get(b) ?? 0) - (position.get(a) ?? 0))[0];
+    if (!owner) continue;
+    testsFor.set(owner, [...(testsFor.get(owner) ?? []), t]);
+  }
+  /** @type {Array<{ path: string, ok: boolean, problems: string[] }>} */
+  const files = [];
+  /** @type {Array<{ path: string, ok: boolean, detail: string }>} */
+  const units = [];
+  const sources = order.filter((f) => f.kind !== 'test');
+  let done = 0;
+
+  for (const file of sources) {
+    ctx.checkpoint();
+    const tests = testsFor.get(file.path) ?? [];
+    ctx.progress({ phase: 'implement', percent: 20 + Math.round((done / Math.max(1, sources.length)) * 55), detail: file.path });
+
+    // 1. Tests first: the contract is the plan entry, not an implementation.
+    for (const t of tests) {
+      const subjects = /** @type {PlanFile[]} */ (t.dependsOn.map((d) => byPath.get(d)).filter((d) => d && d.kind === 'source'));
+      const written = t.dependsOn.filter((d) => d !== file.path);
+      const res = await ctx.step(`gen:${t.path}`, () =>
+        generateFile(
+          env,
+          t,
+          (feedback) => testFileMessages({ spec: env.spec, stack: env.stack, plan: env.plan, file: t, subjects, dependencies: dependencyContext(env, written), feedback }),
+          { purpose: 'build.test' },
+        ),
+      );
+      files.push({ path: t.path, ok: res.ok, problems: res.problems });
+    }
+
+    // 2. The file itself, with the tests it must satisfy in view.
+    const testContents = tests
+      .map((t) => ({ path: t.path, content: readProjectFile(env.projectDir, t.path) ?? '' }))
+      .filter((t) => t.content !== '');
+    const res = await ctx.step(`gen:${file.path}`, () =>
+      generateFile(
+        env,
+        file,
+        (feedback) =>
+          sourceFileMessages({ spec: env.spec, stack: env.stack, plan: env.plan, file, dependencies: dependencyContext(env, file.dependsOn), tests: testContents, feedback }),
+        { purpose: 'build.source' },
+      ),
+    );
+    files.push({ path: file.path, ok: res.ok, problems: res.problems });
+
+    // 3. Run the unit's tests; repair within bounds.
+    if (testContents.length > 0) {
+      const unit = await ctx.step(`unit:${file.path}`, () => settleUnit(ctx, env, file, tests));
+      units.push({ path: file.path, ok: unit.ok, detail: unit.detail });
+      const again = readProjectFile(env.projectDir, file.path);
+      if (again !== null) {
+        const entry = files.find((f) => f.path === file.path);
+        if (entry && unit.ok) {
+          entry.ok = true;
+          entry.problems = [];
+        }
+      }
+    }
+    done++;
+  }
+  return { files, units };
+}
+
+/**
+ * @param {RunContext} ctx @param {BuildEnv} env @param {PlanFile} file @param {PlanFile[]} tests
+ * @returns {Promise<{ ok: boolean, detail: string, repairs: number, verdict?: string }>}
+ */
+async function settleUnit(ctx, env, file, tests) {
+  const testPaths = tests.map((t) => t.path).filter((p) => readProjectFile(env.projectDir, p) !== null);
+  if (testPaths.length === 0) return { ok: true, detail: 'no tests', repairs: 0 };
+  const run = () => runNodeTests(env.projectDir, testPaths, { signal: env.signal, timeoutMs: 120_000 });
+  const testContents = () => testPaths.map((p) => ({ path: p, content: readProjectFile(env.projectDir, p) ?? '' }));
+  let result = await run();
+  let repairs = 0;
+  while (!result.ok && repairs < 3) {
+    repairs++;
+    const failure = describeTestRun(result);
+    env.log('info', `unit ${file.path}: tests failing, repair ${repairs}/3`, { problems: result.problems });
+    await generateFile(
+      env,
+      file,
+      (feedback) =>
+        repairMessages({
+          spec: env.spec,
+          stack: env.stack,
+          plan: env.plan,
+          file,
+          dependencies: dependencyContext(env, file.dependsOn, { fullBudgetChars: 8000 }),
+          tests: testContents(),
+          current: readProjectFile(env.projectDir, file.path) ?? '',
+          failure: feedback ? `${failure}\n\n${feedback}` : failure,
+        }),
+      { salt: `repair${repairs}`, purpose: 'build.repair', maxAttempts: 2 },
+    );
+    result = await run();
+  }
+  if (result.ok) return { ok: true, detail: `${result.summary.pass} test(s) pass`, repairs };
+
+  // Fresh start: a rewrite without the failed history often succeeds where further patching does not.
+  env.log('info', `unit ${file.path}: rewriting from scratch after ${repairs} failed repairs`);
+  await generateFile(
+    env,
+    file,
+    (feedback) =>
+      sourceFileMessages({
+        spec: env.spec,
+        stack: env.stack,
+        plan: env.plan,
+        file,
+        dependencies: dependencyContext(env, file.dependsOn),
+        tests: testContents(),
+        feedback:
+          feedback ??
+          `An earlier implementation kept failing these tests. Write the file again from scratch, reading every test assertion carefully.\nLast failure:\n${describeTestRun(result).slice(0, 2000)}`,
+      }),
+    { salt: 'fresh', purpose: 'build.fresh', maxAttempts: 2 },
+  );
+  result = await run();
+  if (result.ok) return { ok: true, detail: `${result.summary.pass} test(s) pass after a rewrite`, repairs: repairs + 1 };
+
+  // Still failing: is the test asking for something the specification never promised?
+  const failing = result.summary.failures[0];
+  const suspect = tests.find((t) => t.path === failing?.file) ?? tests[0];
+  let verdict = 'implementation';
+  let reason = '';
+  try {
+    const { value } = await ctx.services.llm.completeJson({
+      role: 'review',
+      messages: adjudicateMessages({
+        spec: env.spec,
+        subject: file,
+        source: readProjectFile(env.projectDir, file.path) ?? '',
+        test: { path: suspect.path, content: readProjectFile(env.projectDir, suspect.path) ?? '' },
+        failure: describeTestRun(result).slice(0, 3000),
+      }),
+      schema: ADJUDICATE_SCHEMA,
+      schemaName: 'verdict',
+      purpose: 'build.adjudicate',
+      runId: env.runId,
+      signal: env.signal,
+      maxRepairs: 1,
+    });
+    const v = /** @type {{ fault: string, reason: string }} */ (value);
+    verdict = v.fault;
+    reason = v.reason;
+  } catch (err) {
+    rethrowIfControl(err);
+    if (!(err instanceof ForgeError)) throw err;
+    env.log('warn', `unit ${file.path}: the reviewer could not decide (${err.message}); keeping the tests as they are`);
+  }
+  if (verdict === 'test') {
+    env.log('info', `unit ${file.path}: reviewer blames the test ${suspect.path}: ${reason}`);
+    const subjects = /** @type {PlanFile[]} */ (suspect.dependsOn.map((d) => env.plan.files.find((f) => f.path === d)).filter((d) => d && d.kind === 'source'));
+    await generateFile(
+      env,
+      suspect,
+      (feedback) =>
+        testFileMessages({
+          spec: env.spec,
+          stack: env.stack,
+          plan: env.plan,
+          file: suspect,
+          subjects,
+          dependencies: dependencyContext(env, [file.path]),
+          feedback: feedback ?? `A reviewer found this test file at fault: ${reason}\nWrite it again so that it only checks what the specification and the contract promise. The module it tests now exists and is shown above.`,
+        }),
+      { salt: 'adjudicated', purpose: 'build.test', maxAttempts: 2 },
+    );
+    result = await run();
+    if (!result.ok) {
+      await generateFile(
+        env,
+        file,
+        (feedback) =>
+          repairMessages({
+            spec: env.spec,
+            stack: env.stack,
+            plan: env.plan,
+            file,
+            dependencies: dependencyContext(env, file.dependsOn, { fullBudgetChars: 8000 }),
+            tests: testContents(),
+            current: readProjectFile(env.projectDir, file.path) ?? '',
+            failure: feedback ? `${describeTestRun(result)}\n\n${feedback}` : describeTestRun(result),
+          }),
+        { salt: 'post-adjudication', purpose: 'build.repair', maxAttempts: 2 },
+      );
+      result = await run();
+    }
+  }
+  return {
+    ok: result.ok,
+    detail: result.ok ? `${result.summary.pass} test(s) pass` : describeTestRun(result).slice(0, 1200),
+    repairs: repairs + 1,
+    verdict,
+  };
+}
+
+/** @param {string} id @returns {Stack} */
+export function requireStack(id) {
+  const stack = getStack(id);
+  if (!stack) throw new ForgeError(`Unknown stack "${id}"`, { code: 'E_STACK' });
+  return stack;
+}
+
+/** @param {string} p @returns {boolean} */
+export function isTestPath(p) {
+  return /^test\/.+\.test\.js$/.test(p.split(path.sep).join('/'));
+}

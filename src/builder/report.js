@@ -1,0 +1,194 @@
+// @ts-check
+/**
+ * README and build report writers. Both are generated from facts the pipeline recorded (specification, plan,
+ * check results, ledger), not by a model: a report must not be able to claim success that did not happen.
+ */
+
+/**
+ * @typedef {import('../types.js').Spec} Spec
+ * @typedef {import('../types.js').Plan} Plan
+ * @typedef {import('../types.js').VerifyResult} VerifyResult
+ * @typedef {import('../types.js').ReviewIssue} ReviewIssue
+ * @typedef {import('../types.js').Db} Db
+ * @typedef {import('./stacks.js').Stack} Stack
+ */
+
+/**
+ * Models that answered for a run and the number of calls, from the usage ledger.
+ * @param {Db} db @param {string} runId
+ * @returns {{ models: string[], calls: number, failedCalls: number, tokens: number }}
+ */
+export function llmUsageForRun(db, runId) {
+  const rows = db.all(
+    `SELECT COALESCE(routed_via, provider_id || '/' || model) AS m, COUNT(*) AS c FROM llm_calls
+     WHERE run_id = ? AND status = 'ok' AND cached = 0 GROUP BY m ORDER BY c DESC`,
+    [runId],
+  );
+  const totals = db.get(
+    `SELECT COALESCE(SUM(status = 'ok' AND cached = 0), 0) AS ok, COALESCE(SUM(status != 'ok'), 0) AS failed,
+            COALESCE(SUM(prompt_tokens + completion_tokens), 0) AS tokens FROM llm_calls WHERE run_id = ?`,
+    [runId],
+  );
+  return {
+    models: rows.map((r) => `${r.m} (${r.c})`),
+    calls: Number(totals?.ok ?? 0),
+    failedCalls: Number(totals?.failed ?? 0),
+    tokens: Number(totals?.tokens ?? 0),
+  };
+}
+
+/** @param {VerifyResult | null} verify @returns {string} markdown table of the checks */
+export function checksTable(verify) {
+  if (!verify) return '_No checks were run._';
+  const rows = verify.checks.map((c) => {
+    const state = c.skipped ? `skipped${c.reason ? ` (${c.reason})` : ''}` : c.ok ? 'passed' : c.timedOut ? 'FAILED (timed out)' : 'FAILED';
+    return `| ${c.name} | ${state} | ${(c.durationMs / 1000).toFixed(1)} s |`;
+  });
+  return ['| Check | Result | Time |', '|---|---|---|', ...rows].join('\n');
+}
+
+/**
+ * README for a from-scratch project.
+ * @param {{ spec: Spec, plan: Plan, stack: Stack, verified: boolean }} input
+ * @returns {string}
+ */
+export function renderReadme({ spec, plan, stack, verified }) {
+  const run = stack.run
+    ? [
+        '```bash',
+        'npm start',
+        '```',
+        '',
+        `Then open http://localhost:${stack.run.defaultPort} . Set the \`${stack.run.portEnv}\` environment variable to use another port.`,
+      ]
+    : stack.cliSmoke
+      ? ['```bash', `node ${stack.cliSmoke.args.join(' ')}`, '```']
+      : [];
+  return [
+    `# ${spec.title}`,
+    '',
+    spec.summary,
+    '',
+    '## Features',
+    '',
+    ...spec.features.map((f) => `- **${f.title}** — ${f.description}`),
+    '',
+    '## Requirements',
+    '',
+    'Node.js 22.13 or newer. No packages to install.',
+    '',
+    '## Run',
+    '',
+    ...run,
+    '',
+    '## Test',
+    '',
+    '```bash',
+    'npm test',
+    '```',
+    '',
+    '## Files',
+    '',
+    ...plan.files.map((f) => `- \`${f.path}\` — ${f.purpose}`),
+    ...(spec.assumptions.length ? ['', '## Assumptions', '', ...spec.assumptions.map((a) => `- ${a}`)] : []),
+    '',
+    '---',
+    '',
+    verified
+      ? 'Built and verified by AutoForge. The verification record is in `FORGE_REPORT.md`.'
+      : 'Built by AutoForge. **Not every check passed** — read `FORGE_REPORT.md` before relying on this project.',
+    '',
+  ].join('\n');
+}
+
+/**
+ * @typedef {object} ReportInput
+ * @property {string} title
+ * @property {string} request
+ * @property {'blueprint' | 'scratch'} mode
+ * @property {string} [blueprint]
+ * @property {string} [stack]
+ * @property {'verified' | 'unverified' | 'failed'} status
+ * @property {VerifyResult | null} verify
+ * @property {Array<{ path: string, ok: boolean, problems: string[] }>} [files]
+ * @property {Array<{ path: string, ok: boolean, detail: string }>} [units]
+ * @property {{ rounds: number, reverted: number }} [repair]
+ * @property {{ issues: ReviewIssue[], fixed: string[], abstained: boolean }} [review]
+ * @property {{ models: string[], calls: number, failedCalls: number, tokens: number }} usage
+ * @property {string[]} todo things the person still has to do
+ * @property {string[]} knownIssues
+ * @property {string[]} notes
+ * @property {string} howToRun markdown
+ * @property {number} finishedAt epoch ms
+ */
+
+/**
+ * @param {ReportInput} r
+ * @returns {string}
+ */
+export function renderReport(r) {
+  const verdict =
+    r.status === 'verified'
+      ? '**Verified** — every check listed below ran and passed.'
+      : r.status === 'unverified'
+        ? '**Not verified** — at least one check failed or could not run. Details below.'
+        : '**Failed** — the build could not be completed.';
+  /** @type {string[]} */
+  const out = [
+    `# Build report: ${r.title}`,
+    '',
+    verdict,
+    '',
+    `- Built: ${new Date(r.finishedAt).toISOString().replace('T', ' ').slice(0, 16)} UTC`,
+    `- Mode: ${r.mode === 'blueprint' ? `customised from the tested blueprint \`${r.blueprint}\`` : `written from scratch (stack \`${r.stack}\`)`}`,
+    `- Model calls: ${r.usage.calls} successful${r.usage.failedCalls ? `, ${r.usage.failedCalls} failed and retried elsewhere` : ''}${r.usage.tokens ? `, about ${r.usage.tokens.toLocaleString('en-US')} tokens` : ''}`,
+    r.usage.models.length ? `- Models that wrote this project: ${r.usage.models.join(', ')}` : '- Models: none (no model was available or needed)',
+    '',
+    '## Request',
+    '',
+    r.request
+      .trim()
+      .split('\n')
+      .map((l) => `> ${l}`)
+      .join('\n'),
+    '',
+    '## Checks',
+    '',
+    checksTable(r.verify),
+  ];
+  if (r.verify && (r.verify.testsPassed !== null || r.verify.testsFailed !== null)) {
+    out.push('', `Tests: ${r.verify.testsPassed ?? 0} passed, ${r.verify.testsFailed ?? 0} failed.`);
+  }
+  const failed = (r.verify?.checks ?? []).filter((c) => !c.ok && !c.skipped);
+  for (const c of failed) out.push('', `### Output of the failing check "${c.name}"`, '', '```', c.output.slice(0, 3000), '```');
+  if (r.todo.length) out.push('', '## What you still need to do', '', ...r.todo.map((t) => `- [ ] ${t}`));
+  if (r.knownIssues.length) out.push('', '## Known issues', '', ...r.knownIssues.map((t) => `- ${t}`));
+  out.push('', '## How to run', '', r.howToRun);
+  if (r.files?.length) {
+    const bad = r.files.filter((f) => !f.ok);
+    out.push('', '## Generation record', '', `${r.files.length} file(s) generated; ${bad.length} did not pass their individual gates.`);
+    for (const f of bad) out.push(`- \`${f.path}\`: ${f.problems.slice(0, 2).join('; ').slice(0, 300)}`);
+  }
+  if (r.units?.length) {
+    const badUnits = r.units.filter((u) => !u.ok);
+    out.push('', `${r.units.length} unit(s) were tested as they were written; ${badUnits.length} still had failing tests afterwards.`);
+    for (const u of badUnits) out.push(`- \`${u.path}\``);
+  }
+  if (r.repair && (r.repair.rounds > 0 || r.repair.reverted > 0)) {
+    out.push('', `Project-level repair: ${r.repair.rounds} round(s), ${r.repair.reverted} undone because they made things worse.`);
+  }
+  if (r.review) {
+    out.push('', '## Independent review', '');
+    if (r.review.abstained) out.push('The reviewing model gave no usable answer, so no review was applied.');
+    else if (r.review.issues.length === 0) out.push('The reviewing model reported no defects.');
+    else {
+      for (const i of r.review.issues) {
+        const state = r.review.fixed.includes(i.file) ? 'fix applied and re-verified' : i.severity === 'low' ? 'noted' : 'not fixed';
+        out.push(`- (${i.severity}) \`${i.file}\` — ${i.title}: ${i.detail} _[${state}]_`);
+      }
+    }
+  }
+  if (r.notes.length) out.push('', '## Notes', '', ...r.notes.map((n) => `- ${n}`));
+  out.push('');
+  return out.join('\n');
+}

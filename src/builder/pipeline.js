@@ -1,0 +1,559 @@
+// @ts-check
+/**
+ * Run kind "build": turn a plain-language request into a verified project.
+ *
+ * Two modes:
+ *  - blueprint: the request matches a tested project template → copy it and generate only its configuration;
+ *  - scratch:   specification → plan → test-first generation → verification → repair → review → package.
+ * Every phase is a durable step, so a run survives restarts, exhausted quotas and human approval gates.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { ConfigError, ForgeError, LlmInvalidOutputError, ValidationError, rethrowIfControl } from '../core/errors.js';
+import { copyDir, resolveInside } from '../core/fsx.js';
+import { runCommand } from '../core/proc.js';
+import { validate } from '../core/schema-validate.js';
+import { deepMerge, getPath, isPlainObject, safeJsonParse } from '../core/util.js';
+import { trimLog } from '../llm/text.js';
+import { parseTap } from './gates.js';
+import { writeProjectFile } from './generate.js';
+import { INTAKE_SCHEMA, blueprintConfigMessages, intakeMessages } from './prompts.js';
+import { llmUsageForRun, renderReadme, renderReport } from './report.js';
+import { buildUnits, requireStack, writePlan, writeSpec } from './scratch.js';
+import { checkpoint, repairProject, reviewProject, verifyProject } from './verify.js';
+
+/**
+ * @typedef {import('../types.js').RunContext<BuildInput>} Ctx
+ * @typedef {import('../types.js').BuildInput} BuildInput
+ * @typedef {import('../types.js').BuildOutput} BuildOutput
+ * @typedef {import('../types.js').BlueprintRecord} BlueprintRecord
+ * @typedef {import('../types.js').VerifyResult} VerifyResult
+ * @typedef {import('../types.js').CheckResult} CheckResult
+ * @typedef {import('../types.js').Project} Project
+ * @typedef {import('../types.js').Spec} Spec
+ * @typedef {import('../types.js').Engine} Engine
+ */
+
+const DEFAULTS = { gates: { spec: false, plan: false, release: false }, maxRepairRounds: 6, maxReviewRounds: 1, maxFiles: 40, research: 'auto' };
+
+/** @param {Engine} engine */
+export function registerBuildKind(engine) {
+  engine.registerKind('build', buildHandler);
+}
+
+/** @param {string} request @returns {string} a short name from the first words of a request */
+export function nameFromRequest(request) {
+  const words = request
+    .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length > 2 && !/^(the|and|for|with|that|this|build|make|create|want|need|please|website|app|application|software)$/i.test(w));
+  return words.slice(0, 4).join(' ') || 'Project';
+}
+
+/**
+ * @param {Ctx} ctx
+ * @param {BuildInput} input
+ * @returns {Promise<BuildOutput>}
+ */
+export async function buildHandler(ctx, input) {
+  if (!input || typeof input.request !== 'string' || input.request.trim().length < 5) {
+    throw new ValidationError('A build needs a "request" that describes what to build.');
+  }
+  if (input.request.length > 20_000) throw new ValidationError('The request is too long (limit: 20 000 characters).');
+  const stored = ctx.services.settings.get('builder.defaults', DEFAULTS);
+  const options = {
+    gates: { ...DEFAULTS.gates, ...(stored.gates ?? {}), ...(input.gates ?? {}) },
+    maxRepairRounds: input.limits?.maxRepairRounds ?? stored.maxRepairRounds ?? DEFAULTS.maxRepairRounds,
+    maxReviewRounds: input.limits?.maxReviewRounds ?? stored.maxReviewRounds ?? DEFAULTS.maxReviewRounds,
+    maxFiles: input.limits?.maxFiles ?? stored.maxFiles ?? DEFAULTS.maxFiles,
+    research: input.research ?? stored.research ?? 'auto',
+  };
+
+  ctx.progress({ phase: 'intake', percent: 2, detail: 'choosing how to build' });
+  const intake = await ctx.step('intake', () => decideMode(ctx, input));
+  ctx.log('info', `mode: ${intake.mode}${intake.blueprint ? ` (${intake.blueprint})` : ''} — ${intake.reason}`);
+
+  if (intake.mode === 'blueprint' && intake.blueprint) {
+    const blueprint = ctx.services.blueprints.get(intake.blueprint);
+    if (!blueprint) throw new ConfigError(`Blueprint "${intake.blueprint}" is not installed.`);
+    return buildFromBlueprint(ctx, input, blueprint, intake.name, options);
+  }
+  return buildFromScratch(ctx, input, intake.name, options);
+}
+
+/**
+ * @param {Ctx} ctx @param {BuildInput} input
+ * @returns {Promise<{ mode: 'blueprint' | 'scratch', blueprint: string | null, name: string, reason: string }>}
+ */
+async function decideMode(ctx, input) {
+  const fallbackName = input.name?.trim() || nameFromRequest(input.request);
+  if (input.blueprint) {
+    if (!ctx.services.blueprints.get(input.blueprint)) throw new ValidationError(`Unknown blueprint "${input.blueprint}".`);
+    return { mode: 'blueprint', blueprint: input.blueprint, name: fallbackName, reason: 'blueprint requested explicitly' };
+  }
+  if (input.mode === 'scratch') return { mode: 'scratch', blueprint: null, name: fallbackName, reason: 'from-scratch build requested' };
+  const match = ctx.services.blueprints.match(input.request);
+  if (!match) {
+    if (input.mode === 'blueprint') throw new ValidationError('No installed blueprint matches this request. Use mode "auto" or "scratch".');
+    return { mode: 'scratch', blueprint: null, name: fallbackName, reason: 'no blueprint matches the request' };
+  }
+  const bp = match.blueprint.manifest;
+  if (input.mode === 'blueprint') return { mode: 'blueprint', blueprint: bp.name, name: fallbackName, reason: `matched keywords: ${match.matched.join(', ')}` };
+  // auto: let a model confirm the keyword match; without a model, trust a strong match.
+  try {
+    const { value } = await ctx.services.llm.completeJson({
+      role: 'fast',
+      messages: intakeMessages({ request: input.request, blueprint: { name: bp.name, title: bp.title, description: bp.description } }),
+      schema: INTAKE_SCHEMA,
+      schemaName: 'routing decision',
+      purpose: 'build.intake',
+      runId: ctx.runId,
+      signal: ctx.signal,
+      maxRepairs: 1,
+    });
+    const v = /** @type {{ useBlueprint: boolean, name: string, reason?: string }} */ (value);
+    const name = input.name?.trim() || v.name.trim() || fallbackName;
+    return v.useBlueprint
+      ? { mode: 'blueprint', blueprint: bp.name, name, reason: v.reason ?? 'the request matches the blueprint' }
+      : { mode: 'scratch', blueprint: null, name, reason: v.reason ?? 'the request needs something the blueprint does not provide' };
+  } catch (err) {
+    rethrowIfControl(err);
+    if (err instanceof ConfigError || err instanceof LlmInvalidOutputError) {
+      const strong = match.score >= 0.3;
+      return {
+        mode: strong ? 'blueprint' : 'scratch',
+        blueprint: strong ? bp.name : null,
+        name: fallbackName,
+        reason: `decided by keywords (${match.matched.join(', ')}) because no model answered`,
+      };
+    }
+    throw err;
+  }
+}
+
+/**
+ * @param {Ctx} ctx @param {string} key @param {string} title @param {string} body
+ * @returns {Promise<{ approved: boolean, comment: string }>}
+ */
+async function approvalGate(ctx, key, title, body) {
+  const answer = /** @type {{ approved: boolean, comment?: string }} */ (await ctx.human(key, { kind: 'approval', title, body }));
+  return { approved: answer.approved === true, comment: answer.comment ?? '' };
+}
+
+/** @param {Spec} spec @returns {string} markdown */
+function specMarkdown(spec) {
+  return [
+    `**${spec.title}** (stack: \`${spec.stack}\`)`,
+    '',
+    spec.summary,
+    '',
+    ...spec.features.flatMap((f) => [`**${f.id} ${f.title}** — ${f.description}`, ...f.acceptance.map((a) => `- ${a}`), '']),
+    spec.assumptions.length ? `Assumptions:\n${spec.assumptions.map((a) => `- ${a}`).join('\n')}` : '',
+    spec.nonGoals.length ? `\nNot included:\n${spec.nonGoals.map((a) => `- ${a}`).join('\n')}` : '',
+  ].join('\n');
+}
+
+/* ─────────────────────────────────── from scratch ─────────────────────────────────── */
+
+/**
+ * @param {Ctx} ctx @param {BuildInput} input @param {string} name
+ * @param {{ gates: Required<import('../types.js').BuildGates>, maxRepairRounds: number, maxReviewRounds: number, maxFiles: number, research: string }} options
+ * @returns {Promise<BuildOutput>}
+ */
+async function buildFromScratch(ctx, input, name, options) {
+  const { services } = ctx;
+
+  // Background knowledge: what the research base already knows (cheap), or a full research run when asked.
+  const research = await ctx.step('research', async () => {
+    if (options.research === 'off') return '';
+    try {
+      const hits = services.research.search(input.request.slice(0, 300), { limit: 4 });
+      return hits.map((h) => `[${h.title}] ${h.text.slice(0, 700)}`).join('\n\n');
+    } catch (err) {
+      rethrowIfControl(err);
+      return '';
+    }
+  });
+  let notes = research;
+  if (options.research === 'on' && services.engine.hasKind('research')) {
+    const out = /** @type {{ answerMd?: string }} */ (
+      await ctx.child('research', { kind: 'research', title: `Research for: ${name}`, input: { question: `What should be known to build this well? ${input.request.slice(0, 600)}`, depth: 'quick' } })
+    );
+    notes = [out?.answerMd ?? '', research].filter(Boolean).join('\n\n');
+  }
+
+  ctx.progress({ phase: 'specify', percent: 6, detail: 'writing the specification' });
+  let spec = await ctx.step('spec', () => writeSpec(ctx, input.request, { research: notes }));
+  if (options.gates.spec) {
+    let gate = await approvalGate(ctx, 'gate:spec', `Approve the specification for "${spec.title}"?`, specMarkdown(spec));
+    if (!gate.approved && gate.comment.trim()) {
+      spec = await ctx.step('spec:revised', () => writeSpec(ctx, input.request, { research: notes, feedback: gate.comment, salt: 'revised' }));
+      gate = await approvalGate(ctx, 'gate:spec:2', `Approve the revised specification for "${spec.title}"?`, specMarkdown(spec));
+    }
+    if (!gate.approved) throw new ForgeError('The specification was not approved, so the build was stopped.', { code: 'E_REJECTED' });
+  }
+  const stack = requireStack(spec.stack);
+
+  const project = /** @type {Project} */ (
+    await ctx.step('project', () => services.projects.create({ name: input.name?.trim() || spec.title, kind: 'app', request: input.request, stack: stack.id, runId: ctx.runId }))
+  );
+  ctx.setProject(project.id);
+  ctx.event('artifact', `project directory: ${project.dir}`, { projectId: project.id, dir: project.dir });
+
+  ctx.progress({ phase: 'plan', percent: 12, detail: 'planning the files' });
+  const plan = await ctx.step('plan', () => writePlan(ctx, spec, stack, { maxFiles: options.maxFiles }));
+  if (options.gates.plan) {
+    const body = [plan.overview, '', ...plan.files.map((f) => `- \`${f.path}\` (${f.kind}) — ${f.purpose}`)].join('\n');
+    const gate = await approvalGate(ctx, 'gate:plan', `Approve the plan for "${spec.title}" (${plan.files.length} files)?`, body);
+    if (!gate.approved) throw new ForgeError('The plan was not approved, so the build was stopped.', { code: 'E_REJECTED' });
+  }
+
+  await ctx.step('scaffold', async () => {
+    const files = stack.scaffold({ name: project.name, slug: project.slug, spec });
+    for (const [rel, content] of Object.entries(files)) writeProjectFile(project.dir, rel, content);
+    writeProjectFile(project.dir, 'forge.spec.json', `${JSON.stringify({ spec, plan }, null, 2)}\n`);
+    await checkpoint(project.dir, 'scaffold', ctx.signal);
+    return Object.keys(files);
+  });
+
+  /** @type {import('./generate.js').BuildEnv} */
+  const env = {
+    llm: services.llm,
+    runId: ctx.runId,
+    signal: ctx.signal,
+    projectDir: project.dir,
+    spec,
+    plan,
+    stack,
+    known: new Set([...plan.files.map((f) => f.path), ...stack.scaffolded]),
+    log: (level, message, data) => ctx.log(level, message, data),
+  };
+
+  const generation = await buildUnits(ctx, env);
+  await ctx.step('checkpoint:generated', async () => (await checkpoint(project.dir, 'generated', ctx.signal)) ?? '');
+
+  ctx.progress({ phase: 'verify', percent: 78, detail: 'running every check' });
+  const first = await ctx.step('verify:initial', () => verifyProject(env));
+  ctx.log('info', `verification: ${first.ok ? 'all checks pass' : `score ${first.score}, ${first.failures.length} failure(s)`}`);
+  const repaired = first.ok ? { verify: first, rounds: 0, reverted: 0 } : await repairProject(ctx, env, first, { maxRounds: options.maxRepairRounds });
+
+  ctx.progress({ phase: 'review', percent: 88, detail: 'independent review' });
+  const review = options.maxReviewRounds > 0 ? await reviewProject(ctx, env, repaired.verify, { maxRounds: options.maxReviewRounds }) : { verify: repaired.verify, issues: [], fixed: [], abstained: true };
+
+  ctx.progress({ phase: 'package', percent: 95, detail: 'writing the README and the report' });
+  const final = await ctx.step('verify:final', async () => {
+    writeProjectFile(project.dir, 'README.md', renderReadme({ spec, plan, stack, verified: review.verify.ok }));
+    return verifyProject(env);
+  });
+
+  let status = /** @type {'verified' | 'unverified'} */ (final.ok ? 'verified' : 'unverified');
+  /** @type {string[]} */
+  const notes2 = [];
+  if (status === 'verified' && options.gates.release) {
+    const gate = await approvalGate(ctx, 'gate:release', `Release "${spec.title}"?`, `Every check passed. The project is in \`${project.dir}\`.`);
+    if (!gate.approved) {
+      status = 'unverified';
+      notes2.push(`Release was not approved by a person${gate.comment ? `: ${gate.comment}` : ''}.`);
+    }
+  }
+
+  return ctx.step('package', async () => {
+    const usage = llmUsageForRun(services.db, ctx.runId);
+    const knownIssues = [
+      ...final.failures.slice(0, 8).map((f) => `[${f.check}] ${f.title}`),
+      ...review.issues.filter((i) => i.severity !== 'low' && !review.fixed.includes(i.file)).map((i) => `Review (${i.severity}) in ${i.file}: ${i.title}`),
+    ];
+    const howToRun = stack.run
+      ? `\`\`\`bash\ncd "${project.dir}"\nnpm start\n\`\`\`\n\nThen open http://localhost:${stack.run.defaultPort} .`
+      : `\`\`\`bash\ncd "${project.dir}"\nnode ${stack.cliSmoke ? stack.cliSmoke.args.join(' ') : 'bin/cli.js --help'}\n\`\`\``;
+    const reportFile = 'FORGE_REPORT.md';
+    writeProjectFile(
+      project.dir,
+      reportFile,
+      renderReport({
+        title: spec.title,
+        request: input.request,
+        mode: 'scratch',
+        stack: stack.id,
+        status,
+        verify: final,
+        files: generation.files,
+        units: generation.units,
+        repair: { rounds: repaired.rounds, reverted: repaired.reverted },
+        review,
+        usage,
+        todo: [],
+        knownIssues,
+        notes: notes2,
+        howToRun,
+        finishedAt: services.clock.now(),
+      }),
+    );
+    await checkpoint(project.dir, 'packaged', ctx.signal);
+    services.projects.update(project.id, {
+      status,
+      lastRunId: ctx.runId,
+      summary: {
+        description: spec.summary,
+        mode: 'scratch',
+        features: spec.features.map((f) => f.title),
+        files: plan.files.length,
+        verify: { ok: final.ok, testsPassed: final.testsPassed, testsFailed: final.testsFailed, checks: final.checks.map((c) => ({ name: c.name, ok: c.ok, skipped: c.skipped })) },
+        run: stack.run ? { ...stack.run } : null,
+        todo: [],
+        knownIssues,
+        models: usage.models,
+        llmCalls: usage.calls,
+        reportFile,
+      },
+    });
+    ctx.progress({ phase: 'done', percent: 100, detail: status });
+    /** @type {BuildOutput} */
+    const output = { projectId: project.id, projectDir: project.dir, status, mode: 'scratch', verify: final, reportFile: path.join(project.dir, reportFile) };
+    return output;
+  });
+}
+
+/* ─────────────────────────────────── from a blueprint ─────────────────────────────────── */
+
+/**
+ * Blank generated values at "noInvent" paths unless they come from the person or appear in the request.
+ * Supports `*` for "every element of an array".
+ * @param {any} config @param {string[]} paths @param {string} request @param {unknown} provided
+ * @returns {string[]} paths that were blanked
+ */
+export function enforceNoInvent(config, paths, request, provided) {
+  const text = request.toLowerCase().replace(/\s+/g, ' ');
+  const digits = request.replace(/\D+/g, ' ');
+  /** @type {string[]} */
+  const blanked = [];
+  /** @param {unknown} value @returns {boolean} */
+  const stated = (value) => {
+    if (typeof value === 'number') return new RegExp(`(^|\\D)${String(value).replace('.', '\\.')}(\\D|$)`).test(request);
+    const s = String(value).trim().toLowerCase().replace(/\s+/g, ' ');
+    if (s === '') return true;
+    const d = s.replace(/\D/g, '');
+    if (d.length >= 7 && d.length >= s.replace(/[\s()+.-]/g, '').length - 1) {
+      // Phone-like: accept when the request contains the national number (models often add or reformat a country code).
+      return digits.replace(/ /g, '').includes(d.slice(-Math.min(d.length, 10)));
+    }
+    return text.includes(s);
+  };
+  /** @param {any} node @param {string[]} parts @param {string} trail @param {unknown} given */
+  const walk = (node, parts, trail, given) => {
+    if (node === null || typeof node !== 'object') return;
+    const [head, ...rest] = parts;
+    if (head === '*') {
+      if (Array.isArray(node)) node.forEach((item, i) => walk(item, rest, `${trail}${i}.`, Array.isArray(given) ? given[i] : undefined));
+      return;
+    }
+    if (!Object.hasOwn(node, head)) return;
+    const givenChild = isPlainObject(given) ? given[head] : undefined;
+    if (rest.length > 0) {
+      walk(node[head], rest, `${trail}${head}.`, givenChild);
+      return;
+    }
+    if (givenChild !== undefined) return; // supplied by the person
+    const value = node[head];
+    if (Array.isArray(value)) {
+      if (value.length > 0) {
+        node[head] = [];
+        blanked.push(`${trail}${head}`);
+      }
+    } else if (typeof value === 'number') {
+      if (!stated(value)) {
+        node[head] = null;
+        blanked.push(`${trail}${head}`);
+      }
+    } else if (typeof value === 'string' && value.trim() !== '' && !stated(value)) {
+      node[head] = '';
+      blanked.push(`${trail}${head}`);
+    }
+  };
+  for (const p of paths) walk(config, p.split('.'), '', provided);
+  return blanked;
+}
+
+/**
+ * Run a blueprint's verification commands.
+ * @param {BlueprintRecord} blueprint @param {string} projectDir @param {AbortSignal} signal
+ * @returns {Promise<VerifyResult>}
+ */
+export async function verifyBlueprintProject(blueprint, projectDir, signal) {
+  /** @type {CheckResult[]} */
+  const checks = [];
+  /** @type {import('../types.js').Failure[]} */
+  const failures = [];
+  let testsPassed = null;
+  let testsFailed = null;
+  for (const spec of blueprint.manifest.verify) {
+    const res = await runCommand({
+      cmd: spec.cmd === 'node' ? process.execPath : spec.cmd,
+      args: spec.args,
+      cwd: projectDir,
+      env: spec.env,
+      timeoutMs: spec.timeoutMs ?? 300_000,
+      maxOutputBytes: 600_000,
+      signal,
+    });
+    const ok = res.code === 0 && !res.timedOut;
+    if (spec.args.includes('--test')) {
+      const tap = parseTap(res.output, projectDir);
+      if (tap.tests > 0) {
+        testsPassed = (testsPassed ?? 0) + tap.pass;
+        testsFailed = (testsFailed ?? 0) + tap.fail + tap.cancelled;
+      }
+      for (const f of tap.failures.slice(0, 10)) failures.push({ check: spec.name, title: f.name, detail: `${f.file}${f.line ? `:${f.line}` : ''}\n${f.error}`, files: f.file ? [f.file] : [] });
+    }
+    if (!ok && !failures.some((f) => f.check === spec.name)) {
+      failures.push({ check: spec.name, title: res.spawnFailed ? `could not start "${spec.cmd}"` : `"${spec.name}" failed`, detail: trimLog(res.output, 2500), files: [] });
+    }
+    checks.push({ name: spec.name, ok, skipped: false, exitCode: res.code, timedOut: res.timedOut, durationMs: res.durationMs, output: ok ? '' : trimLog(res.output, 3000) });
+  }
+  const ok = checks.length > 0 && checks.every((c) => c.ok);
+  return { ok, checks, testsPassed, testsFailed, failures, score: ok ? 1 : checks.filter((c) => c.ok).length / Math.max(1, checks.length + 1) };
+}
+
+/**
+ * @param {Ctx} ctx @param {BuildInput} input @param {BlueprintRecord} blueprint @param {string} name
+ * @param {{ gates: Required<import('../types.js').BuildGates> }} options
+ * @returns {Promise<BuildOutput>}
+ */
+async function buildFromBlueprint(ctx, input, blueprint, name, options) {
+  const { services } = ctx;
+  const manifest = blueprint.manifest;
+  const templateDir = path.resolve(blueprint.dir, manifest.templateDir);
+
+  const project = /** @type {Project} */ (
+    await ctx.step('project', () => services.projects.create({ name, kind: 'app', request: input.request, blueprint: manifest.name, runId: ctx.runId }))
+  );
+  ctx.setProject(project.id);
+  ctx.event('artifact', `project directory: ${project.dir}`, { projectId: project.id, dir: project.dir });
+
+  ctx.progress({ phase: 'copy', percent: 10, detail: `copying the ${manifest.title} blueprint` });
+  await ctx.step('copy', async () => {
+    await copyDir(templateDir, project.dir, {
+      filter: (rel) => !/(^|\/)(node_modules|data|\.git)(\/|$)/.test(rel) && !/(^|\/)\.env$/.test(rel) && !/\.(db|db-wal|db-shm)$/.test(rel),
+    });
+    return true;
+  });
+  const configPath = resolveInside(project.dir, manifest.configFile);
+  const defaults = safeJsonParse(fs.readFileSync(path.join(templateDir, manifest.configFile), 'utf8'), {});
+
+  ctx.progress({ phase: 'customise', percent: 25, detail: 'writing the configuration' });
+  const generated = await ctx.step('config', async () => {
+    /** @type {string[]} */
+    const notes = [];
+    /** @type {string[]} */
+    const todo = [];
+    /** @type {unknown} */
+    let config = null;
+    try {
+      const { value } = await services.llm.completeJson({
+        role: 'plan',
+        messages: blueprintConfigMessages({ request: input.request, guidance: manifest.customization.guidance, schema: manifest.configSchema, defaults, provided: input.config }),
+        schema: manifest.configSchema,
+        schemaName: 'configuration',
+        purpose: 'build.blueprint-config',
+        runId: ctx.runId,
+        signal: ctx.signal,
+        maxTokens: 8000,
+      });
+      config = value;
+    } catch (err) {
+      rethrowIfControl(err);
+      if (err instanceof ConfigError) notes.push('No model is configured, so the blueprint was set up with its sample content. Edit the configuration file to describe your business.');
+      else if (err instanceof LlmInvalidOutputError) notes.push('The model did not produce a valid configuration, so the blueprint keeps its sample content. Edit the configuration file by hand.');
+      else throw err;
+    }
+    let usedDefaults = config === null;
+    let final = config === null ? structuredClone(defaults) : config;
+    if (config !== null) {
+      const blanked = enforceNoInvent(final, manifest.customization.noInvent ?? [], input.request, input.config);
+      for (const p of blanked) todo.push(`Fill in \`${p}\` in \`${manifest.configFile}\` (it was not stated in the request, so it was left empty rather than invented).`);
+    }
+    if (input.config && isPlainObject(input.config)) final = deepMerge(/** @type {Record<string, unknown>} */ (final), input.config);
+    const check = validate(manifest.configSchema, final);
+    if (!check.ok) {
+      notes.push(`The generated configuration was invalid (${check.errors.slice(0, 3).map((e) => `${e.path}: ${e.message}`).join('; ')}); the sample content was kept.`);
+      final = isPlainObject(input.config) ? deepMerge(structuredClone(defaults), input.config) : structuredClone(defaults);
+      usedDefaults = true;
+    }
+    return { config: final, usedDefaults, notes, todo };
+  });
+  fs.writeFileSync(configPath, `${JSON.stringify(generated.config, null, 2)}\n`, 'utf8');
+
+  ctx.progress({ phase: 'verify', percent: 55, detail: 'running the blueprint checks' });
+  let verify = await ctx.step('verify:1', () => verifyBlueprintProject(blueprint, project.dir, ctx.signal));
+  const notes = [...generated.notes];
+  let usedDefaults = generated.usedDefaults;
+  if (!verify.ok && !generated.usedDefaults) {
+    // The customised configuration broke something: fall back to the tested sample content plus the person's own values.
+    ctx.log('warn', 'the customised configuration failed verification; falling back to the sample content');
+    const fallback = isPlainObject(input.config) ? deepMerge(structuredClone(defaults), input.config) : structuredClone(defaults);
+    fs.writeFileSync(configPath, `${JSON.stringify(fallback, null, 2)}\n`, 'utf8');
+    verify = await ctx.step('verify:2', () => verifyBlueprintProject(blueprint, project.dir, ctx.signal));
+    notes.push('The generated configuration made a check fail, so the sample content was restored. Edit the configuration file by hand.');
+    usedDefaults = true;
+  }
+
+  let status = /** @type {'verified' | 'unverified'} */ (verify.ok ? 'verified' : 'unverified');
+  if (status === 'verified' && options.gates.release) {
+    const gate = await approvalGate(ctx, 'gate:release', `Release "${name}"?`, `Every check passed. The project is in \`${project.dir}\`.`);
+    if (!gate.approved) {
+      status = 'unverified';
+      notes.push(`Release was not approved by a person${gate.comment ? `: ${gate.comment}` : ''}.`);
+    }
+  }
+
+  return ctx.step('package', async () => {
+    const usage = llmUsageForRun(services.db, ctx.runId);
+    const todo = [...generated.todo];
+    if (usedDefaults) todo.unshift(`Replace the sample content in \`${manifest.configFile}\` with your own.`);
+    for (const doc of manifest.docs ?? []) todo.push(`Read \`${doc}\`.`);
+    const run = manifest.run;
+    const howToRun = `\`\`\`bash\ncd "${project.dir}"\n${run.cmd} ${run.args.join(' ')}\n\`\`\`\n\nThen open http://localhost:${run.defaultPort} (set \`${run.portEnv}\` to change the port).`;
+    const title = String(getPath(generated.config, 'business.name') ?? '') || name;
+    const reportFile = 'FORGE_REPORT.md';
+    writeProjectFile(
+      project.dir,
+      reportFile,
+      renderReport({
+        title,
+        request: input.request,
+        mode: 'blueprint',
+        blueprint: `${manifest.name}@${manifest.version}`,
+        status,
+        verify,
+        usage,
+        todo,
+        knownIssues: verify.failures.slice(0, 8).map((f) => `[${f.check}] ${f.title}`),
+        notes,
+        howToRun,
+        finishedAt: services.clock.now(),
+      }),
+    );
+    await checkpoint(project.dir, 'built from blueprint', ctx.signal);
+    services.projects.update(project.id, {
+      name: title,
+      status,
+      lastRunId: ctx.runId,
+      summary: {
+        description: manifest.description,
+        mode: 'blueprint',
+        features: manifest.keywords.slice(0, 8),
+        verify: { ok: verify.ok, testsPassed: verify.testsPassed, testsFailed: verify.testsFailed, checks: verify.checks.map((c) => ({ name: c.name, ok: c.ok, skipped: c.skipped })) },
+        run: { ...run },
+        todo,
+        knownIssues: verify.failures.slice(0, 8).map((f) => `[${f.check}] ${f.title}`),
+        models: usage.models,
+        llmCalls: usage.calls,
+        reportFile,
+      },
+    });
+    ctx.progress({ phase: 'done', percent: 100, detail: status });
+    /** @type {BuildOutput} */
+    const output = { projectId: project.id, projectDir: project.dir, status, mode: 'blueprint', verify, reportFile: path.join(project.dir, reportFile) };
+    return output;
+  });
+}
