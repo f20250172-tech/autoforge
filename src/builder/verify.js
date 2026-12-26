@@ -7,6 +7,8 @@
  *
  * Only what is certain fails a check. Everything that rests on a guess is in `notes`.
  */
+import fs from 'node:fs';
+import path from 'node:path';
 import { findPlaceholders } from '../agent/protocol.js';
 import { runCommand } from '../core/proc.js';
 import { trimLog } from '../llm/text.js';
@@ -204,6 +206,19 @@ export function isGreen({ ok, checks, failures }) {
 }
 
 /**
+ * The addresses the smoke check asks. A project that grows in steps has no main page before its first feature is
+ * kept, and the step that brings it must bring the stack's required files. Until they exist the service is only
+ * asked whether it runs; a bare foundation would otherwise fail its own check for a page that nobody has written.
+ * @param {BuildEnv} env
+ */
+function probesFor(env) {
+  const { stack, step, projectDir } = env;
+  const all = stack.probes ?? [];
+  if (!step || stack.requiredFiles.every((file) => fs.existsSync(path.join(projectDir, file.path)))) return all;
+  return all.filter((probe) => probe.path === stack.run?.healthPath);
+}
+
+/**
  * Run every check of a from-scratch project: syntax of all files, all planned files are there and complete, all tests,
  * no answers fitted to the tests, the smoke run, and no hard-coded credentials. When all of that holds, and the stack has
  * tests of its own, it is measured whether the tests notice broken code. Without a browser (`env.browser` is null) the
@@ -334,7 +349,7 @@ export async function verifyProject(env) {
   let smokeOk = true;
   if (env.stack.run) {
     const t0 = Date.now();
-    const smoke = await smokeServer(env.projectDir, { ...env.stack.run, cmd: process.execPath, args: env.stack.run.args, probes: env.stack.probes, signal: env.signal });
+    const smoke = await smokeServer(env.projectDir, { ...env.stack.run, cmd: process.execPath, args: env.stack.run.args, probes: probesFor(env), signal: env.signal });
     smokeOk = smoke.ok;
     checks.push({ name: 'smoke', ok: smoke.ok, skipped: false, exitCode: smoke.ok ? 0 : 1, timedOut: false, durationMs: Date.now() - t0, output: smoke.ok ? 'server started and answered every probe' : `${smoke.detail}\n${smoke.output}`.slice(0, 3000) });
     if (!smoke.ok) failures.push({ check: 'smoke', title: `the application does not start or answer: ${smoke.detail}`, detail: smoke.output, files: serverSources(env) ?? env.stack.requiredFiles.map((f) => f.path).filter((p) => /\.js$/.test(p)) });

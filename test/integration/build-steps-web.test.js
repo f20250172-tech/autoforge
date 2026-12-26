@@ -89,6 +89,20 @@ const PLAN = {
   files: ['public/index.html', 'public/main.js', 'public/style.css', 'public/admin.html', 'public/admin.js', MODULE, REQUESTS, PAGES].map((name) => planned(name)),
 };
 
+test('the bare foundation of the real web starter passes all checks before any feature exists, and a broken one does not', { timeout: 240_000 }, async (t) => {
+  // From the first real build in steps: the smoke check asked for the main page, which the first feature brings, so the
+  // foundation "did not pass its own checks" and nothing was built.
+  const world = await growing(t, { stack: 'node-web-service', starter: STARTER, browser: BROWSER ?? null });
+  assert.equal(fs.existsSync(path.join(world.project.dir, 'public', 'index.html')), false, 'no main page yet');
+  const bare = await world.check();
+  assert.deepEqual(bare.failures.map((failure) => failure.title), []);
+  assert.equal(bare.checks.find((check) => check.name === 'smoke')?.ok, true);
+  // The other side: a foundation that does not start is still found.
+  fs.writeFileSync(path.join(world.project.dir, 'server.js'), "throw new Error('does not start');\n");
+  const broken = await world.check();
+  assert.equal(broken.ok, false);
+});
+
 test('a step with two pages on the real web starter is tried in a browser and kept', { timeout: 420_000, skip: BROWSER ? false : 'no browser here' }, async (t) => {
   const world = await growing(t, { stack: 'node-web-service', starter: STARTER, browser: BROWSER });
   const { llm } = world;
