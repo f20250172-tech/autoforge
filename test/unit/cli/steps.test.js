@@ -142,6 +142,18 @@ test('a password in a wish never reaches the stored run', TIMEOUT, async (t) => 
   assert.match(json.runs[0].title, /password: Qx7k••••/);
 });
 
+test('a password that a person has thought up is taken out as well, and the help says what is not recognised', TIMEOUT, async (t) => {
+  const cli = await useSteps(t);
+  const { err } = await cli.forge(['step', 'candle-shop', 'Send mails. The password is Bluebird-77', '--yes']);
+  assert.match(err, /contains a password or key/);
+  const { json } = await cli.forgeJson(['runs']);
+  assert.doesNotMatch(JSON.stringify([json, await cli.stored()]), /Bluebird/);
+  const { out } = await cli.forge(['step', '--help']);
+  assert.match(out.replace(/\s+/g, ' '), /Do not write passwords or keys into a wish\..*is not recognised and is stored/);
+  const honest = await cli.forge(['step', 'candle-shop', 'The password is required on the page', '--yes']);
+  assert.doesNotMatch(honest.err, /password or key/);
+});
+
 test('forge steps ends a promotion that was interrupted, but not one of a run that is still live', TIMEOUT, async (t) => {
   const record = { id: 'F2', number: 2, title: 'Tracking', description: 'd', statements: [{ id: 'F2.1', text: 'x', test: null }], state: 'kept', attempts: 1, files: { added: [], changed: [] }, incidents: [], notes: [], problems: [], wrote: [] };
   const cli = await useSteps(t);

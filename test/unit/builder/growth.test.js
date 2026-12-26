@@ -93,6 +93,8 @@ test('a wish that was fulfilled is off the lists; a missing wish only when the s
   const next = fulfilWish(growth, 'Order export\n- sent By Phone', [one('Statistics'), one('Invoices')]);
   assert.deepEqual([next.suggestions.map((s) => s.title), next.unmet.map((u) => u.quote)], [['Statistics', 'Invoices'], ['by  phone', 'on paper']]);
   assert.deepEqual(fulfilWish(growth, 'by  phone', [], 'by  phone').unmet.map((u) => u.quote), ['on paper']);
+  const stays = fulfilWish(growth, 'by  phone', [], undefined, { quote: 'by  phone', title: 'F4 Phone number' });
+  assert.deepEqual(stays.unmet, [{ quote: 'by  phone', why: 'A step for it was kept: F4 Phone number; if that covers it, take it off the list' }, { quote: 'on paper', why: '' }]);
 });
 
 test('every kept step makes a new version that belongs to its run, and storing it again changes nothing', () => {
@@ -126,9 +128,9 @@ test('a step that is being moved in can be settled, withdrawn or dropped, and is
 
 test('texts are changed wherever a person or a model wrote them; paths and digests stay', () => {
   const growth = { ...rememberTried(settleStep(startGrowth(spec), { run: 'r', record: record('F1', 1), wish: 'w' }), record('F9', 9, { why: 'red' }), { at: 1, wish: 'v' }),
-    suggestions: [{ title: 't', description: 'd', statements: ['s'] }], unmet: [{ quote: 'q', why: 'y' }] };
+    suggestions: [{ title: 't', description: 'd', statements: ['s'] }], unmet: [{ quote: 'q', why: 'y' }], uncompared: ['u'] };
   const seen = textsOf(growth);
-  for (const text of ['w', 'v', 'red', 't', 'd', 's', 'q', 'y', growth.features[0].description, growth.features[0].statements[0].text]) assert.ok(seen.includes(text), text);
+  for (const text of ['w', 'v', 'red', 't', 'd', 's', 'q', 'y', 'u', growth.features[0].description, growth.features[0].statements[0].text]) assert.ok(seen.includes(text), text);
   const marked = mapTexts(growth, (text) => `<${text}>`);
   assert.equal(marked.features[0].statements[0].text, `<${growth.features[0].statements[0].text}>`);
   assert.deepEqual([marked.locks, marked.features[0].files, marked.features[0].wrote], [growth.locks, growth.features[0].files, growth.features[0].wrote]);
@@ -168,7 +170,7 @@ test('the files of all features as a plan', () => {
 });
 
 test('a stored growth is read back as it was, also from its copy in a file', () => {
-  const growth = rememberTried({ ...missStep(complete(), record('F2', 2, { state: 'not kept' })), notCompared: 'nobody was there' }, record('F5', 5), { at: 1, wish: 'w' });
+  const growth = rememberTried({ ...missStep(complete(), record('F2', 2, { state: 'not kept' })), notCompared: 'nobody was there', uncompared: ['u'] }, record('F5', 5), { at: 1, wish: 'w' });
   assert.deepEqual(readGrowth(JSON.parse(JSON.stringify(growth)), 'Shop'), JSON.parse(JSON.stringify(growth)));
 });
 

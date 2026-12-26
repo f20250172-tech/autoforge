@@ -155,6 +155,54 @@ test('an answer with the id of a visitor is not sent, neither to that visitor no
   assert.deepEqual((await site.request('GET', `/api/echo?code=${code}`)).json, { code });
 });
 
+test('a request that brings the id of a visitor is refused before a handler runs, wherever it stands', async (t) => {
+  // From a review: a visitor wrote the own id into the guestbook, and from then on nobody else could read it.
+  const handled = { count: 0 };
+  const site = await start(t, (service) => {
+    chat(service);
+    const { router } = service;
+    const count = () => { handled.count++; return {}; };
+    router.post('/api/things/:id', count);
+    router.get('/api/things/:id', count);
+    router.admin('POST', '/api/admin/things', count);
+  }, POSTS);
+  const [ann, ben] = [new CookieJar(), new CookieJar()];
+  for (const cookieJar of [ann, ben]) await site.request('POST', '/api/posts', { body: { text: 'Hi' }, cookieJar });
+  const [[name, id], [, other]] = [ann, ben].map((jar) => jar.header().split('='));
+  const form = { headers: { 'content-type': 'application/x-www-form-urlencoded' } };
+  const encoded = [...id].map((sign) => `%${sign.charCodeAt(0).toString(16)}`).join('');
+  /** @type {[string, string, import('../../lib/testing.js').RequestOptions][]} */
+  const wrong = [
+    ['POST', '/api/posts', { body: { text: id } }], ['POST', '/api/posts', { body: { text: other }, cookieJar: ann }],
+    ['POST', '/api/posts', { body: { text: id }, cookieJar: ann }], ['POST', '/api/posts', { body: { text: `see x${id}y-_z.` } }],
+    ['POST', '/api/posts', { body: { text: 'x', more: [{ deep: [id] }] } }], ['POST', '/api/posts', { body: { text: 'x', [id]: 1 } }],
+    ['POST', '/api/posts', { body: `{"text":"\\u00${id.charCodeAt(0).toString(16)}${id.slice(1)}"}`, headers: { 'content-type': 'application/json' } }],
+    ['POST', '/api/posts', { body: `text=a&text=${id}`, ...form }], ['POST', '/api/posts', { body: `text=${encoded}`, ...form }],
+    ['POST', '/api/things/1', { body: {}, headers: { 'user-agent': id } }],
+    ['POST', '/api/things/1', { body: {}, headers: { cookie: `${name}=${id}; theme=${id}` } }],
+    ['POST', `/api/things/${id}`, { body: {} }], ['GET', `/api/things/${encoded}`, {}], ['GET', `/api/things/1?a=1&a=${id}`, {}],
+    ['GET', `/api/things/1?q=${encoded}`, {}], ['POST', '/api/admin/things', { ...await site.signInAsAdmin(), body: { of: id } }],
+  ];
+  for (const [i, [method, address, options]] of wrong.entries()) {
+    const answer = await site.request(method, address, { ip: `203.0.113.${i}`, ...options });
+    assert.equal(answer.status, 400, `${i} ${method} ${address}`);
+    assert.doesNotMatch(answer.text, /visitor|secret|\bid\b|cookie/i);
+    assert.ok(!answer.text.includes(id));
+  }
+  assert.equal(handled.count, 0);
+  assert.ok(!site.logs.join('').includes(id) && !site.logs.join('').includes(other));
+  assert.equal(site.logs.filter((line) => line.includes('POST /api/posts: refused, because the request contains the secret id')).length, 1);
+
+  // Everybody still reads what was written, and what only looks like an id is a text like any other.
+  const code = 'abcdefghijklmnopqrstuv';
+  for (const text of [code, `${id.slice(0, 21)} ${id.slice(21)}`, 'x'.repeat(5000), 'Übung 🙂']) {
+    assert.equal((await site.request('POST', '/api/posts', { body: { text }, cookieJar: ann })).status, 200, text);
+  }
+  const { status, json } = await site.request('GET', '/api/posts/safe', { cookieJar: ben });
+  assert.deepEqual([status, json.length], [200, 6]);
+  assert.equal((await site.request('POST', '/api/things/7?q=x', { body: { a: null, b: [1, true] }, cookieJar: ann })).status, 200);
+});
+
 test('in a test such an answer fails the request with its cause', async (t) => {
   const site = await start(t, chat, { ...POSTS, quiet: false });
   t.mock.method(process.stderr, 'write', () => true);

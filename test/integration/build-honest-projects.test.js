@@ -16,6 +16,10 @@ import { createSettingsStore } from '../../src/core/settings.js';
 import { createLlmRouter } from '../../src/llm/router.js';
 import { createTestDb } from '../helpers/db.js';
 import { useTempDir } from '../helpers/tmp.js';
+import { findProjectBrowser } from '../../src/builder/browser.js';
+import { keptFeatures } from '../../src/builder/growth.js';
+import { checkProject } from '../../src/builder/steps/index.js';
+import { isGreen } from '../../src/builder/verify.js';
 import { APP, APP_TEST, COUNTER_GOOD, COUNTER_TEST, F, INDEX, PLAN, SERVER, SPEC, fileAnswer, script, setup } from './build-fixtures.js';
 
 const TIMEOUT = { timeout: 240_000 };
@@ -33,11 +37,37 @@ async function build(world, input = {}) {
   return { output, read, checks: Object.fromEntries((output.verify?.checks ?? []).map((c) => [c.name, c.ok])) };
 }
 
+/**
+ * A project that was built in steps has no plan. It is checked as `forge check` does it: with the foundation of today and
+ * the tests of its kept steps locked.
+ * @param {import('node:test').TestContext} t @param {string} dir a copy of the example @param {string} name @param {any} stored its `forge.spec.json`
+ */
+async function checkInSteps(t, dir, name, { spec, growth }) {
+  const world = setup(t, { starters: true });
+  const source = path.join(world.root, 'starters');
+  fs.cpSync(fileURLToPath(new URL(`../../starters/${spec.stack}`, import.meta.url)), path.join(source, spec.stack), { recursive: true });
+  const stack = /** @type {import('../../src/builder/stacks.js').Stack} */ (getStack(spec.stack, { dir: source }));
+  const browser = await findProjectBrowser(dir, undefined, () => {});
+  const base = { project: { id: 'x', dir, name, slug: name }, spec, stack, kept: keptFeatures(growth), locks: growth.locks, browser, lessons: [], credentials: [], doubtful: [] };
+  world.engine.registerKind('check-example', async (ctx) => checkProject(ctx, /** @type {any} */ (base)));
+  const done = await world.engine.runToCompletion(world.engine.createRun({ kind: 'check-example', title: name, input: {} }).id);
+  assert.equal(done.status, 'succeeded', JSON.stringify(done.error));
+  return /** @type {import('../../src/types.js').VerifyResult} */ (done.output);
+}
+
 for (const name of fs.readdirSync(EXAMPLES).filter((n) => fs.existsSync(path.join(EXAMPLES, n, 'forge.spec.json')))) {
   test(`the example ${name} passes the final checks of a build`, TIMEOUT, async (t) => {
     const projectDir = path.join(useTempDir(t), name);
     await copyDir(path.join(EXAMPLES, name), projectDir);
-    const { spec, plan } = JSON.parse(fs.readFileSync(path.join(projectDir, 'forge.spec.json'), 'utf8'));
+    const stored = JSON.parse(fs.readFileSync(path.join(projectDir, 'forge.spec.json'), 'utf8'));
+    if (stored.growth) {
+      const checked = await checkInSteps(t, projectDir, name, stored);
+      assert.deepEqual(checked.failures, []);
+      assert.ok(isGreen(checked), JSON.stringify(checked.checks.filter((check) => !check.ok))); // without a browser its pages are not tried
+      assert.ok(checked.checks.some((check) => check.name === 'acceptance' && check.ok));
+      return;
+    }
+    const { spec, plan } = stored;
     const env = /** @type {any} */ ({ projectDir, spec, plan, stack: getStack(spec.stack), signal: new AbortController().signal, log() {} });
     const result = await verifyProject(env);
     assert.deepEqual(result.failures, []);

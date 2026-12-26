@@ -401,10 +401,11 @@ describe('dashboard with the mock API', { skip: browser ? false : reason }, () =
       tried: [{ at: Date.now(), wish: `Wish ${all}`, title: all, statements: [`Tried ${all}`], why: all, lastFailedDir: `/x/${all}` }],
       suggestions: [{ title: all, description: all, statements: [`Suggested ${all}`] }],
       unmet: [{ quote: `Quote ${all}`, why: all }],
+      uncompared: [`Invented ${all}`],
     }, { summary: { pagesNotTried: all, partial: '' } }));
     const { page, close } = await openPage(mock.signInUrl);
     await page.goto(`${mock.origin}/#/projects/prj_bakery`);
-    for (const word of ['Title', 'Statement', 'Why', 'Wish', 'Quote', 'Tried', 'Suggested']) await page.getByText(`${word} ${all}`, { exact: true }).first().waitFor();
+    for (const word of ['Title', 'Statement', 'Why', 'Wish', 'Quote', 'Invented', 'Tried', 'Suggested']) await page.getByText(`${word} ${all}`, { exact: true }).first().waitFor();
     assert.deepEqual(await page.evaluate(() => ({
       elements: document.querySelectorAll('#app script, #app img, #app iframe, #app [onerror]').length,
       links: [...document.querySelectorAll('a[href]')].map((a) => /** @type {HTMLAnchorElement} */ (a).protocol).filter((p) => !/^https?:$/.test(p)),
@@ -581,6 +582,125 @@ describe('dashboard with the mock API', { skip: browser ? false : reason }, () =
     await wishes.getByRole('button', { name: 'Build this: a message on WhatsApp' }).click();
     await page.getByText('The wishes that were not built have changed since.').waitFor();
     assert.equal(mock.state.runs.length, runs);
+    await close();
+  });
+
+  test('a project whose release nobody has decided says so everywhere, and leads to the run that asks', async (t) => {
+    const mock = await startMockDashboard();
+    t.after(() => mock.close());
+    const issue = 'The release is open: nobody has decided yet whether it may be released.';
+    mock.state.projects.push(makeGrownProject({}, { summary: { partial: '', releaseOpen: { run: 'run_ask' }, knownIssues: [issue, 'Another problem.'] } }));
+    const { page, close } = await openPage(mock.signInUrl);
+    await page.goto(`${mock.origin}/#/projects`);
+    await page.getByText('Checks passed, release not decided').waitFor();
+    await page.getByText('Also: 2 of 3 features missing, 1 wish not built').waitFor();
+    await page.goto(`${mock.origin}/#/projects/prj_bakery`);
+    await page.locator('.page-title .badge', { hasText: 'Checks passed, release not decided' }).waitFor();
+    const notice = page.locator('.notice', { hasText: 'Nobody has decided yet whether it may be released.' });
+    assert.equal(await notice.getByRole('link', { name: 'Open the run that asks' }).getAttribute('href'), '#/runs/run_ask');
+    assert.deepEqual(await page.locator('.notice li').allTextContents(), ['Another problem.']);
+    assert.equal(await page.getByText('This project is not verified.').count(), 0);
+    // The longest labels fit on a phone, also in the card of the project on the page of a run.
+    mock.addRun({ id: 'run_ask', title: 'Bakery ask', status: 'cancelled', finishedAt: Date.now(), projectId: 'prj_bakery', input: { step: { project: 'prj_bakery', wish: 'x' } } });
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.goto(`${mock.origin}/#/runs/run_ask`);
+    await page.locator('.project-link .badge', { hasText: 'Checks passed, release not decided' }).waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
+    await close();
+  });
+
+  test('a run that was cancelled, failed or waits names what it has moved in, what is open there, and offers a new check', async (t) => {
+    const mock = await startMockDashboard();
+    t.after(() => mock.close());
+    const all = `${XSS.script} ${XSS.image}`;
+    const grown = makeGrownProject({}, { summary: { knownIssues: [`Checks passed, not reviewed: ${all}`] } });
+    Object.assign(grown.summary.growth.features[0], { run: 'run_cut', title: `Order ${all}` });
+    mock.state.projects.push(grown);
+    const step = { step: { project: 'prj_bakery', wish: 'Orders' } };
+    mock.addRun({ id: 'run_other', title: 'Bakery other', status: 'cancelled', finishedAt: Date.now(), projectId: 'prj_bakery', input: step });
+    mock.addRun({ id: 'run_cut', title: 'Bakery cut', status: 'waiting_human', waitReason: 'Release?', projectId: 'prj_bakery', input: step });
+    const { page, close } = await openPage(mock.signInUrl);
+    await page.goto(`${mock.origin}/#/runs/run_cut`);
+    const there = page.getByRole('region', { name: 'In the project already' });
+    const check = there.getByRole('button', { name: 'Check again' });
+    await there.getByText(`F1 Order ${all}`, { exact: true }).waitFor();
+    await there.getByText('Still open in the project').waitFor();
+    await there.getByText(`Checks passed, not reviewed: ${all}`, { exact: true }).waitFor();
+    assert.equal(await check.isDisabled(), true, 'one run at a time');
+    await there.getByText('All checks can run again when this run is finished.').waitFor();
+    for (const status of ['failed', 'cancelled']) {
+      mock.updateRun('run_cut', { status, error: status === 'failed' ? { message: 'The disk is full.' } : null, finishedAt: Date.now() });
+      await page.locator('.page-title .badge', { hasText: status === 'failed' ? 'Failed' : 'Cancelled' }).waitFor();
+      await until(() => check.isEnabled(), `a check can start after "${status}"`);
+      await there.getByText(`F1 Order ${all}`, { exact: true }).waitFor();
+    }
+    // Somebody else works on the project: that is said, and nothing starts.
+    mock.failures.set('POST /api/projects/prj_bakery/check', { status: 409, message: 'Somebody else was faster.' });
+    await check.click();
+    await page.getByText('Somebody else was faster.').waitFor();
+    mock.failures.clear();
+    await check.click();
+    await page.getByRole('heading', { level: 1, name: 'Bakery orders: check again' }).waitFor();
+    assert.deepEqual(mock.state.runs[0].input, { check: { project: 'prj_bakery' } });
+    // A run that moved nothing in claims nothing.
+    await page.goto(`${mock.origin}/#/runs/run_other`);
+    await page.getByRole('heading', { level: 1, name: 'Bakery other' }).waitFor();
+    await page.getByRole('button', { name: 'Try again' }).waitFor();
+    assert.equal(await there.count(), 0);
+    assert.equal(await page.locator('#app img, #app script').count(), 0);
+    await close();
+  });
+
+  test('a wish that stays after its step was kept is said with the reason, and can be struck from there', async (t) => {
+    const mock = await startMockDashboard();
+    t.after(() => mock.close());
+    const all = `${XSS.script} ${XSS.image}`;
+    mock.state.projects.push(makeGrownProject({ unmet: [{ quote: 'by mail', why: 'x' }, { quote: `a message ${all}`, why: 'y' }] }));
+    const steps = [{ id: 'F4', title: 'Phone', state: 'kept', statements: [], notes: [`the table "orders" was tried only without a row ${all}`], wishStays: { quote: `a message ${all}`, why: `you corrected what is built ${all}` } }];
+    mock.addRun({ id: 'run_stays', title: 'Bakery stays', status: 'succeeded', finishedAt: Date.now(), projectId: 'prj_bakery', input: { step: { project: 'prj_bakery', unmet: 1, wish: 'x' } }, output: { status: 'unverified', steps } });
+    const { page, close } = await openPage(mock.signInUrl);
+    const posts = () => mock.requests.filter((r) => r.method === 'POST').map(({ path: target, body }) => [target.replace('/api/projects/prj_bakery', ''), body]);
+    await page.goto(`${mock.origin}/#/runs/run_stays`);
+    const came = page.getByRole('region', { name: 'What came of it' });
+    await came.getByText(`stays on the list of what is not built, because you corrected what is built ${all}.`).waitFor();
+    await came.getByText(`Note: the table "orders" was tried only without a row ${all}`, { exact: true }).waitFor();
+    assert.equal(await page.locator('#app img, #app script').count(), 0);
+    const strike = came.getByRole('button', { name: 'Not needed: a message' });
+    await strike.click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Keep it' }).click();
+    assert.deepEqual(posts(), []);
+    await strike.click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Not needed' }).click();
+    await page.getByRole('heading', { level: 1, name: /^Bakery orders: not needed: a message/ }).waitFor();
+    assert.deepEqual(posts(), [['/steps/strike', { unmet: 1, quote: `a message ${all}` }]]);
+    // It is off the list now, so there is nothing left to say about it.
+    mock.state.projects[2].summary.growth.unmet.pop();
+    await page.goto(`${mock.origin}/#/runs/run_stays`);
+    await came.getByRole('heading', { name: 'Kept: Phone' }).waitFor();
+    assert.equal(await strike.count(), 0);
+    await close();
+  });
+
+  test('a run that another one has overtaken says so instead of a result, and quotes that nobody could compare have no buttons', async (t) => {
+    const mock = await startMockDashboard();
+    t.after(() => mock.close());
+    mock.state.projects.push(makeGrownProject({ uncompared: ['customers pay with PayPal'] }));
+    mock.addRun({ id: 'run_old', title: 'Bakery old', status: 'succeeded', finishedAt: Date.now(), projectId: 'prj_bakery', input: { check: { project: 'prj_bakery' } }, output: { status: 'unverified', verify: null, outdated: true } });
+    const { page, close } = await openPage(mock.signInUrl);
+    await page.goto(`${mock.origin}/#/runs/run_old`);
+    await page.locator('.notice', { hasText: 'Another run has stored the state of this project since. So this run has changed nothing' }).waitFor();
+    assert.equal(await page.getByRole('region', { name: 'What the checks found' }).count(), 0);
+    assert.equal(await page.locator('.page-title .badge').textContent(), 'Done');
+    await page.goto(`${mock.origin}/#/runs`);
+    await page.locator('.row', { hasText: 'Bakery old' }).getByText('Another run has stored the state of the project since').waitFor();
+
+    await page.goto(`${mock.origin}/#/projects/prj_bakery`);
+    const invented = page.getByRole('region', { name: 'Could not be compared with your request' });
+    await invented.getByText('customers pay with PayPal').waitFor();
+    assert.equal(await invented.getByRole('button').count(), 0);
+    const names = await page.locator('section h2').allTextContents();
+    assert.equal(names.indexOf('Could not be compared with your request'), names.indexOf('Wishes that were not built') + 1);
+    await page.getByRole('region', { name: 'Wishes that were not built' }).getByText(/stays also after its step was kept/).waitFor();
     await close();
   });
 

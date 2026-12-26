@@ -17,10 +17,10 @@
  */
 
 /**
- * @param {Job} job
+ * @param {Job} job @param {typeof import('./browser-beside.js').besideText} besideText sent into the page as well
  * @returns {any} `{ problem }` when it cannot be done now, with `final: true` when waiting changes nothing
  */
-export function inPage(job) {
+export function inPage(job, besideText) {
   const page = /** @type {any} */ (globalThis);
   const { document } = page;
   const FOUND = Symbol.for('password field of the sign-in');
@@ -142,24 +142,33 @@ export function inPage(job) {
     for (const { at, left, top } of before) at.scrollTo({ left, top, behavior: 'instant' });
     return why;
   });
-  /** @param {any} node @returns {string} why nobody can see it; '' when it is visible */
-  const whyHidden = (node) => {
+  const hasRoom = (/** @type {any} */ node) => area(node) || [...node.querySelectorAll('*')].some(area);
+  /** @param {any} node @param {(at: any) => string} causeAt @returns {string} the first cause in it or around it */
+  const outward = (node, causeAt) => {
     for (let at = node; at; at = at.parentElement) {
-      const { display, opacity } = page.getComputedStyle(at);
-      if (display !== 'none' && opacity !== '0') continue;
-      const cause = display !== 'none' ? 'has the style opacity: 0'
-        : at.hidden ? 'has the attribute hidden' : 'has the style display: none';
-      return at === node ? `it ${cause}` : `it is inside ${name(at)}, which ${cause}`;
+      const cause = causeAt(at);
+      if (cause !== '') return at === node ? `it ${cause}` : `it is inside ${name(at)}, which ${cause}`;
     }
+    return '';
+  };
+  /** Why it is not there for a person. Not so when it is only covered, cut off or outside: then nothing took it away.
+   * @param {any} node @returns {string} '' when it is there, seen or not */
+  const whyGone = (node) => {
+    const none = outward(node, (at) => (page.getComputedStyle(at).display !== 'none' ? ''
+      : at.hidden ? 'has the attribute hidden' : 'has the style display: none'));
+    if (none !== '') return none;
     const { visibility, display } = page.getComputedStyle(node);
     if (visibility !== 'visible') return `it has the style visibility: ${visibility}`;
     if (display !== 'contents' && node.checkVisibility?.() === false) {
       const closed = node.parentElement?.closest('details:not([open])');
       return `it is inside ${closed ? name(closed) : 'something'}, which is closed`;
     }
-    if (!area(node) && ![...node.querySelectorAll('*')].some(area)) return 'it is empty and takes no room';
-    return whyOutOfSight(node);
+    return !hasRoom(node) && textOf(node) === '' ? 'it is empty and takes no room' : '';
   };
+  /** @param {any} node @returns {string} why nobody can see it; '' when it is visible */
+  const whyHidden = (node) => whyGone(node)
+    || outward(node, (at) => (page.getComputedStyle(at).opacity === '0' ? 'has the style opacity: 0' : ''))
+    || (hasRoom(node) ? whyOutOfSight(node) : 'it is closed: it takes no room');
 
   /* ------------------------------------------------------------------------------------------------- texts */
 
@@ -216,21 +225,27 @@ export function inPage(job) {
     const describe = (/** @type {typeof items[0]} */ { node, text, written: plain }) => {
       const why = whyHidden(node);
       const style = node.hidden && why === '' ? page.getComputedStyle(node).display : '';
-      const item = { name: name(node), why, text, written: plain, style, shown: false, unseen: '' };
-      if (!asked || why !== '' || !(fits(text) || fits(plain))) return item;
-      // The element can be seen, but the text may be in a part of it that is closed.
+      const item = { name: name(node), why, text, written: plain, style, shown: false, unseen: '',
+        there: whyGone(node) === '', hiddenBy: why };
+      if (!asked || !item.there) return item;
+      item.there = false;
+      if (!(fits(text) || fits(plain))) return item;
+      // The element is there, but the text may be in a part of it that is closed.
       const parts = /** @type {any[]} */ (fits(text) ? smallest(node, fits) : asWritten(() => smallest(node, fits)));
-      const hidden = parts.slice(0, 50).map((one) => ({ one, why: one === node ? '' : whyHidden(one) }));
-      item.shown = hidden.some((part) => part.why === '');
-      if (!item.shown) item.unseen = `${name(hidden[0].one)} is not visible: ${hidden[0].why}`;
+      const hidden = parts.slice(0, 50).map((one) => ({ one, why: one === node ? why : whyHidden(one) }));
+      const left = hidden.find((part) => part.why === '') ?? hidden.find((part) => whyGone(part.one) === '');
+      Object.assign(item, { there: left !== undefined, hiddenBy: left?.why ?? '', shown: left?.why === '' });
+      if (!item.shown && why === '') item.unseen = `${name(hidden[0].one)} is not visible: ${hidden[0].why}`;
       return item;
     };
     return withAllReachable(() => {
-      for (const one of fitting) {
+      const left = [];
+      for (const one of asked ? fitting : items.slice(200).filter((item) => whyGone(item.node) === '').slice(0, 1)) {
         const item = describe(one);
         if (item.shown) return { items: [item] };
+        if (item.there && left.length === 0) left.push(item);
       }
-      return { items: items.slice(0, 200).map(describe) };
+      return { items: [...items.slice(0, 200).map(describe), ...left] };
     });
   }
 
@@ -244,53 +259,16 @@ export function inPage(job) {
   if (job.beside !== undefined) {
     const text = job.beside;
     const withText = job.text === undefined ? '' : ` and shows ${quote(job.text)}`;
-    /** Its text without that of its buttons and links. @param {any} one */
-    const ownText = (one) => tidy([...one.querySelectorAll('button, a, input, select')]
-      .reduce((rest, button) => rest.replace(textOf(button), ' '), textOf(one)));
-    const isEntry = (/** @type {any} */ one) => /^(?:li|tr|article|tbody)$/.test(one.localName);
-    const alike = (/** @type {any} */ a, /** @type {any} */ b) => a.localName === b.localName
-      && (a.className === b.className || [...a.classList].some((one) => b.classList.contains(one)));
-    /** Whether the text stands in another entry than the button.
-     * @param {any} button @param {any} around the smallest element with both of them */
-    const isApart = (button, around) => {
-      let mine = button;
-      for (let at = button; at !== around; at = at.parentElement) {
-        // One without a text of its own is a place for a button.
-        if (isEntry(at) && ownText(at) !== '') return true;
-        mine = at;
-      }
-      const others = [...around.children].filter((one) => one !== mine && shows(one, text));
-      // Then it is itself an entry, one of several, and what is in it are its parts.
-      const repeated = around.id === '' && [...(around.parentElement?.children ?? [])].some((one) => (
-        one !== around && alike(one, around) && one.childElementCount === around.childElementCount));
-      return others.length > 0 && others.every((other) => {
-        if (/^(?:td|th)$/.test(mine.localName)) return false; // cells of one row
-        if (mine !== button && alike(mine, other)) return isEntry(mine) || (!repeated && ownText(mine) !== '');
-        // A flat list: heading, content, heading, content.
-        if (!/^(?:dt|h[1-6])$/.test(other.localName)) return false;
-        if (mine.compareDocumentPosition(other) & page.Node.DOCUMENT_POSITION_FOLLOWING) return true;
-        for (let at = other.nextElementSibling; at && at !== mine; at = at.nextElementSibling) {
-          if (at.localName === other.localName) return true;
-        }
-        return false;
-      });
-    };
     if (!shows(document.body, text)) return { problem: `the page shows no ${quote(text)} beside "${job.selector}"` };
-    const places = wanted.filter((one) => whyHidden(one) === '').map((one) => {
-      let around = one.parentElement;
-      while (around && !shows(around, text)) around = around.parentElement;
-      return { one, around };
-    }).filter(({ around }) => around);
-    // The smallest: one that contains another is not.
-    const fitting = places.filter(({ one, around }) => !isApart(one, around)
-      && !places.some((other) => other.around !== around && around.contains(other.around)));
+    const visible = wanted.filter((one) => whyHidden(one) === '');
+    const fitting = besideText({ wanted: visible, text, shows, textOf });
     if (fitting.length !== 1) {
       return { problem: `exactly one visible element that matches "${job.selector}"${withText} must be in the `
         + `entry that shows ${quote(text)}, but there are ${fitting.length}. ${fitting.length > 0
           ? 'Name more of the text of the entry, or use a selector that fits only one'
-          : `${places.length} in other entries cannot be meant`}` };
+          : `${visible.length} in other entries cannot be meant`}` };
     }
-    node = fitting[0].one;
+    node = fitting[0];
   }
 
   if (job.submit) {

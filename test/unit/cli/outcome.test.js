@@ -45,7 +45,47 @@ test('what is advised after a run that did not work can help', () => {
   // The other side: everything else is tried again as before.
   assert.match(ended({ error: { code: 'E_FORGE', message: 'x' } }), /Try again from where it stopped: forge retry run_1 --wait/);
   const cancelled = ended({ status: 'cancelled', input: step }, { ...project, summary: { growth: { versionBy: 'run_1' } } });
-  assert.match(cancelled, /finished before that is in the project\. To bring its report up to date: forge check shop[\s\S]*forge retry run_1/);
+  assert.match(cancelled, /finished before that is in the project\.[\s\S]*bring its report up to date: forge check shop[\s\S]*forge retry run_1/);
+});
+
+test('a run that was cancelled or waits after its step came in says that it is in the project, and what is open', () => {
+  const feature = { id: 'F2', title: 'Orders', state: 'kept', run: 'run_1' };
+  const project = { slug: 'shop', dir: '/tmp/shop', summary: { growth: { features: [{ id: 'F1', title: 'Products', state: 'kept', run: 'run_0' }, feature], versionBy: 'run_1' }, knownIssues: ['Checks passed, not reviewed: nobody was there'] } };
+  for (const status of ['cancelled', 'failed', 'waiting_human']) {
+    const text = ended({ status, error: null }, project);
+    assert.match(text, /In the project already: F2 Orders\nStill open in the project:\n {2}- Checks passed, not reviewed: nobody was there/, status);
+  }
+  assert.match(ended({ status: 'cancelled' }, project), /bring its report up to date: forge check shop/);
+  // Also when a later run has added something since; and nothing is said of a run that added nothing.
+  assert.match(ended({ status: 'cancelled' }, { ...project, summary: { growth: { ...project.summary.growth, versionBy: 'run_2' } } }), /In the project already: F2 Orders/);
+  assert.doesNotMatch(ended({ status: 'cancelled', id: 'run_9' }, project), /In the project|Still open/);
+});
+
+test('a wish that stays on the list is said with the kept step and how to strike it', () => {
+  const growth = { features: [{ state: 'kept' }], unmet: [{ quote: 'by mail', why: 'x' }, { quote: 'on WhatsApp', why: 'x' }] };
+  const step = { id: 'F4', title: 'Phone', state: 'kept', statements: [], wishStays: { quote: 'on WhatsApp', why: 'you corrected what is built' } };
+  const project = { name: 'Shop', slug: 'shop', dir: '/tmp/shop', status: 'unverified', summary: { growth, verify } };
+  assert.match(ended({ status: 'succeeded', output: { steps: [step] } }, project), /Kept: F4 Phone\n {2}The wish "on WhatsApp" is still on the list of what is not built, because you corrected what is built\.\n {2}If this covers it, take it off the list: forge steps shop --strike 2/);
+  const { wishStays: _none, ...whole } = step;
+  assert.doesNotMatch(ended({ status: 'succeeded', output: { steps: [whole] } }, project), /still on the list/);
+  assert.match(ended({ status: 'succeeded', output: { outdated: true } }, project), /nothing was stored now\. To check it again: forge check shop/);
+});
+
+test('what the tests of the foundation could not try is said with the kept step', () => {
+  const project = { name: 'Shop', slug: 'shop', dir: '/tmp/shop', status: 'verified', summary: { growth: { features: [{ state: 'kept' }], unmet: [] }, verify } };
+  const step = { id: 'F4', title: 'Phone', state: 'kept', statements: [] };
+  assert.match(ended({ status: 'succeeded', output: { steps: [{ ...step, notes: ['the table "orders" was tried\nonly without a row'] }] } }, project), /Kept: F4 Phone\n {2}Note: the table "orders" was tried only without a row\n/);
+  assert.doesNotMatch(ended({ status: 'succeeded', output: { steps: [step] } }, project), /Note:/);
+});
+
+test('an open question about the release is not called verified, and not a failure either', () => {
+  const { text, colours } = printed({ verify, releaseOpen: { run: 'run_1' } }, 'unverified');
+  assert.match(text, /Status: {3}checks passed, not released - nobody has decided yet whether it may be released, 12 tests passed/);
+  assert.equal(colours.includes('green'), false);
+  assert.match(printed({ verify: { ...verify, ok: false }, releaseOpen: { run: 'run_1' } }, 'unverified').text, /something failed/);
+  // A serious finding is more than a question that is open.
+  const growth = { features: [{ id: 'F1', state: 'kept', number: 1, open: ['Orders are lost'] }], unmet: [] };
+  assert.match(printed({ verify, growth, releaseOpen: { run: 'run_1' } }, 'unverified').text, /NOT verified/);
 });
 
 test('a refused release is said, whatever the checks say', () => {

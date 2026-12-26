@@ -20,8 +20,8 @@ SERVER - import only from '../../lib/service.js', other files in src/ and node: 
   'YYYY-MM-DD'. All but yesNo take optional: true; an empty optional field is null.
 - const limit = limiter('name', { max: 5, windowMs: 600_000 }); limit(ip) in a handler answers 429 when it is full.
 - db.run(sql, ...values) returns { changes, lastInsertRowid }; db.get() one row or undefined; db.all() all rows. Each
-  takes ONE statement. db.tx(() => { }) keeps all changes or none, never async. isUniqueViolation(err): UNIQUE clash.
-- visitor: a random secret id of the browser (cart, chat), only to find its own rows; an answer with it is refused.
+  takes ONE statement, values only as ?. db.tx(() => { }): all changes or none, never async. isUniqueViolation(err).
+- visitor: the secret id of the browser (cart, chat), only to find its rows. No page gets or sends it: use a row's id.
 - await outside('https://…', { method, headers, body }) asks another service (never fetch) and returns { status, json,
   text }; an object as body is sent as JSON. When the service is not reached it throws, and the visitor reads that.
 - csvFile('name.csv', rows) is a download; escapeHtml(text) for HTML made on the server; now() for the time.
@@ -42,21 +42,21 @@ a file imports only node:test, node:assert/strict, node:crypto, ../lib/testing.j
   requests: const cookieJar = new CookieJar() from ../lib/testing.js, given as { cookieJar } to each.
 - site.outside('https://api.x.example/', ({ method, url, body }) => ({ status: 200, json: { id: 1 } })) answers in
   place of another service; without it the request fails. site.outsideCalls lists what was asked.
-- Give each request its own address ({ ip: '203.0.113.' + n }) unless the test is about the limit. A stranger gets 401
-  on an owner's route before any field is checked. Sign-in itself is tested already.
+- Give each request its own { ip: '203.0.113.' + n } unless the limit is tested. Owner's routes answer strangers 401.
 - Test each page the way a person uses it (openBrowser in the example): do the action, then wait for what the person
-  must see. All async: page.fill(selector, text), .select(selector, option), .options(selector), .check(selector),
-  .click(selector), .click('button', 'Delete', { beside: 'Ann' }) for one entry of several, .waitForText(selector,
-  'part'), .waitForTextGone(selector, 'part'), .waitForVisible(selector), .waitForHidden(selector), .text(selector),
-  .isVisible(selector), .open('/other.html'), .signInAsOwner(). Selectors are CSS. Each browser.open is a new visitor.
+  must see. All async, css is a selector: page.fill(css, text), .select(css, option), .options(css), .check(css),
+  .click(css), .click('button', 'Delete', { beside: 'Ann' }) for one of several entries, .text(css), .isVisible(css),
+  .waitForText(css, 'part'), .waitForVisible(css), .open('/x.html'), .signInAsOwner(), .waitForTextGone(css, 'part'),
+  .waitForHidden(css): removed or hidden, not only covered or folded. Each browser.open is a new visitor.
 RULES THAT STAY YOUR JOB
 - Every public route that stores something calls a limit after readFields. Messages say what to do.
 - Contact details typed by a visitor are claims, not proof: store them with this request, never add them to another
   record, and never tell whether an address is known. Data about people is read through router.admin only.
 - A code or link opens only the one record it was made for; make it with randomBytes(16) from node:crypto.
 - Tables are made only in migrations. Never edit one that exists; a new one only adds: ALTER TABLE t ADD COLUMN c TEXT
-  (with NOT NULL it needs a DEFAULT). DROP, DELETE, RENAME and PRAGMA are refused there: the site has stored data.
-  Every table is STRICT and has created_at INTEGER NOT NULL (ms), no name begins with lib_. SQL values only as ?.
+  (NOT NULL needs a DEFAULT). DROP, DELETE, RENAME and PRAGMA are refused there; on tables of earlier features also
+  UNIQUE indexes and triggers that change or refuse rows. Copy: … SELECT … WHERE c IS NOT NULL ON CONFLICT DO NOTHING.
+- Only handlers delete, never routes() itself. Tables are STRICT with created_at INTEGER NOT NULL (ms); none is lib_*.
 - A GET never changes anything. Never use innerHTML. Never log passwords, keys or personal data; keys come from env.
 - Prices, products, opening hours and contact details of the business are never in code: the owner enters them.
 - Money is a whole number of cents. Named exports only; nothing runs at import; no process.exit(). Files < 200 lines.

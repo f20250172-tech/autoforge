@@ -208,13 +208,26 @@ test('a second feature that would harm a site in use fails the tests of its proj
     ['DROP TABLE entries; CREATE TABLE entries (id INTEGER PRIMARY KEY, text TEXT, created_at INTEGER) STRICT;',
       'To change a table, add a column'],
     ['ALTER TABLE entries ADD COLUMN status TEXT NOT NULL;', 'has no DEFAULT'],
-    ['ALTER TABLE entries ADD COLUMN at TEXT DEFAULT CURRENT_TIMESTAMP;', 'Each table had one row'],
+    ['ALTER TABLE entries ADD COLUMN at TEXT DEFAULT CURRENT_TIMESTAMP;', 'Each table had rows'],
+    ['CREATE UNIQUE INDEX one ON entries (text);', 'belongs to an earlier feature'],
+    ['CREATE TABLE texts (text TEXT NOT NULL UNIQUE) STRICT; INSERT INTO texts SELECT text FROM entries;', 'UNIQUE constraint failed: texts.text'],
   ]) {
     const { code, passed, failed, output } = await second(sql);
     assert.deepEqual([code, passed, failed], [1, 0, 1], output.slice(-3000));
     assert.ok(output.includes('src/features/02-status.js: the site in use would not start any more'), output.slice(-3000));
     assert.ok(output.includes(message), output.slice(-3000));
   }
+  // What stands in routes() runs at every start.
+  const atStart = createProject(t, { from: '', files: { ...printedExample(), 'src/features/02-tidy.js':
+    "export const feature = { routes({ db }) { setTimeout(() => db.run('DELETE FROM entries'), 0); } };\n" } });
+  keepOnly(atStart, ['project-data.test.js', 'stored-data.js']);
+  removeOwnTests(atStart);
+  const late = await runTests(atStart);
+  assert.deepEqual([late.passed, late.failed], [0, 1], late.output.slice(-3000));
+  assert.match(late.output, /Starting the service takes away what is stored: the table "entries"/);
+  fs.writeFileSync(path.join(atStart, 'src', 'features', '02-tidy.js'),
+    "export const feature = { routes({ db }) { db.run('DELETE FROM entries'); } };\n");
+  assert.match((await runTests(atStart)).output, /02-tidy\.js: "DELETE FROM entries …" is not possible while the service starts/);
   const good = await second("ALTER TABLE entries ADD COLUMN status TEXT NOT NULL DEFAULT 'new'; UPDATE entries SET status = 'old';");
   assert.deepEqual([good.code, good.passed, good.failed], [0, 1, 0], good.output.slice(-3000));
 });

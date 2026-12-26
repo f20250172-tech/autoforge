@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { NotFoundError } from '../core/errors.js';
-import { createZip, listFiles } from '../core/fsx.js';
+import { createZip, isUnfinishedFile, listFiles } from '../core/fsx.js';
 import { newId, safeJsonParse, slugify } from '../core/util.js';
 
 /**
@@ -39,13 +39,19 @@ export const PROJECT_GITIGNORE = [
   '!.env.*.example', '!.env.*.sample', '!.env.*.template', '!example.env', '!sample.env', '!template.env', '!.env*.md',
   '.npmrc',
   // What operating systems and editors drop into a folder (`isLeftover` in steps/workcopy.js): a commit takes everything else.
-  '.DS_Store', '[Tt]humbs.db', '[Dd]esktop.ini', '*.sw[po]', '*~', '.#*', '\\#*#', '',
+  '.DS_Store', '[Tt]humbs.db', '[Dd]esktop.ini', '*.sw[abdeg-z]', '*~', '.#*', '\\#*#',
+  '._*', '.~lock.*#', '.idea/', '.vscode/', `.forge-${'[0-9a-f]'.repeat(16)}.tmp`, '',
 ].join('\n');
+
+/** What AutoForge itself writes into the folder of every project, at its end and at the end of every check. The one list of it. */
+export const WRITTEN_BY_FORGE = Object.freeze(['README.md', 'FORGE_REPORT.md', 'forge.spec.json']);
+/** @param {string} rel project-relative path @returns {boolean} a README.md in another folder belongs to the project */
+export const isWrittenByForge = (rel) => WRITTEN_BY_FORGE.includes(rel);
 
 /**
  * The one rule for what belongs to a project: decides which files are listed, checked, exported and downloaded.
  * Left out are installed packages, the history, runtime data, databases, and files with real settings (`.env`), which
- * hold passwords and keys. `.env.example` only shows which settings exist and stays. Databases with another name are
+ * hold passwords and keys, and files that AutoForge was still writing when it was killed. `.env.example` only shows which settings exist and stays. Databases with another name are
  * recognised by their content, see `listProjectFiles`.
  * @param {string} rel POSIX path relative to the project, of a file or a directory
  * @returns {boolean}
@@ -55,7 +61,7 @@ export function isProjectFile(rel) {
   if (parts[0] === DATA_DIR || parts.some((part) => HIDDEN_NAMES.includes(part))) return false;
   return !parts.some((part) => {
     const name = part.toLowerCase(); // `.ENV` is the same file as `.env` on Windows and macOS
-    return DATABASE.test(name) || (SETTINGS.test(name) && !SETTINGS_TEMPLATE.test(name));
+    return isUnfinishedFile(name) || DATABASE.test(name) || (SETTINGS.test(name) && !SETTINGS_TEMPLATE.test(name));
   });
 }
 

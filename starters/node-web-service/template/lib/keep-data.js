@@ -1,8 +1,9 @@
 // @ts-check
 /**
- * A migration of a feature can add to the database and takes nothing away. The checks of a project start with an empty
- * database, where dropping a table and making it anew looks fine; on the site in use everything stored would be gone.
- * What a migration says is checked before it runs, what it did is measured afterwards.
+ * A feature can add to the database and takes nothing away: neither in a migration nor while the service starts. The
+ * checks of a project start with an empty database, where dropping a table and making it anew looks fine; on the site in
+ * use everything stored would be gone. What a migration says is checked before it runs, what it did is measured
+ * afterwards. Rules for what the tables of earlier features may hold are in lib/keep-rules.js.
  */
 
 /** @typedef {import('./database.js').Database} Database */
@@ -61,6 +62,31 @@ export function requireAdding(sql) {
   for (const statement of statementsOf(sql)) {
     const why = refusal(statement);
     if (why !== '') throw new Error(why);
+  }
+}
+
+/** What would delete or rebuild, also behind a WITH. */
+const DESTROYS = /^(?:DROP|ALTER|DELETE|REPLACE)\b|\bDELETE FROM\b|\bOR REPLACE\b|\bREPLACE INTO\b/i;
+/** A condition that is always true is none. */
+const FOR_SOME_ROWS = /\bWHERE\b(?! (?:TRUE|[\d.]+(?: ?=+ ?[\d.]+)?) ?(?:$|RETURNING\b))/i;
+
+/**
+ * While the service starts: `routes()` of a feature runs at every start, also on the site in use.
+ * @param {string} sql one statement @throws {Error} when it could take stored data away
+ */
+export function requireKeepingAtStart(sql) {
+  for (const statement of statementsOf(sql)) {
+    const start = `"${statement.split(' ').slice(0, 6).join(' ')} …"`;
+    if (/^CREATE (?:(?:TEMP|TEMPORARY) )?(?:TRIGGER|UNIQUE INDEX)\b/i.test(statement)) {
+      throw new Error(`${start} is not possible while the service starts. Write it into the migrations of the feature.`);
+    }
+    const changed = /^(?:UPDATE|WITH\b.*? UPDATE) (?!SET\b)(.*)/i.exec(outside(statement).replace(/\s+/g, ' ').trim())?.[1];
+    if (/^CREATE\b/i.test(statement) || (!DESTROYS.test(statement) && (changed === undefined || FOR_SOME_ROWS.test(changed)))) {
+      continue;
+    }
+    throw new Error(`${start} is not possible while the service starts: routes() runs at every start, and on the site in `
+      + 'use it would take away what is stored. Do it inside a request, for example when the owner asks for it. Rows that '
+      + 'have expired are left out when they are read: … WHERE expires_at > ?');
   }
 }
 

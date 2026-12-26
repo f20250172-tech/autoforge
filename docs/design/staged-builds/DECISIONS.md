@@ -18,16 +18,22 @@ Two rules keep this true when things go wrong:
 - **Writing outside the working copy is noticed and told, not prevented.** The code of a step runs with the rights of the
   person. Around every run of it AutoForge compares the whole project folder (its data too), what it remembers about the
   project, and the other working copies. When code of the step has changed something there, the attempt ends at once, no
-  second one starts by itself, what can be put back is put back, and the person reads which files it was. A change made
-  while none of its code ran is somebody else's and says nothing about the step.
+  second one starts by itself, and the person reads which files it was. What AutoForge remembers is always put back. A
+  file of the project is put back only when what stands there is certainly the step's own doing: its content is one that
+  only the working copy has, or it is a new file that the working copy has too. For a file that was there before, the last
+  commit must also hold the version of before, and nothing is put back when the history itself was changed. Everything else
+  may be the person's work at the same moment. It stays, also a deletion and everything in `data/`, and the person gets the
+  commands that show the difference and take the old version from git. What was put aside stays until the person deletes
+  it. A change made while none of its code ran is somebody else's and says nothing about the step.
 - **A promotion that is interrupted is settled before anything else happens** with the project: by the next step, check,
   retry or `forge steps`. It is completed, or undone and told under "Tried, not added". A cancel does not reach into it.
 
 ## Words
 
 - **Step**: one feature added to a project. It has a title, a description and 1 to 4 **statements**: sentences
-  about what a person does on a page or sends to an address, and what they then see. Ids: feature `F3`, statements
-  `F3.1`, `F3.2`.
+  about what the software does after a person acted on a page or sent something to an address. "A visitor who sends the
+  form without a name reads that the name is missing" is one, "The page shows our motto" is none: nothing in the software
+  does it. Ids: feature `F3`, statements `F3.1`, `F3.2`.
 - **Attempt**: one try at a step in its own working copy. A step has at most 2 attempts; the second gets a new plan
   and the reasons why the first failed.
 - **Kept**: the step was green and was moved into the project (promoted). **Not kept**: both attempts failed, or
@@ -65,6 +71,9 @@ form 6 of 6, and 19 of 20 files. Step plans: 27 of 27 valid at the first try. Wh
    have, and only ids and classes that the step's HTML has.
 3. **The page-test helper** has `click(selector, text, { beside })`, `waitForTextGone(selector, text)` and
    `options(selector)`, and `waitForHidden`, `waitForVisible` and `isVisible` refuse a second argument. (Done.)
+   "Gone" is stricter than "not seen": it is what was removed, hidden (`hidden`, `display: none`, `visibility: hidden`, a closed
+   `<details>`) or emptied. What is only covered, folded or out of view is still there; `isVisible` tells whether it is seen. With `beside` the parts
+   of one list item, table row, article or other repeated element belong together; the button of another entry is never pressed.
 4. **Both statement tests of a step stand for every statement.** In all 27 plans both test files claimed the same
    statements. So code, not the model, sets it: the request test has one test per statement, sent as requests; when
    the step has a page test, it has one test per statement too, done on the page. `acceptance` then asks for both.
@@ -74,7 +83,7 @@ form 6 of 6, and 19 of 20 files. Step plans: 27 of 27 valid at the first try. Wh
    `src/app.js`, its link is shown by `/lib/site.js`), `dependsOn` is completed, `checks` on a file that is no test
    are removed. Each correction is logged.
 7. Not every statement test can fail before the step ("is not on the page" also holds on a page without its script).
-   At least one must fail there, and the check `statements` (below) looks at each of the others.
+   At least one must fail there. What each test is worth is measured by the check `statements` (below).
 
 After the first real build with free models (26 December) two more were decided:
 
@@ -108,8 +117,20 @@ The attempt is ONE outer durable step `s<N>.<A>:stage` that contains the inner s
    page script. Rounds are compared by the number of failing tests, not by a ratio.
 7. **review** (existing, role review) of the step's files against its statements.
 8. **accept** (code): green, no blocking finding, and the tests pass a second time in a row.
-9. **promote** (code): the project folder still has the digests of step 1 (otherwise a person changed it: stop, say
-   so, overwrite nothing); copy new and changed files; commit; lock the step's tests; store the state.
+9. **promote** (code): first remove what a killed process was still writing (`.forge-<16 hex>.tmp`) in the folders of
+   the files to be moved; the project folder still has the digests of step 1 (otherwise a person changed it: stop, say
+   so, overwrite nothing; what does not count is below); copy new and changed files; commit; lock the step's tests; store the state.
+
+What stops no promotion, and is neither moved nor deleted by it:
+- `FORGE_REPORT.md`, `README.md` and `forge.spec.json`. AutoForge writes them itself, also in a check between a failed run
+  and its retry; the end of the run writes them anew.
+- What systems, editors and programs leave behind (`isLeftover` in `workcopy.js`), such as `.DS_Store`, `.idea/`, `.vscode/`,
+  swap files and logs. It is not copied either, and the `.gitignore` of a new project names the same.
+- Any other new file outside `src/`, `public/`, `test/` and `lib/` that the step does not know. A new file inside them, and a
+  changed or deleted file that was there when the step began, still stops it. The commit of the step takes everything in
+  the folder that `.gitignore` does not name, so such a new file of a person is in it.
+
+There is one list of the files that AutoForge writes itself (`WRITTEN_BY_FORGE` in `projects.js`), used by everyone who needs it.
 
 Not green: the working copy is moved to `<data>/work/last-failed/<project>/` (one per project, replaced by the next
 failure) so that a person can read what was tried. Then attempt 2, or the step is "not kept". There is no attempt 2 when
@@ -131,10 +152,17 @@ removes the working copies of its runs and everything that the steps remembered 
 - Check `acceptance`: every statement of every kept feature and of the running step has its test.
 - At least one statement test of the step must fail on the state before the step. Tests that pass there are named
   in the report as "was already true before this step".
-- **Each statement test must depend on what the software does**: it must fail on the state before the step or with the
-  feature's server side switched off. See the check `statements`.
-- **An assertion that failed and was caught fails a statement test**, also when the test itself passes. So does a test in
-  which no assertion was seen. For all other tests both are a note.
+- **Each statement test must depend on what the step does**: a test of requests fails when the feature's server does nothing,
+  a test of a page fails then or when the scripts of its pages are empty. See the check `statements`.
+- **A statement test cannot hide a failure, and its checks cannot be left out.** The file is refused when it is written, and
+  again in `acceptance`, for: `catch` and `.catch()` anywhere (also `Promise.allSettled` and the like, a second function of
+  `.then()`, `return` in `finally`, `process.on()`); an assertion, or a wait or action on a page, behind `if`, `? :`, `&&`, `||`, `??`,
+  `while` or `switch`, behind a `return` or `continue`, in a function that is only passed somewhere or never called, or used
+  under another name; and the plain `assert(x)`, which cannot be counted. `try` with `finally`, loops over lists, subtests, `assert.throws`, `assert.rejects`
+  and helper functions that the file calls unconditionally are allowed. Of 147 different test files that free models had
+  written in the trial and the first builds, 2 are refused, both for such a place.
+- **An assertion that failed and was caught fails a statement test** also when it runs, whatever its text looks like. So does
+  a test in which no assertion was seen. For all other tests both are a note.
 - **The code under test cannot switch the measurement off and may not ask whether it runs under test.** Replacing a
   function of `node:assert` makes every result of that run worthless, and the module is what has to be corrected. A module
   of a step that reads whether tests run is refused when it is written, and again in the checks.
@@ -146,17 +174,26 @@ removes the working copies of its runs and everything that the steps remembered 
 - `acceptance`: see above.
 - `sql`: every fixed SQL text in the step's modules (no `${`) is prepared, never run, against a database with all
   migrations. A refusal names the real tables and columns.
-- `statements`: every statement test of the step is measured in copies of the project, in up to three states, each only for
-  the tests that passed in the one before:
-  1. the routes of the step's feature module switched off (each answers 500, all else works);
-  2. the state before the step;
-  3. a service that answers everything with 500.
+- `statements`: when all else is green, every statement test of the step is measured in two states of the finished step, in
+  copies (without a browser only the tests of requests; the pages then count as not tried):
+  1. *hollow*: every route of the step's feature module answers 200 with an empty object, to anybody, and does nothing else.
+     Files of the server that the step changed are as before the step (when the service does not start so, the routes of the
+     changed feature modules are hollow too). The service starts, and every other feature works;
+  2. *no scripts*: the step's own page scripts are empty files, the server is as written.
 
-  Failing in state 1 or 2: the test depends on the step. Passing in both and failing in state 3: the statement "was already
-  true before this step". Passing in all three: the test checks nothing, and the step is not kept with it. A page test that
-  passes in state 1 and fails in state 2 gets a note. What could not be measured is a note, never a pass.
+  A test of requests must fail in state 1, a test of a page in state 1 or 2. One that passes all the same checks only what
+  is written in the page, or nothing: the step is not kept, the reason names the statement and the state, and the test file
+  is written again. That a page complains about an answer without fields (`page.errors`) is no failure of the test there.
+  A test that does not end in a state, though it does with the step, has failed there; those behind it are run on their
+  own. A test without any result is "not measured", and that keeps the step out as well. A test for which there is nothing
+  to switch off (no route, no page script) is not measured in this way, and the report says so. So a statement about nothing
+  but fixed text of a page cannot be kept in a step that has routes: what a statement promises must come from the software.
+  The state before the step is measured for the note "was already true before this step", and at least one test must fail there.
 - `reach`: every route of the project was answered with a status from 200 to 399 in at least one test. (Whether
-  every call of a page script was made by a real page is only reported in this delivery.)
+  every call of a page script was made by a real page is only reported in this delivery.) What the tests
+  saw is recorded in a folder outside the working copy, under a random name that is made for each run and that only the test
+  helper is told. Lines that another process wrote do not count. A module that searches the whole temporary folder of the
+  computer could still find it.
 - Pages in a browser: the foundation's page test and the step's page tests. **The builder decides whether a browser
   exists** (it looks once, before any model wrote anything, and passes the program on). With a browser, a skipped
   page test is a failure. Without one, steps are still built and kept, the label is "Checks passed, pages not tried
@@ -172,15 +209,39 @@ removes the working copies of its runs and everything that the steps remembered 
   `{ features: [{ id, number, title, statements, state: 'kept'|'missing'|'skipped', attempts, why? }], tried: [...] }`.
 - `verified`: every feature that was asked for is kept, all final checks ran and passed, no blocking finding.
 - Features missing, all else green: status `unverified`, label **"Verified in part (6 of 8 features)"**.
-- A wish of the request that the specification dropped (found by one review call that must quote the request
-  literally; code checks the quote) keeps a full build from "verified" and is listed. It leaves the list in exactly two
-  ways: a step that was started for it is kept (`forge step <project> --wish 1`, "Build this"), or a person strikes it
-  (`forge steps <project> --strike 1`, "Not needed"). A wish in other words that mentions it changes nothing. After "Not
-  needed" on the dashboard all checks run, which brings status and known problems up to date.
+- **What the tests of the foundation could not try is told.** A line `NOTE: …` that one of them writes as a diagnostic (for
+  example: a table could not be filled) is a note of the step: it stands in the report, in the outcome of the step on the
+  command line and on the page of the run. It decides nothing. What code prints, and what other tests write, is no such note.
+- A wish of the request that the specification dropped (found by one review call that must quote the request; code checks
+  the quote) keeps a full build from "verified" and is listed in the words of the request. The quote may differ in white
+  space, capital letters, the form of apostrophes, quotation marks and dashes, and punctuation at its ends. One that still
+  does not stand in the request may be invented: it counts for nothing; the report, `forge steps` and the page of the
+  project name it in a list of its own below the wishes, where nothing can be pressed.
+- Such a wish leaves the list in exactly two ways. A step that was started for it (`forge step <project> --wish 1`, "Build
+  this") is kept **and is that wish beyond doubt**: it came back as one feature, code left out none of its statements, and
+  the person did not correct it. Or a person strikes it (`forge steps <project> --strike 1`, "Not needed"). After a step that
+  was cut or corrected it stays with a note that names the kept feature; the question before the step shows what was cut, and
+  the outcome says how to strike it, and the page of the run has "Not needed" beside it. A wish in other words that mentions it changes nothing. After "Not needed" on the
+  dashboard all checks run, which brings status and known problems up to date.
 - After a kept step that a person asked for, the project is verified when everything it promises so far is checked.
   A step that was not kept changes nothing; it is listed under "Tried, not added".
 - **`forge check` never changes what a person decided.** A release that a person refused stays refused, whatever the checks
-  say; only the next step that is kept asks again. A check calls no model and asks nobody.
+  say; only the next step that is kept asks again. A check calls no model and asks nobody. In the same way the question
+  about a release stays open (`summary.releaseOpen`, status `unverified`) until a person answers it: when its run goes on, or
+  with the next step that is kept without `--yes`. The label is then "Checks passed, release not decided", as long as the checks
+  passed and no serious finding is open.
+- **The stored status is always measured on the project as it is.** What the checks said counts only within the same entry
+  of a run and while the files are still the same. A run that is entered again (retry, resume, an answer to a question), and
+  one during which the project was changed by hand, checks everything again before it stores a status. A run that nobody
+  interrupts checks nothing twice.
+- **No run overwrites a status that a later run has stored** (`lastRunId`). It reports what is stored, says so, and changes nothing.
+  Two cases are none: a check that is entered again starts from what is stored then, and a run whose own question about the
+  release is still open may ask it, after all checks.
+- **Moving a step in brings everything the project says about itself up to date, in one transaction**, also when a later run
+  finishes the move: not reviewed or in part, pages not tried, open release question, known issues, status. Its run may never
+  come to its end. README and report cannot be part of a transaction; right after it they get a line that says they are older
+  than the step. A run that is cancelled, has failed or waits names its steps that are in the project and what is
+  open there, on the command line and on its page; when it is over, a new check can be started from there.
 - **What is stored about a project has a version**, which goes up with every kept step. A run notes it when it begins. A
   run that was started on an older version, and goes on or is retried after another run has kept something, changes
   nothing: it ends and says that the project has changed since.
@@ -195,6 +256,12 @@ the project page.
 1. All checks run on the project as it is. Not green: refuse and name what fails.
 2. One model call turns the wish into one feature with 1 to 4 statements (a wish that is too large comes back as
    up to 4 features; the first is built, the others are stored as suggestions).
+   Passwords and keys are taken out before anything is stored or sent: what looks generated, and, because people think
+   up passwords that look like words, whatever stands directly after password, passwort, pass, pwd, secret, key or token
+   (plurals too) and ":", "=" or "is". The same holds for corrections and comments. A fixed list of ordinary words
+   ("required", "stored", "too short", …) stays. The wish is shown masked before it is built, so a wrong mask costs one
+   correction. **What remains**: a password in free text without such a word in front of it and without the look of a key,
+   and the second word of one that is written with spaces and without quotation marks, are not recognised.
 3. The statements are shown in plain words. The person says yes, corrects them once, or stops. (`--yes` for
    unattended use.)
 4. Attempt 1. If it fails and a person is there: show the statement that failed with what was expected and what
@@ -210,14 +277,22 @@ One run at a time per project. Retrying a run is refused as well while another o
 - **Every route of a feature begins with `/api/`**, the owner's with `/api/admin/`. Anything else stops the start: it could
   hide a page or a file.
 - **Migrations of a feature may only add**: tables, indexes, views, triggers, columns, rows. `DROP`, `DELETE`, `RENAME` and
-  `PRAGMA` stop the start, and so does a new column that is `NOT NULL` without a `DEFAULT`. Beside the text it is measured: a
-  test of the foundation puts rows into the tables and then runs the later migrations; no table, column or row may be gone.
-  `UPDATE` is allowed, and that it overwrites values is not measured.
+  `PRAGMA` stop the start, and so does a new column that is `NOT NULL` without a `DEFAULT`, a UNIQUE index on a table of an
+  earlier feature, and a trigger that refuses, changes or deletes its rows. Beside the text it is measured: a test of the
+  foundation puts three rows into each table of the earlier features (two as alike as their UNIQUE rules allow, one with
+  every optional column empty) and then runs the later migrations; they must succeed, no table, column or row may be gone,
+  and the tables still take such rows. A table that a migration uses and
+  that could not be filled is a note of the step. `UPDATE` is allowed, and that it overwrites values is not measured.
+- **Nothing is deleted or rebuilt while the service starts.** Until it listens, `db` refuses `DROP`, `ALTER`, `DELETE`,
+  `REPLACE`, an `UPDATE` without `WHERE` or with one that is always true, and new triggers and UNIQUE indexes. The same test then starts the service once on a filled database and measures
+  again. A start that fails there because code could not read the invented rows is a note and no failure.
 - `public/lib/site.js`: navigation from the features' `pages`, `widgets` on every page, `ownerReady()` for the
   owner's pages. A later step gets its link without rewriting `index.html`.
 - `lib/describe.js` prints the map as JSON; the test helper records, for every answered request, method, pattern, status
   and the names (never values) of the answer's fields, and of the fields that were sent when it was not refused.
-- A random visitor id in an HttpOnly cookie, made by the foundation.
+- A random visitor id in an HttpOnly cookie, made by the foundation. An answer that holds it is not sent, and a request that
+  brings the id of its own sender, or one that was given out since the start (the last 10,000), anywhere but in that cookie is
+  answered with 400 before a handler runs, the owner's routes included.
 - In browser tests, reading a field that an answer does not have is a page error that names the fields it has.
 - `outside(url, options)`: the one way to call another service (https only, 10 seconds, stand-ins in tests).
   WhatsApp and the like are features that a model writes with it; the report says "only tried against a stand-in".

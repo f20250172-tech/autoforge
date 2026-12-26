@@ -109,9 +109,9 @@ test('a step with two pages on the real web starter is tried in a browser and ke
   const { llm } = world;
   world.more.afterFailedAttempt = async () => 'stop';
   llm.on({ purpose: 'build.step-plan' }, () => JSON.stringify(PLAN));
-  // A script that shows nothing after the request was sent, and a page test that guesses a class.
+  // A script that shows nothing after the request was sent, and a page test that guesses a class and catches its last wait.
   llm.on({ purpose: 'build.source', match: asksFor('public/main.js') }, () => answer('public/main.js', example('public/main.js').replace('Your request has arrived, and we', 'We')), 1);
-  llm.on({ purpose: 'build.test', match: asksFor(PAGES) }, () => answer(PAGES, PAGE_TEST.replace("waitForText('main', 'phone", "waitForText('.phone-error', 'phone")), 1);
+  llm.on({ purpose: 'build.test', match: asksFor(PAGES) }, () => answer(PAGES, PAGE_TEST.replace("waitForText('main', 'phone number or an e-mail address')", "waitForText('.phone-error', 'phone number or an e-mail address').catch(() => {})")), 1);
   for (const name of PLAN.files.map((file) => file.path)) {
     llm.on({ match: asksFor(name) }, () => answer(name, name === REQUESTS ? REQUEST_TEST : name === PAGES ? PAGE_TEST : example(name)));
   }
@@ -131,6 +131,7 @@ test('a step with two pages on the real web starter is tried in a browser and ke
   assert.match(first, /--- public\/index\.html \(complete file\) ---[\s\S]*<form id="request"/);
   assert.doesNotMatch(first, /import \{ api, el/, 'the scripts are written later');
   assert.match(second, /uses \.phone-error, which is in no page/);
+  assert.match(second, /line \d+: catch must not be used in this file\. A check that fails must end the test/);
   assert.ok(keys.includes('s1.1:accept'), keys.join());
 });
 

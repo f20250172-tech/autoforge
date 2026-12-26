@@ -128,6 +128,10 @@ const IMPORTS = "- Import only from 'node:test', 'node:assert/strict', 'node:cry
 /** @param {string} id */
 const ONE_FOR_EACH = (id) => `- Write exactly one top-level test() for each statement. Its name begins with the id of the statement: test('${id}.1 …', async (t) => { … }).`;
 
+/** What the gate refuses (`check-structure.js`). */
+const EVERY_CHECK_RUNS = '- Every check runs and may fail: no catch, no .catch(), no assertion or step behind if, ? :, && or ||, and no return before a check. '
+  + 'Write assert.ok(x) or assert.equal(a, b), never assert(x). Loops with for (… of …) and functions of this file that you call are fine.';
+
 /** @param {string} id of the feature */
 const PAGE_RULES = (id) => [
   IMPORTS,
@@ -143,9 +147,12 @@ const PAGE_RULES = (id) => [
   "- A text about a mistake may appear at its field or in a line for messages. Look for it in the whole page, never in one element: page.waitForText('main', 'Please …').",
   "- A list may have any order. To use the button of one entry, name a text of that entry: page.click('#that-list button', 'Delete', { beside: 'Hello' }). Only click takes beside.",
   "- When one entry goes, the list itself stays. Wait for its text: page.waitForTextGone('#that-list', 'Hello'). waitForHidden is only for a whole element. An empty element counts as not visible.",
+  "- An entry or element that is only covered, folded or out of view is not gone: both waits fail for it. Whether a folded panel can be seen is asked with page.isVisible('#that-panel').",
   "- page.options('#that-select') returns the texts of all options that can be chosen; page.text('#that-select') only the chosen one.",
   '- "Sees none", "does not see": first make the thing exist (with site.request or on a page), otherwise the test proves nothing. '
     + "Then wait for something that is there, and check: assert.equal((await page.text('main')).includes('Hello'), false).",
+  EVERY_CHECK_RUNS,
+  '- A text that is in the HTML from the start proves nothing. Wait for one that appears only when the statement is true.',
   '- No skip, todo or only. No network.',
 ];
 
@@ -160,6 +167,8 @@ const REQUEST_RULES = (id) => [
   '- The database of a test is empty, so the test first makes everything exist that the statement needs, with requests to the routes that exist, '
     + 'with the fields that they take, and for a route marked "owner:" signed in as the owner: { ...(await site.signInAsAdmin()), body: { … } }.',
   '- "Sees none", "is not shown": first make the thing exist, otherwise the test proves nothing.',
+  EVERY_CHECK_RUNS,
+  '- Send the request, assert the status first, then the fields. The status 200 alone proves nothing: compare at least one field of an answer of the routes above.',
   '- No skip, todo or only. No network.',
 ];
 

@@ -14,7 +14,12 @@ node_modules/
 .DS_Store
 [Tt]humbs.db
 [Dd]esktop.ini
-*.sw[po]
+*.sw[abdeg-z]
 *~
 .#*
 \#*#
+._*
+.~lock.*#
+.idea/
+.vscode/
+.forge-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f].tmp

@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ValidationError } from '../../core/errors.js';
+import { shortVerify } from '../standing.js';
 import { isGreen, verifyProject } from '../verify.js';
 import { environment, keyOf, runAttempt } from './attempt.js';
 import { LIMITS } from './limits.js';
@@ -69,7 +70,7 @@ export { LIMITS } from './limits.js';
  *
  * @typedef {object} PromotionStore how the caller remembers a promotion; each call is one transaction of its database
  * @property {(record: StepRecord) => boolean} isDone whether this run has stored the step as kept already
- * @property {(step: Pick<import('../../types.js').PendingStep, 'name' | 'record' | 'opened' | 'accepted' | 'judged'>) => void} announce
+ * @property {(step: Pick<import('../../types.js').PendingStep, 'name' | 'record' | 'opened' | 'accepted' | 'judged' | 'checked'>) => void} announce
  *   before the first file is moved; may refuse by throwing
  * @property {() => void} withdraw nothing of it is in the project any more
  * @property {(record: StepRecord) => void} settle it is in the project, committed
@@ -179,8 +180,8 @@ async function moveIntoProject(ctx, base, record, { opened, accepted, judged }, 
   const { project } = base;
   if (store?.isDone(record)) return { problem: '', commit: null }; // interrupted after that, and nothing is left to do
   await keepBefore(paths, project, { opened, accepted });
-  const { verify: _large, ...stored } = record;
-  store?.announce({ name: path.basename(place.dir), record: stored, opened, accepted, judged });
+  const { verify, ...stored } = record; // all of it is large, and whoever settles the step later needs only the result
+  store?.announce({ name: path.basename(place.dir), record: stored, opened, accepted, judged, ...(verify ? { checked: shortVerify(verify) } : {}) });
   const undo = async () => {
     await putBack(paths, project, { opened, accepted });
     store?.withdraw();

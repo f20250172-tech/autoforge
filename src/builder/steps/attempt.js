@@ -15,12 +15,12 @@ import { isPlainObject, safeJsonParse, sha256 } from '../../core/util.js';
 import { isBlocking } from '../findings.js';
 import { unjudgedText } from '../fitted-opinion.js';
 import { readProjectFile } from '../generate.js';
-import { listProjectFiles } from '../projects.js';
+import { isWrittenByForge, listProjectFiles } from '../projects.js';
 import { isPathError, withKeys } from '../replan.js';
 import { repairProject } from '../repair.js';
 import { reviewProject } from '../review.js';
 import { withSalt } from '../run-cache.js';
-import { WRITTEN_BY_FORGE, buildUnits } from '../scratch.js';
+import { buildUnits } from '../scratch.js';
 import { newNoticeMemory } from '../tests-notice.js';
 import { isGreen, lacksBrowserStart, verifyProject } from '../verify.js';
 import { NO_BROWSER_START, accept, digestOfTests, failuresOf } from './accept.js';
@@ -74,7 +74,7 @@ import { copyPlace, isLeftover, memoryPlace, openCopy, removeOldCopies } from '.
 
 /** @param {Pick<BuildEnv, 'projectDir' | 'foundation'>} env @returns {Promise<string[]>} the project's own files */
 async function ownFiles({ projectDir, foundation = {} }) {
-  return (await listProjectFiles(projectDir)).filter((file) => !Object.hasOwn(foundation, file) && !WRITTEN_BY_FORGE.includes(file) && file !== 'README.md');
+  return (await listProjectFiles(projectDir)).filter((file) => !Object.hasOwn(foundation, file) && !isWrittenByForge(file));
 }
 
 /** Special cases that were judged in earlier steps. @param {string} file @returns {Attempt['judged']} */
@@ -151,7 +151,7 @@ export function runAttempt(ctx, base, feature, options) {
     }
     const outside = (/** @type {string} */ sentence) => ({
       // Its code has shown that it reaches the person's files, so a person decides whether anything of it runs again.
-      ...nothing, mayTryAgain: false, why: sentence.slice(0, 1500), failures: [{ title: 'something was written outside the working copy', detail: sentence }], problems: [sentence],
+      ...nothing, mayTryAgain: false, why: sentence.length > 1500 ? `${sentence.slice(0, 1460)} … (the rest is in the log)` : sentence, failures: [{ title: 'something was written outside the working copy', detail: sentence }], problems: [sentence],
     });
     const before = writtenOutside(place);
     if (before) return outside(before);
@@ -286,6 +286,7 @@ async function work(ctx, base, feature, options, place, nothing) {
   if (early.tests !== decision.tests) early = await ctx.step('before:again', async () => ({ ...await testsThatPassBefore(env), tests: digestOfTests(env) }));
   if (early.all) return failed(ALL_TRUE_BEFORE, []);
 
+  so.notes.push(...so.verify?.told ?? []);
   const unjudged = unjudgedText(env);
   if (unjudged) so.notes.push(`Not reviewed completely: ${unjudged}.`);
   return done({

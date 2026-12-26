@@ -1,7 +1,9 @@
 // @ts-check
 /**
  * Whether code of a step wrote outside its working copy. The tests and the software of a step run with the rights of the
- * person, so nothing stops them; but it is measured, the person is told, and what can be put back is put back.
+ * person, so nothing stops them; but it is measured and the person is told. What AutoForge remembers is always put back. A
+ * file of the project is put back only when what stands there now is certainly the step's own doing: the person may have
+ * been working in it at the same moment, and nobody can see from a file who wrote it.
  *
  * Watched are the real project with everything in it, what AutoForge remembers about the project, and the names in the
  * folder of the working copies. They are compared before and after every child process that runs code. What changes while
@@ -17,6 +19,7 @@ import { removeDir } from '../../core/fsx.js';
 import { PRIVATE_DIR } from '../../core/paths.js';
 import { runCommand, which } from '../../core/proc.js';
 import { isPlainObject, safeJsonParse } from '../../core/util.js';
+import { isProjectFile } from '../projects.js';
 import { readBytes } from './locks.js';
 import { SHARED_FOLDERS, copyPlace, isLeftover, memoryPlace, workDir } from './workcopy.js';
 
@@ -103,14 +106,20 @@ const git = (projectDir, args) => runCommand({
   cwd: projectDir, timeoutMs: 60_000,
 });
 
-/** The last commit, when the project is exactly in that state. @param {string} projectDir @returns {Promise<string | null>} */
-async function cleanCommit(projectDir) {
+/**
+ * The last commit, and the files that differ from it now: of those it has another version than the person.
+ * @param {string} projectDir @returns {Promise<{ commit: string, differing: Set<string> } | null>}
+ */
+async function lastCommit(projectDir) {
   if (!fs.existsSync(path.join(projectDir, '.git')) || !which('git')) return null;
-  const status = await git(projectDir, ['status', '--porcelain', '-z', '--untracked-files=all']);
-  if (status.code !== 0 || status.stdout.split('\0').some((line) => line !== '' && !isLeftover(line.slice(3)))) return null;
+  const status = await git(projectDir, ['status', '--porcelain', '-z', '--no-renames', '--untracked-files=all']);
   const head = await git(projectDir, ['rev-parse', 'HEAD']);
-  return head.code === 0 ? head.stdout.trim() : null;
+  if (status.code !== 0 || head.code !== 0) return null;
+  return { commit: head.stdout.trim(), differing: new Set(status.stdout.split('\0').filter(Boolean).map((line) => line.slice(3))) };
 }
+
+/** Code of a step may have chosen the name, and the person is to paste it into a terminal. @param {string} file */
+const isPlainName = (file) => /^(?!-)[\p{L}\p{N}_@+.,/ -]+$/u.test(file);
 
 /**
  * The sentence that an interrupted attempt has already come to. @param {{ outside: string }} place @returns {string} or ''
@@ -129,7 +138,7 @@ export async function watchOutside(ctx, project, name) {
   const { paths, engine, processes } = ctx.services;
   const work = workDir(paths);
   const memoryDir = memoryPlace(paths, project.slug).dir;
-  const commit = await cleanCommit(project.dir);
+  const history = await lastCommit(project.dir);
   const start = readTree(project.dir);
   const memory = readTree(memoryDir);
   /** The copy of the memory is held here, where no code of a step can reach it. @type {Map<string, Buffer>} */
@@ -205,25 +214,52 @@ export async function watchOutside(ctx, project, name) {
     return changesBetween(memory, readTree(memoryDir)).length === 0;
   };
 
+  /** Whether the history has the version that was there before. @param {string} file @returns {Promise<boolean>} */
+  const isInHistory = async (file) => history !== null && start.has(file) && !history.differing.has(file)
+    && (await git(project.dir, ['cat-file', '-e', `${history.commit}:${file}`])).code === 0;
+
   /**
-   * Put a file of the project back from its history. The version that was found is kept: a person may have written it.
+   * Whether what stands there now is certainly the step's own doing. A file that only has the text of another file of the
+   * project, or none at all, can as well come from the person; and in the data folder their own software writes.
+   * @param {string} file @param {Tree} copy @param {Set<string>} own digests that only the working copy has
+   */
+  const isOfStep = (file, copy, own) => {
+    const stat = fs.lstatSync(path.join(project.dir, file), { throwIfNoEntry: false });
+    if (!stat?.isFile() || !isProjectFile(file)) return false;
+    const digest = seen.get(file)?.digest ?? '';
+    return start.has(file) ? stat.size > 0 && own.has(digest) : copy.has(file);
+  };
+
+  /**
+   * Take away what the step wrote into a file of the project. What was found there is kept beside.
    * @param {string} file @param {string} aside @returns {Promise<boolean>}
    */
   const restoreFile = async (file, aside) => {
     const right = start.get(file)?.digest;
-    if (commit === null || right === undefined) return false;
-    if ((await git(project.dir, ['cat-file', '-e', `${commit}:${file}`])).code !== 0) return false;
+    if (right !== undefined && !await isInHistory(file)) return false;
     const target = path.join(project.dir, file);
-    if (fs.existsSync(target)) {
-      fs.mkdirSync(path.dirname(path.join(aside, file)), { recursive: true, mode: PRIVATE_DIR });
-      fs.copyFileSync(target, path.join(aside, file));
-    }
-    await git(project.dir, ['--literal-pathspecs', 'checkout', '-q', commit, '--', file]);
+    const content = readBytes(target);
+    // Written again since it was judged: then it is no longer known whose it is.
+    if (!content || createHash('sha256').update(content).digest('hex') !== seen.get(file)?.digest) return false;
+    fs.mkdirSync(path.dirname(path.join(aside, file)), { recursive: true, mode: PRIVATE_DIR });
+    fs.writeFileSync(path.join(aside, file), content);
+    if (right === undefined) fs.rmSync(target, { force: true });
+    else await git(project.dir, ['--literal-pathspecs', 'checkout', '-q', /** @type {NonNullable<typeof history>} */ (history).commit, '--', file]);
     return readTree(project.dir).get(file)?.digest === right;
   };
 
+  /** How the person sees and undoes a change that was left. @param {Change[]} left @returns {Promise<string>} */
+  const adviceFor = async (left) => {
+    /** @type {string[]} */
+    const known = [];
+    for (const { file } of left) if (known.length < 5 && isPlainName(file) && await isInHistory(file)) known.push(file);
+    if (known.length === 0) return 'Look at it. If it is wrong, delete what was added and take the rest from a backup.';
+    const command = (/** @type {string} */ verb) => `git -C "${project.dir}" ${verb} ${history?.commit.slice(0, 12)} -- ${known.map((file) => `"${file}"`).join(' ')}`;
+    return `What changed there: ${command('diff')} . To take the old version, which discards what is there now: ${command('checkout')} .${known.length < left.length ? ' Look at the others as well. If they are wrong, delete what was added and take the rest from a backup.' : ''}`;
+  };
+
   /**
-   * Put back what can be put back, and say what happened. The sentence is stored as well, so that a run which is
+   * Put back what is certainly of the step, and say what happened. The sentence is stored as well, so that a run which is
    * interrupted now does not go on later as if nothing had been.
    * @returns {Promise<string>} '' when nothing was written outside
    */
@@ -236,17 +272,23 @@ export async function watchOutside(ctx, project, name) {
     }
     if (inProject.length > 0) {
       const aside = path.join(work, 'put-back', `${ctx.runId}.${name}`);
-      // Whoever changes the history can also change what comes out of it.
       const isTrusted = !inProject.some(({ file }) => file.startsWith('.git/'));
+      look();
+      const copy = readTree(copyPlace(paths, ctx.runId, name).dir);
+      const before = new Set([...start.values()].map(({ digest }) => digest));
+      const own = new Set([...copy.values()].map(({ digest }) => digest).filter((digest) => !before.has(digest)));
       /** @type {Change[]} */
       const back = [];
       for (const change of new Map(inProject.map((one) => [one.file, one])).values()) {
-        if (isTrusted && await restoreFile(change.file, aside).catch(() => false)) back.push(change);
+        if (isTrusted && isOfStep(change.file, copy, own) && await restoreFile(change.file, aside).catch(() => false)) back.push(change);
       }
       const left = inProject.filter(({ file }) => !back.some((one) => one.file === file));
-      sentences.push(`In the folder of the project: ${listed(inProject)}.`);
-      if (back.length > 0) sentences.push(`Put back from its history: ${listed(back)}${fs.existsSync(aside) ? ` (as found: ${aside})` : ''}.`);
-      if (left.length > 0) sentences.push(`NOT put back: ${listed(left)}. Look at it, and take it from a backup if it is wrong.`);
+      sentences.push(`It was in the folder of the project, ${project.dir} .`);
+      if (back.length > 0) sentences.push(`Put back, because it was what this step had written: ${listed(back)} (as found: ${aside} ; delete that folder when you have seen it).`);
+      if (left.length > 0) {
+        // Whoever changes the history can also change what comes out of it.
+        sentences.push(`NOT put back, because it may be your own work: ${listed(left)}. ${isTrusted ? await adviceFor(left) : 'The history of the project was changed as well, so do not take anything from it before you have looked at it.'}`);
+      }
     }
     if (inWork.length > 0) sentences.push(`In the folder of the working copies (${work}): ${listed(inWork)}.`);
     const sentence = `While the tests and the software of this step ran, something was written outside the working copy. ${sentences.join(' ')} `

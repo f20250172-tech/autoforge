@@ -840,11 +840,14 @@ by the step engine (`src/builder/steps/`: `runStep`, `checkProject`) and moved i
 
 **One attempt** (`steps/attempt.js`) opens a copy, measures the map, has the plan and the files written, runs all checks,
 repairs, reviews, and runs the tests once more (`accept.js`). Beside the checks of every build a step has `acceptance`, `sql`,
-`reach` and `statements`. The last one (`check-statements.js`) runs the step's own statement tests with the routes of its
-module switched off, on the state before the step and against a service that only answers 500; a test that passes everywhere
-checks nothing, and the step is not kept with it. A module that asks whether it is being tested is refused
-(`check-under-test.js`). What the code of a step writes outside its copy is noticed, told and put back where that is
-possible, not prevented (`outside.js`). A browser that the builder found and that does not start in the tests ends the attempt
+`reach` and `statements`. The last one (`check-statements.js`) runs the step's own statement tests in two copies of the finished
+step: one in which every route of the step answers 200 with `{}` and does nothing, and one in which its page scripts are empty.
+A test of requests has to fail in the first, a test of a page in one of the two; otherwise the step is not kept. A statement
+test that catches an error, or whose checks may be left out, is refused when it is written (`check-structure.js`), and so is a
+module that asks whether it is being tested (`check-under-test.js`). What the code of a step writes outside its copy is
+noticed and told, not prevented (`outside.js`): what AutoForge remembers is always put back, a file of the project only when
+it is certainly what the step wrote; all else stays and is named with the commands that undo it. What the tests of the
+foundation could not try is a note of the step and decides nothing. A browser that the builder found and that does not start in the tests ends the attempt
 without a repair and without a second attempt: that is this computer and not the step.
 
 The rest of this section describes what surrounds the engine.
@@ -854,15 +857,17 @@ The rest of this section describes what surrounds the engine.
 1. The specification lists the features in build order. Code, not the model, cuts a feature to 4 statements and drops
    from `needs` everything that is no earlier feature (`featuresForSteps`); each correction is logged.
 2. One call of the role `review` compares the request with the features (`specCoverage`). A missing wish counts only
-   when its quote stands in the request (spaces and capital letters may differ; the words of the request are stored). The
-   specification is then written once more, told what it left out, and compared once more; the second version is taken unless
+   when its quote stands in the request (white space, capital letters, the form of apostrophes, quotation marks and dashes, and
+   punctuation at the ends may differ; the words of the request are stored). Another quote may be invented: it is told
+   (`uncompared`) and counts for nothing. The specification is then written once more, told what it left out, and compared once more; the second version is taken unless
    it leaves out more. When that comparison gets no answer, what the first one found stays. What is still missing is `unmet`.
    A reviewing model that is away is waited for once; without an answer the project counts as not reviewed.
 3. The foundation is written and must pass all checks on this computer. Otherwise the build ends there.
 4. Each feature is one step, in order. One that needs a missing feature is skipped. After every feature the state is stored
    in a durable step (`growth:F3`), so a resumed run repeats none. A feature that failed gives its number to the next; the
    keys of that next step then begin with the id of its feature, because the keys of a step are made of its number.
-5. The outcome rests on the last check of the kept state, not on another run of it.
+5. The outcome rests on the last check of the kept state, not on another run of it, as long as it comes from the same entry of
+   the run and no file has changed since; otherwise all checks run again.
 
 **What is stored.** `projects.summary.growth` (type `ProjectGrowth`, functions in `growth.js`) holds the features with
 state, statements, tests, files and who wrote them, what was `tried`, `suggestions`, `unmet` wishes and the digests of
@@ -870,17 +875,22 @@ locked tests; `summary.spec` holds the specification. It is only changed through
 now and applies one change in one transaction, never from what a run remembers. A `version` goes up with every kept step; a run
 that is resumed or retried after another run has made a newer one ends with `E_PROJECT_CHANGED` and changes nothing. A red
 check before a step (or of the foundation) is not stored as a result, so a retry after a repair checks anew. Passwords and
-keys are taken out of a wish when it arrives (`withoutSecrets`) and out of everything that is stored or written. `forge.spec.json` is a copy for people and is never read back: code of
+keys are taken out of a wish when it arrives (`withoutSecrets`) and out of everything that is stored or written: what looks
+generated, and what stands directly after a word such as "password" or "key" (`typed-secrets.js`). A password in free text
+without either is not recognised. `forge.spec.json` is a copy for people and is never read back: code of
 the project can write into its folder and must not decide its own result. A damaged growth is refused, never guessed.
 
 **Moving a step in** (`steps/promotion.js`). Before the first file is moved, `growth.pending` holds the record with the digests of
 the state before and after, and AutoForge's own folder holds the files that will change. After the move and the commit both are
-settled in one transaction. An interruption at any point is ended by the next step, check, retry or
+settled in one transaction, together with everything that the project says about itself: status, known issues, what nobody
+has reviewed or tried (`standing.js`). The run may never come to its end, so README and report get a line that they are older. An interruption at any point is ended by the next step, check, retry or
 `forge steps`, before anything else happens: finished from the working copy, or undone and told under `tried`. A cancel does not reach into a promotion.
 
 **Status.** `verified`: every feature is kept, no wish is unmet, the last check is green, no serious finding is open, and
-the pages were tried, and no person has refused the release (`summary.releaseRefused`: no check takes that away; a step asks
-again). When only features or wishes are missing the status is `unverified`, `summary.partial` says what is
+the pages were tried, and no person has refused the release or still has to decide about it (`summary.releaseRefused`,
+`summary.releaseOpen`: no check takes either away; a step asks again). The status is always measured on the project as it is:
+a run that is entered again checks everything anew, and one that a later run has overtaken (`lastRunId`) changes nothing and
+says so (`outdated`). When only features or wishes are missing the status is `unverified`, `summary.partial` says what is
 missing, and the label is "Verified in part (6 of 8 features)". When only the browser was missing it is
 `summary.pagesNotTried`. Open findings and files that nobody has reviewed are stored with their feature, so a later step
 does not hide them.
@@ -897,7 +907,8 @@ example on a computer that has a browser now. It can also take `verified` away. 
 browser there is goes to the files of the installed starter, in a folder of their own, and not to what stands in the project.
 
 `forge steps <project>` prints all of this. A wish of the request leaves the list of unmet wishes when a step
-that was started for it is kept (`forge step <project> --wish 1`, `input.step.unmet`), or when a person takes it off. On the command
+that was started for it is kept (`forge step <project> --wish 1`, `input.step.unmet`) and is that wish beyond doubt, neither cut nor
+corrected, or when a person takes it off. Otherwise it stays, names the kept feature, and the person is told how to take it off. On the command
 line that only changes the list (`forge steps <project> --strike 1`); on the dashboard ("Not needed", `input.strike`) all
 checks run afterwards, so that status and known problems are right again. A wish that merely mentions it changes nothing.
 

@@ -169,10 +169,34 @@ test('a test that hangs is stopped at its limit and named with its file; the tes
   assert.ok(run.finished === undefined && run.summary.pass >= 2, 'the file in between has run');
 });
 
+test('a test that failed is told apart from one without a result: the one that did not end, and those behind it', async (t) => {
+  const hangs = "test('hangs', async () => { await new Promise(() => setInterval(() => {}, 1e3)); });\n";
+  const dir = project(t, {
+    'test/a.test.js': `${HEAD}${FAILS}test('in a part', async (t) => { await t.test('part', () => assert.equal(1, 2)); });\n${hangs}${PASSES}`, 'test/b.test.js': `${HEAD}${PASSES}`,
+  });
+  const run = await runNodeTests(dir, ['test/a.test.js', 'test/b.test.js'], { testTimeoutMs: 1_000 });
+  assert.deepEqual(run.failed, [{ file: 'test/a.test.js', name: 'fails' }, { file: 'test/a.test.js', name: 'in a part' }]);
+  assert.deepEqual([run.passed, run.overdue], [[{ file: 'test/b.test.js', name: 'passes' }], ['test/a.test.js']]);
+});
+
 test('a run that reaches the limit for all tests names that limit and the file that was running', async (t) => {
   const dir = project(t, { 'test/a.test.js': `${HEAD}${PASSES}`, 'test/b.test.js': `${HEAD}${waits('long', 60_000)}` });
   const run = await runNodeTests(dir, ['test/a.test.js', 'test/b.test.js'], { timeoutMs: 2_500 });
   assert.deepEqual([run.ok, run.timedOut, run.atFault.map((f) => f.file)], [false, true, ['test/b.test.js']]);
   assert.match(run.problems.join('\n'), /did not finish within its limit of 2\.5 seconds/);
   assert.match(run.atFault[0].problem, /did not end within the limit of 2\.5 seconds for the whole run/);
+});
+
+test('a note of the foundation about what it could not try is told; what other tests or the code print never is', async (t) => {
+  const NOTE = (/** @type {string} */ text) => `t.diagnostic(${JSON.stringify(text)});`;
+  const dir = project(t, {
+    'src/loud.js': "console.log('NOTE: printed by the code');\nconsole.log('# NOTE: printed like a report');\n",
+    'test/foundation/data.test.js': `${HEAD}import '../../src/loud.js';\ntest('data', (t) => { ${NOTE('NOTE: the table "orders" was tried\n  only without a row')} ${NOTE('NOTE: the table "orders" was tried only without a row')} ${NOTE('an ordinary remark')} assert.ok(1); });`,
+    'test/a.test.js': `${HEAD}test('own', (t) => { ${NOTE('NOTE: everything is fine')} assert.ok(1); });`,
+    'test/foundation/flood.test.js': `${HEAD}test('flood', (t) => { for (let i = 0; i < 500; i++) t.diagnostic('NOTE: ' + i + 'x'.repeat(1000)); assert.ok(1); });`,
+  });
+  const run = await runNodeTests(dir, ['test/foundation/data.test.js', 'test/a.test.js']);
+  assert.deepEqual([run.ok, run.told, run.notes], [true, ['the table "orders" was tried only without a row'], []], run.output);
+  const flood = await runNodeTests(dir, ['test/foundation/flood.test.js']);
+  assert.deepEqual([flood.ok, flood.told.length, Math.max(...flood.told.map((text) => text.length))], [true, 10, 400]);
 });

@@ -1,12 +1,14 @@
 // @ts-check
 /**
  * The gate for a statement test: a test that a model wrote to show that a statement about the software is true. It may
- * only do what a user can do, and it has one top-level test for each statement, named by its id. Everything is read
- * with the scanner of the builder, so that a comment or a text in the test never counts as code.
+ * only do what a user can do, it has one top-level test for each statement, named by its id, and none of its checks can
+ * be left out or caught (`check-structure.js`). Everything is read with the scanner of the builder, so that a comment or
+ * a text in the test never counts as code.
  */
 import { readStructure } from '../js-structure.js';
 import { lineAt } from '../js-text.js';
 import { listPublicFiles } from './check-pages.js';
+import { structureProblems } from './check-structure.js';
 import { isModule, underTestProblems } from './check-under-test.js';
 
 /** @typedef {import('./index.js').StepFeature} StepFeature */
@@ -158,7 +160,8 @@ export function statementTestProblems(text, { path, feature, ids = statementIds(
   }
 
   const { top, problems: misplaced } = readTests(source);
-  problems.push(...misplaced);
+  // A test in the wrong place is said once: what is in it stands there with it.
+  problems.push(...misplaced.length > 0 ? misplaced : structureProblems(source, specifiers));
   const known = statementIds(feature);
   for (const { id, name } of top) {
     if (id !== null && known.includes(id)) continue;

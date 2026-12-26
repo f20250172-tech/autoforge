@@ -4,10 +4,10 @@ import { path, query } from '../api.js';
 import { append, h, replace } from '../dom.js';
 import { renderMarkdown } from '../markdown.js';
 import { href } from '../router.js';
-import { claimsChecks, inPartLabel, projectRemarks, projectStatus } from '../status.js';
+import { awaitsRelease, claimsChecks, inPartLabel, projectRemarks, projectStatus } from '../status.js';
 import { askDialog } from '../components/dialog.js';
 import { fileBrowser } from '../components/file-browser.js';
-import { MAX_WISH_CHARS, ONE_PIECE, growthSections, liveRun, stepForm, workText } from '../components/growth.js';
+import { MAX_WISH_CHARS, ONE_PIECE, askStrike, growthSections, liveRun, stepForm, workText } from '../components/growth.js';
 import { runRow } from '../components/run-row.js';
 import {
   badge, button, checkbox, emptyState, externalLink, facts, linkButton, notice, pageHeader, section, skeleton, time,
@@ -129,11 +129,7 @@ export function projectView(ctx) {
 
   /** @param {{ unmet: number, quote: string }} entry */
   async function strike(entry) {
-    const sure = await askDialog({
-      title: 'Take this wish off the list?', confirm: 'Not needed', cancel: 'Keep it',
-      body: [h('blockquote', { class: 'request' }, entry.quote), h('p', null, 'It no longer counts as missing. AutoForge then runs all checks of the project again, which can take some minutes, and brings its status up to date. Its code stays as it is.')],
-    });
-    if (sure) await startWork(path`/api/projects/${id}/steps/strike`, entry, 'The wish is being taken off the list.');
+    if (await askStrike(entry.quote)) await startWork(path`/api/projects/${id}/steps/strike`, entry, 'The wish is being taken off the list.');
   }
 
   /** @param {any} project @param {string[]} files */
@@ -280,6 +276,7 @@ export function notReviewedText({ status, summary }) {
 export function notVerifiedText(project) {
   const { status, summary } = project;
   if (status !== 'unverified') return '';
+  if (awaitsRelease(status, summary)) return ''; // see `releaseOpenText`
   if (!summary?.pagesNotTried) return inPartLabel(status, summary) ? `Every check of what is in the project passed, but ${summary.partial}.` : '';
   const again = summary.growth ? ' Install one, then press "Check again".' : '';
   // Features and wishes that are missing as well are in lists further down; here it counts that the label leaves them out.
@@ -294,13 +291,19 @@ export function refusedText({ status, summary }) {
   return `A person did not approve the release${refused.comment ? `: "${refused.comment}"` : ''}. The next step that is kept asks again; a new check does not.`;
 }
 
+/** @param {any} project @returns {string} '' when no question about its release is open */
+export function releaseOpenText({ status, summary }) {
+  if (status !== 'unverified' || !summary?.releaseOpen || summary.releaseRefused) return '';
+  return 'Nobody has decided yet whether it may be released. The run that added the last step asks when it goes on, and so does the next step that is kept. A new check does not ask.';
+}
+
 /**
  * Everything that keeps a project whose checks passed from being simply verified, a sentence for each.
- * @param {any} project @returns {string[]} [] when there is nothing, or when its checks did not pass and nobody refused its release
+ * @param {any} project @returns {string[]} [] when there is nothing, or when its checks did not pass and its release is neither refused nor open
  */
 export function openReasons(project) {
   const unopened = project.status === 'verified' ? project.summary?.pagesNotTried : '';
-  return [refusedText(project), notVerifiedText(project), unopened ? `Nobody has opened the pages: ${unopened}.` : '', notReviewedText(project)].filter(Boolean);
+  return [refusedText(project), releaseOpenText(project), notVerifiedText(project), unopened ? `Nobody has opened the pages: ${unopened}.` : '', notReviewedText(project)].filter(Boolean);
 }
 
 /**
@@ -313,6 +316,7 @@ export function otherIssues({ status, summary }) {
     notReviewedText({ status, summary }) ? /^(?:Checks passed, .*not reviewed|The code was not reviewed|Not all of the code was reviewed): / : null,
     claimsChecks(status, summary) && summary?.pagesNotTried ? /^Checks passed, pages not tried in a browser: / : null,
     refusedText({ status, summary }) ? /^A person did not approve the release(?:: |$)/ : null,
+    releaseOpenText({ status, summary }) ? /^The release is open: / : null,
     summary?.growth ? /^(?:F\d+ .* is missing: |This wish of the request is in no feature: )/ : null,
   ].filter((words) => words !== null);
   return (summary?.knownIssues ?? []).filter((/** @type {string} */ issue) => !said.some((words) => words.test(issue)));
@@ -325,7 +329,8 @@ function warnings(project) {
   const list = (/** @type {string[]} */ items) => h('ul', null, items.map((t) => h('li', null, t)));
   const reasons = openReasons(project);
   return [
-    reasons.length > 0 ? notice('warn', h('p', null, h('strong', null, `${projectStatus(project.status, project.summary).label}. `), reasons[0]), reasons.slice(1).map((reason) => h('p', null, reason))) : null,
+    reasons.length > 0 ? notice('warn', h('p', null, h('strong', null, `${projectStatus(project.status, project.summary).label}. `), reasons[0]), reasons.slice(1).map((reason) => h('p', null, reason)),
+      releaseOpenText(project) ? h('p', null, h('a', { href: href(['runs', project.summary.releaseOpen.run]), dataset: { key: 'release' } }, 'Open the run that asks')) : null) : null,
     project.status === 'unverified' && reasons.length === 0 ? notice('warn', h('p', null, h('strong', null, 'This project is not verified. '), 'Read the report before you rely on it.')) : null,
     project.status === 'failed' ? notice('bad', h('p', null, h('strong', null, 'This build failed. '), 'Open its run below to see why, and to try again.')) : null,
     todo.length > 0 ? notice('info', h('p', null, h('strong', null, 'Left for you to do')), list(todo)) : null,

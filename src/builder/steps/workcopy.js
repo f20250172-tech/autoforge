@@ -9,15 +9,16 @@
  *   last-failed/<project>/            the last attempt that was not kept, for the person to read
  *   kept/<project>/                   what is remembered from step to step: texts of locked tests, the last record,
  *                                     and the verdicts about special cases
- *   put-back/<run>.s<number>.<attempt>/   files as they were found in the project before AutoForge put them back
+ *   put-back/<run>.s<number>.<attempt>/   files as they were found in the project before AutoForge put them back; they stay
+ *                                     until a person deletes them, or the project with its files
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { ForgeError } from '../../core/errors.js';
-import { removeDir, renameWithRetry, resolveInside, writeFileAtomic } from '../../core/fsx.js';
+import { isUnfinishedFile, removeDir, removeUnfinishedFiles, renameWithRetry, resolveInside, writeFileAtomic } from '../../core/fsx.js';
 import { PRIVATE_DIR } from '../../core/paths.js';
 import { commitChanges } from '../checkpoints.js';
-import { listProjectFiles } from '../projects.js';
+import { isWrittenByForge, listProjectFiles } from '../projects.js';
 import { digestOf, readBytes } from './locks.js';
 
 /** @typedef {import('../../types.js').Paths} Paths */
@@ -29,14 +30,27 @@ export const SHARED_FOLDERS = Object.freeze(['kept', 'last-failed', 'put-back'])
 /** What is left of a run that is over stays this long: until then a failed or cancelled run can go on where it was. */
 export const KEEP_COPIES_MS = 7 * 24 * 60 * 60 * 1000;
 
-const LEFTOVER = /^(?:\.ds_store|thumbs\.db|desktop\.ini|.*\.sw[po]|.*~|\.#.*|#.*#|.*\.log)$/;
+/** Swap files of vim are `.swp`, `.swo` and so on. `.swf` and `.swc` are left out: a person may well publish such a file. */
+const LEFTOVER = /^(?:\.ds_store|thumbs\.db|desktop\.ini|.*\.sw[abdeg-z]|.*~|\.#.*|#.*#|.*\.log|\._.*|\.~lock\..*#)$/;
+/** Folders in which an editor keeps its own settings of a project. */
+const EDITOR_FOLDERS = ['.idea', '.vscode'];
 
 /**
  * What operating systems, editors and running programs leave in a folder: nobody wrote it for the project. It counts as no
  * change of the project, is not copied with it and never deleted from it.
  * @param {string} rel project-relative path of a file @returns {boolean}
  */
-export const isLeftover = (rel) => LEFTOVER.test(path.posix.basename(rel).toLowerCase());
+export function isLeftover(rel) {
+  const parts = rel.toLowerCase().split('/');
+  const name = /** @type {string} */ (parts.at(-1));
+  return LEFTOVER.test(name) || isUnfinishedFile(name) || parts.some((part) => EDITOR_FOLDERS.includes(part));
+}
+
+/**
+ * Where the code of a project is. A new file elsewhere, which the step does not know, is somebody's own business. The
+ * files that a stack puts beside these folders need no list: a green step has them all, so the step knows them.
+ */
+const CODE = /^(?:src|public|test|lib)\//;
 
 /** @param {string} dir @returns {Promise<string[]>} the files of the project, without leftovers */
 const filesOf = async (dir) => (await listProjectFiles(dir)).filter((file) => !isLeftover(file));
@@ -122,14 +136,19 @@ export function compareTrees(before, after) {
  * @returns {Promise<Promotion>}
  */
 export async function promote({ projectDir, copyDir, message, signal, ...digests }) {
-  // A run that was begun by an earlier version may have counted leftovers: they are never moved or deleted.
-  const [opened, accepted] = [digests.opened, digests.accepted].map((all) => Object.fromEntries(Object.entries(all).filter(([file]) => !isLeftover(file))));
+  // The reports of AutoForge are written anew at the end of the run. And a run that was begun by an earlier version may
+  // have counted leftovers. Neither is ever moved, deleted or taken for the work of somebody.
+  const counted = (/** @type {Digests} */ all) => Object.fromEntries(Object.entries(all).filter(([file]) => !isLeftover(file) && !isWrittenByForge(file)));
+  const [opened, accepted] = [counted(digests.opened), counted(digests.accepted)];
+  const isKnown = (/** @type {string} */ file) => Object.hasOwn(opened, file) || Object.hasOwn(accepted, file) || CODE.test(file);
   const { added, changed, removed } = compareTrees(opened, accepted);
   const refuse = (/** @type {string} */ problem) => ({ added: [], changed: [], removed: [], commit: null, problem });
-  const now = await digestTree(projectDir);
+  // An earlier try may have been killed while it wrote one of them.
+  for (const dir of new Set([...added, ...changed].map((file) => path.dirname(resolveInside(projectDir, file))))) await removeUnfinishedFiles(dir);
+  const now = counted(await digestTree(projectDir));
   // Neither as it was copied nor as the step leaves it: somebody else has written it meanwhile.
   const foreign = [...new Set([...Object.keys(now), ...Object.keys(opened)])].sort()
-    .filter((file) => now[file] !== opened[file] && now[file] !== accepted[file]);
+    .filter((file) => now[file] !== opened[file] && now[file] !== accepted[file] && isKnown(file));
   if (foreign.length > 0) {
     return refuse(`While this step was built, somebody changed ${listed(foreign)} in the project's folder. Nothing was overwritten, and the `
       + 'step was not added. Try it again: it then starts from the project as it is now.');
@@ -143,8 +162,8 @@ export async function promote({ projectDir, copyDir, message, signal, ...digests
   for (const [file, content] of contents) await writeFileAtomic(resolveInside(projectDir, file), /** @type {Buffer} */ (content));
   for (const file of removed) fs.rmSync(resolveInside(projectDir, file), { force: true });
 
-  const after = compareTrees(accepted, await digestTree(projectDir));
-  const different = [...after.added, ...after.changed, ...after.removed];
+  const after = compareTrees(accepted, counted(await digestTree(projectDir)));
+  const different = [...after.added.filter(isKnown), ...after.changed, ...after.removed];
   if (different.length > 0) {
     throw new ForgeError(`The step could not be moved into the project completely: ${listed(different)} ${different.length === 1 ? 'differs' : 'differ'} `
       + 'from what was checked. Check that the project folder can be written to and that nobody is working in it, then retry.', { code: 'E_PROMOTE' });
@@ -182,7 +201,7 @@ export async function removeCopy({ dir, record }) {
 
 /**
  * Remove what runs have left behind that will not go on: one that fails or is cancelled in the middle of a step cannot do
- * it itself.
+ * it itself. What was put aside stays: nobody knows whether the person has seen it.
  * @param {Pick<Paths, 'home'>} paths @param {string} runId the run that asks
  * @param {(runId: string) => number | 'gone' | 'over' | 'open'} stateOf when the run ended, or "gone" when it does not exist any
  *   more. Everything else stays, also a run that is over when nobody says since when.
@@ -190,16 +209,11 @@ export async function removeCopy({ dir, record }) {
  */
 export async function removeOldCopies(paths, runId, stateOf, now = Date.now()) {
   const root = workDir(paths);
-  const isOld = (/** @type {number} */ since) => now - since > KEEP_COPIES_MS;
   const names = (/** @type {string} */ dir) => (fs.existsSync(dir) ? fs.readdirSync(dir) : []);
   for (const name of names(root)) {
     if (SHARED_FOLDERS.includes(name) || name === runId) continue;
     const state = stateOf(name);
-    if (state === 'gone' || (typeof state === 'number' && isOld(state))) await removeDir(path.join(root, name));
-  }
-  for (const name of names(path.join(root, 'put-back'))) {
-    const dir = path.join(root, 'put-back', name);
-    if (isOld(fs.statSync(dir).mtimeMs)) await removeDir(dir);
+    if (state === 'gone' || (typeof state === 'number' && now - state > KEEP_COPIES_MS)) await removeDir(path.join(root, name));
   }
 }
 

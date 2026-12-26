@@ -47,6 +47,8 @@
 .phase.is-stopped .phase-mark { border-color: var(--bad); background: var(--bad); color: var(--surface); }
 .project-link { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); }
 .project-link > div { flex: 1; min-width: 10rem; }
+.project-link .badge { white-space: normal; }
+.open-issues { padding-left: 1.1rem; list-style: disc; }
 
 .log { position: relative; border: 1px solid var(--line); border-radius: var(--radius); background: light-dark(#fbfcfd, #0b1114); overflow: hidden; }
 .log-lines { height: clamp(16rem, 45vh, 32rem); padding: var(--space-3) var(--space-4); overflow-y: auto; font-family: var(--mono); font-size: 0.8125rem; line-height: 1.6; }

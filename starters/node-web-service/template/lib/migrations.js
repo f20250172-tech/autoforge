@@ -6,6 +6,7 @@
 import path from 'node:path';
 import { errorMessage } from './errors.js';
 import { losses, measure, requireAdding } from './keep-data.js';
+import { requireNoNewRule } from './keep-rules.js';
 import { sha256 } from './security.js';
 
 /** @typedef {import('node:sqlite').DatabaseSync} DatabaseSync */
@@ -149,11 +150,13 @@ function applyChecked(raw, db, sql) {
 }
 
 /**
- * One of a feature: as above, and nothing that is stored may go.
- * @param {DatabaseSync} raw @param {Database} db @param {string} sql @returns {string[]}
+ * One of a feature: as above, and nothing that is stored may go or be under a new rule.
+ * @param {DatabaseSync} raw @param {Database} db @param {string} sql
+ * @param {ReadonlySet<string>} earlier the tables of the features before it @returns {string[]}
  */
-function applyAdding(raw, db, sql) {
+function applyAdding(raw, db, sql, earlier) {
   requireAdding(sql);
+  requireNoNewRule(sql, earlier);
   const before = measure(db);
   const notes = applyChecked(raw, db, sql);
   const lost = losses(before, measure(db));
@@ -165,7 +168,8 @@ function applyAdding(raw, db, sql) {
  * A list of migrations. In the database one is known by the list it belongs to and its position in it. Each feature
  * module has a list of its own, named by its number: 02 and 1 is the first migration of src/features/02-…js. So a
  * module that is added later, or gets one more migration, never changes the number of another one.
- * @typedef {{ owner: string, name: string, migrations: readonly string[] }} MigrationList `name`: for messages;
+ * @typedef {{ owner: string, name: string, migrations: readonly string[], earlier?: ReadonlySet<string> }} MigrationList
+ *   `name`: for messages; `earlier`: the tables, in lower case, that the lists before it make;
  *   `owner`: `foundation`, `project` for the list given to createService, or the number of a feature, which only adds
  */
 
@@ -173,7 +177,7 @@ function applyAdding(raw, db, sql) {
  * @param {DatabaseSync} raw @param {Database} db @param {MigrationList} list @param {number} now
  * @param {string} folder named in the advice @param {(message: string) => void} warn
  */
-export function migrate(raw, db, { owner, name, migrations }, now, folder, warn) {
+export function migrate(raw, db, { owner, name, migrations, earlier = new Set() }, now, folder, warn) {
   raw.exec(`CREATE TABLE IF NOT EXISTS lib_migrations (
     owner TEXT NOT NULL, number INTEGER NOT NULL, checksum TEXT NOT NULL, applied_at INTEGER NOT NULL,
     PRIMARY KEY (owner, number)) STRICT`);
@@ -204,7 +208,7 @@ export function migrate(raw, db, { owner, name, migrations }, now, folder, warn)
         if (countDone() > i) return; // done just now by another process
         try {
           if (owner === 'foundation') raw.exec(sql);
-          else notes = (owner === 'project' ? applyChecked : applyAdding)(raw, db, sql);
+          else notes = owner === 'project' ? applyChecked(raw, db, sql) : applyAdding(raw, db, sql, earlier);
         } catch (err) {
           throw new Error(`Migration ${i + 1} of ${name} failed, nothing of it was kept: ${errorMessage(err)}`, { cause: err });
         }

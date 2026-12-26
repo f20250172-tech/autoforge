@@ -21,7 +21,7 @@ import { listProjectFiles } from './projects.js';
 import { describeTestRun } from './scratch.js';
 import { STATEMENTS_CHECK, checkStatements } from './steps/check-statements.js';
 import { checkOf, notChecked } from './steps/check-result.js';
-import { emptyRecord, isStatementTest, keepRecordsOf, readAnswers, stepChecks } from './steps/checks.js';
+import { isStatementTest, openRecord, stepChecks, storeRecord } from './steps/checks.js';
 import { restoreLocks } from './steps/locks.js';
 import { NOTICE_CHECK, checkTestsNotice } from './tests-notice.js';
 
@@ -247,6 +247,8 @@ export async function verifyProject(env) {
   const failures = [];
   /** @type {string[]} */
   const notes = [];
+  /** @type {string[]} */
+  let told = [];
   // Damage of an earlier run does not count: what counts is whether a run of this check does it again.
   const { restored, lost } = restoreFoundation(env);
   if (restored.length > 0) env.log('info', `put back the tested foundation code: ${restored.join(', ')}`);
@@ -298,26 +300,26 @@ export async function verifyProject(env) {
   let testsPassed = null;
   let testsFailed = null;
   let testRatio = 0;
-  /** @type {number[]} */
-  let pids = [];
-  /** @type {import('./steps/check-reach.js').Answer[] | undefined} */
-  let answers;
+  /** What the tests saw the service answer. @type {ReturnType<ReturnType<typeof openRecord>['take']> | undefined} */
+  let recorded;
   if (testFiles.length === 0) {
     checks.push({ name: 'tests', ok: false, skipped: true, exitCode: null, timedOut: false, durationMs: 0, output: '', reason: 'the project has no test files' });
   } else {
-    const recordDir = env.step?.recordDir ?? null;
-    if (recordDir !== null) emptyRecord(recordDir);
-    const run = await runNodeTests(env.projectDir, testFiles, {
-      signal: env.signal, timeoutMs: env.step ? STEP_TESTS_MS : TESTS_MS, browser: env.browser,
-      ...(env.step ? { mustAssert: testFiles.filter(isStatementTest) } : {}),
-      ...(recordDir !== null ? { env: { TEST_RECORD: recordDir } } : {}),
-    });
-    pids = run.pids;
-    if (recordDir !== null) {
-      keepRecordsOf(recordDir, pids);
-      answers = readAnswers(recordDir);
+    const record = env.step?.recordDir ? openRecord() : null;
+    /** @type {import('./test-run.js').TestRun} */
+    let run;
+    try {
+      run = await runNodeTests(env.projectDir, testFiles, {
+        signal: env.signal, timeoutMs: env.step ? STEP_TESTS_MS : TESTS_MS, browser: env.browser,
+        ...(env.step ? { mustAssert: testFiles.filter(isStatementTest) } : {}),
+        ...(record ? { env: { TEST_RECORD: record.folder } } : {}),
+      });
+      recorded = record?.take(run.pids);
+    } finally {
+      await record?.close();
     }
-    notes.push(...run.notes);
+    notes.push(...run.notes, ...run.told);
+    told = run.told;
     testsPassed = run.summary.pass;
     testsFailed = run.summary.fail + run.summary.cancelled;
     // Tests that need a browser say nothing about the code where there is none.
@@ -414,8 +416,7 @@ export async function verifyProject(env) {
 
   // 7. What a step has to show besides.
   if (env.step) {
-    const step = await stepChecks(env, { testsPassed: checks.some((check) => check.name === 'tests' && check.ok), answers });
-    if (env.step.recordDir) keepRecordsOf(env.step.recordDir, pids); // a later step reads it as well
+    const step = await stepChecks(env, { testsPassed: checks.some((check) => check.name === 'tests' && check.ok), answers: recorded?.answers });
     checks.push(...step.checks);
     failures.push(...step.failures);
     notes.push(...step.notes);
@@ -450,9 +451,12 @@ export async function verifyProject(env) {
     checks.push({ name: PAGES_CHECK, ok: false, skipped: true, exitCode: null, timedOut: false, durationMs: 0, output: '', reason: PAGES_NOT_TRIED });
   }
 
+  // A later step reads it as well. Last of all, because code of the project has run until now.
+  if (env.step?.recordDir) storeRecord(env.step.recordDir, recorded?.files ?? new Map());
+
   const syntaxOk = syntaxErrors.length === 0;
   // Verified means: every check actually ran and passed. A skipped check is never counted as a pass.
   const ok = checks.every((c) => c.ok && !c.skipped) && failures.length === 0;
   const score = Number(((syntaxOk ? 0.2 : 0) + testRatio * 0.5 + (smokeOk ? 0.3 : 0)).toFixed(4));
-  return { ok, checks, testsPassed, testsFailed, failures, score: ok ? 1 : Math.min(score, 0.99), notes };
+  return { ok, checks, testsPassed, testsFailed, failures, score: ok ? 1 : Math.min(score, 0.99), notes, ...(told.length > 0 ? { told } : {}) };
 }

@@ -113,6 +113,11 @@ function printGrowth(ctx, project, growth) {
     growth.unmet.forEach(({ quote, why }, i) => out.print(`  ${i + 1}. "${oneLine(quote)}": ${oneLine(why)}`));
     out.print(`  Add one with ${ctx.cmd(`step ${project.slug} --wish 1`)}, or take it off the list with ${ctx.cmd(`steps ${project.slug} --strike 1`)}`);
   }
+  if (growth.uncompared?.length) {
+    out.print();
+    out.print('Named as missing, but these words are not in your request, so nothing depends on them:', 'bold');
+    for (const quote of growth.uncompared) out.print(`  - "${oneLine(quote)}"`);
+  }
   if (growth.tried.length > 0) {
     out.print();
     out.print('Tried, not added:', 'bold');
@@ -221,7 +226,9 @@ export const projectCommands = [
     summary: 'Add one thing to a project that was built in steps',
     details: 'AutoForge first runs all checks, shows you in plain sentences what will be true afterwards, and asks whether that is right. '
       + 'Then it builds the step in a copy. Only when every check passes is it moved into the project; otherwise the project stays exactly as it was.\n'
-      + 'With --missing it builds the features that an earlier build could not finish. With --wish it adds a wish of your first request that is in no feature; only then, or with "steps --strike", does that wish leave the list.',
+      + 'With --missing it builds the features that an earlier build could not finish. With --wish it adds a wish of your first request that is in no feature; that wish leaves the list only when the step is exactly it, neither cut nor corrected, or when you take it off with "steps --strike".\n'
+      + 'Do not write passwords or keys into a wish. AutoForge takes out what looks generated and the value directly after a word such as password, key or token ("password: ...", "the key is ..."). '
+      + 'A password that stands anywhere else in the text, or the second word of one with spaces, is not recognised and is stored.',
     positionals: [{ name: 'project', required: true }, { name: 'wish', required: false, rest: true }],
     flags: {
       missing: { type: 'boolean', help: 'build what was asked for before and is still missing' },

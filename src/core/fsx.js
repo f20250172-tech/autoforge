@@ -138,6 +138,21 @@ export async function renameWithRetry(from, to, options = {}) {
   }
 }
 
+/** The name of a file that `replaceFile` is still writing. Whoever is killed at that moment leaves it behind. */
+const UNFINISHED = /^\.forge-[0-9a-f]{16}\.tmp$/;
+
+/** @param {string} name of a file, without its folder @returns {boolean} */
+export const isUnfinishedFile = (name) => UNFINISHED.test(name);
+
+/**
+ * Remove what a killed process was still writing in a folder. Only for a folder in which nobody writes now.
+ * @param {string} dir
+ */
+export async function removeUnfinishedFiles(dir) {
+  const names = await fsp.readdir(dir).catch(() => /** @type {string[]} */ ([])); // no such folder: nothing to remove
+  for (const name of names.filter(isUnfinishedFile)) await fsp.rm(path.join(dir, name), { force: true });
+}
+
 /**
  * Create a file next to `file`, let `write` fill it, then move it into place. Readers see the old or the new
  * content, never a part; on failure the old file stays and the temporary one is removed.

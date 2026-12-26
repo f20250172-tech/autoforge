@@ -20,8 +20,11 @@ export function stepState(step) {
   return step.declined === true || SAID_NO.test(step.why ?? '') ? 'declined' : 'not kept';
 }
 
+/** Another run has stored the state of the project before this one came to its end, so this one stored nothing. @param {any} run @returns {boolean} */
+export const isOvertaken = (run) => run?.status === 'succeeded' && run.output?.outdated === true;
+
 /** The checks of a project found something wrong, which is more than something that is missing. @param {any} run */
-const foundProblems = (run) => Boolean(run.input?.check) && run.output?.status === 'unverified' && !claimsChecks(run.output.status, run.output);
+const foundProblems = (run) => Boolean(run.input?.check) && !isOvertaken(run) && run.output?.status === 'unverified' && !claimsChecks(run.output.status, run.output);
 
 /** @param {any} run @returns {import('./status.js').StatusLabel} for its badge */
 export function runOutcome(run) {
@@ -42,10 +45,35 @@ export const stepHeadline = (step) => `${HEADLINES[stepState(step)]}: ${step.tit
 
 /** @param {any} run @returns {string} the outcome in one line for lists; '' when the badge says it all */
 export function outcomeLine(run) {
-  const steps = stepsOf(run);
-  if (steps.length > 0) return steps.map(stepHeadline).join(' · ');
+  const steps = stepsOf(run).map(stepHeadline);
+  if (isOvertaken(run)) return [...steps, 'Another run has stored the state of the project since'].join(' · ');
+  if (steps.length > 0) return steps.join(' · ');
   if (run?.status !== 'succeeded' || !run.input?.check || !run.output?.status) return '';
   return `Result: ${projectStatus(run.output.status, run.output).label}`;
+}
+
+const STANDS_STILL = ['cancelled', 'failed', 'waiting_human', 'waiting_quota', 'sleeping', 'paused'];
+
+/**
+ * What a run that has not come to its end has moved into the project before that. It is there whatever becomes of the run.
+ * @param {any} run @param {any} project of the run
+ * @returns {{ features: string[], open: string[] } | null} `features`: "F2 Orders", empty when only their number is known;
+ *   `open`: the known problems of the project; null when the run has moved nothing in, or works or is done
+ */
+export function movedIn(run, project) {
+  const growth = project?.summary?.growth;
+  if (run?.kind !== 'build' || !STANDS_STILL.includes(run.status) || !growth || project.status === 'archived') return null;
+  const features = (growth.features ?? []).filter((/** @type {any} */ f) => f.state === 'kept' && f.run === run.id).map((/** @type {any} */ f) => `${f.id} ${f.title}`);
+  return features.length === 0 && growth.versionBy !== run.id ? null : { features, open: project.summary.knownIssues ?? [] };
+}
+
+/**
+ * The wish that a kept step was started for, as long as it is on the list of what is not built.
+ * @param {any} step @param {any} project @returns {{ quote: string, why: string, unmet: number } | null} `unmet`: its place there
+ */
+export function wishOnList(step, project) {
+  const unmet = step.wishStays ? (project?.summary?.growth?.unmet ?? []).findIndex((/** @type {any} */ entry) => entry.quote === step.wishStays.quote) : -1;
+  return unmet < 0 ? null : { ...step.wishStays, unmet };
 }
 
 /**

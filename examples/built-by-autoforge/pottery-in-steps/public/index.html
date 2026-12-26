@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Pottery Workshop Sign-Up</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/lib/site.js"></script>
+  <script type="module" src="/main.js"></script>
+</head>
+<body>
+  <nav id="site-nav"></nav>
+  <main>
+    <h1>Pottery Workshop Sign-Up</h1>
+    
+    <p id="message" role="status">Loading workshops...</p>
+    
+    <ul id="workshop-list"></ul>
+
+    <form id="signup-form" hidden>
+      <h2>Reserve Your Place</h2>
+      
+      <label for="name">Name</label>
+      <input type="text" id="name" name="name" required>
+
+      <label for="email">Email</label>
+      <input type="email" id="email" name="email">
+
+      <label for="phone">Phone (International format, e.g., +1...)</label>
+      <input type="tel" id="phone" name="phone" placeholder="+1 234 567 890">
+
+      <label for="workshopId">Workshop Date</label>
+      <select id="workshopId" name="workshopId" required>
+        <option value="">-- Select a date --</option>
+      </select>
+
+      <button type="submit">Sign Up</button>
+      
+      <p id="form-message" role="status"></p>
+    </form>
+  </main>
+</body>
+</html>

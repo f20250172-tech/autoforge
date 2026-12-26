@@ -48,3 +48,18 @@ test('nothing that a model reads for a step suggests a table that is rebuilt or 
     for (const [, address] of words.matchAll(/\b(?:GET|POST|PUT|PATCH|DELETE) (\/[\w/:.-]*)/g)) assert.match(address, /^\/api\//, name);
   }
 });
+
+test('wherever a model is told how to write statements, it is one sentence with an example of each kind: what the software does, not what a page always says', () => {
+  const spec = /** @type {any} */ ({ title: 'Workshop', summary: 'A workshop.', features: [] });
+  const wish = text(wishMessages({ wish: 'x', spec, growth: /** @type {any} */ ({ features: [] }), stack: { ...STACK, specRules: '' } }));
+  for (const [name, words] of Object.entries({ wish, rules: STACK.specRules ?? '' })) {
+    assert.match(words, /says what the software does after a person acted on a page or sent something to an address, so that a test can do the same, as in "A visitor [^"]+", and never only what a page always says, as in "The page shows our motto\."/, name);
+  }
+});
+
+test('the test of a page is told that what is covered, folded or out of view is not gone, and how to ask for a folded panel', () => {
+  const rules = (/** @type {string} */ path) => ask(path)[1].content.split('\n').filter((line) => /covered, folded or out of view is not gone/.test(line));
+  assert.equal(rules('test/02-sign-up.page.test.js').length, 1);
+  assert.match(rules('test/02-sign-up.page.test.js')[0], /page\.isVisible\('#/);
+  assert.equal(rules('test/02-sign-up.test.js').length, 0, 'a test of requests has no page');
+});

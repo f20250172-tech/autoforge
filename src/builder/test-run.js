@@ -62,6 +62,9 @@ import { NO_CATCH, hidingTests, mayAssertUnseen, silentTests, usesDriver } from 
  * @property {Array<{ file: string, problem: string, advice?: string }>} atFault test files that are themselves at fault:
  *   they define no tests, some of their tests are skipped or marked todo, or (`mustAssert`) check nothing
  * @property {Array<{ file: string, name: string }>} passed the top-level tests that ran and passed, with their files
+ * @property {Array<{ file: string, name: string }>} failed those that ran to their end and failed; what never ended, or was
+ *   lost with its process, is in neither list
+ * @property {string[]} overdue test files that were stopped because one of their tests did not end
  * @property {string | null} noBrowserStart what the browser printed that the builder had found and that did not start in
  *   a test, or why its temporary folder keeps it from starting (`pathTooLong`); null when that is not what happened. No
  *   code of the project can change it
@@ -69,6 +72,8 @@ import { NO_CATCH, hidingTests, mayAssertUnseen, silentTests, usesDriver } from 
  *   then no result of these tests counts, and no test is at fault
  * @property {number[]} pids the processes that ran the test files
  * @property {string[]} notes about test files that may check less than they seem to; they decide nothing
+ * @property {string[]} told what tests of the foundation could not try and want a person to know, such as a table that they could
+ *   not fill; it decides nothing
  * @property {number} longestMs the longest time without a test starting or ending: about the longest single test
  * @property {number} pagesNotTried tests that were skipped because the builder found no browser; always 0 when it
  *   found one or did not look
@@ -191,6 +196,11 @@ const NO_BROWSER_START = `${NO_BROWSER_REASON} that starts.`;
 const whyNoStart = (reason) => (reason.startsWith(NO_BROWSER_START)
   ? reason.slice(NO_BROWSER_START.length).trim() || 'it printed nothing' : pathTooLong(reason));
 
+/** Whose notes count: the tests of the foundation are delivered, and `verify.js` runs only the delivered ones there. */
+const MAY_TELL = /^test\/foundation\//;
+const MAX_TOLD = 10;
+const MAX_TOLD_CHARS = 400;
+
 /** @param {string} dir @param {string} file absolute @returns {string | null} POSIX path inside `dir`, else null */
 function relativeTo(dir, file) {
   const rel = path.relative(dir, file);
@@ -295,7 +305,7 @@ async function readRegistry(file) {
     return JSON.parse(await fsp.readFile(file, 'utf8'));
   } catch (err) {
     if (err.code !== 'ENOENT' && !(err instanceof SyntaxError)) throw err;
-    return { lost: [], skipped: [], passed: [], overdue: [], longestMs: 0 }; // the run was stopped before the report was complete
+    return { lost: [], skipped: [], passed: [], failed: [], overdue: [], told: [], longestMs: 0 }; // the run was stopped before the report was complete
   }
 }
 
@@ -396,6 +406,8 @@ export async function runTestCommand(projectDir, args, options = {}) {
       }
     }
     const passed = registry.passed.map(({ name, file }) => ({ name, file: shown(file) }));
+    // The entry of a whole file says only that its process is gone.
+    const failed = registry.failed.map(({ name, file }) => ({ name, file: shown(file) })).filter(({ name, file }) => file !== name.replaceAll('\\', '/'));
     const mustAssert = new Set((options.mustAssert ?? []).map((file) => path.posix.normalize(file.split(path.sep).join('/'))));
     /** @type {string[]} */
     const remarks = [];
@@ -431,6 +443,8 @@ export async function runTestCommand(projectDir, args, options = {}) {
       if (counts.assertions === 0 && !(pages.length > 0 && usesDriver(realDir, file)) && !mayAssertUnseen(realDir, file)) remarks.push(`${file}: no assertion was seen while its tests ran.`);
       if (hiding.length > 0 && !summary.failures.some((f) => f.file === file)) hidden.push(`${file}: an assertion failed, but the test caught the error and passed.`);
     }
+    const told = [...new Set(registry.told.filter(({ file }) => MAY_TELL.test(shown(file)))
+      .map(({ text: said }) => said.replace(/\s+/g, ' ').trim().slice(0, MAX_TOLD_CHARS)).filter(Boolean))].slice(0, MAX_TOLD);
     problems.push(...replaced);
     remarks.push(...hidden);
     if (res.code !== 0 && problems.length === 0) problems.push(`the test runner exited with code ${res.code}`);
@@ -446,10 +460,13 @@ export async function runTestCommand(projectDir, args, options = {}) {
       finished: new Set(notes.finished.keys()),
       atFault,
       passed,
+      failed,
+      overdue: overdue.filter(({ file, name }) => file !== name.replaceAll('\\', '/')).map(({ file }) => file),
       noBrowserStart,
       replaced,
       pids: notes.pids,
       notes: remarks,
+      told,
       longestMs: registry.longestMs,
       pagesNotTried: pages.length,
     };
@@ -470,7 +487,7 @@ export async function runNodeTests(projectDir, files, options = {}) {
     /** @type {TapSummary} */
     const summary = { tests: 0, pass: 0, fail: 0, cancelled: 0, skipped: 0, todo: 0, failures: [], names: [], passed: [], skippedNames: [] };
     const problems = ['there are no test files to run'];
-    return { ok: false, summary, problems, output: '', exitCode: null, timedOut: false, spawnFailed: false, durationMs: 0, atFault: [], passed: [], noBrowserStart: null, replaced: [], pids: [], notes: [], longestMs: 0, pagesNotTried: 0 };
+    return { ok: false, summary, problems, output: '', exitCode: null, timedOut: false, spawnFailed: false, durationMs: 0, atFault: [], passed: [], failed: [], overdue: [], noBrowserStart: null, replaced: [], pids: [], notes: [], told: [], longestMs: 0, pagesNotTried: 0 };
   }
   for (const f of files) resolveInside(projectDir, f);
   const once = () => runTestCommand(

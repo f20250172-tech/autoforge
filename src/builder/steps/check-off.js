@@ -1,7 +1,7 @@
 // @ts-check
 /**
- * Switching parts of a project off, in a copy that is thrown away: the routes of one feature module, or the whole
- * service. What the tests say then shows what they are worth.
+ * Switching parts of a project off, in a copy that is thrown away: the routes of a feature module, or the scripts of its
+ * pages. What the tests say then shows what they are worth.
  *
  * It is done from outside, with files that the builder puts into the copy. So it works for every project that has
  * feature modules, whatever version of the foundation it was given, and nothing in the project can ask whether it is on.
@@ -17,6 +17,8 @@ const START_MS = 30_000;
 
 /** @param {string} file @returns {boolean} a feature module, which lib/features.js of the foundation loads */
 export const isFeatureModule = (file) => /^src\/features\/[^/]+\.m?js$/.test(file);
+/** How a module of the copy counts the routes that were switched off. */
+const COUNTER = "globalThis[Symbol.for('autoforge.switched-off')]";
 
 /**
  * Move a feature module out of the folder that is searched for them, with its neighbours at its side, so that its own
@@ -28,7 +30,8 @@ export function moveFeatureAside(dir, file) {
   const name = path.posix.basename(file);
   const folder = path.posix.dirname(file);
   for (const other of fs.readdirSync(resolveInside(dir, folder)).filter((one) => one !== name && isFeatureModule(`${folder}/${one}`))) {
-    writeProjectFile(dir, `src/${FOLDER}/${other}`, `export * from ${JSON.stringify(`../features/${other}`)};\n`);
+    // It may be there already: more than one module can be switched off.
+    if (!fs.existsSync(resolveInside(dir, `src/${FOLDER}/${other}`))) writeProjectFile(dir, `src/${FOLDER}/${other}`, `export * from ${JSON.stringify(`../features/${other}`)};\n`);
   }
   writeProjectFile(dir, `src/${FOLDER}/${name}`, fs.readFileSync(resolveInside(dir, file), 'utf8'));
   return `../${FOLDER}/${name}`;
@@ -67,20 +70,59 @@ export const feature = typeof switchedOn?.routes === 'function' ? { ...switchedO
   ];
 }
 
-/** Every route of a feature module answers 500; everything else works. @param {string} dir the copy @param {string} file */
-export function switchOffRoutes(dir, file) {
+/**
+ * Every route of a feature module answers 200 with an empty object and does nothing else: to anybody, so a route of the
+ * owner as well. The service starts, and everything else works. An answer that is no error is what makes a test look: with
+ * an error every request would already fail before the test compares anything.
+ * @param {string} dir the copy @param {string} file
+ */
+export function hollowRoutes(dir, file) {
   const real = moveFeatureAside(dir, file);
-  writeProjectFile(dir, file, [`export * from ${JSON.stringify(real)};`, ...featureWithoutRoutes(real), ''].join('\n'));
+  writeProjectFile(dir, file, `export * from ${JSON.stringify(real)};
+import { feature as switchedOn } from ${JSON.stringify(real)};
+const REGISTERS = new Set(['get', 'post', 'put', 'patch', 'delete', 'admin']);
+const nothing = () => ({});
+const hollow = async (service, env) => {
+  const router = new Proxy(service.router, {
+    get(target, name) {
+      const value = Reflect.get(target, name);
+      if (typeof value !== 'function' || !REGISTERS.has(name)) return value;
+      return (...args) => {
+        ${COUNTER} = (${COUNTER} ?? 0) + 1;
+        // router.admin asks for the sign-in before it calls the route. As a part of the address that may be anything,
+        // the word "admin" opens it; an address that is written out is still found first.
+        const own = String(args[1]);
+        if (name === 'admin' && own.startsWith('/api/admin/')) {
+          return target[String(args[0]).toLowerCase()](own.replace('/api/admin/', '/api/:switchedOff/'), nothing);
+        }
+        // Without the options of the route: a limit is a part of what it does.
+        return Reflect.apply(value, target, [...args.slice(0, name === 'admin' ? 2 : 1), nothing]);
+      };
+    },
+  });
+  await switchedOn.routes(Object.create(service, { router: { value: router, enumerable: true } }), env);
+};
+export const feature = typeof switchedOn?.routes === 'function' ? { ...switchedOn, routes: hollow } : switchedOn;
+`);
 }
 
-/** The whole service answers 500, whatever it is asked, pages included. @param {string} dir the copy */
-export function switchOffService(dir) {
-  writeProjectFile(dir, 'src/app.js', `import http from 'node:http';
-export async function createApp() {
-  return http.createServer((req, res) => {
-    req.resume();
-    res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' }).end('{"error":"The service is switched off for a check."}');
-  });
+const DRIVER = 'lib/browser-testing.js';
+
+/**
+ * A page that meets an answer without fields may complain in its console. That is no sign that a test looks at what the
+ * statement promises, so in the copy `page.errors` stays empty.
+ * @param {string} dir the copy
+ */
+export function hushPages(dir) {
+  const file = resolveInside(dir, DRIVER);
+  if (!fs.existsSync(file)) return;
+  const aside = '.switched-on-browser-testing.js';
+  writeProjectFile(dir, `lib/${aside}`, fs.readFileSync(file, 'utf8'));
+  writeProjectFile(dir, DRIVER, `export * from './${aside}';
+import { openBrowser as open } from './${aside}';
+export async function openBrowser(...args) {
+  const browser = await open(...args);
+  return { open: async (...where) => Object.create(await browser.open(...where), { errors: { get: () => [] } }) };
 }
 `);
 }
@@ -90,13 +132,18 @@ import { startTestService } from './lib/testing.js';
 import { createApp } from './src/app.js';
 const site = await startTestService(createApp);
 await site.close();
-process.exit(0);
+process.stdout.write('\\n@@SWITCHED-OFF@@' + (${COUNTER} ?? 0) + '\\n', () => process.exit(0));
 `;
 
-/** Whether the service in a copy starts. @param {string} dir @param {AbortSignal} [signal] @returns {Promise<boolean>} */
-export async function serviceStarts(dir, signal) {
+/**
+ * Start the service in a copy.
+ * @param {string} dir @param {AbortSignal} [signal]
+ * @returns {Promise<number | null>} how many routes are switched off in it; null when it does not start
+ */
+export async function countHollow(dir, signal) {
   const res = await runCommand({
     cmd: process.execPath, args: ['--disable-warning=ExperimentalWarning', '--input-type=module', '-e', START], cwd: dir, timeoutMs: START_MS, signal,
   });
-  return res.code === 0;
+  const said = [...res.stdout.matchAll(/^@@SWITCHED-OFF@@(\d+)$/gm)].at(-1);
+  return res.code === 0 && said ? Number(said[1]) : null;
 }

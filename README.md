@@ -239,39 +239,53 @@ what the web foundation does.
 
 ## What has been checked, and what has not
 
-Everything below was run on 25 December 2026 on Linux with Node.js 22. The numbers are of that day.
+Everything below was run on 25 and 26 December 2026 on Linux with Node.js 22 (the web starter also on Node.js 24).
+The numbers are of those days.
 
 **Checked by running it**
 
-- *AutoForge itself*: 1,413 unit tests, 113 integration tests (whole builds with a scripted model from request to
-  report, with pauses, resumes, starters and lessons) and 15 browser tests of the dashboard; strict type checks of
-  AutoForge, the website blueprint and the web starter.
+- *AutoForge itself*: TESTS_LINE; strict type checks of AutoForge, the website blueprint and the web starter.
 - *The business website* (the blueprint behind `forge demo`): its own tests (more than 900), a smoke test of 17 steps
   against the started site, and 25 journeys in a real browser. Three very different businesses were built from it
-  through the real checks.
-- *The web starter*: 196 tests of the foundation and a complete example application, also used in a browser.
-- *Real builds with one free Google Gemini key*, the only real model provider this test environment could reach:
-  a task list web application (29 tests), a CSV tool (23 tests), a link shortener (13 tests, then used by a script the
-  way a person would: 11 of 11 steps), and the business website of the demo, which was then walked through in a
-  browser as a visitor and as the owner. All four ended "verified". `examples/built-by-autoforge/` holds them unedited.
-- *The same small website six times on the web starter*, written by the weakest free model because the better one
-  had used up its 20 free requests of the day. Five builds ended honestly as "not verified"; each showed one thing
-  that a written rule had not prevented and that a check now measures. The sixth ended "verified" and was then used
-  in a browser: visitors could sign up, but the owner's export failed and the owner's page did not open after
-  sign-in. The first of these is now caught by a check; the second is the limit named below.
-- *The business website written from scratch*, not from the blueprint, in one pass with the free models: honestly
-  "not verified" (195 tests passed, 6 failed). Software of that size is beyond what one pass can do today; building
-  it in short verified steps is being worked on.
-- *Independent review*: four rounds and a confirmation pass by reviewers who had not written the code, each on a
-  frozen copy, each finding reproduced with a script: 203 findings in all, from 37 in the first round (many serious)
-  to one serious finding in the fourth. Every finding was fixed or decided, with a test.
-  [The record](docs/reviews/2026-12-25-independent-review.md) lists all of them. In the confirmation pass 52 of 53
-  fixes of the fourth round held; it named five more points, which are fixed and tested but were not reviewed again.
+  through the real checks. Its code was written beforehand and is not written by AutoForge.
+- *The web starter*: STARTER_LINE
+- *Real builds in one pass with one free Google Gemini key*, the only real model provider this test environment
+  could reach: a task list web application (29 tests), a CSV tool (23 tests) and a link shortener (13 tests, then
+  used by a script the way a person would: 11 of 11 steps). All three ended "verified".
+  `examples/built-by-autoforge/` holds them unedited.
+- *What one pass cannot do.* The same small sign-up website was written six times in one pass by the weakest free
+  model: five builds ended honestly "not verified", the sixth "verified" although the owner's page did not work when
+  used. The business website of the demonstration, written from scratch in one pass, ended "not verified" (195 tests
+  passed, 6 failed). This is why websites are now built in steps.
+- *A trial before the step engine was written*: 220 calls of the weakest free model on 15 hand-made features, to
+  find the form of request with which it writes page tests that check the right thing (5 of 9 features with the
+  first form, 19 of 20 files with the final one) and valid plans for a step (27 of 27).
+- *Real builds in steps, twice, the same sign-up website.* With the weakest models only: 1 of 3 features kept. With
+  stronger free models first, while their 20 requests of the day lasted: 1 of 4 features kept. Both times the kept
+  feature (the owner signs in and sets the workshop dates, the public page shows them) was then used in a browser as
+  a visitor and as the owner and did what its statements say; both times the next step failed its checks twice, was
+  left out, and the project stayed as it was; both were reported truthfully as "Verified in part". One of them is in
+  `examples/built-by-autoforge/pottery-in-steps/`. **So the steps keep their promise that nothing unchecked gets
+  into a project, but with the free models that could be reached here, one build produced one working feature of a
+  small website, not the whole website.**
+- *Independent review.* Reviewers who had not written the code, each on a frozen copy, each finding reproduced with
+  a script: 203 findings in four rounds and a confirmation pass for everything before the steps; then 44 findings
+  (11 serious) in the new step engine, and, after those were fixed, 18 further points (8 serious) from the
+  confirmation pass, mostly ways in which a test could pass without checking its statement. All were fixed by
+  written decisions, each with a test of both sides. [The record](docs/reviews/2026-12-25-independent-review.md)
+  lists every one. The fixes of the last 18 points passed every suite but were not looked at again by an independent
+  reviewer, and each earlier round found variants that the round before had missed.
 
-**Not checked**
+**Not checked, and limits**
 
+- *A whole website from the free models.* See above. What the steps give you today is small, checked pieces and an
+  honest account of what is missing; `forge step <project> --missing` tries the rest again, and you can add steps
+  one at a time with wishes of your own. Stronger models than the free ones that were reachable here were not tried.
+- *A kept step can show more than was checked.* In one real build the model put a sign-up form on the main page one
+  step early; every statement of the kept step held, and the form did nothing yet. Use what was built before you
+  rely on it: "kept" and "verified" mean that every check ran and passed, not that nothing is wrong.
 - *Windows and macOS.* Everything ran on Linux. The code avoids what differs between systems, but nobody has run it
-  there.
+  there, including starting a browser for the page checks.
 - *Real WhatsApp* (Meta's Cloud API, Baileys, CallMeBot), *real e-mail sending*, *real hosting* (Docker, Fly.io,
   Railway, Render) and a real Cloudflare tunnel. They were tested against stand-ins written from the providers'
   documents. Follow `docs/WHATSAPP.md` and `docs/DEPLOY.md` of a built site, and check the first real message and the
@@ -279,14 +293,11 @@ Everything below was run on 25 December 2026 on Linux with Node.js 22. The numbe
 - *A real FreeLLMAPI server, Groq, OpenRouter, a local Ollama.* The test environment could not reach them, so they
   were tested with scripted answers only. `node bin/forge.js doctor` and `node bin/forge.js providers test` tell you
   what your own installation reaches.
-- *Browsers other than Chromium.*
-- *How a page behaves when a person uses it, for software written from nothing.* AutoForge has no browser. It checks
-  such pages for what a browser would block, for elements and addresses that do not match between page, script and
-  server, and it calls every route once. A weak model can still write a page that loads and then does the wrong
-  thing. Use what AutoForge built before you rely on it; "verified" means that every check ran and passed, not that
-  nothing is wrong. Blueprints do not have this limit: the pages of the business website are tested in a browser.
-- *Stronger free models on the web starter.* Their daily allowance was used up, so only the weakest one was tried
-  there.
+- *Browsers other than Chromium*, for the dashboard, the website and the page checks of a step.
+- *Steps for anything but websites.* Command-line tools and the small web stack are built in one pass as before.
+- *Code of a step runs with your rights.* The tests and the software of a step run as you. AutoForge notices and
+  tells you when they wrote outside their working copy, and does not keep such a step, but it cannot prevent the
+  writing.
 
 ## Documentation
 

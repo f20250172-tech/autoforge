@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createProjectStore, describeProjectFiles, isProjectFile, listProjectFiles } from '../../../src/builder/projects.js';
+import { WRITTEN_BY_FORGE, createProjectStore, describeProjectFiles, isProjectFile, isWrittenByForge, listProjectFiles } from '../../../src/builder/projects.js';
 import { validatePlan } from '../../../src/builder/scratch.js';
 import { STACKS, getStack } from '../../../src/builder/stacks.js';
 import { loadStarters } from '../../../src/builder/starters.js';
@@ -207,3 +207,14 @@ function zipEntries(zip) {
   }
   return names.sort();
 }
+
+test('the files that AutoForge writes into a project are one list, and a README elsewhere is not on it', () => {
+  assert.deepEqual([...WRITTEN_BY_FORGE].sort(), ['FORGE_REPORT.md', 'README.md', 'forge.spec.json']);
+  assert.ok(Object.isFrozen(WRITTEN_BY_FORGE));
+  assert.deepEqual([...WRITTEN_BY_FORGE, 'public/README.md', 'src/forge.spec.json', 'readme.txt'].filter(isWrittenByForge), [...WRITTEN_BY_FORGE]);
+  // Nobody keeps a second list: it would miss a file one day.
+  const src = path.resolve(import.meta.dirname, '../../../src');
+  const lists = fs.readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.js'))
+    .filter((file) => /\[[^\]\n]*'(?:README\.md|FORGE_REPORT\.md|forge\.spec\.json)'\s*,/.test(fs.readFileSync(path.join(src, file), 'utf8')));
+  assert.deepEqual(lists.map((file) => file.split(path.sep).join('/')), ['builder/projects.js']);
+});

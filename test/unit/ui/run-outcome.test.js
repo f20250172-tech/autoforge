@@ -1,7 +1,7 @@
 // @ts-check
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { freshStart, isRefusal, outcomeLine, runOutcome, stepHeadline } from '../../../ui/run-outcome.js';
+import { freshStart, isOvertaken, isRefusal, movedIn, outcomeLine, runOutcome, stepHeadline, wishOnList } from '../../../ui/run-outcome.js';
 
 const KEPT = { id: 'F2', title: 'Orders', state: 'kept', statements: [] };
 const LOST = { title: 'News', state: 'not kept', statements: [], why: 'The address was not stored.' };
@@ -50,4 +50,36 @@ test('the same work can be asked for again, but a place in a list that may have 
   assert.deepEqual(freshStart(checkRun({})), { to: 'check', body: {} });
   for (const input of [{ step: { project: 'p', unmet: 1 } }, { strike: { project: 'p', unmet: 1 } }, { request: 'x' }, undefined]) assert.equal(freshStart({ input }), null);
   assert.deepEqual([{ code: 'E_CONFLICT' }, { code: 'E_NOT_GREEN' }, null].map(isRefusal), [true, false, false]);
+});
+
+test('a run that another one has overtaken found no problems: it stored nothing', () => {
+  const old = checkRun({ status: 'unverified', verify: null, outdated: true });
+  assert.deepEqual([isOvertaken(old), runOutcome(old).label, outcomeLine(old)], [true, 'Done', 'Another run has stored the state of the project since']);
+  const step = { ...stepRun(KEPT), output: { status: 'verified', outdated: true, steps: [KEPT] } };
+  assert.equal(outcomeLine(step), 'Kept: Orders · Another run has stored the state of the project since');
+  assert.equal(isOvertaken({ ...old, status: 'failed' }), false);
+  assert.equal(isOvertaken(checkRun({ status: 'verified' })), false);
+});
+
+test('a run that did not come to its end names what it has moved in, and only that', () => {
+  const growth = { versionBy: 'run_1', features: [{ id: 'F1', title: 'Bread', state: 'kept', run: 'run_0' }, { id: 'F2', title: 'Orders', state: 'kept', run: 'run_1' }, { id: 'F3', title: 'News', state: 'missing', run: 'run_1' }] };
+  const project = { status: 'unverified', summary: { growth, knownIssues: ['The code was not reviewed: x'] } };
+  const run = { id: 'run_1', kind: 'build', status: 'cancelled' };
+  for (const status of ['cancelled', 'failed', 'waiting_human', 'waiting_quota', 'sleeping', 'paused']) {
+    assert.deepEqual(movedIn({ ...run, status }, project), { features: ['F2 Orders'], open: ['The code was not reviewed: x'] }, status);
+  }
+  for (const status of ['succeeded', 'running', 'queued']) assert.equal(movedIn({ ...run, status }, project), null, status);
+  assert.equal(movedIn({ ...run, id: 'run_9' }, project), null, 'it has moved nothing in');
+  // Features of an older version do not name their run, but the last change does.
+  assert.deepEqual(movedIn(run, { ...project, summary: { growth: { ...growth, features: [growth.features[0]] } } }), { features: [], open: [] });
+  for (const other of [null, { status: 'verified', summary: {} }, { ...project, status: 'archived' }]) assert.equal(movedIn(run, other), null);
+});
+
+test('a wish stays with its step only as long as it is on the list, at the place where it is now', () => {
+  const step = { ...KEPT, wishStays: { quote: 'on WhatsApp', why: 'you corrected what is built' } };
+  const project = { summary: { growth: { unmet: [{ quote: 'by mail' }, { quote: 'on WhatsApp' }] } } };
+  assert.deepEqual(wishOnList(step, project), { quote: 'on WhatsApp', why: 'you corrected what is built', unmet: 1 });
+  assert.equal(wishOnList(step, { summary: { growth: { unmet: [{ quote: 'by mail' }] } } }), null);
+  assert.equal(wishOnList(KEPT, project), null);
+  assert.equal(wishOnList(step, null), null);
 });

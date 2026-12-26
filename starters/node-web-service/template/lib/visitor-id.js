@@ -1,16 +1,19 @@
 // @ts-check
 /**
  * The random id of a browser. Whoever knows it is this visitor, so it stays between the browser and the service: it is
- * in a cookie that no script can read, no log line contains it, and an answer that contains it is not sent.
+ * in a cookie that no script can read, no log line contains it, an answer that contains it is not sent, and a request
+ * that brings it anywhere else is refused, so it is never in what is stored as a text.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
+import { HttpError } from './errors.js';
 import { cookie } from './security.js';
 
 /** The id of a browser is kept for a year after its first visit. */
 const VISITOR_SEC = 365 * 24 * 60 * 60;
 /** So many ids that were given out are remembered; the oldest makes room. */
 const MAX_KNOWN = 10_000;
+const LENGTH = 22;
 const FORM = /^[\w-]{22}$/;
 
 /** What belongs to the request that runs now. @type {AsyncLocalStorage<{ id: string, admin: boolean }>} */
@@ -54,6 +57,34 @@ export function createVisitors(cookieSuffix) {
         return request.id;
       };
     },
+
+    /**
+     * A visitor can read the own id in the browser. Sent as a text and stored, it would stop every answer that shows
+     * this text, for everybody.
+     * @param {unknown[]} sent all that a handler gets, except the cookie of the id: texts, lists and objects of them
+     * @throws {HttpError} 400 when the id of any visitor is in it, also inside of a longer word
+     */
+    requireNoneSent(sent) {
+      const own = current.getStore()?.id ?? '';
+      const holds = (/** @type {string} */ text) => {
+        if (own !== '' && text.includes(own)) return true;
+        for (const [run] of known.size === 0 ? [] : text.matchAll(/[\w-]{22,}/g)) {
+          for (let at = 0; at + LENGTH <= run.length; at++) if (known.has(run.slice(at, at + LENGTH))) return true;
+        }
+        return false;
+      };
+      const left = [...sent];
+      while (left.length > 0) {
+        const one = left.pop();
+        if (typeof one === 'object' && one !== null) for (const [key, value] of Object.entries(one)) left.push(key, value);
+        else if (typeof one === 'string' && holds(one)) {
+          throw new HttpError(400, 'This request contains something that cannot be used here. Please change what you entered.');
+        }
+      }
+    },
+
+    /** Whether this is the cookie of the id. @param {string} name */
+    isCookie: (name) => name === NAME,
 
     /** The answer comes from a route of the owner, who may see which entries belong to one visitor. */
     answersOwner() {

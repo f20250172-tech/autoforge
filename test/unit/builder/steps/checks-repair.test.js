@@ -102,8 +102,9 @@ test('a wrong test of the step is corrected after the verdict', TIMEOUT, async (
 });
 
 test('a test of a finished step is never judged or written again, and the model cannot object to it', TIMEOUT, async (t) => {
-  // The step breaks the feature before it: both write the same route.
-  const breaking = STEP_FILES[MODULE].replace("router.post('/api/orders', ({ body }) => {", "db.run('DROP TABLE notes');\n    router.post('/api/orders', ({ body }) => {");
+  // The step breaks the feature before it, and only that: nobody can write a note any more.
+  const breaking = STEP_FILES[MODULE].replace("routes({ router, db, now }) {", "routes({ router, db, now }) {\n    const run = db.run.bind(db);\n    db.run = (sql, ...values) => run(sql.replace('INTO notes', 'INTO nothing'), ...values);");
+  assert.notEqual(breaking, STEP_FILES[MODULE]);
   const env = stepProject(t, { files: { [MODULE]: breaking } });
   const asked = withModels(env, { file: (_path, n) => (n < 4 ? `${breaking}// version ${n}\n` : undefined), json: () => { throw new Error('nobody may be asked about a locked test'); } });
   // Only the test of the finished step fails.

@@ -18,7 +18,7 @@ import { filesOfStep } from './check-target.js';
 import { isModule, underTestProblems } from './check-under-test.js';
 
 export { STATEMENT_IMPORTS, isStatementTest, statementGate, statementIds, statementTestProblems } from './check-gate.js';
-export { REACH_CHECK, emptyRecord, keepRecordsOf, readAnswers } from './check-reach.js';
+export { REACH_CHECK, emptyRecord, keepRecordsOf, openRecord, readAnswers, storeRecord } from './check-reach.js';
 export { SQL_CHECK } from './check-sql.js';
 export { failingCount, repairTarget } from './check-target.js';
 

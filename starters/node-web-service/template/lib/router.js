@@ -110,6 +110,8 @@ export function createRouter({
    * @type {WeakMap<ServerResponse, { method: string, pattern: string, page: boolean, sent?: unknown }>} */
   const asked = new WeakMap();
   let warnedAboutProxy = false;
+  /** Routes that were sent the id of a visitor. @type {Set<string>} */
+  const toldAbout = new Set();
   const generalLimit = createLimit('all routes for visitors', GENERAL_LIMIT, now);
 
   /** @param {string} method @param {string} pattern @param {Entry} entry */
@@ -238,6 +240,17 @@ export function createRouter({
     }
     if (changing && !session && ip !== uncountedIp) limit?.(ip);
     const { body, rawBody } = changing ? await readBody(req) : { body: {}, rawBody: Buffer.alloc(0) };
+    const { cookie: _, ...headers } = req.headers;
+    const others = Object.entries(cookies).filter(([name]) => !visitors.isCookie(name)).flat();
+    try {
+      visitors.requireNoneSent([req.url, hit.params, [...query].flat(), body, rawBody.toString('latin1'), headers, others]);
+    } catch (err) {
+      const what = `${method} ${hit.route.pattern}`;
+      if (!toldAbout.has(what)) log.warn(`${what}: refused, because the request contains the secret id of a visitor. A handler gets `
+        + 'it only as visitor; a page never sends it. To name the entry of a visitor, use a number of its own.');
+      toldAbout.add(what); // once: anybody can send such requests
+      throw err;
+    }
     if (onAnswer) Object.assign(/** @type {object} */ (asked.get(res)), { sent: sentFields(body, query) });
     const context = {
       method, path: pathname, params: hit.params, query: firstValues(query), body, rawBody, cookies,

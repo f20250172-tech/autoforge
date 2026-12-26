@@ -1,7 +1,8 @@
 // @ts-check
 /** What happens after a run was created: wait for it or leave it to the daemon, and then say how it ended. */
 import path from 'node:path';
-import { countsOf, partialLabel } from '../builder/growth.js';
+import { countsOf, openIn, partialLabel } from '../builder/growth.js';
+import { RELEASE_OPEN } from '../builder/standing.js';
 import { cleanText, oneLine } from './output.js';
 import { findDaemon, followRun, isFinished, statusText } from './follow.js';
 
@@ -50,7 +51,9 @@ const lowerFirst = (/** @type {string} */ text) => `${text[0].toLowerCase()}${te
 export function printOutcome(ctx, app, run, project) {
   const { out } = ctx;
   if (!isFinished(run)) {
-    if (!ctx.interruptible().aborted) out.print(`Not finished: ${statusText(run.status)} (run ${run.id})`);
+    if (ctx.interruptible().aborted) return;
+    out.print(`Not finished: ${statusText(run.status)} (run ${run.id})`);
+    if (project) printMovedIn(ctx, run, project);
     return;
   }
   out.info();
@@ -60,8 +63,8 @@ export function printOutcome(ctx, app, run, project) {
     if (project) out.print(`What exists so far is in ${project.dir}`);
     if (run.error?.code === 'E_CONFIG') out.info(`Check your model providers with: ${ctx.cmd('doctor')}`);
     out.info(`See what happened: ${ctx.cmd(`logs ${run.id}`)}`);
-    if (project && project.summary.growth?.versionBy === run.id && (run.status === 'cancelled' || run.error?.code !== 'E_PROJECT_CHANGED')) {
-      out.info(`What it had finished before that is in the project. To bring its report up to date: ${ctx.cmd(`check ${project.slug}`)}`);
+    if (project && printMovedIn(ctx, run, project)) {
+      out.print(`To run all checks and bring its report up to date: ${ctx.cmd(`check ${project.slug}`)}`);
     }
     const again = nextTry(ctx, run, project);
     if (again) out.info(again);
@@ -74,6 +77,21 @@ export function printOutcome(ctx, app, run, project) {
     out.print('Finished. Result:', 'green');
     out.print(typeof output === 'string' ? output : JSON.stringify(output, null, 2));
   }
+}
+
+/**
+ * A run that did not come to its end may have moved a step in before that. The project then has it, whatever became of the
+ * run, and what nobody has looked at or decided yet is said with it.
+ * @param {CommandContext} ctx @param {Run} run @param {Project} project @returns {boolean} whether there was something to say
+ */
+function printMovedIn({ out }, run, { summary: { growth, knownIssues = [] } }) {
+  if (run.kind !== 'build') return false;
+  const names = (growth?.features ?? []).filter((feature) => feature.state === 'kept' && feature.run === run.id).map(({ id, title }) => `${id} ${oneLine(title)}`);
+  if (names.length === 0 && growth?.versionBy !== run.id) return false;
+  out.print(names.length === 0 ? 'What it had finished before that is in the project.' : `In the project already: ${names.join(', ')}`);
+  if (knownIssues.length > 0) out.print('Still open in the project:');
+  for (const issue of knownIssues) out.print(`  - ${oneLine(issue)}`);
+  return true;
 }
 
 /** @param {CommandContext} ctx @param {Run} run @param {Project} [project] @returns {string} what a person can do now; '' when nothing helps */
@@ -106,7 +124,8 @@ function printBuild(ctx, app, output, project) {
       : `Run it with: ${ctx.cmd(`workflow run ${output.workflowId} --wait`)}`);
     return;
   }
-  for (const step of output.steps ?? []) printStep(ctx, step);
+  for (const step of output.steps ?? []) printStep(ctx, step, project);
+  if (output.outdated && project) ctx.out.print(`Another run has checked this project since, so nothing was stored now. To check it again: ${ctx.cmd(`check ${project.slug}`)}`, 'yellow');
   if (project) printProject(ctx, project);
   if (output.capability?.installed) {
     out.print(`Installed as the capability "${output.capability.name}" ${output.capability.version}.`);
@@ -114,12 +133,18 @@ function printBuild(ctx, app, output, project) {
   }
 }
 
-/** @param {CommandContext} ctx @param {import('../types.js').StepOutcome} step what became of it */
-function printStep(ctx, { id, title, state, statements, why = '', lastFailedDir }) {
+/** @param {CommandContext} ctx @param {import('../types.js').StepOutcome} step what became of it @param {Project} [project] */
+function printStep(ctx, { id, title, state, statements, why = '', lastFailedDir, wishStays, notes = [] }, project) {
   const { out } = ctx;
   if (state === 'kept') {
     out.print(`Kept: ${id} ${oneLine(title)}`, 'green');
     printStatements(ctx, statements);
+    for (const note of notes) out.print(`  Note: ${oneLine(note)}`, 'yellow');
+    const place = wishStays ? (project?.summary.growth?.unmet ?? []).findIndex(({ quote }) => quote === wishStays.quote) : -1;
+    if (project && wishStays && place >= 0) {
+      out.print(`  The wish "${oneLine(wishStays.quote)}" is still on the list of what is not built, because ${oneLine(wishStays.why)}.`, 'yellow');
+      out.print(`  If this covers it, take it off the list: ${ctx.cmd(`steps ${project.slug} --strike ${place + 1}`)}`);
+    }
   } else {
     out.print(`${oneLine(title)}: Not kept, because ${oneLine(why)}`, 'yellow');
     if (lastFailedDir) out.print(`  The attempt can be read in ${lastFailedDir}`);
@@ -142,7 +167,7 @@ export function printStatements(ctx, statements) {
 /** Details of a project, as after a build. @param {CommandContext} ctx @param {Project} project */
 export function printProject(ctx, project) {
   const { out } = ctx;
-  const { verify, run, todo = [], knownIssues = [], reportFile, notReviewed, reviewGap, pagesNotTried, growth, partial, releaseRefused } = project.summary;
+  const { verify, run, todo = [], knownIssues = [], reportFile, notReviewed, reviewGap, pagesNotTried, growth, partial, releaseRefused, releaseOpen } = project.summary;
   const tests = verify?.testsPassed == null
     ? ''
     : `, ${verify.testsPassed} tests passed${verify.testsFailed ? `, ${verify.testsFailed} failed` : ''}`;
@@ -156,6 +181,8 @@ export function printProject(ctx, project) {
       : `verified - every check ran and passed${tests}`,
     unverified: releaseRefused
       ? `NOT verified - you did not approve the release${releaseRefused.comment ? ` ("${oneLine(releaseRefused.comment)}")` : ''}${tests}`
+      : releaseOpen && verify?.ok && !(growth && openIn(growth).length > 0)
+      ? `checks passed, not released - ${RELEASE_OPEN}${tests}`
       : pagesNotTried
       ? `checks passed, pages not tried in a browser - every other check ran and passed${tests}; ${pagesNotTried}`
       : growth && partial

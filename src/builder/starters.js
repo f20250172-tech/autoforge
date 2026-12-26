@@ -13,7 +13,7 @@ import { ValidationError, errorMessage } from '../core/errors.js';
 import { isProbablyBinary, resolveInside } from '../core/fsx.js';
 import { validate } from '../core/schema-validate.js';
 import { isPlainObject, safeJsonParse } from '../core/util.js';
-import { PROJECT_GITIGNORE, isProjectFile } from './projects.js';
+import { PROJECT_GITIGNORE, isProjectFile, isWrittenByForge } from './projects.js';
 
 /**
  * @typedef {import('../types.js').JsonSchema} JsonSchema
@@ -50,8 +50,6 @@ const MAX_CONVENTIONS_CHARS = 13_000;
 /** Shown to the model that writes the specification, beside every other stack. */
 export const MAX_SPEC_RULES_CHARS = 1500;
 const MAX_SUMMARY_CHARS = 200;
-/** Written by the builder itself for every project, so a template cannot bring its own. */
-const WRITTEN_BY_BUILDER = ['README.md', 'FORGE_REPORT.md', 'forge.spec.json'];
 const LEFT_BY_FILE_MANAGERS = ['.ds_store', 'desktop.ini'];
 
 /** @type {JsonSchema} */
@@ -254,7 +252,7 @@ function readTemplate(root, template) {
     const entries = fs.readdirSync(path.join(base, prefix), { withFileTypes: true });
     for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
       const rel = prefix + entry.name;
-      if (!isProjectFile(rel) || WRITTEN_BY_BUILDER.includes(rel)) continue;
+      if (!isProjectFile(rel) || isWrittenByForge(rel)) continue; // a template cannot bring its own report or README
       if (LEFT_BY_FILE_MANAGERS.includes(entry.name.toLowerCase())) continue;
       if (entry.isDirectory()) {
         walk(`${rel}/`);

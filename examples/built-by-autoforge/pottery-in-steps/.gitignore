@@ -1,0 +1,20 @@
+# Data about people, passwords and keys never belong in a repository.
+/data/
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+.env*
+!.env.example
+.npmrc
+node_modules/
+*.log
+.DS_Store
+[Tt]humbs.db
+[Dd]esktop.ini
+*.sw[po]
+*~
+.#*
+\#*#

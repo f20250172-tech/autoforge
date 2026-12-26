@@ -1,0 +1,339 @@
+{
+  "spec": {
+    "title": "Pottery Workshop Sign-Up",
+    "summary": "A web service where visitors sign up for one of three pottery workshop dates (up to 8 places each) by providing their name and an e-mail address or international phone number. Full dates cannot be chosen. The owner configures the three workshop dates, views sign-ups grouped by date, removes entries to free places, and downloads the list as a formula-safe CSV file.",
+    "stack": "node-web-service",
+    "users": [
+      "Public visitor (no account): views available workshop dates, remaining places, and submits a sign-up.",
+      "Workshop owner (single signed-in account): enters the three workshop dates, reviews sign-ups per date, removes sign-ups, and downloads the CSV export."
+    ],
+    "features": [
+      {
+        "id": "F1",
+        "title": "Main page and workshop date setup",
+        "description": "Provides the public main page at / and the owner's workshop date configuration page at /admin/dates so that workshop dates are stored as owner-entered data rather than hardcoded.",
+        "needs": [],
+        "acceptance": [
+          "When nobody is signed in and opens /admin/dates, the page renders the sign-in form directly without redirecting.",
+          "After signing in, the owner saves up to three workshop dates on /admin/dates; reloading /admin/dates shows the saved labels, each with a maximum capacity of 8 places.",
+          "When no workshop dates have been saved yet, a visitor opening / sees the pottery workshop sign-up page with a message stating that no dates are currently open.",
+          "Once the owner saves workshop dates on /admin/dates, a visitor opening / sees those saved dates listed with their remaining places (8 of 8 available when empty)."
+        ]
+      },
+      {
+        "id": "F2",
+        "title": "Public workshop sign-up with capacity limit",
+        "description": "Adds the sign-up form on / and the POST /signup handler so visitors can reserve a place on one available date while enforcing required fields, contact format, and the 8-place limit.",
+        "needs": [
+          "F1"
+        ],
+        "acceptance": [
+          "A visitor who submits / with a name, a valid e-mail address or an international phone number starting with +, 00, or 011, and an available date sees a confirmation naming the chosen date, and that date's remaining places decrease by 1.",
+          "A visitor who submits / without a name, without selecting a date, or with neither an e-mail address nor a phone number sees an inline error identifying what is missing, and no sign-up is stored.",
+          "A visitor who submits a phone number without a country code (such as (604) 555-0100) sees an error refusing it and showing an example with a country code (such as +1 604 555 0100), and no sign-up is stored.",
+          "Once a date has 8 sign-ups, it is shown as full and disabled on /, and a direct POST /signup for that date is refused with a message that the date is full without storing a 9th sign-up, even under concurrent requests."
+        ]
+      },
+      {
+        "id": "F3",
+        "title": "Owner sign-up list and removal",
+        "description": "Adds the owner's management page at /admin displaying all workshop dates with registered visitors, safe text rendering, and a button to remove an individual sign-up.",
+        "needs": [
+          "F1",
+          "F2"
+        ],
+        "acceptance": [
+          "When nobody is signed in and opens /admin, the page renders the sign-in form directly without redirecting.",
+          "After signing in, the owner opens /admin and sees each saved workshop date with its sign-up count out of 8 and each visitor's name, e-mail address, and/or phone number.",
+          "When the owner removes a sign-up from /admin, that entry is removed from the list, the date's remaining places on / increase by 1, and a previously full date becomes selectable again.",
+          "When a visitor entered <script>alert(1)</script> or Smith & Sons as their name, /admin renders it literally as plain text and no script executes."
+        ]
+      },
+      {
+        "id": "F4",
+        "title": "CSV export of sign-ups",
+        "description": "Adds the GET /admin/signups.csv download endpoint linked from /admin, exporting only allowed sign-up fields with safe CSV encoding and formula neutralization.",
+        "needs": [
+          "F2",
+          "F3"
+        ],
+        "acceptance": [
+          "When nobody is signed in and requests GET /admin/signups.csv, the server returns status 401 and no sign-up data.",
+          "When the signed-in owner requests GET /admin/signups.csv, the response has Content-Type text/csv; charset=utf-8 and Content-Disposition attachment; filename=\"workshop-signups.csv\", and contains only the columns date, name, email, phone, and signed_up_at.",
+          "The downloaded CSV file contains no session ids, cookie values, CSRF tokens, password hashes, or other internal secret values.",
+          "Given a name of Smith & Sons and a value starting with =, +, -, or @ (such as =cmd|'/C calc'!A0 or +16045550100), Smith & Sons appears verbatim in the CSV while cells starting with =, +, -, or @ are prefixed with a single quote (') so spreadsheet software does not evaluate them as formulas."
+        ]
+      }
+    ],
+    "dataModel": [
+      {
+        "entity": "WorkshopDate",
+        "fields": [
+          "id (integer primary key)",
+          "slot (integer unique, 1 to 3)",
+          "label (text, owner-entered date/time description)",
+          "capacity (integer, fixed at 8)",
+          "updated_at (ISO-8601 UTC timestamp)"
+        ]
+      },
+      {
+        "entity": "Signup",
+        "fields": [
+          "id (integer primary key)",
+          "workshop_date_id (integer foreign key -> WorkshopDate.id)",
+          "name (text, required, trimmed)",
+          "email (text, nullable, basic format check when present)",
+          "phone (text, nullable, normalized E.164-like form starting with + when present)",
+          "created_at (ISO-8601 UTC timestamp)"
+        ]
+      }
+    ],
+    "interfaces": [
+      "GET / — Public pottery workshop sign-up page showing saved dates, remaining places (out of 8), and the sign-up form.",
+      "POST /signup — Accepts form fields name, email, phone, and workshop_date_id; validates input and atomically inserts if count for workshop_date_id < 8; renders confirmation or inline errors.",
+      "GET /admin/dates — Owner page showing sign-in form if unauthenticated, otherwise form to edit the three workshop date slots.",
+      "POST /admin/dates — Owner action saving up to three workshop date labels (slot 1..3, capacity fixed at 8); refuses clearing a slot that still has sign-ups.",
+      "GET /admin — Owner overview page showing sign-in form if unauthenticated, otherwise sign-ups grouped by workshop date with remove buttons, link to /admin/dates, and link to /admin/signups.csv.",
+      "POST /admin/signups/:id/remove — Owner action deleting the specified sign-up row and re-rendering /admin with updated counts.",
+      "GET /admin/signups.csv — Owner-only CSV download returning columns date,name,email,phone,signed_up_at (401 when unauthenticated)."
+    ],
+    "nonGoals": [
+      "Sending confirmation e-mails or SMS messages.",
+      "Online payments, deposits, or pricing.",
+      "Waiting lists when a date reaches 8 places.",
+      "Visitor accounts, login, or self-service cancellation.",
+      "Configurable capacity per date (always at most 8 places per date).",
+      "Multiple owners, roles, or separate workshops."
+    ],
+    "assumptions": [
+      "The tested node-web-service foundation already handles owner sign-in, session management, login rate limits (with device cookie and IPv6 network scoping), central CSRF/origin checks on state-changing routes, and security headers (CSP without unsafe-inline, appropriate Referrer-Policy).",
+      "Workshop dates are free-form text labels entered by the owner (up to 3 slots) so no business dates are hardcoded; clearing a slot that already has sign-ups is refused until those sign-ups are removed.",
+      "Visitors may provide an e-mail address, a phone number, or both; at least one valid contact field is required.",
+      "Because no default country is configured and no SMS service is used, phone numbers without a country prefix (+, 00, or 011) are refused with an example, and accepted numbers are stored normalized with a leading + (00/011 replaced by + and formatting spaces/hyphens/parentheses removed).",
+      "Duplicate contact entries are permitted up to the 8-place limit so a visitor can register more than one participant using the same e-mail or phone.",
+      "Capacity enforcement uses a single atomic database transaction / conditional INSERT checking COUNT(*) < 8 to prevent overbooking under concurrent submissions.",
+      "CSV formula neutralization prefixes any cell starting with =, +, -, or @ (other than plain numbers like -12.50) with a single quote, which also safely prefixes normalized + phone numbers when opened in spreadsheets.",
+      "HTML templates escape all dynamic values by default, and no visitor-supplied text is used in the CSV download filename."
+    ],
+    "risks": [
+      "Concurrent sign-ups for the 8th place could overbook if checked in separate SELECT and INSERT queries; mitigated by an atomic conditional INSERT inside a database transaction.",
+      "Spreadsheet software may treat leading +, -, =, or @ characters (including international phone numbers starting with +) as formulas; mitigated by prefixing those CSV cells with a single quote.",
+      "Owner accidentally deleting a date that already has sign-ups could orphan records; mitigated by refusing to clear a slot while sign-ups reference it."
+    ]
+  },
+  "growth": {
+    "features": [
+      {
+        "id": "F1",
+        "number": 1,
+        "title": "Main page and workshop date setup",
+        "description": "Provides the public main page at / and the owner's workshop date configuration page at /admin/dates so that workshop dates are stored as owner-entered data rather than hardcoded.",
+        "statements": [
+          {
+            "id": "F1.1",
+            "text": "When nobody is signed in and opens /admin/dates, the page renders the sign-in form directly without redirecting.",
+            "test": "test/01-workshops.page.test.js"
+          },
+          {
+            "id": "F1.2",
+            "text": "After signing in, the owner saves up to three workshop dates on /admin/dates; reloading /admin/dates shows the saved labels, each with a maximum capacity of 8 places.",
+            "test": "test/01-workshops.page.test.js"
+          },
+          {
+            "id": "F1.3",
+            "text": "When no workshop dates have been saved yet, a visitor opening / sees the pottery workshop sign-up page with a message stating that no dates are currently open.",
+            "test": "test/01-workshops.page.test.js"
+          },
+          {
+            "id": "F1.4",
+            "text": "Once the owner saves workshop dates on /admin/dates, a visitor opening / sees those saved dates listed with their remaining places (8 of 8 available when empty).",
+            "test": "test/01-workshops.page.test.js"
+          }
+        ],
+        "needs": [],
+        "state": "kept",
+        "attempts": 2,
+        "files": {
+          "added": [
+            "public/admin/dates.html",
+            "public/admin/dates.js",
+            "public/index.html",
+            "public/main.js",
+            "public/style.css",
+            "src/features/01-workshops.js",
+            "test/01-workshops.page.test.js",
+            "test/01-workshops.test.js"
+          ],
+          "changed": []
+        },
+        "wrote": [
+          {
+            "path": "public/admin/dates.html",
+            "lines": 39,
+            "model": "gemini/gemini-3-flash-preview"
+          },
+          {
+            "path": "public/admin/dates.js",
+            "lines": 40,
+            "model": "gemini/gemini-flash-lite-latest"
+          },
+          {
+            "path": "public/index.html",
+            "lines": 43,
+            "model": "gemini/gemini-3-flash-preview"
+          },
+          {
+            "path": "public/main.js",
+            "lines": 40,
+            "model": "gemini/gemini-3.5-flash"
+          },
+          {
+            "path": "public/style.css",
+            "lines": 229,
+            "model": "gemini/gemini-3-flash-preview"
+          },
+          {
+            "path": "src/features/01-workshops.js",
+            "lines": 76,
+            "model": "gemini/gemini-3-flash-preview"
+          },
+          {
+            "path": "test/01-workshops.page.test.js",
+            "lines": 67,
+            "model": "gemini/gemini-3.5-flash"
+          },
+          {
+            "path": "test/01-workshops.test.js",
+            "lines": 73,
+            "model": "gemini/gemini-3-flash-preview"
+          }
+        ]
+      },
+      {
+        "id": "F2",
+        "title": "Public workshop sign-up with capacity limit",
+        "description": "Adds the sign-up form on / and the POST /signup handler so visitors can reserve a place on one available date while enforcing required fields, contact format, and the 8-place limit.",
+        "statements": [
+          {
+            "id": "F2.1",
+            "text": "A visitor who submits / with a name, a valid e-mail address or an international phone number starting with +, 00, or 011, and an available date sees a confirmation naming the chosen date, and that date's remaining places decrease by 1.",
+            "test": null
+          },
+          {
+            "id": "F2.2",
+            "text": "A visitor who submits / without a name, without selecting a date, or with neither an e-mail address nor a phone number sees an inline error identifying what is missing, and no sign-up is stored.",
+            "test": null
+          },
+          {
+            "id": "F2.3",
+            "text": "A visitor who submits a phone number without a country code (such as (604) 555-0100) sees an error refusing it and showing an example with a country code (such as +1 604 555 0100), and no sign-up is stored.",
+            "test": null
+          },
+          {
+            "id": "F2.4",
+            "text": "Once a date has 8 sign-ups, it is shown as full and disabled on /, and a direct POST /signup for that date is refused with a message that the date is full without storing a 9th sign-up, even under concurrent requests.",
+            "test": null
+          }
+        ],
+        "needs": [
+          "F1"
+        ],
+        "state": "missing",
+        "attempts": 2,
+        "why": "These checks still failed after 6 repair rounds:\n- F1.3 When no workshop dates have been saved yet, a visitor opening / sees a message stating that no dates are currently open: page.waitForText('#message', …) waited for \"no dates are currently open\": the element <p id=\"message\"> shows instead: \"No dates are currently open\". The page / shows: \"Pottery Workshop Pottery Workshop Sign-Up No dates are currently open Reserve Your Place Nam\n- F2.2 A visitor who submits / without a name, without selecting a date, or with neither an e-mail address nor a phone number sees an inline error identifying what is missing, and no sign-up is stored: page.waitForText('body', …) waited for \"name\": the element <body> shows instead: \"Pottery Workshop Pottery Workshop Sign-Up Morning Session - 8 of 8 available Afternoon Session - 8 of 8 available Evening Session - 8 of 8 available Reserve Your Place Name Email"
+      },
+      {
+        "id": "F3",
+        "title": "Owner sign-up list and removal",
+        "description": "Adds the owner's management page at /admin displaying all workshop dates with registered visitors, safe text rendering, and a button to remove an individual sign-up.",
+        "statements": [
+          {
+            "id": "F3.1",
+            "text": "When nobody is signed in and opens /admin, the page renders the sign-in form directly without redirecting.",
+            "test": null
+          },
+          {
+            "id": "F3.2",
+            "text": "After signing in, the owner opens /admin and sees each saved workshop date with its sign-up count out of 8 and each visitor's name, e-mail address, and/or phone number.",
+            "test": null
+          },
+          {
+            "id": "F3.3",
+            "text": "When the owner removes a sign-up from /admin, that entry is removed from the list, the date's remaining places on / increase by 1, and a previously full date becomes selectable again.",
+            "test": null
+          },
+          {
+            "id": "F3.4",
+            "text": "When a visitor entered <script>alert(1)</script> or Smith & Sons as their name, /admin renders it literally as plain text and no script executes.",
+            "test": null
+          }
+        ],
+        "needs": [
+          "F1",
+          "F2"
+        ],
+        "state": "skipped",
+        "attempts": 0,
+        "why": "it needs F2, which is missing"
+      },
+      {
+        "id": "F4",
+        "title": "CSV export of sign-ups",
+        "description": "Adds the GET /admin/signups.csv download endpoint linked from /admin, exporting only allowed sign-up fields with safe CSV encoding and formula neutralization.",
+        "statements": [
+          {
+            "id": "F4.1",
+            "text": "When nobody is signed in and requests GET /admin/signups.csv, the server returns status 401 and no sign-up data.",
+            "test": null
+          },
+          {
+            "id": "F4.2",
+            "text": "When the signed-in owner requests GET /admin/signups.csv, the response has Content-Type text/csv; charset=utf-8 and Content-Disposition attachment; filename=\"workshop-signups.csv\", and contains only the columns date, name, email, phone, and signed_up_at.",
+            "test": null
+          },
+          {
+            "id": "F4.3",
+            "text": "The downloaded CSV file contains no session ids, cookie values, CSRF tokens, password hashes, or other internal secret values.",
+            "test": null
+          },
+          {
+            "id": "F4.4",
+            "text": "Given a name of Smith & Sons and a value starting with =, +, -, or @ (such as =cmd|'/C calc'!A0 or +16045550100), Smith & Sons appears verbatim in the CSV while cells starting with =, +, -, or @ are prefixed with a single quote (') so spreadsheet software does not evaluate them as formulas.",
+            "test": null
+          }
+        ],
+        "needs": [
+          "F2",
+          "F3"
+        ],
+        "state": "skipped",
+        "attempts": 0,
+        "why": "it needs F2 and F3, which are missing"
+      }
+    ],
+    "tried": [
+      {
+        "at": 1798280347943,
+        "wish": "Public workshop sign-up with capacity limit",
+        "title": "Public workshop sign-up with capacity limit",
+        "statements": [
+          "A visitor who submits / with a name, a valid e-mail address or an international phone number starting with +, 00, or 011, and an available date sees a confirmation naming the chosen date, and that date's remaining places decrease by 1.",
+          "A visitor who submits / without a name, without selecting a date, or with neither an e-mail address nor a phone number sees an inline error identifying what is missing, and no sign-up is stored.",
+          "A visitor who submits a phone number without a country code (such as (604) 555-0100) sees an error refusing it and showing an example with a country code (such as +1 604 555 0100), and no sign-up is stored.",
+          "Once a date has 8 sign-ups, it is shown as full and disabled on /, and a direct POST /signup for that date is refused with a message that the date is full without storing a 9th sign-up, even under concurrent requests."
+        ],
+        "why": "These checks still failed after 6 repair rounds:\n- F1.3 When no workshop dates have been saved yet, a visitor opening / sees a message stating that no dates are currently open: page.waitForText('#message', …) waited for \"no dates are currently open\": the element <p id=\"message\"> shows instead: \"No dates are currently open\". The page / shows: \"Pottery Workshop Pottery Workshop Sign-Up No dates are currently open Reserve Your Place Nam\n- F2.2 A visitor who submits / without a name, without selecting a date, or with neither an e-mail address nor a phone number sees an inline error identifying what is missing, and no sign-up is stored: page.waitForText('body', …) waited for \"name\": the element <body> shows instead: \"Pottery Workshop Pottery Workshop Sign-Up Morning Session - 8 of 8 available Afternoon Session - 8 of 8 available Evening Session - 8 of 8 available Reserve Your Place Name Email",
+        "lastFailedDir": "<data>/work/last-failed/pottery-steps",
+        "run": "run_01marqzb6468q1c91n8x"
+      }
+    ],
+    "suggestions": [],
+    "unmet": [],
+    "locks": {
+      "test/01-workshops.page.test.js": "d411aa6c03faaf4be2cd27cc91f15194fa56c32146d3394065314c4e39721a00",
+      "test/01-workshops.test.js": "0407476a82ae4de30c2a4cb4bd2e73d6dee8563cbb8c10f303b0aa6848f924a3"
+    },
+    "version": 1,
+    "versionBy": "run_01marqzb6468q1c91n8x"
+  }
+}

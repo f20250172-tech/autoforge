@@ -2,7 +2,7 @@
 /**
  * A reporter for `node --test` that writes one JSON object about what the readable report does not say: tests that
  * were registered but never reported (something ended the process first), the file of every test that passed or was
- * skipped, with the reason, and how long the run stood still. Used by `test-run.js` next to the TAP reporter.
+ * skipped, with the reason, what a test wanted to tell a person (`NOTE: …` as a diagnostic), and how long the run stood still. Used by `test-run.js` next to the TAP reporter.
  *
  * It also enforces the limit for a single test. The option `--test-timeout` cannot do that: Node.js applies it to a whole
  * test file, so many short tests in one file would be cancelled. Here the clock starts again whenever a test starts or
@@ -14,10 +14,15 @@ import path from 'node:path';
 
 /** @typedef {{ name: string, file: string }} TestName */
 /**
- * @typedef {{ lost: TestName[], skipped: Array<TestName & { reason: string }>, passed: TestName[], overdue: TestName[], longestMs: number }} Registry
- *   `skipped`: also those marked todo, whose reason is ''; `passed`: top-level tests that ran and passed;
- *   `overdue`: tests that were stopped at the limit; `longestMs`: the longest time without a test starting or ending
+ * @typedef {{ lost: TestName[], skipped: Array<TestName & { reason: string }>, passed: TestName[], failed: TestName[], overdue: TestName[], told: Array<{ file: string, text: string }>, longestMs: number }} Registry
+ *   `skipped`: also those marked todo, whose reason is ''; `passed`, `failed`: top-level tests that ran to their end;
+ *   `overdue`: tests that were stopped at the limit; `told`: see `NOTE`; `longestMs`: the longest time without a test starting or ending
  */
+
+/** How a test marks a diagnostic that a person should read. What code prints is no diagnostic and never counts. */
+const NOTE = 'NOTE: ';
+/** A test can write as much as it likes. */
+const MAX_TOLD = 200;
 
 /** How often a process is looked for that has not even written its first note. */
 const RETRY_MS = 50;
@@ -57,7 +62,11 @@ export default async function* reportRegistry(source) {
   /** @type {TestName[]} */
   const passed = [];
   /** @type {TestName[]} */
+  const failed = [];
+  /** @type {TestName[]} */
   const overdue = [];
+  /** @type {Registry['told']} */
+  const told = [];
   let longestMs = 0;
   let last = Date.now();
   /** @type {ReturnType<typeof setTimeout> | undefined} */
@@ -88,9 +97,12 @@ export default async function* reportRegistry(source) {
       // A test that ends itself with an error after t.skip() is reported as failed and counted as skipped.
       if (skip !== undefined || (todo !== undefined && type === 'test:pass')) skipped.push({ name, file, reason: typeof skip === 'string' ? skip : '' });
       else if (type === 'test:pass' && data.nesting === 0) passed.push({ name, file });
+      else if (type === 'test:fail' && data.nesting === 0) failed.push({ name, file });
+    } else if (type === 'test:diagnostic' && told.length < MAX_TOLD && String(data.message).startsWith(NOTE)) {
+      told.push({ file: data.file ?? '', text: data.message.slice(NOTE.length) });
     }
   }
   clearTimeout(timer);
   const lost = [...registered.values()].filter((entry) => entry.open > 0).map(({ name, file }) => ({ name, file }));
-  yield JSON.stringify({ lost, skipped, passed, overdue, longestMs });
+  yield JSON.stringify({ lost, skipped, passed, failed, overdue, told, longestMs });
 }

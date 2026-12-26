@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PAGES_CHECK, PAGES_NOT_TRIED } from '../../src/builder/browser.js';
 import { BUILT_IN_ONE_PIECE } from '../../src/builder/growth.js';
+import { settlePending } from '../../src/builder/growth-store.js';
 import { registerBuildKind } from '../../src/builder/pipeline.js';
 import { runCommand, which } from '../../src/core/proc.js';
 import { LlmInvalidOutputError, LlmUnavailableError } from '../../src/core/errors.js';
@@ -254,9 +255,27 @@ test('a wish that the specification dropped is asked for once more, and what sta
   assert.deepEqual(specs.map((c) => /"node-web"/.test(c.messages[1].content)), [true, false], 'the stack is decided');
   assert.match(specs[1].messages.at(-1)?.content ?? '', /"customers get a message on WhatsApp": Nobody gets a message\./);
   assert.equal(w.llm.calls.filter((c) => c.purpose === 'build.coverage').length, 2);
-  for (const file of ['FORGE_REPORT.md', 'README.md', 'forge.spec.json']) assert.doesNotMatch(read(project, file), /PayPal/);
+  assert.doesNotMatch(read(project, 'README.md'), /PayPal/);
+  assert.doesNotMatch(JSON.stringify([project.summary.knownIssues, project.summary.partial]), /PayPal/, 'what may be invented keeps nothing from being verified');
+  assert.match(read(project, 'FORGE_REPORT.md'), /## Wishes of the request that are in no feature\n\n- "customers get a message on WhatsApp"[^\n]*\n\n## Could not be compared with the request\n\n[^\n]*They count for nothing[^\n]*\n\n- "customers pay with PayPal"\n/);
   assert.match(read(project, 'FORGE_REPORT.md'), /\*\*Verified in part \(3 of 3 features\)\*\*[^\n]*a wish of the request is in no feature: "customers get a message on WhatsApp"/);
   assert.match(read(project, 'FORGE_REPORT.md'), /## Wishes of the request that are in no feature/);
+});
+
+test('what the tests of the foundation could not try is with the kept step and once in the report, and decides nothing', TIMEOUT, async (t) => {
+  const note = 'src/features/04-step.js: the table "orders" was tried only without a row';
+  const told = { ...GREEN, notes: [note], told: [note] };
+  const w = world(t);
+  const { project } = await w.build();
+  w.state.results['Phone'] = { verify: told, notes: [note] };
+  w.llm.on({ purpose: 'build.wish' }, () => JSON.stringify({ features: [{ title: 'Phone', description: 'The owner sees the phone number.', statements: ['A visitor leaves a phone number and the owner sees it'] }] }));
+  const { output } = await w.run({ step: { project: project.id, wish: 'phone numbers', yes: true } });
+  assert.deepEqual([output.status, output.steps[0].state, output.steps[0].notes], ['verified', 'kept', [note]]);
+  assert.equal(read(project, 'FORGE_REPORT.md').split(note).length - 1, 1);
+  // Without a note there is no field and no line.
+  w.state.results['Phone'] = {};
+  const quiet = await w.run({ step: { project: project.id, wish: 'phone numbers', yes: true } });
+  assert.equal('notes' in quiet.output.steps[0], false);
 });
 
 test('a complete specification is written once, and one that is complete after the rewrite is verified', TIMEOUT, async (t) => {
@@ -428,7 +447,7 @@ const WHATSAPP = 'customers get a message on WhatsApp';
 const DROPPED = [{ quote: WHATSAPP, why: 'x' }];
 
 test('a missing wish of the request goes away with a step that was started for it, and not with one that mentions it', TIMEOUT, async (t) => {
-  const w = await grown(t, { coverage: [DROPPED, DROPPED], wish: [WISH, LATER] });
+  const w = await grown(t, { coverage: [DROPPED, DROPPED] });
   assert.equal(w.row.status, 'unverified');
   const unmet = () => w.project().summary.growth.unmet.map((/** @type {any} */ one) => one.quote);
   for (const wish of ['Customers track their orders, and customers get a message on WhatsApp', `Not this: ${WHATSAPP}`]) await w.step({ yes: true, wish });
@@ -443,6 +462,36 @@ test('a missing wish of the request goes away with a step that was started for i
   await w.step({ yes: true, wish: undefined, unmet: 0 });
   assert.deepEqual([w.project().status, unmet(), w.project().summary.growth.features.at(-1).wish], ['verified', [], WHATSAPP]);
   assert.match(w.llm.calls.findLast((c) => c.purpose === 'build.wish')?.messages[1].content ?? '', new RegExp(`<request>\\n${WHATSAPP}\\n</request>`));
+});
+
+test('a wish that was cut or corrected stays on the list, with the step that was kept for it, and the person is told', TIMEOUT, async (t) => {
+  const six = { ...WISH, statements: [1, 2, 3, 4, 5].map((n) => `A customer does thing number ${n}`).concat('A customer gets a message on WhatsApp') };
+  /** @type {Array<[string, any[], boolean, RegExp]>} */
+  const cases = [
+    ['cut into two', [WISH, LATER], false, /it was cut into 2 features and only the first was built/],
+    ['too many statements', [six], false, /2 of its statements were left out/],
+    ['corrected', [WISH], true, /you corrected what is built/],
+  ];
+  for (const [name, wish, corrected, why] of cases) {
+    const w = await grown(t, { coverage: [DROPPED, DROPPED], wish });
+    let { id } = await w.step({ wish: undefined, unmet: 0 });
+    if (corrected) assert.doesNotMatch(w.question(id).body, /stays on the list/, 'nothing is cut yet');
+    if (corrected) ({ done: { id } } = await w.answer(id, { approved: true, comment: 'Leave WhatsApp out' }));
+    assert.match(w.question(id).body, why, name);
+    if (wish[0] === six) assert.match(w.question(id).body, /not built and not kept anywhere else:\n\n- A customer does thing number 5\n- A customer gets a message on WhatsApp/);
+    const output = /** @type {any} */ ((await w.answer(id, { approved: true })).done.output);
+    const { growth, partial } = w.project().summary;
+    assert.deepEqual([w.project().status, growth.unmet.length, output.steps[0].wishStays.quote], ['unverified', 1, WHATSAPP], name);
+    assert.match(output.steps[0].wishStays.why, why);
+    assert.match(growth.unmet[0].why, /^x\. A step for it was kept: F4 .*; if that covers it, take it off the list$/);
+    assert.match(partial, /customers get a message on WhatsApp/);
+    assert.match(read(w.row, 'FORGE_REPORT.md'), /A step for it was kept: F4 /);
+    for (const { cut } of growth.suggestions) assert.equal(cut, undefined);
+  }
+  // With --yes nobody is asked, and it stays all the same. The other side is the test above: a whole wish leaves the list.
+  const w = await grown(t, { coverage: [DROPPED, DROPPED], wish: [WISH, LATER] });
+  for (let n = 0; n < 2; n++) await w.step({ yes: true, wish: undefined, unmet: 0 });
+  assert.equal(w.project().summary.growth.unmet[0].why, 'x. A step for it was kept: F4 Order tracking. A step for it was kept: F5 Order tracking; if that covers it, take it off the list');
 });
 
 test('a person takes a missing wish off the list: the other stays, and the state of the project is brought up to date', TIMEOUT, async (t) => {
@@ -558,6 +607,65 @@ test('a refusal is not remembered: after a repair the same run is checked anew, 
   assert.equal((await f.engine.runToCompletion(build.id)).status, 'succeeded');
 });
 
+/** A run that fails when it writes its report: the step is in by then. @param {any} w @param {any} input */
+async function failsAtTheEnd(w, input) {
+  const place = path.join(w.row.dir, 'README.md');
+  const step = { ...w.steps };
+  const runStep = async (/** @type {any[]} */ ...args) => { const record = await step.runStep(...args); block(); return record; };
+  const block = () => { fs.rmSync(place); fs.mkdirSync(place); };
+  if (input.check) block();
+  else w.steps.runStep = runStep;
+  const run = await w.run(input);
+  w.steps.runStep = step.runStep;
+  assert.equal(run.status, 'failed');
+  fs.rmdirSync(place);
+  return async () => { w.engine.retryRun(run.id); return /** @type {any} */ (await w.engine.runToCompletion(run.id)); };
+}
+
+test('a run that is entered again checks the project as it is now, and its status follows that', TIMEOUT, async (t) => {
+  for (const kind of ['step', 'check']) {
+    const w = await grown(t);
+    const again = await failsAtTheEnd(w, kind === 'step' ? { step: { project: w.id, wish: 'track', yes: true } } : { check: { project: w.id } });
+    const { checks } = w.state;
+    w.state.verify = RED; // somebody has changed a file by hand
+    const done = await again();
+    assert.deepEqual([done.output.status, w.project().status, w.state.checks], ['unverified', 'unverified', checks + 1], kind);
+    assert.match(read(w.row, 'README.md'), /This project is not verified/);
+  }
+  // The other side: nothing was changed, so it is verified, and a run that nobody interrupts checks nothing twice.
+  const w = await grown(t);
+  assert.equal(w.state.checks, 1);
+  const again = await failsAtTheEnd(w, { step: { project: w.id, wish: 'track', yes: true } });
+  assert.deepEqual([(await again()).output.status, w.state.checks], ['verified', 3]);
+  await w.step({ yes: true });
+  assert.equal(w.state.checks, 4);
+});
+
+test('a run that is tried again after a newer check does not change what that one stored', TIMEOUT, async (t) => {
+  const w = await grown(t);
+  const again = await failsAtTheEnd(w, { step: { project: w.id, wish: 'track', yes: true } });
+  w.state.verify = RED;
+  assert.equal(/** @type {any} */ ((await w.run({ check: { project: w.id } })).output).status, 'unverified');
+  w.state.verify = GREEN; // whatever this run would find now, it is not asked
+  const before = [w.project(), contents(w.row.dir), w.state.checks];
+  const { output } = await again();
+  assert.deepEqual([output.status, output.outdated, output.steps[0].state], ['unverified', true, 'kept']);
+  assert.deepEqual([w.project(), contents(w.row.dir), w.state.checks], before);
+  assert.equal(/** @type {any} */ ((await w.run({ check: { project: w.id } })).output).status, 'verified');
+});
+
+test('a file that is changed by hand while a later feature is built is checked before the status is stored', TIMEOUT, async (t) => {
+  const w = await grown(t, { results: { Orders: FAILS, 'Opening hours': FAILS } });
+  w.state.results = { 'Opening hours': () => {
+    fs.appendFileSync(path.join(w.row.dir, 'src/features/02-step.js'), 'broken by hand\n');
+    w.state.verify = RED;
+    return FAILS;
+  } };
+  const { output } = /** @type {any} */ (await w.run({ step: { project: w.id, missing: true, yes: true } }));
+  assert.deepEqual([output.steps.map((/** @type {any} */ s) => s.state), output.verify.ok, output.partial], [['kept', 'not kept'], false, undefined]);
+  assert.match(w.project().summary.knownIssues.join('\n'), /F1\.1 a visitor sees the products/);
+});
+
 test('a run is not tried again while another one works on the project', TIMEOUT, async (t) => {
   const w = await grown(t);
   const old = await w.step();
@@ -592,6 +700,75 @@ test('a check does not turn a refused release into "verified"; a later yes does'
   assert.deepEqual([w.project().status, w.project().summary.releaseRefused], ['verified', undefined]);
   await w.run({ check: { project: id } });
   assert.equal(w.project().status, 'verified');
+});
+
+test('a project is not verified while the question about its release is open; its run or the next step can still ask', TIMEOUT, async (t) => {
+  for (const who of ['the same run', 'the next step']) {
+    const w = await grown(t);
+    const step = await w.run({ step: { project: w.id, wish: 'track', yes: true }, gates: { release: true } });
+    assert.match(w.question(step.id).body, /What you asked for is in it already \(F4 Order tracking\)/);
+    const isOpen = (/** @type {string} */ when) => {
+      assert.deepEqual([w.project().status, w.project().summary.releaseOpen], ['unverified', { run: step.id }], when);
+      assert.match(w.project().summary.knownIssues.join('\n'), /nobody has decided yet whether it may be released/);
+    };
+    isOpen('waiting');
+    w.engine.cancelRun(step.id);
+    isOpen('cancelled');
+    await w.run({ check: { project: w.id } });
+    isOpen('after a check, which asks nobody');
+    assert.match(read(w.row, 'FORGE_REPORT.md'), /\*\*Not verified\*\* — every check passed, but nobody has decided yet/);
+    let { id } = step;
+    if (who === 'the same run') {
+      w.engine.retryRun(id);
+      await w.engine.runToCompletion(id);
+    } else {
+      ({ id } = await w.step());
+      await w.answer(id, { approved: true });
+    }
+    assert.equal(w.question(id).stepKey, 'gate:release', who);
+    await w.answer(id, { approved: true });
+    assert.deepEqual([w.project().status, w.project().summary.releaseOpen, w.project().summary.knownIssues], ['verified', undefined, []], who);
+  }
+  // Without that question nothing is open.
+  const plain = await grown(t);
+  await plain.step({ yes: true });
+  assert.deepEqual([plain.project().status, plain.project().summary.releaseOpen], ['verified', undefined]);
+});
+
+test('an answer about the release counts, and so does what the checks find after it', TIMEOUT, async (t) => {
+  for (const approved of [true, false]) {
+    const w = await grown(t);
+    const step = await w.run({ step: { project: w.id, wish: 'track', yes: true }, gates: { release: true } });
+    w.state.verify = RED;
+    await w.answer(step.id, { approved });
+    assert.deepEqual([w.project().status, Boolean(w.project().summary.releaseRefused), w.project().summary.releaseOpen], ['unverified', !approved, undefined]);
+    w.state.verify = GREEN;
+    await w.run({ check: { project: w.id } });
+    assert.equal(w.project().status, approved ? 'verified' : 'unverified');
+  }
+});
+
+test('a run that is cancelled after its step came in leaves a project that says what nobody has looked at', TIMEOUT, async (t) => {
+  const away = { ...REVIEW, abstained: true, reason: 'no reviewing model could be reached' };
+  /** @type {Array<[any, string, RegExp]>} */
+  const cases = [
+    [{ review: away }, 'verified', /Checks passed, 1 of 4 source files not reviewed/],
+    [{ verify: NO_BROWSER, pagesNotTried: true }, 'unverified', /pages not tried in a browser/],
+    [{ review: { ...REVIEW, issues: [{ severity: 'high', file: 'src/features/04-step.js', title: 'Orders are lost', detail: 'x', suggestion: 'y', confirmed: true, end: 'open' }] } }, 'unverified', /Review \(high\): Orders are lost/],
+  ];
+  for (const [own, status, issue] of cases) {
+    const w = await grown(t);
+    w.state.results = { 'Order tracking': own };
+    const again = await failsAtTheEnd(w, { step: { project: w.id, wish: 'track', yes: true } });
+    const { summary } = w.project();
+    assert.deepEqual([w.project().status, summary.knownIssues.length, summary.features.length, summary.growth.features[3].run === w.project().lastRunId], [status, 1, 4, true]);
+    assert.match(summary.knownIssues[0], issue);
+    assert.match(read(w.row, 'FORGE_REPORT.md'), /^# .*\n\n> \*\*Not up to date\.\*\* F4 Order tracking was added after this was written/);
+    if (own.verify) w.state.verify = own.verify;
+    await again();
+    assert.deepEqual([w.project().status, w.project().summary.knownIssues], [status, summary.knownIssues], 'the end of the run says the same');
+    assert.doesNotMatch(read(w.row, 'FORGE_REPORT.md') + read(w.row, 'README.md'), /Not up to date/);
+  }
 });
 
 test('a step is refused on a project that fails its checks, and nothing changes', TIMEOUT, async (t) => {
@@ -664,6 +841,24 @@ test('a password of an earlier wish does not come back with a later check or ste
   w.services.projects.update(w.id, { summary: { ...summary, growth: { ...summary.growth, tried: [{ ...summary.growth.tried[0], wish: `password: ${key}`, why: `${key} was refused` }] } } });
   await w.run({ check: { project: w.id } });
   nowhere('old data');
+});
+
+test('a password that a person has thought up is nowhere either, not from a wish, a correction or a comment', TIMEOUT, async (t) => {
+  const w = await grown(t);
+  const nowhere = (/** @type {string} */ when) => {
+    const all = JSON.stringify([contents(w.row.dir), w.project().summary, w.llm.calls.map((c) => c.messages)]);
+    for (const word of ['Bluebird', 'hunter2', 'Candle!2024']) assert.equal(all.includes(word), false, `${word}, ${when}`);
+  };
+  const first = await w.step({ wish: 'Send mails to the owner. password: Candle!2024shop' });
+  const second = await w.answer(first.id, { approved: false, comment: 'The password is Bluebird-77-kestrel' });
+  await w.answer(second.done.id, { approved: true });
+  nowhere('kept');
+  assert.match(w.project().summary.growth.features[3].wish, /password: •••• \(15 characters\)/);
+  assert.match(w.project().summary.todo.join(), /contains a password or key \(•••• \(15 characters\)\)/);
+  w.state.results = { 'Order tracking': FAILS };
+  await w.step({ yes: true, wish: 'Tell the owner. MAIL_PASSWORD=hunter2' });
+  await w.run({ check: { project: w.id } });
+  nowhere('not kept, then a check');
 });
 
 test('words that are no password stay as they were typed', TIMEOUT, async (t) => {
@@ -795,6 +990,26 @@ test('a promotion that is cut at any point is finished by whoever comes next: a 
     w.engine.retryRun(w.step.id);
     assert.equal((await w.engine.runToCompletion(w.step.id)).error?.code, 'E_PROJECT_CHANGED');
     assert.equal(w.state().features.length, 3);
+  }
+});
+
+test('whoever finishes an interrupted promotion also says what is open about it', { timeout: 240_000 }, async (t) => {
+  const w = await cutWorld(t);
+  for (const [own, release, status, label] of /** @type {Array<[any, boolean, string, RegExp]>} */ ([
+    [{ review: { ...REVIEW, abstained: true, reason: 'nobody was there' } }, false, 'verified', /1 of 2 source files not reviewed: .*nobody was there/],
+    [{ pagesNotTried: true }, false, 'unverified', /pages not tried in a browser/],
+    [{}, true, 'unverified', /nobody has decided yet/],
+    [{}, false, 'verified', /^$/],
+  ])) {
+    w.cut('between two files');
+    const { summary } = w.stored();
+    const pending = { ...summary.growth.pending, record: { ...summary.growth.pending.record, ...own }, release };
+    w.services.projects.update(w.id, { summary: { ...summary, growth: { ...summary.growth, pending } } });
+    await settlePending(w.services, w.id);
+    const now = w.stored();
+    assert.deepEqual([now.status, now.lastRunId, now.summary.growth.version], [status, w.step.id, 2]);
+    assert.match(now.summary.knownIssues.join('\n'), label);
+    assert.match(fs.readFileSync(path.join(w.dir, 'FORGE_REPORT.md'), 'utf8'), /Not up to date\.\*\* F2 Orders/);
   }
 });
 

@@ -10,6 +10,7 @@ import { isPlainObject } from '../core/util.js';
 import { announceStep, dropStep, mapTexts, readGrowth, settleStep, textsOf, versionOf, withdrawStep } from './growth.js';
 import { writeProjectFile } from './generate.js';
 import { readRequestSecrets, redactSecrets } from './secrets.js';
+import { markOutdated, shortVerify, standingWithStep } from './standing.js';
 import { finishPromotion, forgetBefore } from './steps/promotion.js';
 
 /**
@@ -17,6 +18,10 @@ import { finishPromotion, forgetBefore } from './steps/promotion.js';
  * @typedef {import('../types.js').Project} Project
  * @typedef {import('../types.js').Spec} Spec
  * @typedef {Pick<import('../types.js').Services, 'db' | 'projects' | 'paths' | 'clock'>} Services
+ * @typedef {import('../types.js').ProjectSummary} Summary
+ * @typedef {import('./steps/index.js').StepRecord} StepRecord
+ * @typedef {(level: 'info' | 'warn', message: string) => void} Log
+ * @typedef {{ wish?: string, quote?: string, stays?: string, later?: Growth['suggestions'], release?: boolean }} AboutStep see `PendingStep`
  * @typedef {{ run: string, version: number, what?: 'step' | 'check' }} Since the run that works on the project, and the version it began with
  */
 
@@ -79,20 +84,27 @@ export const cleanGrowth = (growth, known) => (known.length === 0 ? growth : map
 /**
  * Apply one change to what is stored now.
  * @param {Services} services @param {string} id @param {(growth: Growth) => Growth} change
- * @param {{ since?: Since, known?: string[], addToSpec?: boolean }} [options] `known`: values that are never stored;
- *   `addToSpec`: a kept feature that nobody had asked for before becomes part of the specification
+ * @param {{ since?: Since, known?: string[], addToSpec?: boolean, by?: string, standing?: (project: Project, growth: Growth) => ReturnType<typeof standingWithStep> }} [options]
+ *   `known`: values that are never stored; `addToSpec`: a kept feature that nobody had asked for before becomes part of the
+ *   specification; `by`: the run whose state this is from now on, so that its end may store the status; `standing`: what
+ *   the project says about itself after the change. The last two count only when something is changed
  * @returns {Growth} as it is stored now
  */
-export function changeGrowth(services, id, change, { since, known, addToSpec = false } = {}) {
+export function changeGrowth(services, id, change, { since, known, addToSpec = false, by, standing } = {}) {
   return services.db.tx(() => {
     const project = openProject(services, id);
     const stored = readGrowth(project.summary.growth, project.name);
     if (since) assertUnchanged(stored, since);
     const secret = known ?? secretsOf(project, stored).masked;
-    const growth = cleanGrowth(change(stored), secret);
+    const next = change(stored);
+    const growth = cleanGrowth(next, secret);
     const { spec } = project.summary;
     const wider = spec && addToSpec ? { spec: cleanSpec(withKept(spec, growth), secret) } : {};
-    services.projects.update(id, { summary: { ...project.summary, ...wider, growth } });
+    const now = next === stored ? undefined : standing?.(project, growth);
+    services.projects.update(id, {
+      ...(now ? { status: now.status } : {}), ...(by && next !== stored ? { lastRunId: by } : {}),
+      summary: { ...project.summary, ...wider, growth, ...(now ? { ...now.summary, knownIssues: now.summary.knownIssues?.map(cleaner(secret)) } : {}) },
+    });
     return growth;
   });
 }
@@ -112,28 +124,55 @@ export function writeCopy(services, id, known) {
 }
 
 /**
+ * A step is in the project. In the same transaction everything that the project says about itself is brought up to date,
+ * because the run may never come to its end; README and report say that they are older. Nothing happens the second time.
+ * @param {Services} services @param {string} id
+ * @param {AboutStep & { run: string, record: StepRecord, checked?: Summary['verify'] }} step `run`: that has built it
+ * @param {{ since?: Since, known?: string[], log?: Log, settle?: (growth: Growth) => Growth }} [options] `settle`: when more has to be compared first
+ * @returns {{ growth: Growth, isNew: boolean }} `isNew`: it was not stored as kept before
+ */
+export function settleInProject(services, id, step, { since, known, log = () => {}, settle = (now) => settleStep(now, step) } = {}) {
+  const { run, record, release } = step;
+  const checked = step.checked ?? (record.verify ? shortVerify(record.verify) : undefined);
+  let isNew = false;
+  const growth = changeGrowth(services, id, (now) => {
+    const next = settle(now);
+    isNew = next !== now;
+    return next;
+  }, { since, known, addToSpec: true, by: run, standing: (project, next) => standingWithStep(project, next, { run, record, checked, release }) });
+  if (isNew) {
+    const failed = markOutdated(openProject(services, id).dir, `${record.id} ${record.title}`);
+    if (failed.length > 0) log('warn', `these files say nothing about the new step yet and could not be marked: ${failed.join(', ')}`);
+  }
+  return { growth, isNew };
+}
+
+/**
  * What the step engine tells while it moves a step into the project.
  * @param {Services} services @param {string} id
- * @param {{ since: Since, known: string[], wish: string, quote?: string, later?: Growth['suggestions'] }} about
+ * @param {AboutStep & { since: Since, known: string[], log?: Log, onSettled?: () => void }} about `onSettled`: the step has just come in,
+ *   so what the checks said about it is true of the project at this moment
  * @returns {import('./steps/index.js').PromotionStore}
  */
-export function promotionStore(services, id, { since, known, ...about }) {
+export function promotionStore(services, id, { since, known, log, onSettled = () => {}, ...about }) {
   const change = (/** @type {(growth: Growth) => Growth} */ apply) => void changeGrowth(services, id, apply, { since, known, addToSpec: true });
   return {
     isDone(record) {
       const { growth } = readStored(services, id);
       return growth.versionBy === since.run && growth.features.some((f) => f.id === record.id && f.state === 'kept' && f.number === record.number);
     },
-    announce: (step) => change((growth) => announceStep(growth, { run: since.run, later: [], ...about, ...step })),
+    announce: (step) => change((growth) => announceStep(growth, { run: since.run, wish: '', later: [], ...about, ...step })),
     withdraw: () => change(withdrawStep),
-    settle: (record) => change((growth) => settleStep(growth, { run: since.run, record, ...about })),
+    settle(record) {
+      if (settleInProject(services, id, { ...about, run: since.run, record }, { since, known, log }).isNew) onSettled();
+    },
   };
 }
 
 /**
  * End a promotion that a run was interrupted in, whoever's it was. Only call this when no other run works on the
  * project: the promotion of a live run is not interrupted.
- * @param {Services} services @param {string} id @param {(level: 'info' | 'warn', message: string) => void} [log]
+ * @param {Services} services @param {string} id @param {Log} [log]
  * @returns {Promise<Growth>} as it is stored now
  */
 export async function settlePending(services, id, log = () => {}) {
@@ -144,11 +183,9 @@ export async function settlePending(services, id, log = () => {}) {
   const end = await finishPromotion(services.paths, project, pending);
   const why = `interrupted while it was moved in${end.foreign.length > 0 ? `; ${end.foreign.slice(0, 5).join(', ')} had been changed by hand and stayed as it is` : ''}`;
   const isSame = (/** @type {Growth} */ now) => now.pending?.run === pending.run && now.pending.name === pending.name;
-  const settled = changeGrowth(services, id, (now) => {
-    if (!isSame(now)) return now;
-    return end.kept ? settleStep(now, { ...pending, record: { ...pending.record, ...(end.commit ? { commit: end.commit } : {}) } })
-      : dropStep(now, pending, { at: services.clock.now(), why });
-  }, { addToSpec: true });
+  const step = { ...pending, record: { ...pending.record, ...(end.commit ? { commit: end.commit } : {}) } };
+  const settled = end.kept ? settleInProject(services, id, step, { log, settle: (now) => (isSame(now) ? settleStep(now, step) : now) }).growth
+    : changeGrowth(services, id, (now) => (isSame(now) ? dropStep(now, pending, { at: services.clock.now(), why }) : now), { addToSpec: true });
   if (end.kept) writeCopy(services, id);
   await forgetBefore(services.paths, project.slug);
   log(end.kept ? 'info' : 'warn', end.kept ? `a run was interrupted while it moved "${name}" into the project; that is finished now, and it is kept`

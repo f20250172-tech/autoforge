@@ -5,9 +5,10 @@ import { append, h, replace, syncList } from '../dom.js';
 import { formatDateTime, formatDuration, humanize } from '../format.js';
 import { renderMarkdown } from '../markdown.js';
 import { href } from '../router.js';
-import { freshStart, isRefusal, runOutcome, stepHeadline, stepState, stepsOf } from '../run-outcome.js';
+import { freshStart, isOvertaken, isRefusal, movedIn, runOutcome, stepHeadline, stepState, stepsOf, wishOnList } from '../run-outcome.js';
 import { buildPhases, isFinished, phaseLabel, projectRemarks, projectStatus, runKind } from '../status.js';
 import { askDialog } from '../components/dialog.js';
+import { askStrike } from '../components/growth.js';
 import { HUMAN_TOPICS, humanTaskCard } from '../components/human-task.js';
 import { icon } from '../components/icons.js';
 import { citationList } from '../components/citations.js';
@@ -67,8 +68,37 @@ export function runView(ctx) {
     drawState(run, steps, project);
     const pending = humanTasks.filter((/** @type {any} */ t) => t.status === 'pending');
     syncList(tasks, pending, { key: (t) => t.id, signature: (t) => t.status, render: (t) => humanTaskCard(ctx, t, { onAnswered: () => live.refresh() }) });
-    replace(outcome, projectLink(project, run), stepResults(run, project) ?? checkResult(run, project) ?? strikeResult(run) ?? result(run));
+    replace(outcome, projectLink(project, run), overtaken(run), movedInSection(run, project), stepResults(run, project, strike) ?? checkResult(run, project) ?? strikeResult(run) ?? result(run));
     replace(details, childRuns(children), answered(humanTasks), stepList(steps), about(run));
+  }
+
+  /** All checks of the project in a run of its own. */
+  const checkAgain = () => startWork('check', {}, 'The checks were started.');
+
+  /** @param {{ unmet: number, quote: string }} wish */
+  async function strike({ unmet, quote }) {
+    if (await askStrike(quote)) await startWork('steps/strike', { unmet, quote }, 'The wish is being taken off the list.');
+  }
+
+  /** @param {string} what @param {any} body @param {string} done */
+  async function startWork(what, body, done) {
+    const answer = await ctx.attempt(() => ctx.api.post(`${path`/api/projects/${current.run.projectId}`}/${what}`, body));
+    if (!answer) return live.refresh(); // something else may work on the project, or the list has changed
+    ctx.toast(done);
+    ctx.refreshStatus();
+    ctx.navigate(href(['runs', answer.run.id]));
+  }
+
+  /** What the run has moved in before it was stopped, failed or had to wait. @param {any} run @param {any} project */
+  function movedInSection(run, project) {
+    const there = movedIn(run, project);
+    if (!there) return null;
+    const busy = !isFinished(run.status);
+    return section('In the project already', {}, h('div', { class: 'card stack' },
+      there.features.length > 0 ? h('ul', { class: 'plain-list' }, there.features.map((name) => h('li', null, name))) : h('p', null, 'What this run had finished before is in the project.'),
+      there.open.length > 0 ? [h('p', null, h('strong', null, 'Still open in the project')), h('ul', { class: 'open-issues' }, there.open.map((issue) => h('li', null, issue)))] : null,
+      h('p', { class: 'hint', id: 'moved-in-check' }, busy ? 'All checks can run again when this run is finished.' : 'A new check looks at the project as it is now and brings its status and its report up to date.'),
+      h('div', { class: 'actions' }, button('Check again', { icon: 'check', key: 'check', disabled: busy, onClick: checkAgain }))));
   }
 
   /** The project has changed since, or another run works on it: this run cannot go on, but a new one can do the same. */
@@ -183,8 +213,13 @@ function projectLink(project, run) {
 /** A run that adds to a finished project or checks it, and not one that builds a whole one. @param {any} run */
 const worksOnProject = (run) => Boolean(run.projectId && (run.input?.step || run.input?.check || run.input?.strike));
 
-/** What became of the steps that a person asked for. @param {any} run @param {any} project */
-function stepResults(run, project) {
+/** @param {any} run */
+function overtaken(run) {
+  return isOvertaken(run) ? notice('info', h('p', null, h('strong', null, 'Another run has stored the state of this project since. '), 'So this run has changed nothing at its end. What you see is what is stored. "Check again" on the page of the project looks at it anew.')) : null;
+}
+
+/** What became of the steps that a person asked for. @param {any} run @param {any} project @param {(wish: { unmet: number, quote: string }) => unknown} strike */
+function stepResults(run, project, strike) {
   const steps = stepsOf(run);
   if (steps.length === 0) return null;
   // A project has one folder for the attempt that failed last, so an older one is not there any more.
@@ -194,12 +229,18 @@ function stepResults(run, project) {
   const item = (step) => {
     const state = stepState(step);
     const statements = Array.isArray(step.statements) ? step.statements : [];
+    const wish = wishOnList(step, project);
     return h('li', { class: 'growth-item' },
       h('h3', null, stepHeadline(step)),
       state === 'declined' ? h('p', { class: 'growth-why' }, 'You said no to this step. The project was not changed.') : null,
       state === 'not kept' ? h('p', { class: 'growth-why' }, h('strong', null, 'Because: '), step.why || 'no attempt passed every check') : null,
       statements.length > 0 ? h('ol', { class: 'statements' }, statements.map((/** @type {any} */ s) => h('li', null, h('p', null, s?.text),
         state === 'kept' ? h('p', { class: 'meta' }, s?.test ? ['Checked by ', h('code', null, s.test)] : 'No test stands for this') : null))) : null,
+      (Array.isArray(step.notes) ? step.notes : []).map((/** @type {string} */ note) => h('p', { class: 'meta' }, `Note: ${note}`)),
+      wish ? h('div', { class: 'stack' },
+        h('p', { class: 'growth-why' }, 'The wish that this step was started for stays on the list of what is not built, because ', wish.why, '. If the step covers it, take it off the list.'),
+        h('blockquote', { class: 'request' }, wish.quote),
+        h('div', { class: 'actions' }, button('Not needed', { icon: 'close', small: true, key: `strike-${wish.unmet}`, label: `Not needed: ${wish.quote}`, onClick: () => strike(wish) }))) : null,
       state === 'not kept' ? h('p', { class: 'meta' }, 'It changed nothing in the project.',
         step === newest && !replaced ? [' The attempt can be read in ', h('code', null, step.lastFailedDir), ' until another one fails.'] : null) : null);
   };
@@ -209,7 +250,7 @@ function stepResults(run, project) {
 /** What a run that only checked has found. @param {any} run @param {any} project */
 function checkResult(run, project) {
   const { output } = run;
-  if (!run.input?.check || run.status !== 'succeeded' || !output?.status) return null;
+  if (!run.input?.check || run.status !== 'succeeded' || !output?.status || isOvertaken(run)) return null;
   // The project knows more than the output of the run, but only as long as no later run has changed it.
   const found = project?.lastRunId === run.id ? { status: project.status, summary: project.summary } : { status: output.status, summary: output };
   const reasons = openReasons(found);

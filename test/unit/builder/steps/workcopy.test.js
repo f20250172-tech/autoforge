@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { runCommand, which } from '../../../../src/core/proc.js';
 import { checkpoint } from '../../../../src/builder/checkpoints.js';
+import { PROJECT_GITIGNORE } from '../../../../src/builder/projects.js';
+import { finishPromotion } from '../../../../src/builder/steps/promotion.js';
 import { digestOf, restoreLocks, storeLocks } from '../../../../src/builder/steps/locks.js';
 import {
   KEEP_COPIES_MS, copyPlace, digestTree, isLeftover, keepFailed, lastFailedDir, openCopy, promote, removeCopy, removeOldCopies,
@@ -142,7 +144,7 @@ test('removing one copy leaves the other copies of the run', async (t) => {
   assert.deepEqual([fs.existsSync(place.dir), fs.existsSync(other.dir)], [false, true]);
 });
 
-test('a copy goes when its run no longer exists, or ended more than 7 days ago; every other copy stays', async (t) => {
+test('a copy goes when its run no longer exists, or ended more than 7 days ago; every other copy stays, and so does what was put aside', async (t) => {
   const root = useTempDir(t);
   const now = Date.parse('2027-01-13T10:00:00Z');
   const week = 7 * 24 * 60 * 60 * 1000;
@@ -157,10 +159,11 @@ test('a copy goes when its run no longer exists, or ended more than 7 days ago; 
   }
   await removeOldCopies({ home: root }, 'mine', (id) => ends[id], now);
   assert.deepEqual(fs.readdirSync(path.join(root, 'work')).sort(), ['kept', 'last-failed', 'less', 'mine', 'put-back', 'unknown', 'waiting']);
-  assert.deepEqual(fs.readdirSync(path.join(root, 'work', 'put-back')), ['less']);
+  assert.deepEqual(fs.readdirSync(path.join(root, 'work', 'put-back')).sort(), ['less', 'more', 'x'], 'nobody knows whether the person has seen it');
 });
 
-const LEFT = ['.DS_Store', 'src/.DS_Store', 'Thumbs.db', 'public/desktop.ini', 'src/.a.js.swp', 'src/.a.js.swo', 'src/a.js~', 'src/.#a.js', 'src/#a.js#', 'server.log', '.env'];
+const LEFT = ['.DS_Store', 'src/.DS_Store', 'Thumbs.db', 'public/desktop.ini', 'src/.a.js.swp', 'src/.a.js.swo', 'src/a.js~', 'src/.#a.js', 'src/#a.js#', 'server.log', '.env',
+  '.idea/workspace.xml', 'src/.vscode/settings.json', 'public/._index.html', 'public/.~lock.index.html#', 'src/.a.js.swx', 'docs/.forge-0123456789abcdef.tmp'];
 
 test('what a system or an editor leaves in the project while a step is built stops nothing, is not copied and stays', async (t) => {
   const { project, copy, move } = await world(t);
@@ -178,8 +181,84 @@ test('what a system or an editor leaves in the project while a step is built sto
   assert.equal(read(project, '.DS_Store'), 'left .DS_Store');
 });
 
+const STARTER_GITIGNORE = fs.readFileSync(new URL('../../../../starters/node-web-service/template/.gitignore', import.meta.url), 'utf8');
+
+for (const [whose, ignored] of [['a project', PROJECT_GITIGNORE], ['the web starter', STARTER_GITIGNORE]]) test(`the .gitignore of ${whose} names the same leftovers`, { skip: which('git') ? false : 'git is missing' }, async (t) => {
+  const dir = useTempDir(t);
+  const own = ['.gitignore', 'public/intro.swf', 'src/.forge-notes.tmp', 'src/a.js', 'src/idea/a.js'];
+  write(dir, { ...Object.fromEntries([...LEFT, ...own].map((name) => [name, 'x'])), '.gitignore': ignored });
+  const git = (/** @type {string[]} */ ...args) => runCommand({ cmd: 'git', args, cwd: dir });
+  await git('init', '-q');
+  assert.deepEqual((await git('ls-files', '--others', '--exclude-standard')).stdout.trim().split('\n').sort(), own);
+});
+
+test('the reports that AutoForge writes are nobody\'s change: a check in between does not stop the step, and its versions stay', async (t) => {
+  const { project, copy } = await world(t);
+  const reports = ['FORGE_REPORT.md', 'README.md', 'forge.spec.json'];
+  write(project, { 'README.md': 'old', 'forge.spec.json': 'old' });
+  const opened = await openCopy(project, copy);
+  write(copy, { 'src/a.js': 'a2' });
+  const accepted = await digestTree(copy);
+  write(project, { 'README.md': 'new', 'FORGE_REPORT.md': 'new' });
+  fs.rmSync(path.join(project, 'forge.spec.json'));
+  const step = { projectDir: project, copyDir: copy, opened, accepted, message: 'F2' };
+  assert.deepEqual(await promote(step), { added: [], changed: ['src/a.js'], removed: [], commit: null, problem: '' });
+  assert.deepEqual(reports.map((name) => fs.existsSync(path.join(project, name)) && read(project, name)), ['new', 'new', false]);
+  // A page of the same name elsewhere is a file of the project.
+  write(project, { 'public/README.md': 'mine' });
+  assert.match((await promote(step)).problem, /public\/README\.md/);
+});
+
+test('a new file outside the folders of the code stops nothing and stays; a new one inside, or a changed one anywhere, stops the step', async (t) => {
+  const { project, copy, move } = await world(t);
+  write(copy, { 'src/a.js': 'a2' });
+  const own = { '4913': '', 'notes.txt': 'mine', 'npm-debug.log.1': 'x', '.zed/settings.json': '{}', 'docs/plan.md': 'mine' };
+  write(project, own);
+  assert.deepEqual(await move(), { added: [], changed: ['src/a.js'], removed: [], commit: null, problem: '' });
+  for (const [name, text] of Object.entries(own)) assert.equal(read(project, name), text);
+  for (const name of ['src/new.js', 'public/new.html', 'test/new.test.js', 'lib/new.js']) {
+    write(project, { [name]: 'mine' });
+    const { problem } = await move();
+    assert.ok(problem.includes(name), problem);
+    fs.rmSync(path.join(project, name));
+  }
+  const opened = await openCopy(project, copy);
+  const accepted = await digestTree(copy);
+  write(project, { 'notes.txt': 'more' });
+  assert.match((await move({ opened, accepted })).problem, /somebody changed notes\.txt/);
+});
+
+test('a process that is killed while it writes a file into the project: the next one removes the unfinished file and completes the step', async (t) => {
+  const { root, project, place, copy, opened } = await world(t);
+  write(copy, { 'src/a.js': 'a2', 'public/new.html': 'n', 'test/02-a.test.js': 't' });
+  const accepted = await digestTree(copy);
+  const pending = /** @type {any} */ ({ run: 'run_1', name: 's2.1', opened, accepted, judged: {}, record: { id: 'F2', title: 'Orders', locks: {} } });
+  const step = path.join(root, 'step.json');
+  fs.writeFileSync(step, JSON.stringify({ projectDir: project, copyDir: copy, opened, accepted, message: 'F2' }));
+  const code = `import fs from 'node:fs';
+    import { promote } from ${JSON.stringify(new URL('../../../../src/builder/steps/workcopy.js', import.meta.url).href)};
+    const rename = fs.promises.rename;
+    let left = Number(process.argv[1]);
+    fs.promises.rename = (from, to) => { if (left-- === 0) process.kill(process.pid, 'SIGKILL'); return rename(from, to); };
+    await promote(JSON.parse(fs.readFileSync(${JSON.stringify(step)}, 'utf8')));`;
+  const unfinished = () => ['src', 'public', 'test'].flatMap((dir) => (fs.existsSync(path.join(project, dir)) ? fs.readdirSync(path.join(project, dir)) : [])).filter((name) => /^\.forge-/.test(name));
+  for (const written of [0, 1, 2]) {
+    fs.rmSync(path.join(project, 'public'), { recursive: true, force: true });
+    fs.rmSync(path.join(project, 'test'), { recursive: true, force: true });
+    write(project, { 'src/a.js': 'a' });
+    const killed = await runCommand({ cmd: process.execPath, args: ['--input-type=module', '-e', code, String(written)], cwd: root });
+    assert.notEqual(killed.code, 0);
+    assert.equal(unfinished().length, 1, killed.stderr);
+    const end = await finishPromotion({ home: path.join(root, 'data') }, { dir: project, slug: 'shop' }, pending);
+    assert.deepEqual([end.kept, unfinished()], [true, []]);
+    assert.deepEqual(await digestTree(project), accepted);
+  }
+  assert.ok(fs.existsSync(place.dir));
+});
+
 test('names that only look like leftovers belong to the project', () => {
-  for (const name of ['src/log.js', 'public/desktop.html', 'src/swp.js', 'public/a#b.html', 'docs/changelog', '.gitignore', 'src/tilde~a.js']) {
+  for (const name of ['src/log.js', 'public/desktop.html', 'src/swp.js', 'public/a#b.html', 'docs/changelog', '.gitignore', 'src/tilde~a.js',
+    'public/intro.swf', 'src/idea/a.js', 'public/_a.html', 'src/forge-0123456789abcdef.tmp', 'src/.forge-notes.tmp', '.vscode.md']) {
     assert.equal(isLeftover(name), false, name);
   }
 });

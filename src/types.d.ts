@@ -958,6 +958,8 @@ export interface GrowthFeature {
   notReviewed?: { files: string[]; why: string };
   /** The words of the person who asked for it, without passwords and keys. */
   wish?: string;
+  /** The run that moved it into the project. */
+  run?: string;
 }
 
 /** A step that is being moved into the project. Stored before the first file is moved, gone when it is settled. */
@@ -974,10 +976,16 @@ export interface PendingStep {
   accepted: Record<string, string>;
   judged: Record<string, unknown>;
   wish: string;
-  /** The entry of `unmet` that it was started for. */
+  /** The entry of `unmet` that it was started for and that it fulfils beyond doubt. */
   quote?: string;
+  /** The entry of `unmet` that it was started for and that stays: the wish was cut, or the person corrected it. */
+  stays?: string;
   /** What the wish was too large for. */
   later: ProjectGrowth['suggestions'];
+  /** What the checks said about the project with it. */
+  checked?: NonNullable<ProjectSummary['verify']>;
+  /** Its run asks a person about the release when everything is in order. */
+  release?: boolean;
 }
 
 /** What a project that is built in steps consists of, and what is missing (builder/growth.js). */
@@ -990,6 +998,8 @@ export interface ProjectGrowth {
   suggestions: Array<{ title: string; description: string; statements: string[] }>;
   /** Wishes of the request that are in no feature, in the words of the request. */
   unmet: Array<{ quote: string; why: string }>;
+  /** What the reviewing model named as missing in words that do not stand in the request. It counts for nothing, but is told. */
+  uncompared?: string[];
   /** Set when nobody could compare the request with the features; the reason. */
   notCompared?: string;
   /** Tests of features that are in the project: path → digest. */
@@ -1078,6 +1088,8 @@ export interface VerifyResult {
   score: number;
   /** Observations that block nothing but that the person should see. */
   notes?: string[];
+  /** Those of `notes` that a test of the foundation wrote: what it could not try. The person is told with the step. */
+  told?: string[];
 }
 
 export interface ReviewIssue {
@@ -1140,6 +1152,11 @@ export interface ProjectSummary {
   partial?: string;
   /** A person was asked whether to release the project and said no. Only a later yes takes this away, no check does. */
   releaseRefused?: { at: number; comment: string };
+  /**
+   * A step is in the project whose run was to ask a person about the release, and nobody has answered yet. The status is
+   * "unverified" until somebody does: that run when it goes on, or a later step that is kept. No check takes it away.
+   */
+  releaseOpen?: { run: string };
 }
 
 export interface Project {
@@ -1184,6 +1201,10 @@ export interface StepOutcome {
   declined?: boolean;
   /** Where the attempt that failed can be read. */
   lastFailedDir?: string;
+  /** What the tests of the foundation could not try, one sentence each (`VerifyResult.told`). It decides nothing. */
+  notes?: string[];
+  /** The wish of the request that it was started for and that is still on the list, and why. */
+  wishStays?: { quote: string; why: string };
 }
 
 export interface BuildOutput {
@@ -1207,6 +1228,10 @@ export interface BuildOutput {
   partial?: string;
   /** See `ProjectSummary.releaseRefused`. */
   releaseRefused?: { at: number; comment: string };
+  /** See `ProjectSummary.releaseOpen`. */
+  releaseOpen?: { run: string };
+  /** Another run has stored the state of the project since: this one has changed nothing, and `status` is what is stored. */
+  outdated?: boolean;
   /** What became of the steps that a person asked for (`BuildInput.step`). */
   steps?: StepOutcome[];
   /** The wish that a person took off the list (`BuildInput.strike`). */

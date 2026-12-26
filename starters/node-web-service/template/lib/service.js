@@ -11,7 +11,7 @@
 import http from 'node:http';
 import path from 'node:path';
 import { createAuth } from './auth.js';
-import { openDatabase } from './database.js';
+import { openDatabase, started, starts } from './database.js';
 import { namesWhatExists } from './errors.js';
 import { createLog } from './log.js';
 import { createOutside } from './outside.js';
@@ -82,6 +82,9 @@ export function createService({
     void router.handle(req, res);
   });
   server.setTimeout(SILENCE_MS);
+  // What the features do before the first request can come happens at every start, on the site in use as well.
+  starts(db);
+  server.once('listening', () => started(db));
 
   /** @type {Promise<void> | undefined} */
   let closing;

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { keepStep, startGrowth } from '../../../src/builder/growth.js';
-import { MAX_WISH_FEATURES, coverageStep, failureBody, maskedIn, passageIn, specCoverage, statementsBody, wishToFeatures, withoutSecrets } from '../../../src/builder/wish.js';
+import { MAX_WISH_FEATURES, coverageStep, failureBody, maskedIn, passageIn, specCoverage, statementsBody, whyWishStays, wishToFeatures, withoutSecrets } from '../../../src/builder/wish.js';
 import { collectEvidence } from '../../../src/builder/learn.js';
 import { SECTION_NAMES, specMessages, specSchema } from '../../../src/builder/prompts.js';
 import { writeSpec } from '../../../src/builder/scratch.js';
@@ -39,12 +39,13 @@ async function covered(missing) {
 }
 
 test('only wishes that are quoted literally count, whatever the white space and the marks around them', async () => {
-  const { unmet, why, log, llm } = await covered([
+  const { unmet, uncompared, why, log, llm } = await covered([
     { quote: 'candles. I want "same-day" delivery', why: 'No\ndelivery.' }, { quote: '“a newsletter”', why: 'b' }, { quote: 'a newsletter', why: 'again' },
     { quote: 'A Newsletter', why: 'other letters' }, { quote: 'a gift card', why: 'invented' }, { quote: '', why: 'empty' }, { quote: ' . ', why: 'no word' },
   ]);
   assert.deepEqual(unmet, [{ quote: 'candles. I want "same-day" delivery', why: 'No delivery.' }, { quote: 'a newsletter', why: 'b' }]);
   assert.equal(why, '');
+  assert.deepEqual(uncompared, ['a gift card'], 'told, but it counts for nothing');
   assert.match(log.join('\n'), /not counted, because the request does not say it: "a gift card"/);
   assert.deepEqual([llm.calls.length, llm.calls[0].role], [1, 'review']);
   const text = llm.calls[0].messages[1].content;
@@ -57,6 +58,55 @@ test('a quotation with other capital letters counts, and the words of the reques
   assert.equal(passageIn('It costs 5 $ (a+b).', '5 $ (A+B)'), '5 $ (a+b)');
   assert.equal(passageIn('Customers pay by card.', 'customers pay by cash'), undefined, 'other words stay invented');
   assert.equal(passageIn('a.b', 'axb'), undefined);
+});
+
+test('other forms of apostrophes, quotation marks and dashes are the same, and so is punctuation at both ends', async () => {
+  const request = 'The customer’s order is confirmed on WhatsApp – “at once”, and the owner’s phone rings. Pick-up is free!';
+  /** @type {Array<[string, string]>} quote, passage */
+  const same = [
+    ["The customer's order is confirmed on WhatsApp.", 'The customer’s order is confirmed on WhatsApp'],
+    ['"the customer`s order"', 'The customer’s order'],
+    ['confirmed on WhatsApp - "at once"', 'confirmed on WhatsApp – “at once”'],
+    ['… and the owner‘s phone rings!', 'and the owner’s phone rings'],
+    ['„Pick–up is free“,', 'Pick-up is free'],
+  ];
+  for (const [quote, passage] of same) assert.equal(passageIn(request, quote), passage, quote);
+  // Never another word, and nothing where no word is.
+  for (const quote of ['The customers order', 'the owners phone rings', 'confirmed on WhatsApp at once', 'Pick up is free', '...', '"', '']) assert.equal(passageIn(request, quote), undefined, quote);
+  const many = await covered(Array.from({ length: 8 }, (_, i) => ({ quote: `invented ${i} ${'x'.repeat(300)}`, why: 'y' })));
+  assert.deepEqual([many.unmet, many.uncompared?.length, many.uncompared?.[0].length], [[], 5, 200]);
+  assert.equal('uncompared' in await covered([]), false);
+});
+
+test('what stands directly after "password", "key" and the like is masked, whatever it looks like', () => {
+  /** @type {Array<[string, string]>} text, value */
+  const typed = [
+    ['password: Candle!2024shop', 'Candle!2024shop'], ['The password is Bluebird-77-kestrel.', 'Bluebird-77-kestrel'], ['password: hunter2', 'hunter2'], ['MAIL_PASSWORD=Candle2024!', 'Candle2024!'],
+    ['SMTP password "Candle2024!"', 'Candle2024!'], ['smtpPassword: x9', 'x9'], ['Passwort ist Sommer2024', 'Sommer2024'], ['the key for the mail server is bluebird', 'bluebird'], ['apiKey=abc123', 'abc123'],
+    ['PASS=foo', 'foo'], ['pwd:sesame', 'sesame'], ['secrets: sesame', 'sesame'], ['the token is now sesame', 'sesame'], ['{"password": "hunter2"}', 'hunter2'], ['**Password:** hunter2', 'hunter2'],
+    ['password:\nhunter2', 'hunter2'], ['The password is "correct horse battery".', 'correct horse battery'], ['password: Reset-1234', 'Reset-1234'], ['password: admin', 'admin'], ['password: 1234', '1234'],
+  ];
+  for (const [text, value] of typed) {
+    const masked = withoutSecrets(`Send mails. ${text}`);
+    assert.equal(masked, `Send mails. ${text.replace(value, `•••• (${value.length} characters)`)}`);
+    assert.equal(withoutSecrets(masked), masked, 'twice');
+    assert.deepEqual(maskedIn([masked]), [`•••• (${value.length} characters)`]);
+  }
+});
+
+test('a wish that only talks about passwords and keys stays word for word', () => {
+  for (const honest of [
+    ...['required', 'needed', 'optional', 'missing', 'wrong', 'empty', 'hidden', 'shown', 'stored', 'hashed', 'encrypted', 'changed', 'reset', 'forgotten', 'the same', 'too short', 'too long', 'not stored', 'erforderlich']
+      .flatMap((word) => [`The password is ${word}.`, `Password: ${word}, name: ${word}`]),
+    'password: at least 12 characters', 'password: 12 characters or more', 'The token is 30 minutes valid', 'Forgot password: customers get a mail', 'Wrong password: the visitor reads that it is wrong',
+    'fields: password: required/shown, name', 'The monkey: a picture of it', 'Turkey is a country', 'The compass: north', 'keyboard: German', 'a password field, a name field', 'The owner sets a password and a key.',
+  ]) assert.equal(withoutSecrets(honest), honest);
+});
+
+test('masking takes no longer for a hostile text', () => {
+  const start = performance.now();
+  for (const part of ['password for a b c d e ', 'password ', 'key (', 'pass: "', 'token is ']) withoutSecrets(part.repeat(4_000));
+  assert.ok(performance.now() - start < 5_000);
 });
 
 test('passwords and keys are taken out of a wish; what is none stays, and doing it twice changes nothing', () => {
@@ -128,7 +178,10 @@ test('the model sees what exists, the rules and the map; the correction only whe
 test('what a person reads', () => {
   const body = statementsBody([one(1, { statements: ['A', 'B'] }), one(2)]);
   assert.match(body, /\*\*Part 1\*\*[\s\S]*1\. A\n2\. B[\s\S]*kept as suggestions:\n\n- Part 2/);
-  assert.doesNotMatch(statementsBody([one(1)]), /suggestions/);
+  assert.doesNotMatch(statementsBody([one(1)]), /suggestions|at most|stays on the list/);
+  assert.match(statementsBody([one(1, { cut: ['C'] })], { stays: 'a reason' }), /at most 4 points\. This one is not built[^\n]*:\n\n- C\n\nThe wish of your request stays on the list[^\n]*, because a reason\./);
+  assert.equal(whyWishStays([one(1)], false), '', 'one whole feature that nobody has corrected is the wish');
+  assert.equal(whyWishStays([one(1, { cut: ['C'] }), one(2)], true), 'it was cut into 2 features and only the first was built, and 1 of its statements was left out, and you corrected what is built');
   /** @type {any} */
   const failed = { title: 'Orders', statements: [{ id: 'F2.1', text: 'A visitor orders' }], why: 'red', lastFailedDir: '/tmp/x' };
   assert.match(failureBody({ ...failed, failures: [{ statement: 'F2.1', title: 'timeout', detail: 'expected a, got b ```' }] }), /\*\*F2\.1 A visitor orders\*\*\n\ntimeout\n\n```\nexpected a, got b '''\n```[\s\S]*can be read in \/tmp\/x/);

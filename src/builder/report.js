@@ -115,7 +115,7 @@ function authorsTable(rows) {
 }
 
 /** @param {Growth} growth @returns {string[]} lines */
-function featuresSection({ features, tried, suggestions, unmet }) {
+function featuresSection({ features, tried, suggestions, unmet, uncompared = [] }) {
   const out = ['', '## Features'];
   for (const { id, title, description, state, attempts, why, statements } of features) {
     const times = attempts === 1 ? '1 attempt' : `${attempts} attempts`;
@@ -127,6 +127,10 @@ function featuresSection({ features, tried, suggestions, unmet }) {
   }
   if (unmet.length > 0) {
     out.push('', '## Wishes of the request that are in no feature', '', ...unmet.map(({ quote, why }) => `- "${quote}": ${why}`));
+  }
+  if (uncompared.length > 0) {
+    out.push('', '## Could not be compared with the request', '', 'The reviewing model named these as missing, but the words are not in the request, so it may have invented them. They count for nothing: '
+      + 'the status does not depend on them. If one of them is a wish of yours, add it as a step.', '', ...uncompared.map((quote) => `- "${oneLine(quote)}"`));
   }
   if (tried.length > 0) {
     out.push('', '## Tried, not added', '', 'These steps did not pass every check. They changed nothing in the project.', '');

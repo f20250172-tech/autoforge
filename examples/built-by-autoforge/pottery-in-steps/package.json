@@ -1,0 +1,15 @@
+{
+  "name": "pottery-steps",
+  "version": "1.0.0",
+  "description": "A web service where visitors sign up for one of three pottery workshop dates (up to 8 places each) by providing their name and an e-mail address or international phone number. Full dates cannot be cho",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test \"test/*.test.js\" \"test/foundation/*.test.js\"",
+    "reset-password": "node lib/reset-password.js"
+  }
+}

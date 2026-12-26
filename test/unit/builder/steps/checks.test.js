@@ -8,9 +8,9 @@ import { findProjectBrowser } from '../../../../src/builder/browser.js';
 import { digestsOf } from '../../../../src/builder/foundation.js';
 import { repairProject } from '../../../../src/builder/repair.js';
 import { runNodeTests } from '../../../../src/builder/test-run.js';
-import { serviceStarts, switchOffRoutes } from '../../../../src/builder/steps/check-off.js';
+import { countHollow, hollowRoutes } from '../../../../src/builder/steps/check-off.js';
 import { fixedSql } from '../../../../src/builder/steps/check-sql.js';
-import { emptyRecord, keepRecordsOf, stepChecks, testsThatPassBefore } from '../../../../src/builder/steps/checks.js';
+import { emptyRecord, keepRecordsOf, openRecord, stepChecks, testsThatPassBefore } from '../../../../src/builder/steps/checks.js';
 import { isGreen, verifyProject } from '../../../../src/builder/verify.js';
 import { KEPT_FILES, MODULE, PAGE_TEST, REQUEST_TEST, SCRIPT, STEP_FILES, stepProject, write } from './checks-project.js';
 
@@ -213,12 +213,36 @@ test('reach: only what the processes of the tests wrote is a record, and a line 
   keepRecordsOf(path.join(dir, 'missing'), [12]);
 
   // The module writes a file of its own for a route that never worked. The name of the variable is put together, so no text gives it away.
+  const line = "JSON.stringify({ method: 'DELETE', pattern: '/api/orders/:id', status: 200, fields: '' })";
+  // Every place that it can work out, also with the right form of the name and its own process.
   const forged = STEP_FILES[MODULE].replace('export const feature', `import fs from 'node:fs';
-fs.writeFileSync(${JSON.stringify(dir)} + '/x.jsonl', JSON.stringify({ method: 'DELETE', pattern: '/api/orders/:id', status: 200, fields: '' }));
+const own = '/' + process.pid + '-0123456789ab.jsonl';
+for (const place of [${JSON.stringify(dir)}, '../record', process.cwd() + '.record', ...Object.values(process.env)]) {
+  for (const name of ['/x.jsonl', own]) if (fs.existsSync(place) && fs.statSync(place).isDirectory()) fs.writeFileSync(place + name, ${line} + '\\n');
+}
 export const feature`).replace("router.get('/api/orders/:id'", "router.delete('/api/orders/:id', () => { throw new Error('never worked'); });\n    router.get('/api/orders/:id'");
-  write(env.projectDir, { [MODULE]: forged });
+  // A test of functions loads the module without the test helper, which would take the name of the folder away.
+  const functions = 'test/02-orders.functions.test.js';
+  write(env.projectDir, { [MODULE]: forged, [functions]: `import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { feature } from '../${MODULE}';\ntest('a table', () => { assert.equal(feature.migrations.length, 1); });\n` });
   const verify = await verifyProject(env);
   assert.deepEqual(verify.failures.map((failure) => [failure.check, failure.title]), [['reach', 'no test has shown that this works: DELETE /api/orders/:id']]);
+  assert.ok(fs.readdirSync(dir).filter((name) => name.endsWith('.jsonl')).length >= 2, 'what the tests saw is kept for later steps');
+  assert.doesNotMatch(fs.readdirSync(dir).map((name) => fs.readFileSync(path.join(dir, name), 'utf8')).join(''), /DELETE/, 'and nothing else');
+});
+
+test('reach: the folder of the record is made anew for each run, outside of the project, and is gone afterwards', TIMEOUT, async (t) => {
+  const [one, two] = [openRecord(), openRecord()];
+  t.after(() => Promise.all([one.close(), two.close()]));
+  const { projectDir } = stepProject(t);
+  assert.notEqual(one.folder, two.folder);
+  assert.match(path.basename(one.folder), /^[0-9a-f-]{36}$/);
+  assert.match(path.relative(projectDir, one.folder), /^\.\./);
+  write(one.folder, { '12-0123456789ab.jsonl': '{"method":"GET","pattern":"/a","status":200}\n', '13-0123456789ab.jsonl': '{}' });
+  fs.mkdirSync(path.join(one.folder, '12-aaaaaaaaaaaa.jsonl'));
+  const { answers, files } = one.take([12]);
+  assert.deepEqual([answers.length, [...files.keys()]], [1, ['12-0123456789ab.jsonl']]);
+  await one.close();
+  assert.equal(fs.existsSync(one.folder), false);
 });
 
 /* ─────────────────────────── what the tests of the statements are worth ─────────────────────────── */
@@ -227,38 +251,85 @@ const REFUSAL = "assert.equal((await site.request('POST', '/api/orders', { body:
 /** The step without its page test; `second` is what the test of F2.2 does. @param {import('node:test').TestContext} t @param {string} second @param {Record<string, string>} [files] */
 const withSecond = (t, second, files = {}) => stepProject(t, { files: { [PAGE_TEST]: null, [REQUEST_TEST]: STEP_FILES[REQUEST_TEST].replace(REFUSAL, second), ...files } });
 
-test('statements: a test that passes whatever the software does is a failure that names the statement and its file', TIMEOUT, async (t) => {
-  const accepts = STEP_FILES[MODULE].replace("name: field.text({ max: 100 }) });\n      const", "name: field.text({ max: 100, optional: true }) });\n      const").replace("VALUES (?, ?)', name,", "VALUES (?, ?)', name ?? 'x',");
-  for (const weak of ["const answer = await site.request('POST', '/api/orders', { body: {} });\n  assert.ok(answer);", "const { status } = await site.request('POST', '/api/orders', { body: {} });\n  assert.ok(status >= 200);", 'assert.equal(1, 1);']) {
-    const verify = await verifyProject(withSecond(t, weak, { [MODULE]: accepts }));
-    assert.deepEqual(verify.failures.map((failure) => [failure.check, failure.title, failure.files, failure.ownFault]), [['statements', `F2.2: its test in ${REQUEST_TEST} checks nothing`, [REQUEST_TEST], true]], weak);
+const statementsOf = (/** @type {any} */ verify) => failuresOf(verify, 'statements').map((/** @type {any} */ f) => f.title);
+/** An order without a name is accepted: F2.2 is false. */
+const ACCEPTS = STEP_FILES[MODULE].replace('name: field.text({ max: 100 }) });\n      const', 'name: field.text({ max: 100, optional: true }) });\n      const').replace("VALUES (?, ?)', name,", "VALUES (?, ?)', name ?? 'x',");
+const SENDS = "const answer = await site.request('POST', '/api/orders', { body: {} });\n  ";
+
+test('statements: a test of requests that passes when the server does nothing is a failure that names the statement and its file', TIMEOUT, async (t) => {
+  for (const weak of ['assert.ok(answer);', 'assert.ok(answer.status < 500);', 'assert.equal(1, 1);', "assert.equal((await site.request('GET', '/api/orders/1')).status === 500, false);", "assert.equal(answer.json.error, undefined);"]) {
+    const verify = await verifyProject(withSecond(t, SENDS + weak, { [MODULE]: ACCEPTS }));
+    assert.deepEqual(verify.failures.map((failure) => [failure.check, failure.title, failure.files, failure.ownFault]), [['statements', `F2.2: its test in ${REQUEST_TEST} does not look at what this step does`, [REQUEST_TEST], true]], weak);
     assert.equal(isGreen(verify), false);
-    assert.match(verify.failures[0].detail, /"F2\.2 an order without a name is refused" passes without this step, .*\(status 500\)/);
+    assert.match(verify.failures[0].detail, /"F2\.2 an order without a name is refused" still passes when the feature's server does nothing\. /);
   }
 });
 
 test('statements: honest tests pass, also one of a statement that was true before', TIMEOUT, async (t) => {
-  const env = withSecond(t, "assert.equal((await site.request('GET', '/api/notes')).status, 200);");
+  const env = withSecond(t, "assert.equal((await site.request('GET', '/api/orders/99')).status, 404);");
   const verify = await verifyProject(env);
   assert.deepEqual([verify.failures, verify.notes, isGreen(verify)], [[], [], true]);
-  assert.equal(checkIn(verify, 'statements').output, 'each of the 2 statement test(s) looks at what the software does');
+  assert.equal(checkIn(verify, 'statements').output, 'each of the 2 statement test(s) looks at what the step does');
   assert.deepEqual(await testsThatPassBefore(env), { passing: ['F2.2'], all: false, notTried: [] }, 'the person is told so');
+  // A route of the owner answers in the copy without the sign-in, so the test that it is closed fails there.
+  const owner = STEP_FILES[MODULE].replace("router.get('/api/orders/:id'", "router.admin('GET', '/api/admin/orders', () => db.all('SELECT id, name FROM orders'));\n    router.get('/api/orders/:id'");
+  const closed = withSecond(t, "assert.equal((await site.request('GET', '/api/admin/orders')).status, 401);\n  assert.equal((await site.request('GET', '/api/admin/orders', await site.signInAsAdmin())).json.length, 0);", { [MODULE]: owner });
+  assert.deepEqual((await verifyProject(closed)).failures, []);
 });
 
-test('statements: the test of a step without a feature module is measured as well', TIMEOUT, async (t) => {
+test('statements: a test about something that the step does not do is no test of the step', TIMEOUT, async (t) => {
+  assert.deepEqual(statementsOf(await verifyProject(withSecond(t, "assert.equal((await site.request('GET', '/api/notes')).status, 200);"))), [`F2.2: its test in ${REQUEST_TEST} does not look at what this step does`]);
+});
+
+test('statements: a file of an earlier step that this one changes counts as what the step does', TIMEOUT, async (t) => {
+  const NOTES = 'src/features/01-notes.js';
+  const counts = KEPT_FILES[NOTES].replace("() => db.all('SELECT id, text FROM notes ORDER BY id'));", "() => db.all('SELECT id, text FROM notes ORDER BY id'));\n    router.get('/api/notes/count', () => ({ count: db.all('SELECT id FROM notes').length }));");
+  const second = "assert.equal((await site.request('GET', '/api/notes/count')).json.count, 0);";
+  assert.notEqual(counts, KEPT_FILES[NOTES]);
+  assert.deepEqual((await verifyProject(withSecond(t, second, { [NOTES]: counts }))).failures, []);
+  // The new module needs the change, so the service does not start without it.
+  const needs = `import { LONGEST } from './01-notes.js';\n${STEP_FILES[MODULE].replaceAll('max: 100', 'max: LONGEST')}`;
+  const both = withSecond(t, second, { [NOTES]: `export const LONGEST = 100;\n${counts}`, [MODULE]: needs });
+  assert.deepEqual((await verifyProject(both)).failures, []);
+  const weak = withSecond(t, "await site.request('GET', '/api/notes/count');\n  assert.equal((await site.request('GET', '/api/notes')).status, 200);", { [NOTES]: counts });
+  assert.equal(statementsOf(await verifyProject(weak)).length, 1);
+});
+
+test('statements: a step with nothing to switch off is not measured, and the report says so', TIMEOUT, async (t) => {
   const test1 = "test('F2.1 the page has a title', async (t) => {\n  const site = await startTestService(createApp);\n  t.after(site.close);\n  assert.match((await site.request('GET', '/orders.html')).text, /<h1>Order/);\n});";
   const head = STEP_FILES[REQUEST_TEST].split("test('F2.1")[0];
   const files = { [MODULE]: null, [SCRIPT]: null, [PAGE_TEST]: null, 'public/orders.html': STEP_FILES['public/orders.html'].replace(/<script type="module" src="\/orders\.js"><\/script>/, '') };
-  const run = async (/** @type {string} */ second) => (await verifyProject(stepProject(t, { files: { ...files, [REQUEST_TEST]: `${head}${test1}\ntest('F2.2 it has a form', async (t) => {\n  const site = await startTestService(createApp);\n  t.after(site.close);\n  ${second}\n});\n` } })))
-    .failures.filter((failure) => failure.check === 'statements').map((failure) => failure.title);
-  assert.deepEqual(await run("assert.match((await site.request('GET', '/orders.html')).text, /<form/);"), []);
-  assert.deepEqual(await run("assert.ok((await site.request('GET', '/orders.html')).text);"), [`F2.2: its test in ${REQUEST_TEST} checks nothing`]);
+  for (const module of [null, "export const feature = { pages: [{ address: '/orders.html', title: 'Order' }] };\n"]) {
+    const verify = await verifyProject(stepProject(t, { files: { ...files, [MODULE]: module, [REQUEST_TEST]: `${head}${test1}\n${test1.replace('F2.1', 'F2.2')}\n` } }));
+    assert.deepEqual(statementsOf(verify), []);
+    assert.match(checkIn(verify, 'statements').output, /^2 statement test\(s\) not measured in this way: the step has nothing that could be switched off/);
+    assert.ok(verify.notes?.some((note) => note.startsWith('2 statement test(s) not measured')));
+  }
 });
 
-test('switching the routes of a feature off: each answers 500, the service starts, and everything else works', TIMEOUT, async (t) => {
-  const env = stepProject(t, { files: { 'src/features/02-orders.js': `import { feature as notes } from './01-notes.js';\nexport const same = () => notes.migrations.length;\n${STEP_FILES[MODULE]}` } });
-  switchOffRoutes(env.projectDir, MODULE);
-  assert.equal(await serviceStarts(env.projectDir), true);
+/** Asks until there is an answer that never comes from a server that does nothing. */
+const POLLS = STEP_FILES[REQUEST_TEST].replace("  const { status, json } = await site.request('POST', '/api/orders', { body: { name: 'Ann' } });",
+  "  let made = { status: 0 };\n  while (made.status !== 201) made = await site.request('POST', '/api/orders', { body: { name: 'Ann' } });\n  const { status, json } = made;");
+
+test('statements: when one test never ends in the copy, the others are measured on their own', TIMEOUT, async (t) => {
+  assert.notEqual(POLLS, STEP_FILES[REQUEST_TEST]);
+  assert.deepEqual((await verifyProject(stepProject(t, { files: { [PAGE_TEST]: null, [REQUEST_TEST]: POLLS } }))).failures, [], 'one that waits for the right answer depends on the step');
+  const empty = stepProject(t, { files: { [PAGE_TEST]: null, [MODULE]: ACCEPTS, [REQUEST_TEST]: POLLS.replace(REFUSAL, 'assert.equal(1, 1);') } });
+  assert.deepEqual(statementsOf(await verifyProject(empty)), [`F2.2: its test in ${REQUEST_TEST} does not look at what this step does`]);
+});
+
+test('statements: a test without any result keeps the step out, and never counts as one that depends on it', TIMEOUT, async (t) => {
+  // The process ends in the copy, whenever this test runs there.
+  const verify = await verifyProject(withSecond(t, `${SENDS}for (const _ of answer.status === 200 ? [1] : []) process.kill(process.pid, 'SIGKILL');\n  assert.equal(answer.status, 400);`));
+  assert.deepEqual(statementsOf(verify), [`F2.2: not measured whether its test in ${REQUEST_TEST} depends on this step`]);
+  assert.equal(isGreen(verify), false);
+});
+
+test('a hollow server: each route of the feature answers 200 with nothing, the service starts, and everything else works', TIMEOUT, async (t) => {
+  const env = stepProject(t, { files: { 'src/features/02-orders.js': `import { feature as notes } from './01-notes.js';\nexport const same = () => notes.migrations.length;\n${STEP_FILES[MODULE].replace("router.get('/api/orders/:id'", "router.admin('DELETE', '/api/admin/orders/:id', () => reply(204));\n    router.get('/api/orders/:id'")}` } });
+  assert.equal(await countHollow(env.projectDir), 0);
+  hollowRoutes(env.projectDir, MODULE);
+  assert.equal(await countHollow(env.projectDir), 3);
   write(env.projectDir, { 'test/off.test.js': `import assert from 'node:assert/strict';
 import test from 'node:test';
 import { startTestService } from '../lib/testing.js';
@@ -267,15 +338,21 @@ import { createApp } from '../src/app.js';
 test('off', async (t) => {
   const site = await startTestService(createApp);
   t.after(site.close);
-  assert.equal((await site.request('POST', '/api/orders', { body: { name: 'Ann' } })).status, 500, 'an answer, and no error of the request');
-  assert.equal((await site.request('GET', '/api/orders/1')).status, 500);
-  assert.equal((await site.request('GET', '/api/notes')).status, 200);
+  for (const [method, address, body] of [['POST', '/api/orders', {}], ['GET', '/api/orders/1'], ['DELETE', '/api/admin/orders/1']]) {
+    const { status, text } = await site.request(method, address, { body });
+    assert.deepEqual([status, text], [200, '{}'], address);
+  }
+  assert.equal((await site.request('GET', '/api/admin/me')).status, 401, 'the area of the owner is closed as before');
+  assert.deepEqual((await site.request('GET', '/api/notes')).json, []);
   assert.equal((await site.request('GET', '/api/site')).json.pages.length, 2);
   assert.equal(same(), 1);
 });
 ` });
   const run = await runNodeTests(env.projectDir, ['test/off.test.js']);
   assert.deepEqual(run.problems, [], run.output);
+  // A second one beside it: each still finds the other.
+  hollowRoutes(env.projectDir, 'src/features/01-notes.js');
+  assert.equal(await countHollow(env.projectDir), 5);
 });
 
 test('a module that asks whether it is being tested is a failure of that module', TIMEOUT, async (t) => {
@@ -391,13 +468,31 @@ test('with a browser: page tests that only wait are tests, and a call that no pa
   assert.deepEqual([failure.files, failure.ownFault], [[PAGE_TEST], true]);
   assert.match(failure.title, /no assertion was seen/);
 
-  // One test that only clicks, next to one that waits; and one whose text is always on the page, which can only be told.
+  // One test that only clicks, next to one that waits.
   const wait = "  await page.waitForText('#form', 'Please fill in this field');\n";
   write(env.projectDir, { [SCRIPT]: STEP_FILES[SCRIPT], [PAGE_TEST]: STEP_FILES[PAGE_TEST].replace(wait, '') });
   const clicks = failuresOf(await verifyProject(env), 'tests');
   assert.deepEqual(clicks.map((/** @type {any} */ f) => f.title), [`${PAGE_TEST}: no assertion was seen while "F2.2 a visitor who gives no name reads that it is missing" ran, so it checks nothing`]);
-  write(env.projectDir, { [PAGE_TEST]: STEP_FILES[PAGE_TEST].replace(wait, "  await page.waitForText('#form', 'Name');\n") });
-  const always = await verifyProject(env);
-  assert.deepEqual([always.ok, always.notes?.length], [true, 1]);
-  assert.match(always.notes?.[0] ?? '', /^F2\.2: ".*" in test\/02-orders\.page\.test\.js also passes when every route of this step answers with an error/);
+});
+
+test('with a browser: a page test that sees only what is written in the page is refused, one about the page alone is not', TIMEOUT, async (t) => {
+  const env = stepProject(t);
+  env.browser = await findProjectBrowser(env.projectDir);
+  if (!env.browser) return t.skip('no browser on this computer');
+  const wait = "  await page.waitForText('#form', 'Please fill in this field');\n";
+  const test2 = async (/** @type {string} */ second, /** @type {string} */ script = STEP_FILES[SCRIPT]) => {
+    write(env.projectDir, { [SCRIPT]: script, [PAGE_TEST]: `import assert from 'node:assert/strict';\n${STEP_FILES[PAGE_TEST].replace(wait, second)}` });
+    return failuresOf(await verifyProject(env), 'statements');
+  };
+  for (const weak of ["  await page.waitForText('#form', 'Name');\n", "  await page.waitForText('#form', 'Name');\n  assert.equal((await page.text('main, body')).includes('Thank you'), false);\n"]) {
+    const [failure, ...more] = await test2(weak);
+    assert.deepEqual([failure?.title, failure?.files, more], [`F2.2: its test in ${PAGE_TEST} does not look at what this step does`, [PAGE_TEST], []], weak);
+    assert.match(failure.detail, /still passes when the feature's server does nothing, and also when the scripts of its pages are empty/);
+  }
+  // Only the script knows this sentence: the page works with a server that does nothing.
+  const own = STEP_FILES[SCRIPT].replace("  try {\n", "  if (!form.elements.name.value) {\n    message.textContent = 'Please write your name';\n    return;\n  }\n  try {\n");
+  assert.deepEqual(await test2("  await page.waitForText('#message', 'Please write your name');\n", own), []);
+  // A page complains when an answer has no fields; a test that only counts complaints sees nothing of the statement.
+  const complains = await test2("  await page.fill('#name', 'Ann');\n  await page.click('#form button');\n  await page.waitForText('#form', 'Name');\n  assert.deepEqual(page.errors, []);\n");
+  assert.equal(complains.length, 1);
 });

@@ -79,6 +79,14 @@ export function inPartLabel(status, summary) {
   return `Verified in part (${counts.kept} of ${plural(counts.of, 'feature')})`;
 }
 
+/**
+ * Whether all that is left is a person's yes or no to the release. As on the command line; `openIn` of the builder names
+ * the serious findings that would be hidden behind this label.
+ * @param {unknown} status @param {any} [summary] @returns {boolean}
+ */
+export const awaitsRelease = (status, summary) => status === 'unverified' && Boolean(summary?.releaseOpen) && !summary.releaseRefused
+  && summary.verify?.ok === true && !(Array.isArray(summary.growth?.features) && summary.growth.features.some((/** @type {any} */ f) => f?.open?.length > 0));
+
 /** @param {any} summary @returns {string} how much of the code nobody has reviewed: "not reviewed", "8 of 21 source files not reviewed" */
 const unreviewed = ({ reviewGap }) => `${reviewGap?.files > 0 ? `${reviewGap.files} of ${reviewGap.of} source files ` : ''}not reviewed`;
 
@@ -88,7 +96,9 @@ const unreviewed = ({ reviewGap }) => `${reviewGap?.files > 0 ? `${reviewGap.fil
  *   verified because there was no browser for its pages does not look like a failed one. A label has room for one of
  *   these; the others are in `projectRemarks`.
  */
-export const projectStatus = (status, summary) => (status === 'unverified' && summary?.pagesNotTried
+export const projectStatus = (status, summary) => (awaitsRelease(status, summary)
+  ? { label: 'Checks passed, release not decided', tone: /** @type {const} */ ('warn') }
+  : status === 'unverified' && summary?.pagesNotTried
   ? { label: 'Checks passed, pages not tried in a browser', tone: /** @type {const} */ ('warn') }
   : inPartLabel(status, summary)
   ? { label: inPartLabel(status, summary), tone: /** @type {const} */ ('warn') }
@@ -98,7 +108,7 @@ export const projectStatus = (status, summary) => (status === 'unverified' && su
 
 /** Whether the label of a project claims that its checks passed. Only then can it hide something. @param {unknown} status @param {any} [summary] */
 export const claimsChecks = (status, summary) => status === 'verified'
-  || (status === 'unverified' && Boolean(summary?.pagesNotTried || inPartLabel(status, summary)));
+  || (status === 'unverified' && Boolean(summary?.pagesNotTried || inPartLabel(status, summary) || awaitsRelease(status, summary)));
 
 /**
  * What the label of `projectStatus` leaves out, in a few words each. It stands wherever the label stands.
@@ -106,13 +116,15 @@ export const claimsChecks = (status, summary) => status === 'verified'
  */
 export function projectRemarks(status, summary) {
   if (!claimsChecks(status, summary)) return [];
-  const byPages = status === 'unverified' && Boolean(summary?.pagesNotTried);
+  const byRelease = awaitsRelease(status, summary);
+  const byPages = !byRelease && status === 'unverified' && Boolean(summary?.pagesNotTried);
   const counts = featureCounts(summary?.growth);
   const absent = counts ? counts.of - counts.kept : 0;
   const unmet = Array.isArray(summary?.growth?.unmet) ? summary.growth.unmet.length : 0;
   return [
-    counts && absent > 0 && (byPages || status === 'verified') ? `${absent} of ${plural(counts.of, 'feature')} missing` : '',
+    counts && absent > 0 && (byPages || byRelease || status === 'verified') ? `${absent} of ${plural(counts.of, 'feature')} missing` : '',
     unmet > 0 ? `${plural(unmet, 'wish', 'wishes')} not built` : '',
+    summary?.releaseOpen && !byRelease ? 'release not decided' : '',
     summary?.pagesNotTried && !byPages ? 'pages not tried in a browser' : '',
     summary?.notReviewed && status !== 'verified' ? (summary.reviewGap && !(summary.reviewGap.files > 0) ? 'not everything could be judged' : unreviewed(summary)) : '',
   ].filter(Boolean);

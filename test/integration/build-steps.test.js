@@ -91,6 +91,18 @@ test('a step that breaks an earlier step has only its own files rewritten; still
   assert.deepEqual(fs.readdirSync(world.work).sort(), ['kept', 'last-failed']);
 });
 
+test('a note of a foundation test in a green run reaches the record of the step, and the step is kept', TIMEOUT, async (t) => {
+  const starter = path.join(useTempDir(t), 'tiny-noted');
+  fs.cpSync(path.resolve(import.meta.dirname, '../fixtures/starters/tiny-grow'), starter, { recursive: true });
+  const [manifest, foundation] = ['starter.json', 'template/test/foundation/app.test.js'].map((file) => path.join(starter, file));
+  fs.writeFileSync(manifest, JSON.stringify({ ...JSON.parse(fs.readFileSync(manifest, 'utf8')), id: 'tiny-noted' }));
+  fs.appendFileSync(foundation, "\ntest('foundation: data', (t) => { t.diagnostic('NOTE: the table \"products\" could not be filled'); assert.ok(true); });\n");
+  const world = await growing(t, { stack: 'tiny-noted', starter });
+  script(world.llm);
+  const { records: [record] } = await world.grow(FIRST);
+  assert.deepEqual([record.state, record.notes, record.verify?.told], ['kept', ['the table "products" could not be filled'], ['the table "products" could not be filled']], record.why);
+});
+
 test('a step that breaks an earlier step and is put right by a repair is kept at the first attempt', TIMEOUT, async (t) => {
   const world = await growing(t);
   world.llm.on({ purpose: 'build.source', match: asksFor(MODULE) }, () => ({ ...{ text: answer(MODULE, HARMFUL) }, routedVia: 'free/first' }));
@@ -184,16 +196,16 @@ test('a serious defect that the review finds and nobody resolves keeps a green s
 
 test('a step whose tests all pass without it is not kept; one statement that was true before is only marked', TIMEOUT, async (t) => {
   const world = await growing(t);
-  const two = { ...ORDERS, statements: ['GET /api/products lists the products.', ORDERS.statements[0]] };
-  const old = `test('F2.1 the products are listed', async (t) => {
+  const two = { ...ORDERS, statements: ['POST /api/orders with a product that does not exist is refused with status 404.', ORDERS.statements[0]] };
+  // True before the step, because there is no such address then; still it looks at what the step does.
+  const old = `test('F2.1 an unknown product is refused', async (t) => {
   const site = await startTestService(createApp);
   t.after(site.close);
-  assert.equal((await site.request('GET', '/api/products')).status, 200);
+  assert.equal((await site.request('POST', '/api/orders', { body: { product_id: 999 } })).status, 404);
 });`;
-  const useless = old.replace('F2.1 the', 'F2.1 all the');
   let round = 0;
   world.llm.on({ purpose: 'build.test', match: asksFor('test/02-orders.test.js') }, () => answer('test/02-orders.test.js',
-    round++ < 1 ? `${HEAD}\n${useless}\n\n${useless.replace('F2.1', 'F2.2')}` : `${HEAD}\n${old}\n${ORDERS_TEST.replace(HEAD, '').replace('F2.1', 'F2.2')}`));
+    round++ < 1 ? `${HEAD}\n${old}\n\n${old.replace('F2.1', 'F2.2')}` : `${HEAD}\n${old}\n${ORDERS_TEST.replace(HEAD, '').replace('F2.1', 'F2.2')}`));
   script(world.llm);
   const { records } = await world.grow(FIRST, { feature: two, number: 2 });
   assert.deepEqual([records[1].state, records[1].attempts], ['kept', 2], records[1].why);
@@ -410,28 +422,50 @@ test('code that writes into the data of the real project ends the step: the pers
   fs.writeFileSync(real, 'orders of real customers');
   const { records: [record], keys } = await world.grow(SECOND);
   assert.deepEqual([record.state, record.attempts], ['not kept', 1]);
-  assert.match(record.why ?? '', /written outside the working copy.*NOT put back: data\/shop\.db changed/);
+  assert.match(record.why ?? '', /written outside the working copy.*NOT put back, because it may be your own work: data\/shop\.db changed/);
   assert.deepEqual(record.problems, [record.why]);
   assert.ok(!keys.includes('s2.1:accept'), 'it ended at once');
   assert.equal(fs.existsSync(path.join(world.project.dir, MODULE)), false);
 });
 
-test('code that deletes the locked tests AutoForge keeps, or a file of the project, is found; both are put back', { ...TIMEOUT, skip: which('git') ? false : 'git is missing' }, async (t) => {
+test('code that deletes the locked tests AutoForge keeps, or a file of the project, is found; the first are put back, the second only when it is what the step wrote', { ...TIMEOUT, skip: which('git') ? false : 'git is missing' }, async (t) => {
   const world = await growing(t);
   const store = path.join(world.work, 'kept', world.project.slug, 'tests');
   const source = path.join(world.project.dir, 'src/features/01-products.js');
-  world.llm.on({ match: asksFor(MODULE) }, () => answer(MODULE, DOING(`fs.rmSync(${JSON.stringify(store)}, { recursive: true, force: true }); fs.writeFileSync(${JSON.stringify(source)}, 'spoilt');`)));
+  const other = path.join(world.project.dir, 'test/01-products.test.js');
+  world.llm.on({ match: asksFor(MODULE) }, () => answer(MODULE, DOING(`fs.rmSync(${JSON.stringify(store)}, { recursive: true, force: true }); fs.copyFileSync('src/features/02-orders.js', ${JSON.stringify(source)}); fs.writeFileSync(${JSON.stringify(other)}, 'spoilt');`)));
   script(world.llm);
   await world.grow(FIRST);
   const [before, kept] = [await world.files(), fs.readdirSync(store)];
   assert.equal(kept.length, 1);
   const { records: [record] } = await world.grow(SECOND);
   assert.equal(record.state, 'not kept');
-  assert.match(record.problems.join('\n'), /tests\/\S+ deleted in .*it was put back.*Put back from its history: src\/features\/01-products\.js changed \(as found: /);
+  assert.match(record.problems.join('\n'), /tests\/\S+ deleted in .*it was put back.*Put back, because it was what this step had written: src\/features\/01-products\.js changed \(as found: .*NOT put back, because it may be your own work: test\/01-products\.test\.js changed\. What changed there: git -C /);
   assert.deepEqual(fs.readdirSync(store), kept);
-  assert.deepEqual(await world.files(), before);
-  const aside = /as found: ([^)]+)\)/.exec(record.problems[0])?.[1] ?? '';
-  assert.equal(fs.readFileSync(path.join(aside, 'src/features/01-products.js'), 'utf8'), 'spoilt', 'a person may have written it, so it is not lost');
+  assert.deepEqual(await world.files(), { ...before, 'test/01-products.test.js': 'spoilt' });
+  const aside = /as found: (\S+) ;/.exec(record.problems[0])?.[1] ?? '';
+  assert.equal(fs.readFileSync(path.join(aside, 'src/features/01-products.js'), 'utf8'), fs.readFileSync(path.join(record.lastFailedDir ?? '', MODULE), 'utf8'));
+});
+
+test('a line that a person writes while the tests of a step run stays in the project, and the person is told', TIMEOUT, async (t) => {
+  const world = await growing(t);
+  script(world.llm);
+  await world.grow(FIRST);
+  const file = path.join(world.project.dir, 'src/features/01-products.js');
+  const { id } = world.start({ steps: [SECOND] });
+  const temp = path.join(world.work, id, 's2.1.tmp');
+  let written = false;
+  // The temporary folder has something in it only while tests run.
+  const timer = setInterval(() => {
+    if (written || !fs.existsSync(temp) || fs.readdirSync(temp).length === 0) return;
+    written = true;
+    fs.appendFileSync(file, '\n// my own line\n');
+  }, 5);
+  const [record] = /** @type {any[]} */ ((await world.engine.runToCompletion(id)).output);
+  clearInterval(timer);
+  assert.deepEqual([written, record.state], [true, 'not kept']);
+  assert.match(fs.readFileSync(file, 'utf8'), /my own line/);
+  assert.match(record.why, /src\/features\/01-products\.js/);
 });
 
 test('an honest step writes into its own data folder and the temporary folder, which is its own; software in use beside it does no harm', TIMEOUT, async (t) => {
@@ -458,16 +492,20 @@ test('an honest step writes into its own data folder and the temporary folder, w
   assert.deepEqual(fs.readdirSync(world.work), ['kept']);
 });
 
-test('a step is kept although a system and an editor left files in the project meanwhile', TIMEOUT, async (t) => {
+test('a step is kept although a system and an editor left files in the project meanwhile, and a check wrote its report', TIMEOUT, async (t) => {
+  const LEFT = ['.DS_Store', 'src/.app.js.swp', 'server.log', '.idea/workspace.xml', '.vscode/settings.json', 'src/._app.js', '4913', 'notes.txt', 'FORGE_REPORT.md'];
   const world = await growing(t);
   world.llm.on({ purpose: 'build.review' }, () => {
-    for (const name of ['.DS_Store', 'src/.app.js.swp', 'server.log']) fs.writeFileSync(path.join(world.project.dir, name), 'x');
+    for (const name of LEFT) {
+      fs.mkdirSync(path.dirname(path.join(world.project.dir, name)), { recursive: true });
+      fs.writeFileSync(path.join(world.project.dir, name), 'x');
+    }
     return JSON.stringify({ verdict: 'approve', issues: [] });
   });
   script(world.llm);
   const { records: [record] } = await world.grow(FIRST);
   assert.equal(record.state, 'kept', record.why);
-  assert.equal(world.read('src/.app.js.swp'), 'x');
+  assert.deepEqual(LEFT.map(world.read), LEFT.map(() => 'x'));
 });
 
 /**

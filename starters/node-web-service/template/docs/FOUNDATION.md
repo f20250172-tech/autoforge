@@ -58,20 +58,20 @@ about one thing write one file, `/show.html?id=5`, whose script reads `location.
 | `lib/auth.js` | The owner's password, sessions and the limits for guessing |
 | `lib/database.js`, `lib/migrations.js` | One SQLite file (`data/app.db`), migrations, transactions |
 | `lib/validate.js`, `lib/phone.js` | Rules for what people type |
-| `lib/keep-data.js` | What a migration of a feature may do, see "Changing the data" |
-| `lib/visitor-id.js` | The id of a browser: gives it, and keeps it out of answers and the log |
+| `lib/keep-data.js`, `lib/keep-rules.js` | What a feature may do to stored data, see "Changing the data" |
+| `lib/visitor-id.js` | The id of a browser: gives it, and keeps it out of requests, answers and the log |
 | `lib/outside.js`, `lib/internet.js` | `outside()`: asks another service, see below |
 | `lib/reply.js`, `lib/text.js` | Prepared answers, downloads, HTML and CSV text |
 | `lib/errors.js`, `lib/log.js`, `lib/settings.js` | Errors for visitors, log lines, environment and `.env` |
 | `lib/testing.js`, `lib/test-hooks.js` | Starts the real service for a test, with a movable clock. When an unexpected error of the service answers a test's request (status 500), the request fails with what the service logged, so that a failing test names the cause and not only the status; a test that causes such an error on purpose starts its service with `quiet: true`. A 500 that a route answers itself, with `reply` or `HttpError`, is an answer like any other |
-| `lib/browser-testing.js` | `openBrowser(t)`: uses a page in a real browser, see "Pages in a browser". Its parts: `browser-program.js` finds, starts and ends the browser, `browser-page.js` holds the actions, `browser-in-page.js` is what runs inside the page, `browser-watch.js` is the connection and records the errors |
+| `lib/browser-testing.js` | `openBrowser(t)`: uses a page in a real browser, see "Pages in a browser". Its parts: `browser-program.js` finds, starts and ends the browser, `browser-page.js` holds the actions, `browser-in-page.js` is what runs inside the page, with `browser-beside.js` for `beside`, `browser-watch.js` is the connection and records the errors |
 | `lib/reset-password.js` | `npm run reset-password` |
 | `lib/describe.js`, `lib/record.js`, `lib/html.js` | For AutoForge: what the project consists of, see "The map and the record" |
 | `public/lib/api.js` | For the pages: `api()`, `el()`, `showFieldErrors()` |
 | `public/lib/site.js` | For the pages: navigation, widgets, `ownerReady()` |
 | `public/lib/sign-in.html`, `sign-in.js` | Uses the one-time link of `npm run reset-password`, then opens the first page of the owner that a feature names |
 | `test/foundation/project-pages.test.js` | Checks the pages of the project: nothing that the browser would block, also in scripts and style sheets, no file or address that does not exist, every element that a script looks up by its id is in a page that runs the script, and every address that a script calls with `api()` or `fetch()` is a route of the service with that method. Every page has what all pages share, and every page and widget of a feature is there. Only what is certain is reported. When a script of a page gives an element an id that is worked out while it runs, or a route makes a page with the same script, ids are left alone; of an address, a part that is worked out is compared only when it stands between two slashes or at the end |
-| `test/foundation/project-data.test.js` | For each feature a database is made with the features before it and one row in every table; then the migrations of the feature run. They must succeed, and no table may have fewer rows or have lost a column. A table whose rules refuse such a row is left out, with a note |
+| `test/foundation/project-data.test.js` | For each feature a database is made with the features before it and rows in every table: two that are alike as far as no UNIQUE rule forbids it, and one with nothing in what may be empty. Then the migrations of the feature run. They must succeed, no table may have fewer rows or have lost a column, and each still takes such rows. At last the service is started once with all features on a filled database, and again nothing may be gone. The report has a line `NOTE: …` for a table that a migration uses and whose rules refused every row, and for a start that failed in code of the project that could not read the invented rows. AutoForge shows it with the step; it fails nothing |
 | `test/foundation/project-routes.test.js` | Calls every route of the project once, as a visitor or, for the owner's routes, as the owner, with nothing or an empty body. Whatever the route answers is right, except an error of its own (status 500 that the code did not choose): then the test fails with what the service logged. Other services cannot be reached meanwhile. It exists because a project's own tests may check its functions and never call a route |
 | `test/foundation/project-pages-browser.test.js` | Opens every HTML page in `public/` in a browser and fails when one has an uncaught error, an error in the console, something that the security policy refused, a file of its own that did not load, or a request that was answered with 500 or more. The owner's pages are used after signing in as well |
 
@@ -94,9 +94,17 @@ await page.waitForText('#message', 'Thank you');
 waits up to 4 seconds until it is possible: the element exists, is visible, enabled and not covered, and scrolls to it.
 Visible means that a person can see it, if need be after scrolling: not in a closed `<details>`, a hidden or folded parent
 (`max-height: 0`), cut off, under something with a background, or outside of the page; the message says which. A text is
-found as it is read and as it is written, so `text-transform` changes nothing; `text` returns it as it is written. With
-`beside` the smallest part of the page that shows both must hold exactly one such button, and not in the entry (`li`,
-`tr`, `article` or a repeated `div`) of something else; otherwise nothing is pressed. After a click it
+found as it is read and as it is written, so `text-transform` changes nothing; `text` returns it as it is written.
+
+Gone is more than not visible. `waitForTextGone` and `waitForHidden` pass when the element or the text was removed, has
+`hidden`, `display: none` or `visibility: hidden`, is in a closed `<details>`, or is empty. What is only covered, folded, cut
+off, transparent or out of view is still in the page, and the message says so: a message that lies over an entry has not
+deleted it. For a folded panel ask `isVisible`.
+
+With `beside` the parts of one entry belong together: what stands in the same `li`, `tr`, `article` or other repeated element
+as the text is pressed, whatever other entries hold. Nothing is pressed when two fit there, or when the only one is in the
+entry of something else. An `li` inside of an `li` is an entry of its own, as is an `article` in an `article`. In plain `div`s or
+`p`s that stand alone, with a text beside the button, nobody can tell parts from entries: use a list. After a click the action
 waits until the page has finished loading. A failure names the selector and what the page showed instead. When the page
 does not answer at all, for example in an endless loop, the action fails after 5 seconds. Questions of `confirm()` are
 answered with yes, links for a new window open in the same one, and downloads are refused. The browser reaches only
@@ -140,6 +148,9 @@ handler reads `visitor`. It is HttpOnly, so no script can read it, SameSite=Lax,
 find the rows of this visitor, never send it to a page and never put it into an address. An answer that contains the id of
 the visitor who asks is not sent: status 500, and the log says what to do. The same is true for the id of another visitor
 that was given out since the start, except in the answers of `router.admin`. In a test the request fails with that cause.
+A request that brings such an id in its body, query, address, a header or another cookie is answered with 400 before a
+handler runs, on routes of the owner too, and the log says so once for each route. So no stored text holds an id and stops an answer. When
+the owner has to name a visitor, for example to answer in a chat, give the chat a number of its own and send that.
 To mark a visitor's own rows, select `visitor = ? AS mine`. The log shows `[hidden]` in place of the id. It says nothing about who a person is; clearing the cookies gives a new one, so it is no
 limit against people who want to get around it. Say on the site that such a cookie is used. In a test, requests with the
 same `cookieJar: new CookieJar()` come from one browser.
@@ -279,14 +290,25 @@ The foundation never renames, moves or deletes a database by itself.
 **A migration of a feature only adds**, because the site may be in use: it can `CREATE` tables, indexes, views and triggers,
 `ALTER TABLE … ADD COLUMN`, `INSERT` and `UPDATE`. A new column is optional or has a `DEFAULT`, or there would be no value
 for the rows that are stored already. `DROP`, `DELETE`, `RENAME`, `INSERT OR REPLACE`, `PRAGMA`, `ATTACH` and `VACUUM` are
-refused, and so is a migration after which a table has fewer rows, for example because of a trigger. For what a new column
-cannot do, make a new table, copy with `INSERT INTO … SELECT`, and leave the old one:
+refused, and so is a migration after which a table has fewer rows.
+
+**It makes no rule for a table of an earlier feature**: no UNIQUE index, and no trigger that refuses, changes or deletes its rows.
+The rows that are stored may break it. A trigger may write into tables of its own feature. For what a new column cannot do,
+make a new table and leave the old one. Two stored rows can be alike and optional fields empty, so a copy into a column that is
+UNIQUE or NOT NULL says what happens then:
 
 ```sql
 ALTER TABLE notes ADD COLUMN mood TEXT NOT NULL DEFAULT 'calm';
 ALTER TABLE notes ADD COLUMN day TEXT;
 UPDATE notes SET day = date(created_at / 1000, 'unixepoch');
+CREATE TABLE customers (email TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL) STRICT;
+INSERT INTO customers SELECT email, created_at FROM orders WHERE email IS NOT NULL ON CONFLICT DO NOTHING;
 ```
+
+**Nothing is deleted or rebuilt while the service starts.** `routes()` runs at every start. Until the service listens, `db`
+refuses `DROP`, `ALTER`, `DELETE`, `REPLACE`, an `UPDATE` without `WHERE` or with one that is always true, and new triggers and
+UNIQUE indexes. Delete inside a
+request, for example when the owner asks for it, and leave out expired rows when you read: `WHERE expires_at > ?`.
 
 A migration that makes a row refer to nothing is undone, and the message names the table. Rows that referred to nothing
 before, for example after changes with an SQLite tool, stop no migration; the log says how many there are and in which

@@ -4,8 +4,11 @@
  * leave a record of what the service answered (`TEST_RECORD`, lib/testing.js of the starter), so nothing is guessed from
  * the text of a test. A route that only ever refused was not shown to work.
  */
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { removeDir } from '../../core/fsx.js';
 import { runCommand } from '../../core/proc.js';
 import { safeJsonParse } from '../../core/util.js';
 import { trimLog } from '../../llm/text.js';
@@ -30,7 +33,7 @@ const OF_FOUNDATION = /^\/(?:healthz|api\/site|api\/admin\/(?:login|login-link|l
 /** Forget what an earlier run has recorded. Nothing but records is deleted. @param {string} folder */
 export function emptyRecord(folder) {
   fs.mkdirSync(folder, { recursive: true });
-  for (const name of fs.readdirSync(folder)) if (name.endsWith('.jsonl')) fs.rmSync(path.join(folder, name), { force: true });
+  for (const name of fs.readdirSync(folder)) if (name.endsWith('.jsonl')) fs.rmSync(path.join(folder, name), { recursive: true, force: true });
 }
 
 /**
@@ -42,14 +45,40 @@ export function keepRecordsOf(folder, pids) {
   if (!fs.existsSync(folder)) return;
   const own = new Set(pids.map(String));
   for (const name of fs.readdirSync(folder)) {
-    if (name.endsWith('.jsonl') && !own.has(/^(\d+)(?:-[0-9a-f]{12})?\.jsonl$/.exec(name)?.[1] ?? '')) fs.rmSync(path.join(folder, name), { force: true });
+    if (name.endsWith('.jsonl') && !own.has(/^(\d+)(?:-[0-9a-f]{12})?\.jsonl$/.exec(name)?.[1] ?? '')) fs.rmSync(path.join(folder, name), { recursive: true, force: true });
   }
+}
+
+/**
+ * A folder for the record of one run of the tests. It lies outside the working copy under a name that is made at random,
+ * so the code that is tested cannot find it from where it is. Only the variable TEST_RECORD names it, and the test helper
+ * takes that away when it is loaded. What was recorded is kept in memory and stored when none of that code runs any more.
+ * @returns {{ folder: string, take: (pids: number[]) => { answers: Answer[], files: Map<string, string> }, close: () => Promise<void> }}
+ */
+export function openRecord() {
+  const folder = path.join(os.tmpdir(), randomUUID());
+  fs.mkdirSync(folder, { mode: 0o700 });
+  return {
+    folder,
+    take(pids) {
+      keepRecordsOf(folder, pids);
+      const names = fs.readdirSync(folder, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith('.jsonl')).map((entry) => entry.name);
+      return { answers: readAnswers(folder), files: new Map(names.map((name) => [name, fs.readFileSync(path.join(folder, name), 'utf8')])) };
+    },
+    close: () => removeDir(folder),
+  };
+}
+
+/** Put a record where later steps read it (`map.js`), in place of everything that lies there. @param {string} folder @param {Map<string, string>} files */
+export function storeRecord(folder, files) {
+  emptyRecord(folder);
+  for (const [name, text] of files) fs.writeFileSync(path.join(folder, name), text);
 }
 
 /** @param {string} folder @returns {Answer[]} */
 export function readAnswers(folder) {
   if (!fs.existsSync(folder)) return [];
-  return fs.readdirSync(folder).filter((name) => name.endsWith('.jsonl')).sort()
+  return fs.readdirSync(folder, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith('.jsonl')).map((entry) => entry.name).sort()
     .flatMap((name) => fs.readFileSync(path.join(folder, name), 'utf8').split('\n'))
     .flatMap((line) => {
       const answer = safeJsonParse(line, /** @type {any} */ (null)); // a line of a process that was stopped may be cut off

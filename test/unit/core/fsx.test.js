@@ -6,7 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 import {
-  copyDir, dirSize, isProbablyBinary, listFiles, readTextIfExists, removeDir, renameWithRetry, resolveInside, toPosix,
+  copyDir, dirSize, isProbablyBinary, isUnfinishedFile, listFiles, readTextIfExists, removeDir, removeUnfinishedFiles, renameWithRetry, resolveInside,
+  toPosix,
   writeFileAtomic,
 } from '../../../src/core/fsx.js';
 import { which } from '../../../src/core/proc.js';
@@ -402,4 +403,26 @@ test('isProbablyBinary', () => {
     Buffer.from('caf\u00e9 au lait, d\u00e9j\u00e0 vu', 'latin1'), new Uint8Array([104, 105]),
   ];
   for (const buf of texts) assert.equal(isProbablyBinary(buf), false, buf.toString().slice(0, 20));
+});
+
+test('unfinished files of a killed process are removed from one folder, and no other file is', async (t) => {
+  const dir = tempDir(t);
+  const [unfinished, own] = [['.forge-0123456789abcdef.tmp', '.forge-ffffffffffffffff.tmp'], ['.forge-0123.tmp', '.forge-0123456789abcdef.tmp.js', 'a.tmp']];
+  for (const name of [...unfinished, ...own]) fs.writeFileSync(path.join(dir, name), 'x');
+  fs.mkdirSync(path.join(dir, 'below'));
+  fs.writeFileSync(path.join(dir, 'below', unfinished[0]), 'x');
+  await removeUnfinishedFiles(dir);
+  assert.deepEqual(fs.readdirSync(dir).sort(), [...own, 'below'].sort());
+  assert.ok(fs.existsSync(path.join(dir, 'below', unfinished[0])));
+  await removeUnfinishedFiles(path.join(dir, 'missing'));
+});
+
+test('the name of a file that is being written is one that is recognised later', async (t) => {
+  const dir = tempDir(t);
+  /** @type {string[]} */
+  const seen = [];
+  const rename = t.mock.method(fs.promises, 'rename', async (/** @type {string} */ from) => { seen.push(path.basename(from)); });
+  await writeFileAtomic(path.join(dir, 'a.txt'), 'x');
+  rename.mock.restore();
+  assert.deepEqual(seen.map(isUnfinishedFile), [true]);
 });

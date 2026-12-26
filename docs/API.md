@@ -138,10 +138,19 @@ part of this; they are changed together with the provider.
 
 `project.summary.growth` exists for projects that were built in steps: `features` (all that were asked for, in order, with
 `state` `kept`, `missing` or `skipped`, `why`, and `statements` with the `test` that stands for each), `tried` (steps that
-were not kept, newest last), `suggestions` (what a wish that was too large was cut into) and `unmet` (wishes of the request that were not built, with their `quote`). `project.summary.partial` is set when
+were not kept, newest last), `suggestions` (what a wish that was too large was cut into), `unmet` (wishes of the request that were not built, with their
+`quote` and `why`) and `uncompared` (what the reviewing model named as missing in words that are not in the request; it counts for nothing).
+A kept feature names the `run` that moved it in, also when that run was cancelled or failed afterwards. An entry of `unmet` stays after its step
+was kept when the wish was cut or corrected; its `why` then names the kept feature. `project.summary.partial` is set when
 every check passed and only features or wishes are missing; it says which, and the dashboard shows "Verified in part".
 `project.summary.releaseRefused` (`{ at, comment }`) is set while a person's no to the release stands; the project is then
-`unverified`, whatever the checks say.
+`unverified`, whatever the checks say. `project.summary.releaseOpen` (`{ run }`) is set while nobody has answered that question; the project is
+`unverified`, and the dashboard shows "Checks passed, release not decided" when nothing else is wrong.
+
+The output of a run on such a project has `status`, `verify` and, for steps, `steps`: `{ id?, title, state: "kept" | "not kept", statements, why?,
+declined?, lastFailedDir?, notes?, wishStays? }`. `notes` says what the tests of the foundation could not try, `wishStays` (`{ quote, why }`) that the
+wish it was started for is still in `unmet`. `outdated: true` means that another run has stored the state of the project since: this one changed
+nothing, `status` is what is stored, and `verify` is null.
 
 ### Workflows
 

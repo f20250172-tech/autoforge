@@ -36,6 +36,32 @@ npm test
 node bin/cli.js --help
 ```
 
+## `pottery-in-steps/`
+
+Request: *"A sign-up page for a pottery workshop. Visitors enter their name, an e-mail address or a phone number,
+and choose one of three workshop dates. Each date has at most 8 places; a full date cannot be chosen. The owner
+signs in and sees who signed up for which date, can remove a sign-up, and can download the list as a CSV file."*
+
+Built **in steps** on 2026-12-26 by free Google Gemini models (plans and reviews by `gemini-3.5-flash` while its 20
+requests of the day lasted, code mostly by `gemini-3-flash-preview` and the "lite" models), 107 model calls. This is
+an honest example, not a success story: AutoForge specified four features and **kept one**. Step 1 (the main page,
+and the owner's page for the workshop dates) was refused once by the independent review, kept at the second attempt,
+and does what its four statements say when used in a browser (`screenshot-owner-sets-dates.png`,
+`screenshot-public-page.png`). Step 2 (the sign-up) broke a statement of step 1 by changing the wording of a message,
+could not be repaired in six rounds, and was left out; the project stayed exactly as it was after step 1. Steps 3 and
+4 need step 2. `FORGE_REPORT.md` says all of this: "Verified in part (1 of 4 features)", each statement with the
+test that checks it, why each missing feature is missing, and which model wrote how many lines (607 by models,
+about 11,000 of the delivered foundation). One thing to notice on the screenshot of the public page: the model put a
+sign-up form there one step early. Every statement of step 1 holds, and that form does nothing yet.
+
+```bash
+cd pottery-in-steps
+npm test       # 273 tests: the foundation's, and the kept step's request test and page test (needs Chrome, Edge or Chromium)
+npm start      # then open http://localhost:3000 ; the owner's password is printed once
+```
+
+With AutoForge installed, `node bin/forge.js step <project> --missing` would try the three missing features again.
+
 ## `support-site-demo/`
 
 The demonstration: `node bin/forge.js demo`, run again on 2026-12-25 on the final code, after the four review rounds

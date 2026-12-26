@@ -37,6 +37,10 @@ function guard(dir) {
   const own = process.execArgv.indexOf(`--import=${import.meta.url}`);
   if (own !== -1) process.execArgv.splice(own, 1);
 
+  // The test helper of the project takes this away when it is loaded. A test file without it would leave the place of the
+  // record to the code that is tested.
+  if (process.env.TEST_RECORD && !usesHelper(process.argv[1] ?? '')) delete process.env.TEST_RECORD;
+
   const file = `${dir}/${randomUUID()}`;
   const write = fs.writeFileSync;
   const realExit = process.exit;
@@ -72,6 +76,15 @@ function guard(dir) {
   process.on('exit', () => {
     if (ranDry && exitCalls.length === 0) write(`${file}.finished`, toJson(counts.end()));
   });
+}
+
+/** @param {string} file a test file @returns {boolean} whether it names lib/testing.js */
+function usesHelper(file) {
+  try {
+    return /(?<![\w-])testing\.js\b/.test(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return false;
+  }
 }
 
 /** These call code that is meant to fail, also with an assertion error. */

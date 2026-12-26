@@ -10,8 +10,8 @@ import { exportSurface, relativeImports } from '../../agent/protocol.js';
 import { LlmInvalidOutputError } from '../../core/errors.js';
 import { isFoundationFile } from '../foundation.js';
 import { readProjectFile } from '../generate.js';
-import { isProjectFile } from '../projects.js';
-import { WRITTEN_BY_FORGE, orderFiles, pathProblem, sameFileKey } from '../scratch.js';
+import { isProjectFile, isWrittenByForge } from '../projects.js';
+import { orderFiles, pathProblem, sameFileKey } from '../scratch.js';
 import { scriptsOf } from './check-pages.js';
 import { LIMITS } from './limits.js';
 import { aboutFile } from './map.js';
@@ -221,7 +221,7 @@ export function validateStepPlan(plan, facts) {
     else {
       const wrong = pathProblem(name, new Set(existing.keys()), planned);
       if (wrong) errors.push(wrong);
-      else if (!/^(?:src|public|test)\/.*\.\w+$/.test(name) || !isProjectFile(name) || WRITTEN_BY_FORGE.includes(name)) errors.push(`"${name}": new files belong in src/, public/ or test/`);
+      else if (!/^(?:src|public|test)\/.*\.\w+$/.test(name) || !isProjectFile(name) || isWrittenByForge(name)) errors.push(`"${name}": new files belong in src/, public/ or test/`);
     }
     if (approxLines > LIMITS.lines) errors.push(`"${name}" is planned with ${approxLines} lines, at most ${LIMITS.lines} are allowed: move a part into another file`);
     if (kind === 'source' && exports.length === 0) errors.push(`"${name}": name in "exports" what it exports`);

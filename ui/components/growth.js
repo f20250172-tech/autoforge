@@ -7,6 +7,7 @@ import { h } from '../dom.js';
 import { formatUntil, plural } from '../format.js';
 import { href } from '../router.js';
 import { featureState, isFinished } from '../status.js';
+import { askDialog } from './dialog.js';
 import { badge, button, field, section, textarea, time } from './ui.js';
 
 /** The limit of POST /api/projects/:id/steps. */
@@ -17,6 +18,12 @@ export const ONE_PIECE = 'Steps work on projects that were built in steps. This 
  * `quote`: the wish that the page showed at this place. The server refuses when the list has changed since.
  * @typedef {{ wish: string } | { missing: true } | { unmet: number, quote: string }} StepRequest
  */
+
+/** Ask before a wish of the request is taken off the list. @param {string} quote @returns {Promise<boolean>} */
+export const askStrike = (quote) => askDialog({
+  title: 'Take this wish off the list?', confirm: 'Not needed', cancel: 'Keep it',
+  body: [h('blockquote', { class: 'request' }, quote), h('p', null, 'It no longer counts as missing. AutoForge then runs all checks of the project again, which can take some minutes, and brings its status up to date. Its code stays as it is.')],
+});
 
 /** @param {any[]} runs of the project, newest first @returns {any} the run that is working on it, or undefined */
 export const liveRun = (runs) => runs.find((run) => !isFinished(run.status));
@@ -74,7 +81,7 @@ export function workText(run, { scheduler, questions = [], now = Date.now() } = 
  * @returns {import('../dom.js').Child}
  */
 export function growthSections(growth, { projectId, files, busy, start, strike }) {
-  const { features = [], tried = [], suggestions = [], unmet = [], notCompared } = growth;
+  const { features = [], tried = [], suggestions = [], unmet = [], uncompared = [], notCompared } = growth;
   const open = features.some((/** @type {any} */ f) => f.state === 'missing' || f.state === 'skipped');
   /** @param {string} test */
   const testName = (test) => (files.includes(test)
@@ -126,8 +133,10 @@ export function growthSections(growth, { projectId, files, busy, start, strike }
       actions: open ? button('Build what is missing', { icon: 'plus', key: 'missing', disabled: busy, onClick: () => start({ missing: true }) }) : null,
     }, features.length > 0 ? h('ol', { class: 'rows' }, features.map(featureItem)) : h('p', { class: 'hint' }, 'No features yet.'),
       notCompared ? h('p', { class: 'hint' }, `Nobody could compare these features with your request: ${notCompared}`) : null),
-    unmet.length > 0 ? section('Wishes that were not built', { intro: 'These words of your request are not covered by any feature. Each stays here until it is built or you say that it is not needed.' },
+    unmet.length > 0 ? section('Wishes that were not built', { intro: 'These words of your request are not covered by any feature. Each stays here until it is built or you say that it is not needed. One that was cut or that you corrected stays also after its step was kept: only you can say whether the step covers it.' },
       h('ul', { class: 'rows' }, unmet.map(unmetItem))) : null,
+    uncompared.length > 0 ? section('Could not be compared with your request', { intro: 'The reviewing model named these as missing, but the words are not in your request, so it may have invented them. Nothing depends on them. If one is a wish of yours, add it as a step.' },
+      h('ul', { class: 'rows' }, uncompared.map((/** @type {string} */ quote) => h('li', { class: 'growth-item' }, h('blockquote', { class: 'request' }, quote))))) : null,
     suggestions.length > 0 ? section('Suggestions', { intro: 'Parts of a larger wish that were left for later. Each is one step.' },
       h('ul', { class: 'rows' }, suggestions.map(suggestionItem))) : null,
     tried.length > 0 ? section('Tried, not added', { intro: 'These steps did not pass every check. They changed nothing in the project.' },

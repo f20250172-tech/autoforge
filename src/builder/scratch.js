@@ -14,7 +14,7 @@ import { foundationNote, restoreFoundation } from './foundation.js';
 import { dependencyContext, generateFile, isSubject, noteIncidents, readProjectFile } from './generate.js';
 import { featuresForSteps } from './growth.js';
 import { fileLessons } from './lessons.js';
-import { isProjectFile } from './projects.js';
+import { WRITTEN_BY_FORGE, isProjectFile } from './projects.js';
 import {
   MAX_CRITERIA,
   PLAN_SCHEMA,
@@ -89,9 +89,6 @@ export async function writeSpec(ctx, request, extra = {}) {
   };
 }
 
-/** Written by AutoForge itself in every project, next to the README. */
-export const WRITTEN_BY_FORGE = ['forge.spec.json', 'FORGE_REPORT.md'];
-
 /** `SRC/App.js` and `src/app.js` are one file on Windows and macOS. @param {string} file */
 export const sameFileKey = (file) => path.posix.normalize(file.replaceAll('\\', '/')).replace(/\/+$/, '').toLowerCase();
 
@@ -145,7 +142,7 @@ export function validatePlan(plan, spec, stack, limits) {
     if (seen.has(key)) errors.push(`"${f.path}" is listed twice${byPath.has(f.path) ? '' : ' (upper and lower case make no other file)'}`);
     seen.add(key);
     byPath.set(f.path, f);
-    if (/(^|\/)README(\.md)?$/i.test(f.path)) errors.push(`"${f.path}": the README is written automatically; remove it from the plan`);
+    if (/(^|\/)README(\.md)?$/i.test(f.path) && key !== 'readme.md') errors.push(`"${f.path}": the README is written automatically; remove it from the plan`);
     if (f.approxLines > 250) errors.push(`"${f.path}" is planned with ${f.approxLines} lines; split it so no file exceeds 200 lines`);
     const isJs = /\.(js|mjs)$/.test(f.path);
     if (f.kind === 'test') {

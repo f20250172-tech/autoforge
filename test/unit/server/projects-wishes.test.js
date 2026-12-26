@@ -108,6 +108,8 @@ test('a password in a wish is not kept in the run, and ordinary words stay as th
   const { run } = (await api('POST', `/api/projects/${addProject({ 'a.txt': 'a' }, WITH_WISHES).id}/steps`, { wish: `The owner signs in with the password: ${secret}` })).json;
   assert.doesNotMatch(JSON.stringify(services.engine.getRun(run.id)), new RegExp(secret));
   assert.match(run.input.step.wish, /^The owner signs in with the password/);
-  const plain = 'The owner can change the password on a page.';
+  const own = (await api('POST', `/api/projects/${addProject({ 'a.txt': 'a' }, WITH_WISHES).id}/steps`, { wish: 'Send mails. password: hunter2' })).json.run;
+  assert.doesNotMatch(JSON.stringify(services.engine.getRun(own.id)), /hunter2/, 'also one that looks like a word');
+  const plain = 'The owner can change the password on a page. The password is required.';
   assert.equal((await api('POST', `/api/projects/${addProject({ 'a.txt': 'a' }, WITH_WISHES).id}/steps`, { wish: plain })).json.run.input.step.wish, plain);
 });

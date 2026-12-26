@@ -226,3 +226,23 @@ test('a build in steps shows which feature of how many it is at, whatever it doe
   assert.ok(buildPhases({ ...run, progress: { phase: 'repair', detail: 'round 1' } }).some((p) => p.id === 'implement' && p.state === 'done'));
   assert.deepEqual(buildPhases({ ...run, input: { strike: { project: 'p', unmet: 0 } }, progress: { phase: 'done' } }), []);
 });
+
+test('an open question about the release has a label of its own, and hides nothing else that is open', () => {
+  const issue = 'The release is open: nobody has decided yet whether it may be released. Its run asks when it goes on, and so does the next step that is kept';
+  const summary = { verify: { ok: true }, growth: { features: [{ state: 'kept' }], unmet: [] }, releaseOpen: { run: 'run_1' }, knownIssues: [issue, 'Review (medium) in a.js: slow'] };
+  const project = { status: 'unverified', summary };
+  assert.deepEqual(projectStatus('unverified', summary), { label: 'Checks passed, release not decided', tone: 'warn' });
+  assert.deepEqual([projectRemarks('unverified', summary), openReasons(project).length], [[], 1]);
+  assert.match(openReasons(project)[0], /^Nobody has decided yet whether it may be released\. .*A new check does not ask\.$/);
+  assert.deepEqual(otherIssues(project), ['Review (medium) in a.js: slow'], 'said once');
+  // Everything else stays visible beside it.
+  const more = { ...summary, notReviewed: 'x', growth: { features: [{ state: 'kept' }, { state: 'missing' }], unmet: [{ quote: 'a' }] } };
+  assert.deepEqual(projectRemarks('unverified', more), ['1 of 2 features missing', '1 wish not built', 'not reviewed']);
+  assert.deepEqual(projectRemarks('unverified', { ...summary, verify: { ok: false }, pagesNotTried: 'x' }), ['release not decided'], 'pages come first when they are open as well');
+  // It claims that the checks passed, so it is not used when they did not, or when a serious finding or a no of a person is there.
+  for (const other of [{ verify: { ok: false } }, { verify: null }, { releaseRefused: { at: 1, comment: '' } }, { growth: { features: [{ state: 'kept', open: ['Orders are lost'] }] } }]) {
+    assert.equal(projectStatus('unverified', { ...summary, ...other }).label, 'Not verified', JSON.stringify(other));
+  }
+  assert.equal(projectStatus('verified', { verify: { ok: true } }).label, 'Verified');
+  assert.deepEqual(otherIssues({ status: 'unverified', summary: { ...summary, releaseOpen: undefined } }), summary.knownIssues, 'without the field nothing else says it');
+});

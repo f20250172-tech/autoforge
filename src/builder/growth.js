@@ -83,21 +83,21 @@ export function specFeature({ id, title, description, statements, needs = [] }) 
 const untested = (id, statements) => statements.map((text, i) => ({ id: `${id}.${i + 1}`, text, test: null }));
 
 /**
- * @param {Spec} spec @param {{ unmet: Growth['unmet'], why: string }} [coverage] see `specCoverage`
+ * @param {Spec} spec @param {{ unmet: Growth['unmet'], why: string, uncompared?: string[] }} [coverage] see `specCoverage`
  * @returns {Growth} nothing is built yet
  */
-export function startGrowth(spec, { unmet, why } = { unmet: [], why: '' }) {
+export function startGrowth(spec, { unmet, why, uncompared = [] } = { unmet: [], why: '' }) {
   return {
     features: spec.features.map(({ id, title, description, acceptance, needs = [] }) => ({
       id, title, description, statements: untested(id, acceptance), needs, state: 'missing', attempts: 0, why: NOT_YET,
     })),
-    tried: [], suggestions: [], unmet, ...(why ? { notCompared: why } : {}), locks: {},
+    tried: [], suggestions: [], unmet, ...(uncompared.length > 0 ? { uncompared } : {}), ...(why ? { notCompared: why } : {}), locks: {},
   };
 }
 
 /**
  * A step that is in the project. A feature that nobody had asked for before comes last.
- * @param {Growth} growth @param {StepRecord} record @param {{ needs?: string[], wish?: string }} [more]
+ * @param {Growth} growth @param {StepRecord} record @param {{ needs?: string[], wish?: string, run?: string }} [more]
  * @returns {Growth}
  */
 export function keepStep(growth, record, more = {}) {
@@ -112,6 +112,7 @@ export function keepStep(growth, record, more = {}) {
     needs: more.needs ?? before?.needs ?? [], state: 'kept', attempts: (before?.attempts ?? 0) + record.attempts,
     files: record.files, wrote: record.wrote,
     ...(more.wish ? { wish: more.wish } : {}),
+    ...(more.run ? { run: more.run } : {}),
     ...(open.length > 0 ? { open } : {}),
     ...(files.length > 0 ? { notReviewed: { files, why: review?.reason || 'nobody has reviewed it' } } : {}),
   };
@@ -167,20 +168,27 @@ export function rememberTried(growth, record, { at, wish, run }) {
 /** For comparing titles and wishes. @param {string} text */
 const flat = (text) => text.replace(/\s+/g, ' ').trim().toLowerCase();
 
+const STRIKE_IT = '; if that covers it, take it off the list';
+
+/** A step was started for this wish and is kept, but nobody can say that it is all of it. @param {string} why @param {string} title with its id */
+const withKept = (why, title) => `${why.replace(STRIKE_IT, '').replace(/([^.!?])$/, '$1.')} A step for it was kept: ${title}${STRIKE_IT}`.trim();
+
 /**
  * A wish of a person is in the project now: what it was about is no longer suggested. A missing wish of the request goes
- * away only when the step was started for it. One that is merely mentioned stays: "leave WhatsApp out" mentions it too.
+ * away only when the step was started for it and is that wish beyond doubt. One that is merely mentioned stays ("leave
+ * WhatsApp out" mentions it too), and so does one that was cut or corrected on the way.
  * @param {Growth} growth @param {string} wish @param {Growth['suggestions']} rest what the wish was too large for
- * @param {string} [quote] the entry of `unmet` that the step was started for
+ * @param {string} [quote] the entry of `unmet` that the step was started for and fulfils
+ * @param {{ quote?: string, title: string }} [stays] the entry that it was started for and that stays; `title` of the step, with its id
  * @returns {Growth}
  */
-export function fulfilWish(growth, wish, rest, quote) {
+export function fulfilWish(growth, wish, rest, quote, stays) {
   const done = flat(wish);
   const suggestions = [...growth.suggestions.filter(({ title }) => !done.includes(flat(title))), ...rest];
   return {
     ...growth,
     suggestions: suggestions.filter(({ title }, i) => suggestions.findIndex((other) => flat(other.title) === flat(title)) === i),
-    unmet: growth.unmet.filter((entry) => entry.quote !== quote),
+    unmet: growth.unmet.filter((entry) => entry.quote !== quote).map((entry) => (stays && entry.quote === stays.quote ? { ...entry, why: withKept(entry.why, stays.title) } : entry)),
   };
 }
 
@@ -206,14 +214,14 @@ export function withdrawStep({ pending: _none, ...growth }) {
 /**
  * A step is in the project: the feature with its locked tests, and what the wish behind it was about.
  * @param {Growth} growth
- * @param {{ run: string, record: StepRecord, wish?: string, quote?: string, later?: Growth['suggestions'] }} step
+ * @param {{ run: string, record: StepRecord, wish?: string, quote?: string, stays?: string, later?: Growth['suggestions'] }} step
  * @returns {Growth} unchanged when this run has stored it already
  */
-export function settleStep(growth, { run, record, wish = '', quote, later = [] }) {
+export function settleStep(growth, { run, record, wish = '', quote, stays, later = [] }) {
   const there = growth.features.find(({ id }) => id === record.id);
   if (there?.state === 'kept' && there.number === record.number && growth.versionBy === run) return growth;
-  const kept = keepStep(withdrawStep(growth), record, { wish });
-  return { ...(wish ? fulfilWish(kept, wish, later, quote) : kept), version: versionOf(growth) + 1, versionBy: run };
+  const kept = keepStep(withdrawStep(growth), record, { wish, run });
+  return { ...(wish ? fulfilWish(kept, wish, later, quote, { quote: stays, title: `${record.id} ${record.title}` }) : kept), version: versionOf(growth) + 1, versionBy: run };
 }
 
 /**
@@ -250,6 +258,7 @@ export function mapTexts(growth, change) {
     tried: growth.tried.map((one) => ({ ...one, wish: change(one.wish), title: change(one.title), statements: all(one.statements), why: change(one.why) })),
     suggestions: growth.suggestions.map(({ title, description, statements }) => ({ title: change(title), description: change(description), statements: all(statements) })),
     unmet: growth.unmet.map(({ quote, why }) => ({ quote: change(quote), why: change(why) })),
+    ...(growth.uncompared ? { uncompared: all(growth.uncompared) } : {}),
   };
 }
 
@@ -420,22 +429,24 @@ function growthSchema() {
         state: { type: 'string', enum: ['kept', 'missing', 'skipped'] }, attempts: { type: 'integer', minimum: 0 }, why: { type: 'string' },
         files: object({ added: texts, changed: texts }), open: texts,
         wrote: list(object({ path: text, lines: { type: 'integer', minimum: 0 }, model: { type: 'string' } })),
-        notReviewed: object({ files: texts, why: { type: 'string' } }), wish: { type: 'string' },
-      }, ['number', 'needs', 'why', 'files', 'open', 'wrote', 'notReviewed', 'wish'])),
+        notReviewed: object({ files: texts, why: { type: 'string' } }), wish: { type: 'string' }, run: text,
+      }, ['number', 'needs', 'why', 'files', 'open', 'wrote', 'notReviewed', 'wish', 'run'])),
       minItems: 1,
     },
     tried: { ...list(object({ at: { type: 'number' }, wish: { type: 'string' }, title: text, statements: texts, why: { type: 'string' }, lastFailedDir: text, run: text }, ['lastFailedDir', 'run'])), maxItems: MAX_TRIED },
     suggestions: list(object({ title: text, description: { type: 'string' }, statements: texts })),
     unmet: list(object({ quote: text, why: { type: 'string' } })),
+    uncompared: texts,
     locks: { type: 'object', additionalProperties: text },
     notCompared: text,
     version: { type: 'integer', minimum: 0 }, versionBy: text,
     pending: object({
-      run: text, name: text, wish: { type: 'string' }, quote: text, later: list(object({ title: text, description: { type: 'string' }, statements: texts })),
+      run: text, name: text, wish: { type: 'string' }, quote: text, stays: text, later: list(object({ title: text, description: { type: 'string' }, statements: texts })),
       record: object({ id: text, number: { type: 'integer', minimum: 1 }, title: text, statements: list(statement) }),
       opened: { type: 'object', additionalProperties: text }, accepted: { type: 'object', additionalProperties: text }, judged: { type: 'object' },
-    }, ['quote']),
-  }, ['notCompared', 'version', 'versionBy', 'pending']);
+      checked: object({ ok: { type: 'boolean' }, testsPassed: { type: ['number', 'null'] }, testsFailed: { type: ['number', 'null'] }, checks: list({ type: 'object' }) }), release: { type: 'boolean' },
+    }, ['quote', 'stays', 'checked', 'release']),
+  }, ['uncompared', 'notCompared', 'version', 'versionBy', 'pending']);
 }
 
 /** Whether a stored path stays inside the project. @param {string} file */

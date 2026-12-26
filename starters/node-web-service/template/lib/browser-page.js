@@ -3,6 +3,7 @@
  * For lib/browser-testing.js: one page in the browser, and what a test can do with it. Every action waits until it is
  * possible, at most a few seconds, and every failure says what was expected and what the page showed instead.
  */
+import { besideText } from './browser-beside.js';
 import { inPage } from './browser-in-page.js';
 import { pause } from './browser-program.js';
 import { createWatch } from './browser-watch.js';
@@ -16,9 +17,10 @@ import { serverErrorDigest } from './testing.js';
 /** @typedef {Awaited<ReturnType<typeof openPage>>} Page */
 /**
  * `why`: nobody can see it, or ''; `text`: as a person reads it; `written`: before the style changes its letters;
- * `shown`: the text that was asked for can be seen in it; `unseen`: it is there and cannot be seen
+ * `shown`: the text that was asked for can be seen in it; `unseen`: it is there and cannot be seen; `there`: the element
+ * or, when one was asked for, the text is in the page, neither removed nor hidden; `hiddenBy`: why it is not seen then
  * @typedef {{ name: string, why: string, text: string, written: string, style: string, shown: boolean,
- *   unseen: string }} Item
+ *   unseen: string, there: boolean, hiddenBy: string }} Item
  */
 
 /** How long something may take to appear in the page. */
@@ -78,7 +80,7 @@ export async function openPage(connection, site, address, waitMs) {
   /** @param {Job} job @returns {Promise<any>} */
   const run = async (job) => {
     const { result, exceptionDetails } = await send('Runtime.evaluate', {
-      expression: `(${inPage})(${JSON.stringify(job)})`, returnByValue: true,
+      expression: `(${inPage})(${JSON.stringify(job)}, ${besideText})`, returnByValue: true,
     });
     if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
     return result.value;
@@ -294,7 +296,8 @@ export async function openPage(connection, site, address, waitMs) {
         });
     },
     /**
-     * Until no visible element that matches shows the text any more, for example an entry of a list that was deleted.
+     * Until no element that matches has the text any more, for example an entry of a list that was deleted. A text that
+     * is only covered, cut off or out of view is still there: something that failed may lie over it.
      * @param {string} selector @param {string} text
      */
     async waitForTextGone(selector, text) {
@@ -302,8 +305,10 @@ export async function openPage(connection, site, address, waitMs) {
       if (gone === '') throw new TypeError(`page.waitForTextGone('${selector}', text) needs the text that must go`);
       await settle();
       await until(`page.waitForTextGone('${selector}', '${gone}')`, async () => {
-        const seen = (await look(selector, gone)).find((item) => item.shown);
-        return seen ? { problem: `the element ${seen.name} still shows ${JSON.stringify(seen.text.slice(0, 300))}` } : {};
+        const left = (await look(selector, gone)).find((item) => item.there);
+        if (!left) return {};
+        return { problem: `the element ${left.name} still ${left.shown ? 'shows' : 'has'} `
+          + `${JSON.stringify(left.text.slice(0, 300))}${left.shown ? '' : `: ${stillThere(left)}`}` };
       });
     },
     /** The texts of all options of a `<select>` that can be chosen now. @param {string} selector @returns {Promise<string[]>} */
@@ -319,13 +324,17 @@ export async function openPage(connection, site, address, waitMs) {
         return items.some((item) => item.why === '') ? {} : { problem: unseen(selector, items) };
       });
     },
-    /** Also when there is no such element (any more). @param {string} selector @param {...unknown} more */
+    /** Until it is removed or hidden, or empty; also when there never was one. One that is only covered, cut off or out of
+     * view is still there. @param {string} selector @param {...unknown} more */
     async waitForHidden(selector, ...more) {
       onlySelector('waitForHidden', selector, more);
       await settle();
       await until(`page.waitForHidden('${selector}')`, async () => {
-        const seen = (await look(selector)).find((item) => item.why === '');
-        return seen ? { problem: `the element ${seen.name} is still visible${stillShown(seen)}` } : {};
+        const items = (await look(selector)).filter((item) => item.there);
+        const left = items.find((item) => item.why === '') ?? items[0];
+        if (!left) return {};
+        return { problem: left.why === '' ? `the element ${left.name} is still visible${stillShown(left)}`
+          : `the element ${left.name} is not gone: ${stillThere(left)}` };
       });
     },
     /**
@@ -362,6 +371,10 @@ export async function openPage(connection, site, address, waitMs) {
   await go(address);
   return page;
 }
+
+/** @param {{ hiddenBy: string }} item */
+const stillThere = ({ hiddenBy: why }) => `it is still in the page, ${why.startsWith('it is ') ? why.slice(6) : `but ${why}`}. `
+  + 'Gone is what was removed or hidden. Whether a person can see it now, page.isVisible(selector) tells';
 
 /** @param {{ text: string, style: string }} item */
 const stillShown = ({ text, style }) => (text === '' ? '' : ` and shows ${JSON.stringify(text.slice(0, 200))}`)

@@ -9,6 +9,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import path from 'node:path';
 import { errorMessage, namesWhatExists } from './errors.js';
+import { requireKeepingAtStart } from './keep-data.js';
+import { tablesMadeBy } from './keep-rules.js';
 import { bareSql, FOUNDATION, migrate } from './migrations.js';
 
 /** @typedef {import('node:sqlite').DatabaseSync} DatabaseSync */
@@ -61,6 +63,13 @@ const reading = new AsyncLocalStorage();
 export const readingOnly = (fn) => reading.run(true, fn);
 
 const refuseChange = () => new Error('A GET must not change anything: use POST, PUT, PATCH or DELETE');
+
+/** Those of a service that does not listen yet. @type {WeakSet<Database>} */
+const starting = new WeakSet();
+/** Until `started(db)` nothing stored can be deleted or rebuilt. @param {Database} db */
+export const starts = (db) => void starting.add(db);
+/** @param {Database} db */
+export const started = (db) => void starting.delete(db);
 
 /** Open it with `openDatabase()`. */
 export class Database {
@@ -154,6 +163,7 @@ export class Database {
 
   /** @param {string} method @param {string} sql @param {any[]} values */
   #prepare(method, sql, values) {
+    if (starting.has(this)) requireKeepingAtStart(sql);
     let entry = this.#statements.get(sql);
     this.#statements.delete(sql);
     if (!entry) {
@@ -239,11 +249,14 @@ export function openDatabase(folder, migrations = [], now = Date.now(), warn = (
     throw new TypeError('migrations must be a list of SQL texts, for example [`CREATE TABLE … STRICT;`]');
   }
   preparePrivateFolder(folder);
-  return openMigrated(folder, [
-    OF_FOUNDATION,
-    { owner: 'project', name: 'the project', migrations },
-    ...modules.map(({ number, file, migrations: own }) => ({ owner: number, name: file, migrations: own })),
-  ], now, warn);
+  /** @type {import('./migrations.js').MigrationList[]} */
+  const lists = [{ owner: 'project', name: 'the project', migrations }];
+  for (const { number, file, migrations: own } of modules) {
+    // From the texts and not from the database: a feature is judged alike on an empty site and on one in use.
+    lists.push({ owner: number, name: file, migrations: own,
+      earlier: new Set(lists.flatMap((list) => list.migrations).flatMap(tablesMadeBy)) });
+  }
+  return openMigrated(folder, [OF_FOUNDATION, ...lists], now, warn);
 }
 
 /** A database file is never renamed, moved or deleted here, whatever is wrong with it.
