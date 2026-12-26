@@ -88,6 +88,55 @@ Durable step keys of one step: `s<number>.<attempt>:stage` (outer, contains the 
 
 Part A does not touch `pipeline.js`, `report.js`, `projects.js`, the command line, the API or the dashboard.
 
+Part A is built by two engineers.
+
+**A1, the attempt** (`steps/index.js`, `workcopy.js`, `map.js`, `plan.js`, `prompts.js`, `attempt.js`, `locks.js`;
+in `scratch.js` everything but `writeSpec`; `generate.js`): working copy, map, plan, writing the files in order,
+the attempt as a durable step, promotion, locks, the record. It sets `env.step` for everything that runs in an
+attempt:
+
+```js
+/**
+ * @typedef {object} StepContext           env.step
+ * @property {StepFeature} feature
+ * @property {number} number
+ * @property {string} projectDir          the real project (the state before the step); env.projectDir is the copy
+ * @property {KeptFeature[]} kept
+ * @property {Record<string, string>} locks
+ * @property {string | null} recordDir    folder for the test record (TEST_RECORD) of the last check, or null
+ */
+// src/builder/steps/locks.js
+export function restoreLocks(env) {}       // puts every locked test in env.projectDir back to its locked content
+export function digestOf(text) {}          // the digest used for locks, the same as for foundation files
+```
+
+**A2, the checks** (`steps/checks.js`; `verify.js`, `repair.js`, `review.js`, `review-request.js`,
+`tests-notice.js`, `cover.js`, `test-run.js`, `gates.js`, `adjudicate.js`): what is measured in an attempt.
+`verifyProject` calls `restoreLocks(env)` and `stepChecks(env)` when `env.step` is set.
+
+```js
+// src/builder/steps/checks.js
+export const STATEMENT_IMPORTS = ['node:test', 'node:assert/strict', 'node:crypto', '../lib/testing.js',
+  '../lib/browser-testing.js', '../src/app.js'];
+export function statementIds(feature) {}                       // ['F3.1', 'F3.2']
+export function isStatementTest(path) {}                       // test/NN-name.test.js or test/NN-name.page.test.js
+/** Gate for a statement test that a model wrote: imports, one top-level test per statement id. Sentences for the model. */
+export function statementTestProblems(text, { path, feature }) {}   // → string[]
+/** acceptance, sql and reach. @returns {Promise<{ checks: CheckResult[], failures: Failure[] }>} */
+export async function stepChecks(env) {}
+/** Runs the step's statement tests on the state before the step. @returns {Promise<{ passing: string[], all: boolean }>} */
+export async function testsThatPassBefore(env) {}
+/** The one file to rewrite for this failure: the feature module for a failed request or a server error, the page
+ *  script for a failed page step; undefined when the failure names no file of the step. */
+export function repairTarget(env, failure) {}
+/** For comparing two rounds: the number of failing tests and failed checks. */
+export function failingCount(verify) {}
+```
+
+A1 calls `statementTestProblems` when a statement test is written (through the existing gates), `testsThatPassBefore`
+after the files are written, and reads the checks through `verifyProject`. A2's repair loop uses `env.own`
+(`BuildEnv.own`, exists) and `env.step`.
+
 ## Part B: the person's step, the full build, status and report
 
 Part B calls `runStep` and `checkProject`. So that it can be built and tested before Part A is finished, the two
