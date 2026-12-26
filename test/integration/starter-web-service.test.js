@@ -21,11 +21,11 @@ const TEMPLATE = path.join(STARTER, 'template');
 const starter = JSON.parse(fs.readFileSync(path.join(STARTER, 'starter.json'), 'utf8'));
 const conventions = fs.readFileSync(path.join(STARTER, starter.conventions), 'utf8');
 
-/** The runner of the builder passes on few variables, so the browser that was found here is named to the projects. */
 const [BROWSER] = findBrowsers();
-const WITH_BROWSER = BROWSER === undefined ? {} : { AUTOFORGE_BROWSER: BROWSER };
 /** As on a computer without a browser. */
 const WITHOUT_BROWSER = { AUTOFORGE_BROWSER: path.join(ROOT, 'no-such-browser'), AUTOFORGE_BROWSER_SEARCH: 'off' };
+/** The runner of the builder passes on few variables, so the browser that was found here is named to the projects. */
+const WITH_BROWSER = BROWSER === undefined ? WITHOUT_BROWSER : { AUTOFORGE_BROWSER: BROWSER };
 const needsBrowser = { timeout: 200_000, skip: BROWSER === undefined && NO_BROWSER_REASON };
 
 /** @param {string} dir @returns {string[]} files as POSIX paths relative to `dir` */
@@ -64,7 +64,8 @@ async function runTests(dir, env = WITH_BROWSER) {
     maxOutputBytes: 5_000_000,
   });
   const count = (/** @type {string} */ what) => Number(new RegExp(`^# ${what} (\\d+)`, 'm').exec(output)?.[1] ?? -1);
-  const failures = output.split('\n').filter((line) => /^\s*not ok/.test(line));
+  // A test that is skipped for want of a browser ends with an error, which does not count.
+  const failures = output.split('\n').filter((line) => /^\s*not ok/.test(line) && !/ # SKIP /.test(line));
   return { code, failures, output, passed: count('pass'), failed: count('fail'), skipped: count('skipped') };
 }
 

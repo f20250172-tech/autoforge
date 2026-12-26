@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 /** @typedef {Record<string, string | undefined>} Env */
-/** @typedef {{ address: string, exited: Promise<void>, end: () => Promise<void> }} RunningBrowser */
+/** @typedef {{ address: string, exited: Promise<void>, end: (asked?: boolean) => Promise<void> }} RunningBrowser */
 
 /** Name the program in one of these; the first that exists is used. */
 const NAMED_IN = ['AUTOFORGE_BROWSER', 'CHROME_PATH'];
@@ -104,7 +104,8 @@ function watch(on) {
 
 /**
  * @param {string} program
- * @returns {Promise<RunningBrowser>} `address`: of the DevTools protocol; `end` never rejects
+ * @returns {Promise<RunningBrowser>} `address`: of the DevTools protocol; `end` never rejects;
+ *   `asked`: the browser was told to end over that protocol
  * @throws {Error} when the program does not start, with what it printed
  */
 export async function startBrowser(program) {
@@ -151,14 +152,19 @@ export async function startBrowser(program) {
   if (running.size === 0) watch(true);
   running.add(endNow);
 
-  const end = async () => {
-    // Asked over the protocol before, the browser ends by itself; one that hangs is killed.
-    await atMost(END_MS, exited);
-    kill();
+  const end = async (asked = false) => {
+    if (asked) await atMost(END_MS, exited);
+    kill(); // it was not asked, or it hangs
     await atMost(END_MS, exited);
     child.stderr.destroy();
     child.unref();
+    // As in endNow: the helpers end a moment later.
     removeProfile();
+    for (let quiet = 0, tries = 0; quiet < 3 && tries < 40; tries++) {
+      await pause(25);
+      quiet = fs.existsSync(profile) ? 0 : quiet + 1;
+      removeProfile(0);
+    }
     if (running.delete(endNow) && running.size === 0) watch(false);
   };
 

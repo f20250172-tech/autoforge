@@ -23,11 +23,53 @@ its tests running: `npm test`.
 | `lib/reply.js`, `lib/text.js` | Prepared answers, downloads, HTML and CSV text |
 | `lib/errors.js`, `lib/log.js`, `lib/settings.js` | Errors for visitors, log lines, environment and `.env` |
 | `lib/testing.js`, `lib/test-hooks.js` | Starts the real service for a test, with a movable clock. When an unexpected error of the service answers a test's request (status 500), the request fails with what the service logged, so that a failing test names the cause and not only the status; a test that causes such an error on purpose starts its service with `quiet: true`. A 500 that a route answers itself, with `reply` or `HttpError`, is an answer like any other |
+| `lib/browser-testing.js` | `openBrowser(t)`: uses a page in a real browser, see "Pages in a browser". Its parts: `browser-program.js` finds, starts and ends the browser, `browser-page.js` holds the actions, `browser-in-page.js` is what runs inside the page, `browser-watch.js` is the connection and records the errors |
 | `lib/reset-password.js` | `npm run reset-password` |
 | `public/lib/api.js` | For the pages: `api()`, `el()`, `showFieldErrors()` |
 | `public/lib/sign-in.html`, `sign-in.js` | Uses the one-time link of `npm run reset-password`, then opens `/admin.html` |
 | `test/foundation/project-pages.test.js` | Checks the pages of the project: nothing that the browser would block, also in scripts and style sheets, no file or address that does not exist, every element that a script looks up by its id is in a page that runs the script, and every address that a script calls with `api()` or `fetch()` is a route of the service with that method. Only what is certain is reported. When a script of a page gives an element an id that is worked out while it runs, or a route makes a page with the same script, ids are left alone; of an address, a part that is worked out is compared only when it stands between two slashes or at the end |
 | `test/foundation/project-routes.test.js` | Calls every route of the project once, as a visitor or, for the owner's routes, as the owner, with nothing or an empty body. Whatever the route answers is right, except an error of its own (status 500 that the code did not choose): then the test fails with what the service logged. It exists because a project's own tests may check its functions and never call a route |
+| `test/foundation/project-pages-browser.test.js` | Opens every HTML page in `public/` in a browser and fails when one has an uncaught error, an error in the console, something that the security policy refused, a file of its own that did not load, or a request that was answered with 500 or more. The owner's pages are used after signing in as well |
+
+## Pages in a browser
+
+The tests of the server cannot see that a page shows the wrong part. `lib/browser-testing.js` therefore uses the pages
+in a Chrome, Edge, Chromium or Brave that is installed already. Nothing is downloaded, and no package is needed.
+
+```js
+const page = await (await openBrowser(t)).open(site, '/index.html'); // site: from startTestService
+await page.fill('#name', 'Ann');            // also dates ('2026-05-31') and numbers
+await page.select('#day', 'Monday');        // the value or the text of an option
+await page.check('#agree');                 // page.check('#agree', false) takes the tick away
+await page.click('#send');                  // page.click('button', 'Send'): the one that shows this text
+await page.waitForText('#message', 'Thank you');
+```
+
+`waitForVisible`, `waitForHidden`, `text`, `isVisible`, `open('/other.html')` and `errors` are there as well. An action
+waits up to 4 seconds until it is possible: the element exists, is visible, enabled and not covered. After a click it
+waits until the page has finished loading. A failure names the selector and what the page showed instead. When the page
+does not answer at all, for example in an endless loop, the action fails after 5 seconds. Questions of `confirm()` are
+answered with yes, links for a new window open in the same one, and downloads are refused. The browser reaches only
+`127.0.0.1`. Every `browser.open` is a new visitor with cookies of its own.
+
+`page.signInAsOwner()` goes the way of the owner: it types the password into the visible password field, clicks the
+button of that form, and fails unless `POST /api/admin/login` succeeds **and** the password field disappears. With
+`{ form: false }` it only gives the browser a session and loads the page again.
+
+In the check of all pages, a page belongs to the owner when it asks a route under `/api/admin/` and is refused with 401,
+or when it shows a password field and loads a script that names `/api/admin/login`. That 401 is no error. Such a page is
+signed in through its form when it shows a password field, otherwise with a session.
+
+**Which browser.** The program that `AUTOFORGE_BROWSER` names, then `CHROME_PATH`, then the usual places: the program
+folders on Windows, `/Applications` on macOS, on Linux the `PATH`, `/snap/bin` and what Playwright has downloaded. One
+that does not exist or does not start is passed over. With `AUTOFORGE_BROWSER_SEARCH=off` only the two variables count.
+It runs without a window, in a temporary profile that is removed afterwards, and in its sandbox, except for root on
+Linux, where Chromium has none.
+
+**Without a browser** these tests are skipped, never passed: the report says `# SKIP no Chrome, Edge or Chromium is
+installed` (`NO_BROWSER_REASON`), and `npm test` still succeeds. Then nobody has checked the pages in a browser. When one
+is installed but does not start, the reason goes on with what it printed. A skipped test ends with an error that says
+"Skipped, not failed", which some reports of Node.js list although it does not count.
 
 ## Lessons that are built in
 

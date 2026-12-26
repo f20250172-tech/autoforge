@@ -56,9 +56,9 @@ export async function openBrowser(t, { waitMs = WAIT_MS } = {}) {
   /** @type {import('./browser-watch.js').Connection | undefined} */
   let connection;
   t.after(async () => {
-    await connection?.send('Browser.close').catch(() => {}); // it may be gone before it answers
+    const asked = await connection?.send('Browser.close').then(() => true, () => false);
     connection?.close();
-    await end();
+    await end(asked);
   });
   connection = await connect(address);
   const devtools = connection;

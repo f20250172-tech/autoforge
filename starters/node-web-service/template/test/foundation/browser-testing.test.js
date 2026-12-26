@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { findBrowsers } from '../../lib/browser-program.js';
@@ -22,7 +23,8 @@ const FILES = {
     <label><input id="agree" name="agree" type="checkbox"> I agree</label><input id="day" name="day" type="date">
     <button id="send">Send</button></form><p id="message"></p><ul id="list"></ul>
     <div class="open" id="open" hidden>still here</div><p id="off" hidden>secret</p>
-    <div id="under"><button id="low">Low</button><div id="cover"></div></div>`,
+    <div id="under"><button id="low">Low</button><div id="cover"></div></div>
+    <button id="busy" disabled>Wait</button>`,
   'main.js': `import { api, el } from './lib/api.js';
     const [form, message, list] = ['#form', '#message', '#list'].map((one) => document.querySelector(one));
     form.addEventListener('submit', async (event) => {
@@ -94,6 +96,7 @@ test('a failure names the selector, what was expected and what the page shows', 
       /page\.click\('#sent'\): no element matches "#sent"\.\nThe page .* shows: "Name[^]*ids: #form, #name/],
     [() => page.click('button', 'Save'), /no element that matches "button" shows the text "Save"\. They show: "Send"/],
     [() => page.click('#low'), /<button id="low"> is covered by <div id="cover">/],
+    [() => page.click('#busy'), /<button id="busy"> is disabled/],
     [() => page.click('<b>'), /"<b>" is no CSS selector/],
     [() => page.fill('#off', 'x'), /<p id="off"> is not visible: it has the attribute hidden/],
     [() => page.fill('#agree', 'x'), /nothing can be typed into <input id="agree".*page\.check/],
@@ -144,7 +147,7 @@ test('without a browser the test is skipped with a fixed reason', async (t) => {
   t.after(() => { process.env = before; });
   process.env = { ...before, AUTOFORGE_BROWSER: '/none', CHROME_PATH: '', AUTOFORGE_BROWSER_SEARCH: 'off' };
   const skip = t.mock.fn();
-  await assert.rejects(openBrowser(/** @type {any} */ ({ after() {}, skip })), /Skipped, not failed/);
+  await assert.rejects(openBrowser(/** @type {any} */ ({ after: t.after.bind(t), skip })), /Skipped, not failed/);
   assert.deepEqual(skip.mock.calls.map((call) => call.arguments), [[NO_BROWSER_REASON]]);
 });
 
@@ -162,21 +165,28 @@ test('browsers are found in the usual places of each system', () => {
   assert.deepEqual(find('linux', named), ['/my/chrome']);
 });
 
-test('an interrupted test leaves neither the browser nor its folder', async (t) => {
+test('neither the end of a test nor an interruption leaves the browser or its folder', async (t) => {
   const [program] = findBrowsers();
   if (process.platform === 'win32') return; // there is no polite signal to send
   if (program === undefined) return t.skip(NO_BROWSER_REASON);
-  const dir = tempDir(t);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'end-'));
   const script = path.join(dir, 'start.mjs');
   const driver = JSON.stringify(path.join(LIB, 'browser-program.js'));
   fs.writeFileSync(script, `import { startBrowser } from ${driver};
-    await startBrowser(${JSON.stringify(program)}); console.log('started'); setInterval(() => {}, 1000);`);
+    const start = () => startBrowser(${JSON.stringify(program)});
+    await (await start()).end();
+    await start();
+    console.log('started'); setInterval(() => {}, 1000);`);
   const env = { ...process.env, TMPDIR: dir };
   const child = spawn(process.execPath, [script], { env, stdio: ['ignore', 'pipe', 'inherit'] });
-  t.after(() => child.kill('SIGKILL'));
   const ended = new Promise((resolve) => { child.once('exit', (_, signal) => resolve(signal)); });
+  t.after(async () => {
+    child.kill();
+    await ended;
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  });
   await Promise.race([new Promise((resolve) => { child.stdout.once('data', resolve); }), ended]);
-  assert.ok(fs.readdirSync(dir).some((name) => name.startsWith('browser-test-')));
+  assert.equal(fs.readdirSync(dir).filter((name) => name.startsWith('browser-test-')).length, 1, 'only the second one');
   child.kill('SIGTERM');
   assert.equal(await ended, 'SIGTERM');
   assert.deepEqual(fs.readdirSync(dir), ['start.mjs']);
