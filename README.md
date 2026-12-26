@@ -58,7 +58,10 @@ node bin/forge.js build "A small web app to track my reading list with notes and
 node bin/forge.js demo
 ```
 
-builds a deployable website from the `support-site` blueprint:
+builds a deployable website from the `support-site` blueprint. **The blueprint is a finished, tested website that
+ships with AutoForge. In this demonstration the model writes only the texts, colours and order stages for your
+business. It does not write the website's code.** What AutoForge has written by itself so far, and how well, is
+under "What has been checked, and what has not" below. The website has:
 
 - public site (offerings, FAQ, enquiry / quote / order form, order tracking page);
 - live chat that greets every new visitor, answers automatically and hands over to a person on request;
