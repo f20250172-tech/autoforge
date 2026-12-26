@@ -244,11 +244,14 @@ The numbers are of those days.
 
 **Checked by running it**
 
-- *AutoForge itself*: TESTS_LINE; strict type checks of AutoForge, the website blueprint and the web starter.
+- *AutoForge itself*: 1,734 unit tests, 214 integration tests (whole builds with a scripted model from request to
+  report: pauses, resumes, starters, lessons, and steps in a working copy with an interruption at every point) and 31
+  browser tests of the dashboard; strict type checks of AutoForge, the website blueprint and the web starter.
 - *The business website* (the blueprint behind `forge demo`): its own tests (more than 900), a smoke test of 17 steps
   against the started site, and 25 journeys in a real browser. Three very different businesses were built from it
   through the real checks. Its code was written beforehand and is not written by AutoForge.
-- *The web starter*: STARTER_LINE
+- *The web starter*: 285 tests of the foundation and a complete example application, including its pages in a real
+  browser, on Node.js 22 and on Node.js 24.
 - *Real builds in one pass with one free Google Gemini key*, the only real model provider this test environment
   could reach: a task list web application (29 tests), a CSV tool (23 tests) and a link shortener (13 tests, then
   used by a script the way a person would: 11 of 11 steps). All three ended "verified".

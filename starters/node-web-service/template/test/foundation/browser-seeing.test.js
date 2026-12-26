@@ -42,7 +42,8 @@ test('a text is found as it is read and as it is written, whatever the style doe
   assert.equal(await page.text('#out'), 'b');
   assert.equal(await page.text('.badge'), 'open');
   for (const text of ['open', 'OPEN']) await assert.rejects(page.waitForTextGone('#list', text), /still shows "ANN OPEN/);
-  await assert.rejects(page.waitForText('#list', 'Open'), /shows instead: "ANN OPEN/, 'neither read nor written');
+  await page.waitForText('#list', 'Open'); // a person reads "Open", "open" and "OPEN" as the same word
+  await assert.rejects(page.waitForText('#list', 'Opened'), /shows instead: "ANN OPEN/, 'another word is another text');
 });
 
 test('a text that is hidden is gone; one in a folded part is not shown, and still there', async (t) => {

@@ -179,7 +179,13 @@ function testFileAdvice(content) {
   const named = [...content.matchAll(/import\s*(?:[\w$]+\s*,\s*)?\{([^}]*)\}\s*from\s*['"]node:assert(?:\/strict)?['"]/g)]
     .flatMap((m) => m[1].split(',').map((name) => name.trim().split(/\s+as\s+/).at(-1) ?? '')).filter(Boolean);
   const calls = new RegExp(`(?<![\\w$])(?:${['assert', ...named].map((n) => n.replace(/\$/g, '\\$&')).join('|')})(?:\\s*\\.\\s*\\w+)*\\s*\\(`, 'g');
-  const asserts = (code.match(calls) ?? []).length;
+  // A test of pages checks by waiting for what a person must see: the page helper fails the test when it does not
+  // come. Such waits count like assertions, but only when somebody waits for them and the file uses the helper.
+  const waits = /from\s+['"][^'"]*browser-testing\.js['"]/.test(content)
+    ? [...code.matchAll(/\.\s*waitFor(?:Text|TextGone|Visible|Hidden)\s*\(/g)]
+      .filter((match) => /(?<![\w$.])(?:await|return)(?![\w$])|=>/.test(/[^;{}]*$/.exec(code.slice(0, match.index))?.[0] ?? '')).length
+    : 0;
+  const asserts = (code.match(calls) ?? []).length + waits;
   if (asserts < tests) advice.push(`too few assertions (${asserts}) for ${tests} test case(s): every test must assert something`);
   if (SKIPPED.test(code)) advice.push('tests must not use skip, todo or only');
   if (!/from\s+['"]node:test['"]/.test(content)) advice.push('tests must import from "node:test"');

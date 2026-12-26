@@ -176,11 +176,17 @@ export function inPage(job, besideText) {
     if (node.localName === 'select') return tidy([...node.selectedOptions].map((one) => one.label).join(', '));
     return tidy(/^(?:input|textarea)$/.test(node.localName) ? node.value : node.innerText);
   };
+  /**
+   * Whether a shown text holds a wanted one, as a person reads it: "No dates are open" is the message "no dates are
+   * open". A real build lost a finished step because a later step wrote a message with a capital letter and the
+   * earlier test waited for it without one.
+   * @param {string} text @param {any} part
+   */
+  const has = (text, part) => text.toLowerCase().includes(tidy(part).toLowerCase());
   /** The texts as they are written, before the style changes their letters. @param {() => any} fn */
   const asWritten = (fn) => withStyle('text-transform: none', fn);
   /** @param {any} node @param {string} part @returns {boolean} whether it shows the text, as read or as written */
-  const shows = (node, part) => textOf(node).includes(tidy(part))
-    || asWritten(() => textOf(node)).includes(tidy(part));
+  const shows = (node, part) => has(textOf(node), part) || has(asWritten(() => textOf(node)), part);
   const isDrawn = (/** @type {any} */ node) => page.getComputedStyle(node).display !== 'none';
   /** The smallest elements that show a text.
    * @param {any} node @param {(text: string) => boolean} fits @returns {any[]} */
@@ -217,7 +223,7 @@ export function inPage(job, besideText) {
   if (job.what === 'look') {
     const pattern = job.pattern && new RegExp(...job.pattern);
     const fits = (/** @type {string} */ text) => (
-      pattern ? text.search(pattern) >= 0 : text.includes(tidy(job.text)));
+      pattern ? text.search(pattern) >= 0 : has(text, job.text));
     const asked = pattern !== undefined || job.text !== undefined;
     const written = asWritten(() => found.map(textOf));
     const items = found.map((node, i) => ({ node, text: textOf(node), written: written[i] }));

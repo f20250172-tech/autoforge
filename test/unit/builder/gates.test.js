@@ -82,6 +82,18 @@ test('advice about a test file ignores comments and strings, and is not given to
     assert.match(advice(skipped), /must not use skip/, skipped);
   }
   assert.match(fileAdvice('asset', 'x\n'.repeat(430)).join(), /431 lines/);
+
+  // A test of pages checks by waiting for what a person must see. From a real build: this gate refused such a test
+  // three times ("too few assertions (3) for 4 test case(s)"), so a test that was known to be wrong stayed.
+  const pages = "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { openBrowser } from '../lib/browser-testing.js';\n";
+  const pageTest = (/** @type {string} */ body) => fileAdvice('test', `${pages}test('F1.1 a visitor sees the dates', async (t) => { const page = await open(t); ${body} });`).join('\n');
+  assert.equal(pageTest("await page.waitForText('#list', 'Saturday');"), '');
+  assert.equal(pageTest("await page.click('#send'); await page.waitForTextGone('#list', 'Ann');"), '');
+  // The other side: a wait that nobody waits for, a wait in a comment, and a file without the page helper check nothing.
+  assert.match(pageTest("page.waitForText('#list', 'Saturday');"), /too few assertions \(0\)/);
+  assert.match(pageTest("// await page.waitForText('#list', 'Saturday');"), /too few assertions \(0\)/);
+  assert.match(pageTest("await page.click('#send');"), /too few assertions \(0\)/);
+  assert.match(advice("test('a', async () => { await page.waitForText('#list', 'x'); });"), /too few assertions \(0\)/);
 });
 
 test('hard-coded credentials are found and only ever shown masked', (t) => {
