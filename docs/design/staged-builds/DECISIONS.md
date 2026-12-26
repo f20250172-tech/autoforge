@@ -1,8 +1,9 @@
 # Steps: the design that is built
 
-Three drafts (`weak-model.md`, `codebase-fit.md`, `verification.md`) were judged by two independent reviewers. This
-page is what was decided. Where it is silent, `verification.md` holds for what is checked and `codebase-fit.md` for
-how the present builder is reused. Where they disagree with this page, this page wins.
+Three independent drafts were judged by two reviewers; this page is what was decided, and what two rounds of
+independent review changed afterwards. The code is described in `docs/ARCHITECTURE.md`, section "Steps"; where the
+two differ, the code and its tests are right and this page has to be corrected. The drafts were working papers and
+are no longer kept here (they are in the history of the repository, commit 275382c).
 
 The owner's words: "autoforge is supposed to be able to make software not just finishing touches" and "if it can
 build small code it could be helpful for me to make reliable softwares in short steps and thoroughly".

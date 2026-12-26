@@ -173,6 +173,8 @@ export const buildCommands = [
       ctx.out.info('  3. run all tests of the website and start it once to see that it answers,');
       ctx.out.info('  4. write a report about what works and what is left for you to do.');
       ctx.out.info('Nothing is sent or published. It usually takes a few minutes.');
+      ctx.out.info('The code of this website is part of AutoForge: no model writes it here. To have AutoForge write');
+      ctx.out.info(`software itself, in short steps that are each checked, use: ${ctx.cmd('build "<what you want>"')}`);
       ctx.out.info();
       ctx.flags.blueprint = DEMO_BLUEPRINT;
       ctx.flags.name ??= 'Willow and Wick';

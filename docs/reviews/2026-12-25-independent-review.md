@@ -960,19 +960,29 @@ one more thing that a written rule had not prevented and that a check now measur
   test that an independent model had found wrong could not be written again; (3) the kept main page shows a sign-up
   form that does nothing yet, because the model wrote it one step early: every statement of step 1 holds, and still
   the page offers more than was checked. The first two are fixed below; the third is a limit, said in the README.
+- **Two fixes from the second real build in steps.** The page helper now reads a text as a person does: capital
+  letters make no difference when a test waits for a text or for its going, and another word is still another text.
+  And the builder's older gate that counts the assertions of a test file counts, in a test of pages, every wait for
+  what a person must see that somebody waits for; a wait in a comment or one that nobody waits for counts for nothing.
 
 ## What this record shows
 
-- 203 findings in four rounds, a review of the learning features and a confirmation pass, every one reproduced with a
-  script against the real code. The first round found 37, many of them serious; the fourth found one serious finding
-  among 46; the confirmation pass found five of medium severity.
-- The number of findings did not fall from round to round, but their weight did. From the second round on, most
-  findings were rules that protected against one thing and hurt honest people on the other side. The third round was
-  therefore made under four principles, which the later rounds were checked against: a guess never blocks or acts;
-  every limit has two sides, each with a number and a test; only the person concerned or the owner changes that
-  person's data; one simple rule that can be measured beats special cases.
+- 265 findings, every one reproduced with a script against the real code: 203 in four rounds, a review of the
+  learning features and a confirmation pass, for everything that existed on 25 December; then 44 in the step engine
+  that was written on 26 December, and 18 more when its fixes were verified.
+- For the earlier code the weight of the findings fell from round to round: the first round found 37, many of them
+  serious; the fourth found one serious finding among 46. The step engine is one day old and at the beginning of that
+  curve: its first review found 11 serious findings, and the confirmation pass found 8 more, near variants of the
+  first, most of them ways in which a test can pass without checking what its statement says. They were fixed by
+  written decisions with tests of both sides. Those last fixes passed every suite, and no independent reviewer has
+  looked at them. Another round would again find something.
+- From the second round on, most findings were rules that protected against one thing and hurt honest people on the
+  other side. Everything since was made under four principles: a guess never blocks or acts; every limit has two
+  sides, each with a number and a test; code that is checked does not decide its own result; one simple rule that
+  can be measured beats special cases.
 - Reading code did not find what building did. Every one of the "Found by building for real" entries above passed
-  all reviews and all tests before a real model ran into it.
-- The software is not free of defects, and this record is the evidence for saying so plainly. A further round would
-  again find something. What it would find, judging by the trend, are edges of medium and low weight in the chat's
-  understanding of free text, in limits under attack and in how weak models are guided.
+  all reviews and all tests before a real model ran into it. The first real build in steps built nothing at all,
+  although more than two thousand tests were green.
+- What the real builds say about the goal: with the free models that could be reached, the steps kept every project
+  in a state that passed, reported truthfully what was missing, and produced one working feature of a small website
+  in each build. They did not produce the whole website.
