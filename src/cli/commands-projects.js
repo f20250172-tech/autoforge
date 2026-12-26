@@ -1,14 +1,17 @@
 // @ts-check
-/** forge projects, project, run-project, export, incorporate, remove-project */
+/** forge projects, project, step, steps, check, run-project, export, incorporate, remove-project */
 import fs from 'node:fs';
 import path from 'node:path';
+import { BUILT_IN_ONE_PIECE, countsOf, readGrowth } from '../builder/growth.js';
 import { packProject } from '../builder/projects.js';
+import { MAX_WISH_CHARS } from '../builder/wish.js';
 import { ConfigError, ConflictError, NotFoundError } from '../core/errors.js';
 import { RUN_STATUSES, TERMINAL_RUN_STATUSES } from '../core/schema.js';
 import { sleep } from '../core/util.js';
 import { UsageError, didYouMean } from './args.js';
 import { SWITCHED_OFF_CHECK } from '../capabilities/workflows.js';
-import { printProject, warnRestart } from './outcome.js';
+import { findDaemon } from './follow.js';
+import { handleRun, printProject, printStatements, warnRestart } from './outcome.js';
 import { formatTime, oneLine } from './output.js';
 
 /** @typedef {import('../app.js').App} App */
@@ -39,6 +42,45 @@ function requireFolder(project) {
   }
 }
 
+/** @param {CommandContext} ctx @param {App} app @param {Project} project */
+function requireIdle(ctx, app, project) {
+  const [live] = app.services.engine.listRuns({ projectId: project.id, status: LIVE, limit: 1 });
+  if (live) {
+    throw new ConflictError(`"${project.name}" is still being worked on. Cancel that first: ${ctx.cmd(`cancel ${live.id}`)}`, { runId: live.id });
+  }
+}
+
+/** What is stored about the features of a project that was built in steps. @param {Project} project */
+function requireGrowth(project) {
+  if (!project.summary.growth) throw new ConfigError(BUILT_IN_ONE_PIECE);
+  return readGrowth(project.summary.growth, project.name);
+}
+
+/**
+ * Work on a project that exists, here or in the running daemon.
+ * @param {CommandContext} ctx @param {(app: App, project: Project) => { title: string, input: Partial<import('../types.js').BuildInput> }} describe
+ * @returns {Promise<number>}
+ */
+async function workOn(ctx, describe) {
+  const app = await ctx.openApp({ capabilities: true });
+  const project = requireProject(ctx, app);
+  if (project.status === 'archived') throw new ConfigError(`"${project.name}" was removed from the list.`);
+  requireFolder(project);
+  const { title, input } = describe(app, project);
+  if (!findDaemon(ctx)) app.services.engine.recoverOrphans();
+  requireIdle(ctx, app, project);
+  const run = app.services.engine.createRun({
+    kind: 'build', title, input, projectId: project.id, trigger: 'cli', ignoreWindow: ctx.flags['outside-hours'] === true,
+  });
+  return handleRun(ctx, app, run, ctx.flags.wait !== false);
+}
+
+/** @type {import('./args.js').FlagSpecs} */
+const WORK_FLAGS = {
+  wait: { type: 'boolean', negated: true, help: 'only queue it and return immediately' },
+  'outside-hours': { type: 'boolean', help: 'do not wait for the production hours' },
+};
+
 /** @param {CommandContext} ctx @param {string | undefined} out @param {string} slug @returns {string} */
 function zipTarget(ctx, out, slug) {
   if (out === undefined) return path.resolve(ctx.cwd, `${slug}.zip`);
@@ -48,6 +90,60 @@ function zipTarget(ctx, out, slug) {
   }
   // Never replaces a document because of a slip in the name.
   return file.toLowerCase().endsWith('.zip') ? file : `${file}.zip`;
+}
+
+/** @param {CommandContext} ctx @param {Project} project @param {import('../types.js').ProjectGrowth} growth */
+function printGrowth(ctx, project, growth) {
+  const { out } = ctx;
+  const { kept, of } = countsOf(growth);
+  out.print(`${project.name}: ${kept} of ${of} features are in the project`, 'bold');
+  for (const feature of growth.features) {
+    const isKept = feature.state === 'kept';
+    const attempts = feature.attempts === 0 ? '' : `, ${feature.attempts} attempt${feature.attempts === 1 ? '' : 's'}`;
+    out.print();
+    out.print(`${feature.id} ${oneLine(feature.title)}: ${feature.state}${attempts}`, isKept ? 'green' : 'yellow');
+    if (!isKept && feature.why) out.print(`  because ${oneLine(feature.why)}`);
+    if (isKept) printStatements(ctx, feature.statements);
+    else for (const { id, text } of feature.statements) out.print(`  ${id} ${oneLine(text)}`);
+  }
+  if (growth.unmet.length > 0) {
+    out.print();
+    out.print('Wishes of the request that are in no feature:', 'bold');
+    growth.unmet.forEach(({ quote, why }, i) => out.print(`  ${i + 1}. "${oneLine(quote)}": ${oneLine(why)}`));
+    out.print(`  Add one with ${ctx.cmd(`step ${project.slug} "..."`)}, or take it off the list with ${ctx.cmd(`steps ${project.slug} --strike 1`)}`);
+  }
+  if (growth.tried.length > 0) {
+    out.print();
+    out.print('Tried, not added:', 'bold');
+    for (const { at, title, why, lastFailedDir } of growth.tried.toReversed()) {
+      out.print(`  ${formatTime(at)}  ${oneLine(title)}: ${oneLine(why)}`);
+      if (lastFailedDir) out.print(`       The attempt can be read in ${lastFailedDir}`);
+    }
+  }
+  if (growth.suggestions.length > 0) {
+    out.print();
+    out.print('Suggestions (each can be added as a step):', 'bold');
+    for (const { title, description } of growth.suggestions) out.print(`  - ${oneLine(title)}: ${oneLine(description)}`);
+  }
+}
+
+/**
+ * Only a person can say that a wish of the request does not matter any more. The checks have to run again before the
+ * project can be called verified.
+ * @param {CommandContext} ctx @param {App} app @param {Project} project @param {import('../types.js').ProjectGrowth} growth
+ */
+function strikeWish(ctx, app, project, growth) {
+  const struck = growth.unmet[ctx.flags.strike - 1];
+  if (!struck) {
+    throw new UsageError(growth.unmet.length === 0 ? 'There is no wish on the list.' : `There is no wish number ${ctx.flags.strike}. See: ${ctx.cmd(`steps ${project.slug}`)}`);
+  }
+  requireIdle(ctx, app, project);
+  const next = { ...growth, unmet: growth.unmet.filter((wish) => wish !== struck) };
+  app.services.projects.update(project.id, { summary: { ...project.summary, growth: next } });
+  if (ctx.out.json({ struck, growth: next })) return 0;
+  ctx.out.print(`Taken off the list: "${oneLine(struck.quote)}"`);
+  ctx.out.print(`To bring the state of the project up to date: ${ctx.cmd(`check ${project.slug}`)}`);
+  return 0;
 }
 
 /** @type {Command[]} */
@@ -103,6 +199,76 @@ export const projectCommands = [
       if (project.lastRunId) out.print(`Last run:   ${project.lastRunId}`);
       return 0;
     },
+  },
+  {
+    name: 'step',
+    summary: 'Add one thing to a project that was built in steps',
+    details: 'AutoForge first runs all checks, shows you in plain sentences what will be true afterwards, and asks whether that is right. '
+      + 'Then it builds the step in a copy. Only when every check passes is it moved into the project; otherwise the project stays exactly as it was.\n'
+      + 'With --missing it builds the features that an earlier build could not finish.',
+    positionals: [{ name: 'project', required: true }, { name: 'wish', required: false, rest: true }],
+    flags: {
+      missing: { type: 'boolean', help: 'build what was asked for before and is still missing' },
+      yes: { type: 'boolean', short: 'y', help: 'do not ask anything, and try again by itself when the first attempt fails' },
+      ...WORK_FLAGS,
+    },
+    examples: [
+      'step candle-shop "Customers can look up their order with its code"',
+      'step candle-shop --missing',
+      'step candle-shop "The owner can download all orders as a CSV file" --yes',
+    ],
+    async run(ctx) {
+      const { missing = false, yes = false } = ctx.flags;
+      let wish = (ctx.args.wish ?? '').trim();
+      if (missing && wish !== '') throw new UsageError('Say what to add, or use --missing, but not both.');
+      if (!missing && wish === '') {
+        if (!ctx.canPrompt) throw new UsageError('Missing <wish>: say what to add, or use --missing.');
+        wish = (await ctx.prompter().ask('What should be added?')).trim();
+      }
+      if (!missing && wish === '') throw new UsageError('Say in a sentence what to add.');
+      if (wish.length > MAX_WISH_CHARS) throw new UsageError(`The wish is too long (${wish.length} characters, at most ${MAX_WISH_CHARS}). Describe one step.`);
+      return workOn(ctx, (_app, project) => {
+        const growth = requireGrowth(project);
+        if (missing && growth.features.every(({ state }) => state === 'kept')) {
+          throw new ConfigError(`Nothing is missing in "${project.name}": every feature that was asked for is in it.`);
+        }
+        return {
+          title: `Step for ${project.name}: ${missing ? 'what is missing' : oneLine(wish).slice(0, 80)}`,
+          input: { step: { project: project.id, ...(missing ? { missing: true } : { wish }), ...(yes ? { yes: true } : {}) } },
+        };
+      });
+    },
+  },
+  {
+    name: 'steps',
+    summary: 'Show the features of a project that was built in steps',
+    details: 'Prints each feature with its statements and the tests that stand for them, what was tried and not added, and what was suggested.\n'
+      + 'A wish of your first request that no feature covers keeps the project from being verified. If you do not need it any more, take it off the list with --strike.',
+    positionals: PROJECT,
+    flags: { strike: { type: 'integer', value: 'n', help: 'take wish number n off the list of wishes that are in no feature' } },
+    examples: ['steps candle-shop', 'steps candle-shop --json', 'steps candle-shop --strike 1'],
+    async run(ctx) {
+      const app = await ctx.openApp();
+      const project = requireProject(ctx, app);
+      const growth = requireGrowth(project);
+      const { out } = ctx;
+      if (ctx.flags.strike !== undefined) return strikeWish(ctx, app, project, growth);
+      if (out.json({ project: { id: project.id, slug: project.slug, name: project.name, status: project.status }, growth })) return 0;
+      printGrowth(ctx, project, growth);
+      return 0;
+    },
+  },
+  {
+    name: 'check',
+    summary: 'Run all checks of a project that was built in steps again',
+    details: 'No model is asked and no code is changed. The result is stored, for example after you have installed a browser with which the pages can be tried.',
+    positionals: PROJECT,
+    flags: WORK_FLAGS,
+    examples: ['check candle-shop'],
+    run: (ctx) => workOn(ctx, (_app, project) => {
+      requireGrowth(project);
+      return { title: `Check ${project.name}`, input: { check: { project: project.id } } };
+    }),
   },
   {
     name: 'run-project',
@@ -229,12 +395,7 @@ export const projectCommands = [
       const app = await ctx.openApp();
       const project = requireProject(ctx, app);
       const deleteFiles = ctx.flags['delete-files'] === true;
-      const [live] = app.services.engine.listRuns({ projectId: project.id, status: LIVE, limit: 1 });
-      if (live) {
-        throw new ConflictError(
-          `"${project.name}" is still being worked on. Cancel that first: ${ctx.cmd(`cancel ${live.id}`)}`,
-        );
-      }
+      requireIdle(ctx, app, project);
       const what = deleteFiles
         ? `Delete "${project.name}" and everything in ${project.dir}? This cannot be undone.`
         : `Remove "${project.name}" from the list? Its files stay in ${project.dir}.`;

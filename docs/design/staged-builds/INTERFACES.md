@@ -83,8 +83,17 @@ export async function checkProject(ctx, base) {}
 export function nextNumber(kept) {}
 ```
 
-Durable step keys of one step: `s<number>.<attempt>:stage` (outer, contains the inner ones) and
-`s<number>.<attempt>:promote`. `checkProject` uses the key `check:<n>` given by its caller's context.
+Durable step keys of one step: `s<number>.1:begin`, `s<number>.<attempt>:stage` (outer, contains the inner ones),
+`s<number>.<attempt>:promote` and `s<number>.<attempt>:close`. `checkProject` uses the key `check:<n>` given by its
+caller's context.
+
+`describeProject(ctx, base)` returns what the project has as the text a model is shown (at most
+`LIMITS.mapChars`); Part B gives it to the call that turns a wish into a feature.
+
+What the engine remembers about a project between steps is in `<data>/work/kept/<slug>/`: the texts of the locked
+tests (`tests/`, also given to the checks as `env.step.lockStore`), the record of what every route answered at the
+last green check (`record/`), and special cases that were judged (`judged.json`). The last attempt that failed is
+in `<data>/work/last-failed/<slug>/`. Both go when the project's files are deleted.
 
 Part A does not touch `pipeline.js`, `report.js`, `projects.js`, the command line, the API or the dashboard.
 

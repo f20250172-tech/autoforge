@@ -328,7 +328,8 @@ builds), by `forge incorporate <project>` or from the dashboard.
 ## 11. Builder (`src/builder`)
 
 Run kind `build`, input `BuildInput`, output `BuildOutput`. `pipeline.js` orchestrates phases, each a durable step
-(or a group of steps) reporting progress:
+(or a group of steps) reporting progress. On a stack with `staged` phases 4 to 9 are different: there is no plan of the
+whole project, its features are built one after the other (section 20).
 
 1. **Intake** — normalise the request, choose the mode. `auto` uses `blueprints.match()` (keywords) confirmed by a
    `fast` model call when a model is available; a confident match → blueprint mode, else scratch mode.
@@ -387,7 +388,8 @@ Run kind `build`, input `BuildInput`, output `BuildOutput`. `pipeline.js` orches
 10. **Package** (`report.js`) — README with run instructions and the build report `FORGE_REPORT.md`: what was
     built, each check with its real result, which models wrote it and how many calls failed over, known issues,
     and what the person must still do. Optional gate `gates.release`. Status becomes `verified` only if every
-    check ran and passed, no change that should have been undone is left, and no serious review finding is open.
+    check ran and passed, no change that should have been undone is left, and no serious review finding is open. In a
+    project that is built in steps every feature and every wish of the request must be there as well.
 11. **Register** — update the project row; for `kind: 'capability'` run the capability install pipeline; for
     `kind: 'workflow'` save the validated workflow definition.
 
@@ -409,7 +411,7 @@ and its guards), `tests-notice.js` and `cover.js` (whether tests notice broken c
 not), `commands.js` (blueprint commands taken apart), `fitted.js` with `js-structure.js`, `test-cases.js` and
 `fitted-opinion.js` (code fitted to tests), `excerpt.js` (the part of a file that a question is about), `repair.js` (repair loop), `replan.js` (a new plan for a failed one),
 `review.js`, `review-request.js` and `findings.js` (review and the life of a finding), `adjudicate.js` (decision about a doubted test), `secrets.js` (secret scan),
-`checkpoints.js`, `projects.js` (`ProjectStore`), `processes.js` (`ProcessManager`: starts and stops built projects on
+`checkpoints.js`, `growth.js`, `wish.js` and `steps/` (projects that are built in steps, section 20), `projects.js` (`ProjectStore`), `processes.js` (`ProcessManager`: starts and stops built projects on
 a free port and waits for health; they are given the address `http://localhost:<port>`, see section 15), `report.js`,
 `pipeline.js` (the run handlers).
 
@@ -473,7 +475,7 @@ Stored in the `settings` table; defaults live in `core/settings.js` (`DEFAULT_SE
 - `ui/` — single-page dashboard in vanilla JS (no build): setup, home/status, build box, runs with live logs,
   human inbox, projects (files, run/stop, download, incorporate), workflows, capabilities, research, backlog,
   settings.
-- `src/cli` — `forge setup | doctor | start | build | demo | runs | logs | approve | answer | projects | run-project |
+- `src/cli` — `forge setup | doctor | start | build | demo | runs | logs | approve | answer | projects | step | steps | check | run-project |
   workflow | cap | incorporate | research | backlog | providers | status`. Commands talk to the database directly; `--wait`
   executes the run inline when no daemon holds the lock, otherwise follows the run's events.
 
@@ -828,3 +830,52 @@ encoding foreign text and still wrote `innerHTML`. Guidance is not a guarantee. 
 by a check; that is why the page checks of the starter and the builder's final checks exist, and why only checks decide
 whether a project is called verified.
 
+## 20. Steps: software that grows one feature at a time
+
+A starter with `"staged": true` in its `starter.json` (today `node-web-service`) is built in steps, and nothing else
+decides that. The binding design is `docs/design/staged-builds/DECISIONS.md`. Its invariant: **a project's folder only
+ever holds a state that passed every check.** A step is one feature with 1 to 4 statements; it is built in a working copy
+by the step engine (`src/builder/steps/`: `runStep`, `checkProject`) and moved into the project only when it is green.
+This section describes what surrounds the engine.
+
+**A whole build** (`buildInSteps` in `pipeline.js`):
+
+1. The specification lists the features in build order. Code, not the model, cuts a feature to 4 statements and drops
+   from `needs` everything that is no earlier feature (`featuresForSteps`); each correction is logged.
+2. One call of the role `review` compares the request with the features (`specCoverage`). A missing wish counts only
+   when its quote stands literally in the request. The specification is then written once more, told what it left out, and
+   compared once more; the second version is taken unless it leaves out more. What is still missing is stored as `unmet`.
+   A reviewing model that is away is waited for once; without an answer the project counts as not reviewed.
+3. The foundation is written and must pass all checks on this computer. Otherwise the build ends there.
+4. Each feature is one step, in order. One that needs a missing feature is skipped. After every feature the state is stored
+   in a durable step (`growth:F3`), so a resumed run repeats none. A feature that failed gives its number to the next; the
+   keys of that next step then begin with the id of its feature, because the keys of a step are made of its number.
+5. The outcome rests on the last check of the kept state, not on another run of it.
+
+**What is stored.** `projects.summary.growth` (type `ProjectGrowth`, functions in `growth.js`) holds the features with
+state, statements, tests, files and who wrote them, what was `tried`, `suggestions`, `unmet` wishes and the digests of
+locked tests; `summary.spec` holds the specification. `forge.spec.json` is a copy for people and is never read back: code of
+the project can write into its folder and must not decide its own result. A damaged growth is refused, never guessed.
+
+**Status.** `verified`: every feature is kept, no wish is unmet, the last check is green, no serious finding is open, and
+the pages were tried. When only features or wishes are missing the status is `unverified`, `summary.partial` says what is
+missing, and the label is "Verified in part (6 of 8 features)". When only the browser was missing it is
+`summary.pagesNotTried`. Open findings and files that nobody has reviewed are stored with their feature, so a later step
+does not hide them.
+
+**One step** (`stepProject`, `forge step <project> "wish"` or `--missing`; a run of kind `build` with `input.step`):
+refused for a project that was built in one piece, while another run works on it, and when its checks fail as it is.
+Otherwise one call (`wishToFeatures`) turns the wish into 1 to 4 features. The first is built after a person has approved
+its statements (`step:statements`; a comment is a correction and is applied once); the others become suggestions. After a
+failed attempt the person decides whether there is a second (`step:after-failure`). With `yes` nobody is asked. A step
+that is not kept changes no file and no status; only `tried` remembers it.
+
+**A check** (`forge check <project>`, `input.check`) runs all checks again without a model and stores the result, for
+example on a computer that has a browser now. It can also take `verified` away.
+
+`forge steps <project>` prints all of this. A wish of the request leaves the list of unmet wishes when a step whose wish
+quotes it is kept, or when a person takes it off (`--strike`).
+
+The request for a specification mentions build order and `needs` only when a staged stack can be chosen. Builds on other
+stacks send no other request that they did not send before; `test/integration/build-in-steps.test.js` compares them with
+a recording.

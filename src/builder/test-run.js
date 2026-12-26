@@ -45,6 +45,8 @@ import { codeOnly } from './js-text.js';
  * @property {number} todo
  * @property {TapFailure[]} failures
  * @property {string[]} names names of all reported top-level tests
+ * @property {string[]} passed those of them that ran and passed
+ * @property {string[]} skippedNames those that were skipped
  */
 
 /**
@@ -75,7 +77,7 @@ import { codeOnly } from './js-text.js';
  *   exactly this one. null: there is none, so tests that are skipped for exactly that reason are accepted and counted.
  *   Absent: nothing is accepted
  * @property {string[]} [mustAssert] project-relative test files for which it is a failure, and not only a note, when no
- *   assertion was seen while their tests ran
+ *   assertion was seen while their tests ran, and no page was waited for
  */
 
 /** What a single test may take. A file has no limit of its own: many short tests may well add up. */
@@ -107,10 +109,19 @@ export function parseTap(output, projectDir) {
   const failures = [];
   /** @type {string[]} */
   const names = [];
+  /** @type {string[]} */
+  const passed = [];
+  /** @type {string[]} */
+  const skippedNames = [];
   const lines = text.split('\n');
   for (let i = 0; i < lines.length; i++) {
     const top = /^(not ok|ok) \d+ - (.*)$/.exec(lines[i]);
-    if (top) names.push(top[2].replace(/ # (SKIP|TODO).*$/i, '').trim());
+    if (top) {
+      const name = top[2].replace(/ # (SKIP|TODO).*$/i, '').trim();
+      names.push(name);
+      if (/ # SKIP\b/i.test(top[2])) skippedNames.push(name);
+      else if (top[1] === 'ok' && !/ # TODO\b/i.test(top[2])) passed.push(name);
+    }
     const m = /^(\s*)not ok \d+ - (.*)$/.exec(lines[i]);
     if (!m) continue;
     if (/# (TODO|SKIP)\b/i.test(m[2])) continue;
@@ -156,6 +167,8 @@ export function parseTap(output, projectDir) {
     todo: count('todo'),
     failures,
     names,
+    passed,
+    skippedNames,
   };
 }
 
@@ -326,6 +339,16 @@ function usesDriver(projectDir, testFile) {
   }
 }
 
+/**
+ * Whether a test of pages waits for something that a person must see. The driver fails the test when it does not come,
+ * so such a test checks something without calling an assertion: free models write nearly every second page test so.
+ * @param {string} projectDir @param {string} testFile project-relative
+ */
+function waitsForPages(projectDir, testFile) {
+  if (!usesDriver(projectDir, testFile)) return false;
+  return /\.\s*waitFor(?:Text|TextGone|Visible|Hidden)\s*\(/.test(codeOnly(fs.readFileSync(resolveInside(projectDir, testFile), 'utf8')));
+}
+
 /** Functions of node:assert that the guard counts when they are imported by name. */
 const COUNTED_BY_NAME = /^(?:(?:not)?(?:[eE]qual|[dD]eep(?:Strict)?Equal|[sS]trictEqual)|(?:does)?(?:not)?(?:[mM]atch|[rR]ejects?|[tT]hrows?)|fail|ifError|partialDeepStrictEqual)$/;
 
@@ -437,8 +460,9 @@ export async function runTestCommand(projectDir, args, options = {}) {
       }
     }
     // A file whose tests were skipped for want of a browser had no chance to assert anything.
-    const silent = notes.silent.filter((name) => !(pages.length > 0 && usesDriver(realDir, name)) && !mayAssertUnseen(realDir, name));
     const mustAssert = new Set((options.mustAssert ?? []).map((file) => path.posix.normalize(file.split(path.sep).join('/'))));
+    const silent = notes.silent.filter((name) => !(pages.length > 0 && usesDriver(realDir, name)) && !mayAssertUnseen(realDir, name)
+      && !(mustAssert.has(name) && waitsForPages(realDir, name)));
     for (const file of silent.filter((name) => mustAssert.has(name))) {
       problems.push(`${file}: no assertion was seen while its tests ran`);
       atFault.push({ file, problem: 'no assertion was seen while its tests ran, so they check nothing' });
@@ -479,7 +503,7 @@ export async function runTestCommand(projectDir, args, options = {}) {
 export async function runNodeTests(projectDir, files, options = {}) {
   if (files.length === 0) {
     /** @type {TapSummary} */
-    const summary = { tests: 0, pass: 0, fail: 0, cancelled: 0, skipped: 0, todo: 0, failures: [], names: [] };
+    const summary = { tests: 0, pass: 0, fail: 0, cancelled: 0, skipped: 0, todo: 0, failures: [], names: [], passed: [], skippedNames: [] };
     const problems = ['there are no test files to run'];
     return { ok: false, summary, problems, output: '', exitCode: null, timedOut: false, spawnFailed: false, durationMs: 0, atFault: [], notes: [], longestMs: 0, pagesNotTried: 0 };
   }

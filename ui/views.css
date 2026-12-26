@@ -89,6 +89,14 @@
 .code-view pre code { font-size: inherit; }
 .line-numbers { color: var(--muted); text-align: right; user-select: none; border-right: 1px solid var(--line); }
 
+.growth-item { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding: var(--space-4); overflow-wrap: anywhere; }
+.growth-item + .growth-item { border-top: 1px solid var(--line); }
+.growth-item h3 { font-size: 1.0625rem; }
+.growth-item .actions { margin-top: 0; }
+.growth-item .badge { white-space: normal; }
+.growth-why { white-space: pre-wrap; }
+.statements { display: grid; gap: var(--space-2); padding-left: 1.4rem; list-style: decimal; }
+
 /* ── Workflows ── */
 
 .workflow-card { display: grid; gap: var(--space-1); }

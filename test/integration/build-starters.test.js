@@ -241,7 +241,11 @@ test('pages that the real starter refuses: exactly those files are repaired, eac
   const written = (await listFiles(path.join(starter, 'example'))).filter((name) => !name.endsWith('.page.test.js'));
   const example = Object.fromEntries(written.map((name) => [name, fs.readFileSync(path.join(starter, 'example', name), 'utf8')]));
   const world = setup(t);
-  fs.cpSync(starter, path.join(world.root, 'starters', 'node-web-service'), { recursive: true });
+  const installed = path.join(world.root, 'starters', 'node-web-service');
+  fs.cpSync(starter, installed, { recursive: true });
+  // This is about the repair of a whole project that was written from one plan. In steps the starter is tested elsewhere.
+  const manifest = JSON.parse(fs.readFileSync(path.join(installed, 'starter.json'), 'utf8'));
+  fs.writeFileSync(path.join(installed, 'starter.json'), JSON.stringify({ ...manifest, staged: false }));
   const { llm } = world;
   const names = Object.keys(example);
   const kindOf = (/** @type {string} */ name) => (name.startsWith('test/') ? 'test' : name.startsWith('public/') ? 'asset' : 'source');

@@ -8,19 +8,23 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { StringDecoder } from 'node:string_decoder';
+import { BUILT_IN_ONE_PIECE } from '../builder/growth.js';
 import { describeProjectFiles, packProject } from '../builder/projects.js';
+import { MAX_WISH_CHARS } from '../builder/wish.js';
 import { ConflictError, NotFoundError, PolicyError, ValidationError } from '../core/errors.js';
 import { isProbablyBinary, removeDir, resolveInside } from '../core/fsx.js';
 import { RUN_STATUSES, TERMINAL_RUN_STATUSES } from '../core/schema.js';
 import { slugify } from '../core/util.js';
 import { HANDLED, reportFailuresAs, requireText, strictObject } from './http.js';
-import { toRunView } from './routes-runs.js';
+import { titleFrom, toRunView } from './routes-runs.js';
 
 /** @typedef {import('./server.js').RouteDeps} RouteDeps */
 /** @typedef {import('./http.js').Router} Router */
 /** @typedef {import('../types.js').Project} Project */
 
 const INCORPORATE_SCHEMA = strictObject({ replace: { type: 'boolean' } });
+const STEP_SCHEMA = strictObject({ wish: { type: 'string' }, missing: { type: 'boolean' } });
+const CHECK_SCHEMA = strictObject({});
 
 const LIVE = RUN_STATUSES.filter((s) => !(/** @type {readonly string[]} */ (TERMINAL_RUN_STATUSES).includes(s)));
 const MAX_FILES = 2_000;
@@ -35,6 +39,24 @@ export function registerProjectRoutes(router, { app }) {
     const project = projects.get(id);
     if (!project) throw new NotFoundError(`project ${id}`);
     return project;
+  }
+
+  /**
+   * Steps and their checks work on projects that were built in steps, one run at a time. Nothing may be awaited between
+   * this and the creation of the run.
+   * @param {Project} project @returns {import('../types.js').ProjectGrowth}
+   */
+  function needGrowth(project) {
+    if (project.status === 'archived') throw new ConflictError(`"${project.name}" was deleted from the list of projects.`);
+    if (!fs.existsSync(project.dir)) throw filesAreGone(project);
+    const [live] = engine.listRuns({ projectId: project.id, status: LIVE, limit: 1 });
+    if (live) {
+      throw new ConflictError(
+        `"${project.name}" is still being worked on. Wait until its run is finished, or cancel it first.`, { runId: live.id },
+      );
+    }
+    if (!project.summary.growth) throw new ConflictError(BUILT_IN_ONE_PIECE);
+    return project.summary.growth;
   }
 
   router.add('GET', '/api/projects', () => ({
@@ -109,6 +131,32 @@ export function registerProjectRoutes(router, { app }) {
     };
   });
 
+  router.add('POST', '/api/projects/:id/steps', async ({ params, json }) => {
+    const { wish, missing } = checkStep(await json(STEP_SCHEMA, 'step'));
+    const project = need(params.id);
+    const { features } = needGrowth(project);
+    if (missing && features.every(({ state }) => state === 'kept')) {
+      throw new ConflictError(`Nothing is missing in "${project.name}": every feature that was asked for is in it.`);
+    }
+    const run = engine.createRun({
+      kind: 'build',
+      title: `${project.name}: ${missing ? 'build what is missing' : titleFrom(wish)}`,
+      input: { step: { project: project.id, ...(missing ? { missing } : { wish }) } },
+      projectId: project.id,
+    });
+    return { run: toRunView(run) };
+  });
+
+  router.add('POST', '/api/projects/:id/check', async ({ params, json }) => {
+    await json(CHECK_SCHEMA, 'check');
+    const project = need(params.id);
+    needGrowth(project);
+    const run = engine.createRun({
+      kind: 'build', title: `${project.name}: check again`, input: { check: { project: project.id } }, projectId: project.id,
+    });
+    return { run: toRunView(run) };
+  });
+
   router.add('DELETE', '/api/projects/:id', async ({ params, query }) => {
     const project = need(params.id);
     // A run that goes on would create the folder again.
@@ -119,6 +167,24 @@ export function registerProjectRoutes(router, { app }) {
     const { filesDeleted, dir, message } = projects.archive(project.id, { deleteFiles: query.get('files') === '1' });
     return { ok: true, filesDeleted, dir, message };
   });
+}
+
+/**
+ * A step is either one wish or "everything that is missing".
+ * @param {{ wish?: string, missing?: boolean }} body @returns {{ wish: string, missing: boolean }}
+ */
+function checkStep({ wish, missing = false }) {
+  if (missing && wish !== undefined) {
+    throw new ValidationError('Send either a wish or "missing", not both.', [{ path: 'missing', message: 'must not be sent together with "wish"' }]);
+  }
+  if (missing) return { wish: '', missing };
+  const text = requireText(wish, 'wish', 'Say what should be added.');
+  if (text.length > MAX_WISH_CHARS) {
+    throw new ValidationError(`The wish is too long: ${text.length} characters. Describe one step in at most ${MAX_WISH_CHARS}.`, [
+      { path: 'wish', message: `must have at most ${MAX_WISH_CHARS} characters` },
+    ]);
+  }
+  return { wish: text, missing };
 }
 
 /** @param {Project} project */

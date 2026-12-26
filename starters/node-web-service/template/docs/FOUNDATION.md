@@ -165,7 +165,8 @@ itself prints goes to the error output. When the project does not start, the exi
 With `TEST_RECORD=<folder>` the tests of the project (not those in `test/foundation/`) leave a file `*.jsonl` for each
 process, with one line for every answer of a route: `{ method, pattern, status, fields }`. `fields` is a text with the
 names of the fields and never a value: `{ id, code }`, `[{ id, name }]`, `{ orders: [{ id }], total }`; `[]` is a list
-without entries or of texts and numbers, `{ … }` an object whose names are data. `lib/testing.js` reads the variable when
+without entries or of texts and numbers, `{ … }` an object whose names are data. `page: true` is added when a page in a
+browser asked. `lib/testing.js` reads the variable when
 it is loaded and takes it out of the environment. Given such a folder, `describe.js` fills in `answer` with the fullest
 successful one.
 

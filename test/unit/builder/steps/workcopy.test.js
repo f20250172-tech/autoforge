@@ -1,0 +1,173 @@
+// @ts-check
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { runCommand, which } from '../../../../src/core/proc.js';
+import { checkpoint } from '../../../../src/builder/checkpoints.js';
+import { digestOf, restoreLocks, storeLocks } from '../../../../src/builder/steps/locks.js';
+import {
+  copyPlace, digestTree, keepFailed, lastFailedDir, openCopy, promote, removeCopy, removeOldCopies,
+} from '../../../../src/builder/steps/workcopy.js';
+import { useTempDir } from '../../../helpers/tmp.js';
+
+/** @param {string} dir @param {Record<string, string>} files */
+function write(dir, files) {
+  for (const [name, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    fs.writeFileSync(path.join(dir, name), text);
+  }
+}
+const read = (/** @type {string} */ dir, /** @type {string} */ name) => fs.readFileSync(path.join(dir, name), 'utf8');
+
+/** @param {import('node:test').TestContext} t */
+async function world(t) {
+  const root = useTempDir(t);
+  const project = path.join(root, 'project');
+  const place = copyPlace({ home: path.join(root, 'data') }, 'run_1', 's2.1');
+  write(project, { 'src/a.js': 'a', 'src/b.js': 'b', 'src/data/prices.js': 'p', 'data/shop.sqlite': 'rows', 'node_modules/x/i.js': 'x', '.git/HEAD': 'h', '.env': 'KEY=1' });
+  const opened = await openCopy(project, place.dir);
+  const move = async (more = {}) => promote({ projectDir: project, copyDir: place.dir, opened, accepted: await digestTree(place.dir), message: 'F2 Orders', ...more });
+  return { root, project, place, copy: place.dir, opened, move };
+}
+
+test('the copy has the files of the project, and neither its data nor its history, packages or settings', async (t) => {
+  const { root, copy, opened } = await world(t);
+  assert.equal(copy, path.join(root, 'data', 'work', 'run_1', 's2.1'));
+  assert.deepEqual(Object.keys(opened).sort(), ['src/a.js', 'src/b.js', 'src/data/prices.js']);
+  assert.deepEqual(fs.readdirSync(copy), ['src']);
+  assert.equal(opened['src/a.js'], digestOf('a'));
+});
+
+test('opening again starts from the project, not from what was left in the copy', async (t) => {
+  const { project, copy } = await world(t);
+  write(copy, { 'src/half.js': 'half', 'src/a.js': 'half' });
+  await openCopy(project, copy);
+  assert.deepEqual([read(copy, 'src/a.js'), fs.existsSync(path.join(copy, 'src/half.js'))], ['a', false]);
+});
+
+test('promotion moves new and changed files, deletes removed ones, and leaves data and settings alone', async (t) => {
+  const { project, copy, move } = await world(t);
+  write(copy, { 'src/a.js': 'a2', 'public/new.html': 'n' });
+  fs.rmSync(path.join(copy, 'src/b.js'));
+  assert.deepEqual(await move(), { added: ['public/new.html'], changed: ['src/a.js'], removed: ['src/b.js'], commit: null, problem: '' });
+  assert.deepEqual(await digestTree(project), await digestTree(copy));
+  assert.deepEqual([read(project, 'data/shop.sqlite'), read(project, '.env')], ['rows', 'KEY=1']);
+});
+
+for (const [what, change, name] of /** @type {Array<[string, (dir: string) => void, string]>} */ ([
+  ['changed a file that the step changes too', (dir) => write(dir, { 'src/a.js': 'mine' }), 'src/a.js'],
+  ['changed another file', (dir) => write(dir, { 'src/b.js': 'mine' }), 'src/b.js'],
+  ['added a file', (dir) => write(dir, { 'src/mine.js': 'mine' }), 'src/mine.js'],
+  ['wrote the file that the step adds', (dir) => write(dir, { 'public/new.html': 'mine' }), 'public/new.html'],
+  ['deleted a file', (dir) => fs.rmSync(path.join(dir, 'src/b.js')), 'src/b.js'],
+])) {
+  test(`a project in which a person ${what} is not overwritten, and the sentence names the file`, async (t) => {
+    const { project, copy, move } = await world(t);
+    write(copy, { 'src/a.js': 'a2', 'public/new.html': 'n' });
+    change(project);
+    const before = await digestTree(project);
+    const { problem, added } = await move();
+    assert.ok(problem.includes(name), problem);
+    assert.deepEqual(added, []);
+    assert.deepEqual(await digestTree(project), before);
+  });
+}
+
+test('a change in the data folder is no change of the project', async (t) => {
+  const { project, copy, move } = await world(t);
+  write(copy, { 'src/a.js': 'a2' });
+  write(project, { 'data/shop.sqlite': 'more rows' });
+  assert.equal((await move()).problem, '');
+});
+
+test('a promotion that was interrupted half way is finished by the next one', async (t) => {
+  const { project, copy, move } = await world(t);
+  write(copy, { 'src/a.js': 'a2', 'public/new.html': 'n' });
+  write(project, { 'src/a.js': 'a2' }); // as far as the first one came
+  const first = await move();
+  assert.deepEqual([first.problem, first.added, first.changed], ['', ['public/new.html'], ['src/a.js']]);
+  assert.deepEqual(await move(), first);
+});
+
+test('a copy that is not what was checked is not moved', async (t) => {
+  const { project, copy, move } = await world(t);
+  write(copy, { 'src/a.js': 'a2' });
+  const accepted = await digestTree(copy);
+  write(copy, { 'src/a.js': 'a3' });
+  assert.match((await move({ accepted })).problem, /no longer what was checked \(src\/a\.js\)/);
+  assert.equal(read(project, 'src/a.js'), 'a');
+});
+
+test('a project with a history gets one commit for a step, also when the promotion runs twice', { skip: which('git') ? false : 'git is missing' }, async (t) => {
+  const { project, copy, move } = await world(t);
+  fs.rmSync(path.join(project, '.git'), { recursive: true });
+  await checkpoint(project, 'F1 Products');
+  write(copy, { 'src/a.js': 'a2' });
+  const first = await move();
+  assert.match(first.commit ?? '', /^[0-9a-f]{40}/);
+  assert.equal((await move()).commit, first.commit);
+  const log = await runCommand({ cmd: 'git', args: ['log', '--format=%s'], cwd: project });
+  assert.deepEqual(log.stdout.trim().split('\n'), ['F2 Orders', 'F1 Products']);
+});
+
+test('a project without a history of its own gets none, also when a folder above it has one', { skip: which('git') ? false : 'git is missing' }, async (t) => {
+  const { root, project, copy, move } = await world(t);
+  fs.rmSync(path.join(project, '.git'), { recursive: true });
+  await checkpoint(root, 'somebody else');
+  write(copy, { 'src/a.js': 'a2' });
+  assert.equal((await move()).commit, null);
+  assert.equal(fs.existsSync(path.join(project, '.git')), false);
+  const log = await runCommand({ cmd: 'git', args: ['log', '--format=%s'], cwd: root });
+  assert.equal(log.stdout.trim(), 'somebody else');
+});
+
+test('the last failed copy of a project takes the place of the one before, without the history of the attempt', async (t) => {
+  const { root, copy, place } = await world(t);
+  const failed = lastFailedDir({ home: path.join(root, 'data') }, 'shop');
+  write(failed, { 'src/old.js': 'old' });
+  write(copy, { '.git/HEAD': 'x' });
+  await keepFailed(copy, failed);
+  await keepFailed(copy, failed); // a resumed run comes here again
+  assert.deepEqual([fs.readdirSync(failed), fs.existsSync(path.join(failed, 'src/old.js')), fs.existsSync(copy)], [['src'], false, false]);
+  await removeCopy(place);
+  assert.equal(fs.existsSync(path.dirname(copy)), false);
+});
+
+test('removing one copy leaves the other copies of the run', async (t) => {
+  const { root, place } = await world(t);
+  const other = copyPlace({ home: path.join(root, 'data') }, 'run_1', 's3.1');
+  write(other.dir, { 'a.js': 'a' });
+  await removeCopy(place);
+  assert.deepEqual([fs.existsSync(place.dir), fs.existsSync(other.dir)], [false, true]);
+});
+
+test('copies of runs that are over are removed; those of open runs, and what is kept, stay', async (t) => {
+  const root = useTempDir(t);
+  for (const name of ['mine', 'open', 'over', 'kept', 'last-failed']) fs.mkdirSync(path.join(root, 'work', name, 'x'), { recursive: true });
+  await removeOldCopies({ home: root }, 'mine', (id) => (id === 'open' ? 'open' : 'over'));
+  assert.deepEqual(fs.readdirSync(path.join(root, 'work')).sort(), ['kept', 'last-failed', 'mine', 'open']);
+});
+
+test('locked tests are put back from the project or, when that has another text, from what AutoForge kept', async (t) => {
+  const root = useTempDir(t);
+  const [project, copy, lockStore] = ['project', 'copy', 'store'].map((name) => path.join(root, name));
+  const file = 'test/01-a.test.js';
+  const locks = { [file]: digestOf('right') };
+  write(project, { [file]: 'right' });
+  write(copy, { [file]: 'bent', 'test/02-b.test.js': 'free' });
+  storeLocks(lockStore, project, locks);
+  const step = { locks, projectDir: project, lockStore };
+  assert.deepEqual(restoreLocks({ projectDir: copy, step }), { restored: [file], lost: [] });
+  assert.deepEqual([read(copy, file), read(copy, 'test/02-b.test.js')], ['right', 'free']);
+  assert.deepEqual(restoreLocks({ projectDir: copy, step }), { restored: [], lost: [] });
+
+  write(project, { [file]: 'bent as well' });
+  fs.rmSync(path.join(copy, file));
+  assert.deepEqual(restoreLocks({ projectDir: copy, step }).restored, [file]);
+  assert.equal(read(copy, file), 'right');
+  write(copy, { [file]: 'bent' });
+  assert.deepEqual(restoreLocks({ projectDir: copy, step: { ...step, lockStore: undefined } }), { restored: [], lost: [file] });
+  assert.equal(read(copy, file), 'bent', 'a wrong text is never written as the locked one');
+  assert.deepEqual(restoreLocks({ projectDir: copy }), { restored: [], lost: [] });
+});

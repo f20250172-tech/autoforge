@@ -76,6 +76,26 @@ test('a database is recognised by its content, whatever it is called; text about
   assert.deepEqual(leftOut, ['store', 'store-journal', 'store-shm', 'store-wal']);
 });
 
+test('a deleted project takes along what the steps remembered about it; one that keeps its files keeps that too', (t) => {
+  const root = useTempDir(t);
+  const db = createTestDb();
+  t.after(() => db.close());
+  const home = path.join(root, 'home');
+  const store = createProjectStore({ db, clock: systemClock, paths: /** @type {any} */ ({ root, home, projectsDir: path.join(home, 'projects') }) });
+  /** @param {string} slug */
+  const memory = (slug) => ['kept', 'last-failed'].map((kind) => path.join(home, 'work', kind, slug));
+  const remembered = (/** @type {string} */ slug) => memory(slug).map((dir) => fs.existsSync(path.join(dir, 'note.txt')));
+  for (const name of ['Gone', 'Stays', 'Other']) {
+    const made = store.create({ name, kind: 'app', request: 'x' });
+    for (const dir of memory(made.slug)) writeFile(path.join(dir, 'note.txt'), 'x');
+  }
+  const [gone, stays] = ['gone', 'stays'].map((slug) => /** @type {any} */ (store.getBySlug(slug)));
+  store.archive(gone.id, { deleteFiles: true });
+  store.archive(stays.id);
+  // A new project named "Gone" must not find the tests and the record of the old one.
+  assert.deepEqual([remembered('gone'), remembered('stays'), remembered('other')], [[false, false], [true, true], [true, true]]);
+});
+
 test('deleting a project says what happened to its files', (t) => {
   const root = useTempDir(t);
   const db = createTestDb();

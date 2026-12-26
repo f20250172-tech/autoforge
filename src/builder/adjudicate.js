@@ -11,6 +11,8 @@ import { ForgeError, rethrowIfControl } from '../core/errors.js';
 import { dependencyContext, generateFile, isSubject, readProjectFile, writeProjectFile } from './generate.js';
 import { codeOnly, scanText } from './js-text.js';
 import { ADJUDICATE_SCHEMA, adjudicateMessages, testFileMessages } from './prompts.js';
+import { isStatementTest } from './steps/check-gate.js';
+import { stepTestMessages } from './steps/prompts.js';
 
 /**
  * @typedef {import('../types.js').PlanFile} PlanFile
@@ -155,16 +157,17 @@ export function rewriteTest(env, file, { test, reason, tests = [] }, salt, decid
   return rewriteKeepingTests(env, test, { reason, tests, decidedBy }, (complaint, again) => generateFile(
     env,
     test,
-    (feedback) => testFileMessages({
-      spec: env.spec,
-      stack: env.stack,
-      plan: env.plan,
-      file: test,
-      subjects,
-      dependencies: dependencyContext(env, [file.path]),
-      current: readProjectFile(env.projectDir, test.path) ?? undefined,
-      feedback: [verdict, complaint, feedback].filter(Boolean).join('\n\n'),
-    }),
+    (feedback) => {
+      const current = readProjectFile(env.projectDir, test.path) ?? undefined;
+      const why = [verdict, complaint, feedback].filter(Boolean).join('\n\n');
+      // A statement test of a step may only do what a user can do; the general form would ask it to import modules.
+      if (env.step && isStatementTest(test.path)) {
+        return stepTestMessages(env, test, { dependencies: dependencyContext(env, test.dependsOn), current, feedback: why });
+      }
+      return testFileMessages({
+        spec: env.spec, stack: env.stack, plan: env.plan, file: test, subjects, dependencies: dependencyContext(env, [file.path]), current, feedback: why,
+      });
+    },
     { salt: `${salt}${again}`, purpose: 'build.test', maxAttempts: 2 },
   ));
 }

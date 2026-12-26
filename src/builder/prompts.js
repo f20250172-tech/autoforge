@@ -23,8 +23,16 @@ import { describeStacks } from './stacks.js';
  * @typedef {import('./stacks.js').Stack} Stack
  */
 
-/** @param {string[]} stackIds @returns {JsonSchema} */
-export function specSchema(stackIds) {
+/** Acceptance criteria of a feature. */
+export const MAX_CRITERIA = 6;
+
+/**
+ * @param {string[]} stackIds
+ * @param {{ inSteps?: boolean }} [options] `inSteps`: a stack that is built in steps can be chosen. Then a feature may name
+ *   what it needs, and too many criteria are cut by code instead of asking again
+ * @returns {JsonSchema}
+ */
+export function specSchema(stackIds, { inSteps = false } = {}) {
   /** @type {JsonSchema} */
   const strings = { type: 'array', items: { type: 'string' } };
   return {
@@ -46,7 +54,8 @@ export function specSchema(stackIds) {
             id: { type: 'string', pattern: '^F[0-9]+$' },
             title: { type: 'string', minLength: 3 },
             description: { type: 'string', minLength: 10 },
-            acceptance: { type: 'array', minItems: 1, maxItems: 6, items: { type: 'string', minLength: 8 } },
+            acceptance: { type: 'array', minItems: 1, ...(inSteps ? {} : { maxItems: MAX_CRITERIA }), items: { type: 'string', minLength: 8 } },
+            ...(inSteps ? { needs: strings } : {}),
           },
         },
       },
@@ -183,12 +192,12 @@ function withoutTags(text) {
 /** Every section that a prompt of the builder has. A test compares this list with the prompts. */
 export const SECTION_NAMES = Object.freeze([
   'available_stacks', 'available_template', 'background_notes', 'check_results', 'checks_from_earlier_projects', 'contract',
-  'current_file', 'current_test_file', 'default_configuration', 'example_of_a_good_lesson', 'failure', 'file', 'file_to_write',
+  'current_file', 'current_test_file', 'default_configuration', 'example_of_a_good_lesson', 'failure', 'feature', 'file', 'file_to_write',
   'files', 'files_that_exist', 'files_you_can_use', 'implementation', 'lessons_from_earlier_projects', 'lessons_that_exist',
   'modules_under_test', 'new_version', 'objection', 'objection_of_the_engineer', 'old_version', 'previous_attempt_rejected',
-  'problems_in_your_previous_plan', 'project_files', 'reported_defect', 'reported_defects', 'request', 'required_files',
-  'reviewer_feedback', 'specification', 'stack_rules', 'template_guidance', 'test', 'tested_foundation', 'tests_read_only',
-  'tests_that_must_pass', 'tests_that_pass', 'values_given_by_the_customer', 'what_went_wrong',
+  'problems_in_your_previous_plan', 'product', 'project_files', 'reported_defect', 'reported_defects', 'request', 'required_files', 'routes',
+  'reviewer_feedback', 'server_module', 'specification', 'stack_rules', 'template_guidance', 'test', 'tested_foundation',
+  'tests_read_only', 'tests_that_must_pass', 'tests_that_pass', 'values_given_by_the_customer', 'what_exists', 'what_went_wrong',
 ]);
 const SECTION_MARK = new RegExp(`<(\\s*/?\\s*(?:${SECTION_NAMES.join('|')})(?![\\w-])[^<>]*)(>?)`, 'gi');
 
@@ -216,6 +225,7 @@ function lessonSection(text) {
  * @returns {ChatMessage[]}
  */
 export function specMessages(request, extra = {}) {
+  const inSteps = (extra.available ?? []).filter((stack) => stack.staged && (extra.stacks ?? [stack.id]).includes(stack.id)).map((stack) => `"${stack.id}"`);
   return [
     {
       role: 'system',
@@ -244,6 +254,10 @@ export function specMessages(request, extra = {}) {
         '- "stack": the single best stack id from the list.',
         '- "features": 2 to 8 features with ids F1, F2, …; each has 2 to 5 acceptance criteria that a test can check ' +
           '(concrete inputs and observable results, no vague words like "user-friendly").',
+        inSteps.length > 0
+          ? `- Only for the stack ${inSteps.join(' or ')}: list the features in the order in which they are built, give each 1 to 4 acceptance criteria instead, ` +
+            'and add "needs": the ids of the earlier features that it uses, such as ["F1"], or [].'
+          : '',
         '- "dataModel", "interfaces" (pages, API endpoints or commands with their inputs and outputs), "nonGoals", ' +
           '"assumptions" (decisions you made where the request was silent), "risks".',
         extra.lessons

@@ -1,9 +1,10 @@
 // @ts-check
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildPhases, goneText, overallStatus, projectStatus, runStatus } from '../../../ui/status.js';
+import { buildPhases, featureState, goneText, overallStatus, projectStatus, runStatus } from '../../../ui/status.js';
+import { partialLabel } from '../../../src/builder/growth.js';
 import { RUN_STATUSES } from '../../../src/core/schema.js';
-import { notReviewedText } from '../../../ui/views/project.js';
+import { notReviewedText, notVerifiedText } from '../../../ui/views/project.js';
 
 const NOW = new Date(2026, 2, 11, 14, 5).getTime();
 /** @param {object} scheduler @param {object} [rest] */
@@ -100,3 +101,38 @@ test('a project whose checks passed without any review is not simply called veri
   assert.equal(projectStatus('unverified', { notReviewed: 'x' }).label, 'Not verified');
 });
 
+/** @param {string} partial @param {string[]} states */
+const grown = (partial, ...states) => ({ verify: { ok: true }, partial, growth: { features: states.map((state) => ({ state })) } });
+
+test('a project with missing features is verified in part only when the builder says that nothing else is wrong', () => {
+  const summary = grown('two are missing', 'kept', 'missing', 'kept', 'skipped');
+  assert.deepEqual(projectStatus('unverified', summary), { label: 'Verified in part (2 of 4 features)', tone: 'warn' });
+  // Green checks alone do not say it: a serious finding of the review may be open.
+  assert.equal(projectStatus('unverified', { ...summary, partial: undefined }).label, 'Not verified');
+  assert.equal(projectStatus('unverified', { partial: 'x' }).label, 'Not verified', 'no features are known');
+  for (const status of ['verified', 'failed', 'building']) assert.doesNotMatch(projectStatus(status, summary).label, /in part/);
+  assert.equal(projectStatus('unverified', { ...summary, pagesNotTried: 'x' }).label, 'Checks passed, pages not tried in a browser');
+});
+
+test('the dashboard and the builder use the same words for a project that is verified in part', () => {
+  for (const [kept, of] of [[6, 8], [1, 1]]) {
+    const states = Array.from({ length: of }, (_, i) => (i < kept ? 'kept' : 'missing'));
+    assert.equal(projectStatus('unverified', grown('x', ...states)).label, partialLabel({ kept, of }));
+  }
+});
+
+test('the notice above a project names the real reason, and leaves the general one to the rest', () => {
+  const pages = { status: 'unverified', summary: { pagesNotTried: 'no browser was found' } };
+  assert.equal(notVerifiedText(pages), 'Every other check passed, but nobody has opened the pages: no browser was found.');
+  assert.match(notVerifiedText({ ...pages, summary: { ...pages.summary, growth: { features: [] } } }), /press "Check again"/);
+  assert.match(notVerifiedText({ status: 'unverified', summary: grown('a feature is missing: F2', 'kept', 'missing') }), /passed, but a feature is missing: F2\.$/);
+  for (const project of [{ status: 'unverified' }, { status: 'unverified', summary: {} }, { status: 'verified', summary: pages.summary }]) assert.equal(notVerifiedText(project), '');
+});
+
+test('the states of a feature have words, and a single step does not show the phases of a whole build', () => {
+  assert.deepEqual(['kept', 'missing', 'skipped', 'odd'].map((s) => featureState(s).label), ['In the project', 'Missing', 'Skipped', 'odd']);
+  const run = { kind: 'build', status: 'running', progress: { phase: 'implement' } };
+  assert.deepEqual(buildPhases({ ...run, input: { step: { project: 'p' } } }), []);
+  assert.deepEqual(buildPhases({ ...run, input: { check: { project: 'p' } } }), []);
+  assert.ok(buildPhases({ ...run, input: { request: 'x' } }).length > 0);
+});

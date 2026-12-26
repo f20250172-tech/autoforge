@@ -1,6 +1,7 @@
 // @ts-check
 /** What happens after a run was created: wait for it or leave it to the daemon, and then say how it ended. */
 import path from 'node:path';
+import { countsOf, partialLabel } from '../builder/growth.js';
 import { cleanText, oneLine } from './output.js';
 import { findDaemon, followRun, isFinished, statusText } from './follow.js';
 
@@ -35,8 +36,12 @@ export async function handleRun(ctx, app, run, wait) {
   const project = final.projectId ? app.services.projects.get(final.projectId) : undefined;
   if (!out.json({ run: final, project: project ?? null })) printOutcome(ctx, app, final, project);
   if (ctx.interruptible().aborted && !isFinished(final)) return 130;
-  return final.status === 'succeeded' ? 0 : 1;
+  // A step that was asked for and is not in the project is no success for a script, although the run did its work.
+  const { steps = [] } = /** @type {Partial<import('../types.js').BuildOutput>} */ (final.output ?? {});
+  return final.status === 'succeeded' && !steps.some((step) => step.state !== 'kept') ? 0 : 1;
 }
+
+const lowerFirst = (/** @type {string} */ text) => `${text[0].toLowerCase()}${text.slice(1)}`;
 
 /** @param {CommandContext} ctx @param {App} app @param {Run} run @param {Project} [project] */
 export function printOutcome(ctx, app, run, project) {
@@ -79,6 +84,7 @@ function printBuild(ctx, app, output, project) {
       : `Run it with: ${ctx.cmd(`workflow run ${output.workflowId} --wait`)}`);
     return;
   }
+  for (const step of output.steps ?? []) printStep(ctx, step);
   if (project) printProject(ctx, project);
   if (output.capability?.installed) {
     out.print(`Installed as the capability "${output.capability.name}" ${output.capability.version}.`);
@@ -86,10 +92,35 @@ function printBuild(ctx, app, output, project) {
   }
 }
 
+/** @param {CommandContext} ctx @param {import('../types.js').StepOutcome} step what became of it */
+function printStep(ctx, { id, title, state, statements, why = '', lastFailedDir }) {
+  const { out } = ctx;
+  if (state === 'kept') {
+    out.print(`Kept: ${id} ${oneLine(title)}`, 'green');
+    printStatements(ctx, statements);
+  } else {
+    out.print(`${oneLine(title)}: Not kept, because ${oneLine(why)}`, 'yellow');
+    if (lastFailedDir) out.print(`  The attempt can be read in ${lastFailedDir}`);
+    out.print('  Nothing was changed in the project.');
+  }
+  out.print();
+}
+
+/**
+ * The statements of a feature that is in a project, with the test that stands for each.
+ * @param {CommandContext} ctx @param {import('../types.js').GrowthFeature['statements']} statements
+ */
+export function printStatements(ctx, statements) {
+  for (const { id, text, test, alreadyTrue } of statements) {
+    ctx.out.print(`  ${id} ${oneLine(text)}`);
+    ctx.out.print(`       ${test ? `tested in ${test}` : 'no test stands for this'}${alreadyTrue ? ' (was already true before this step)' : ''}`);
+  }
+}
+
 /** Details of a project, as after a build. @param {CommandContext} ctx @param {Project} project */
 export function printProject(ctx, project) {
   const { out } = ctx;
-  const { verify, run, todo = [], knownIssues = [], reportFile, notReviewed, reviewGap, pagesNotTried } = project.summary;
+  const { verify, run, todo = [], knownIssues = [], reportFile, notReviewed, reviewGap, pagesNotTried, growth, partial } = project.summary;
   const tests = verify?.testsPassed == null
     ? ''
     : `, ${verify.testsPassed} tests passed${verify.testsFailed ? `, ${verify.testsFailed} failed` : ''}`;
@@ -103,6 +134,8 @@ export function printProject(ctx, project) {
       : `verified - every check ran and passed${tests}`,
     unverified: pagesNotTried
       ? `checks passed, pages not tried in a browser - every other check ran and passed${tests}; ${pagesNotTried}`
+      : growth && partial
+      ? `${lowerFirst(partialLabel(countsOf(growth)))} - every check ran and passed${tests}; ${partial}`
       : `NOT verified - something failed or was not checked${tests}`,
     building: 'still being built',
     failed: 'the build failed',
@@ -119,6 +152,8 @@ export function printProject(ctx, project) {
     out.print(`  Try it:   ${ctx.cmd(`run-project ${project.slug}`)}`);
     out.print(`  By hand:  ${run.cmd} ${run.args.join(' ')}   (in the folder above)`);
   }
+  if (growth?.features.some(({ state }) => state !== 'kept')) out.print(`  Missing:  build it with ${ctx.cmd(`step ${project.slug} --missing`)}`);
+  if (growth) out.print(`  Add more: ${ctx.cmd(`step ${project.slug} "what to add"`)}`);
   for (const [title, items] of /** @type {const} */ ([['Left for you to do', todo], ['Known problems', knownIssues]])) {
     if (items.length === 0) continue;
     out.print();

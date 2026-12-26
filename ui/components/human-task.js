@@ -50,8 +50,10 @@ export function humanTaskCard(ctx, task, options = {}) {
     options.onAnswered?.();
   };
 
-  if (task.kind === 'approval') append(card, [approval(send)]);
-  else if (task.kind === 'choice') append(card, [choice(task, send)]);
+  const step = /^step:(statements|after-failure)(:\w+)?$/.exec(task.stepKey ?? '');
+  if (task.kind === 'approval' && step?.[1] === 'statements') append(card, [stepApproval(send, step[2] === undefined)]);
+  else if (task.kind === 'approval') append(card, [approval(send)]);
+  else if (task.kind === 'choice') append(card, [choice(task, send, step === null)]);
   else append(card, [questionForm(task, send)]);
   return card;
 }
@@ -74,8 +76,43 @@ function approval(send) {
   );
 }
 
-/** @param {any} task @param {(answer: any, done: string) => Promise<void>} send */
-function choice(task, send) {
+/**
+ * "Add this to <project>?": yes, a correction, or stop. A correction is applied once, so the second time it is asked
+ * there is no field that would be ignored.
+ * @param {(answer: any, done: string) => Promise<void>} send @param {boolean} canCorrect
+ */
+function stepApproval(send, canCorrect) {
+  const text = textarea({ rows: 3 });
+  const correction = field('Correction', text, { optional: true, hint: 'Is something wrong or missing in the list? Write it here. You see the corrected list before anything is built.' });
+  /** @param {string} message @returns {undefined} */
+  const complain = (message) => {
+    correction.setError(message);
+    text.focus();
+    return undefined;
+  };
+  const yes = () => (text.value.trim() ? complain('You wrote a correction. Send it, or empty this field to add the step as it is listed.')
+    : send({ approved: true }, 'The step is being built.'));
+  const correct = () => (text.value.trim() ? send({ approved: false, comment: text.value.trim() }, 'Your correction was sent. You will be asked again.')
+    : complain('Write what should be different first.'));
+  return h(
+    'div',
+    { class: 'task-form' },
+    canCorrect ? correction : h('p', { class: 'hint' }, 'Your correction is included. If the list is still wrong, stop and describe the step again.'),
+    h(
+      'div',
+      { class: 'actions' },
+      button('Yes, add this', { variant: 'primary', icon: 'check', onClick: yes }),
+      canCorrect ? button('Send the correction', { icon: 'edit', onClick: correct }) : null,
+      button('Stop', { icon: 'close', onClick: () => send({ approved: false }, 'Stopped. Nothing was added.') }),
+    ),
+  );
+}
+
+/**
+ * @param {any} task @param {(answer: any, done: string) => Promise<void>} send
+ * @param {boolean} canComment false where nobody would read the comment
+ */
+function choice(task, send, canComment) {
   const name = uid('choice');
   const options = Array.isArray(task.options) ? task.options : [];
   const boxes = options.map((/** @type {any} */ o) => {
@@ -94,7 +131,7 @@ function choice(task, send) {
     },
     h('fieldset', null, h('legend', null, 'Your choice'), boxes),
     error,
-    field('Comment', comment, { optional: true }),
+    canComment ? field('Comment', comment, { optional: true }) : null,
     h('div', { class: 'actions' }, button('Send choice', {
       variant: 'primary',
       type: 'submit',

@@ -41,12 +41,34 @@ const BACKLOG = {
   skipped: { label: 'Skipped', tone: 'neutral' },
 };
 
+/** @type {Record<string, StatusLabel>} */
+const FEATURE = {
+  kept: { label: 'In the project', tone: 'ok' },
+  missing: { label: 'Missing', tone: 'warn' },
+  skipped: { label: 'Skipped', tone: 'neutral' },
+};
+
 /** @param {Record<string, StatusLabel>} table @param {unknown} status @returns {StatusLabel} */
 const lookup = (table, status) =>
   typeof status === 'string' && Object.hasOwn(table, status) ? table[status] : { label: String(status ?? 'Unknown'), tone: 'neutral' };
 
 /** @param {unknown} status */
 export const runStatus = (status) => lookup(RUN, status);
+/** @param {unknown} state of one feature in `summary.growth` */
+export const featureState = (state) => lookup(FEATURE, state);
+
+/**
+ * How much of a project that is built in steps is there. The builder sets `partial` only when every check passed and
+ * nothing but features or wishes is missing; without it nothing is claimed.
+ * @param {unknown} status @param {any} [summary] @returns {string} '' when that is not the case
+ */
+export function inPartLabel(status, summary) {
+  const features = summary?.growth?.features;
+  if (status !== 'unverified' || !summary?.partial || !Array.isArray(features)) return '';
+  const kept = features.filter((f) => f?.state === 'kept').length;
+  return `Verified in part (${kept} of ${plural(features.length, 'feature')})`;
+}
+
 /**
  * @param {unknown} status @param {any} [summary] the project's summary: a project whose checks passed but which no
  *   second model could read, or not all of it, is not called "Verified" without saying so; and one that is only not
@@ -54,6 +76,8 @@ export const runStatus = (status) => lookup(RUN, status);
  */
 export const projectStatus = (status, summary) => (status === 'unverified' && summary?.pagesNotTried
   ? { label: 'Checks passed, pages not tried in a browser', tone: /** @type {const} */ ('warn') }
+  : inPartLabel(status, summary)
+  ? { label: inPartLabel(status, summary), tone: /** @type {const} */ ('warn') }
   : status === 'verified' && summary?.notReviewed
   ? { label: `Checks passed, ${summary.reviewGap?.files > 0 ? `${summary.reviewGap.files} of ${summary.reviewGap.of} source files ` : ''}not reviewed`, tone: /** @type {const} */ ('warn') }
   : lookup(PROJECT, status));
@@ -142,7 +166,8 @@ const BLUEPRINT_PHASES = [
  * @returns {Array<{ id: string, label: string, state: 'done' | 'current' | 'stopped' | 'todo' }>} empty for runs without known phases
  */
 export function buildPhases(run, steps = []) {
-  if (run?.kind !== 'build' || run?.input?.kind === 'workflow') return [];
+  // A single step and a check of a finished project do not go through the phases of a whole build.
+  if (run?.kind !== 'build' || run?.input?.kind === 'workflow' || run?.input?.step || run?.input?.check) return [];
   const phase = run.progress?.phase ?? '';
   const keys = new Set(steps.map((s) => s.key));
   const isBlueprint = run.output?.mode === 'blueprint' || phase === 'copy' || phase === 'customise' || keys.has('copy') || keys.has('config');

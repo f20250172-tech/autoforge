@@ -1,0 +1,11 @@
+{
+  "name": "__PROJECT_SLUG__",
+  "version": "1.0.0",
+  "description": "__PROJECT_SUMMARY__",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test \"test/*.test.js\" \"test/foundation/*.test.js\""
+  }
+}

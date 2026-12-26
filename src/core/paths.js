@@ -91,7 +91,7 @@ export function makePrivate(target, mode) {
 
 /** What AutoForge puts into its data directory. */
 const OWN_FILES = /^(?:forge\.db|forge\.lock|secret\.key|dashboard\.token|\.)/;
-const OWN_FOLDERS = ['logs', 'cache', 'tmp', 'projects', 'capabilities', 'capability-data'];
+const OWN_FOLDERS = ['logs', 'cache', 'tmp', 'projects', 'capabilities', 'capability-data', 'work'];
 
 /**
  * Whether the folder is used by AutoForge alone. Somebody may have pointed FORGE_HOME at a folder that other accounts

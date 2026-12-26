@@ -17,7 +17,7 @@ const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '
 /** A folder with a copy of the fixture starter. @param {import('node:test').TestContext} t */
 function copy(t) {
   const dir = useTempDir(t);
-  fs.cpSync(FIXTURES, dir, { recursive: true });
+  fs.cpSync(path.join(FIXTURES, 'tiny-web'), path.join(dir, 'tiny-web'), { recursive: true });
   const starter = path.join(dir, 'tiny-web');
   /** @type {string[]} */
   const warnings = [];
@@ -161,7 +161,7 @@ test('built-in stacks come first, are never replaced, and starters are read once
 });
 
 test('a plan cannot contain a file of the foundation, in any spelling, but may depend on one', () => {
-  const [stack] = loadStarters(FIXTURES);
+  const [stack] = loadStarters(FIXTURES).filter(({ id }) => id === 'tiny-web');
   const spec = /** @type {any} */ ({ features: [{ id: 'F1' }] });
   const file = (/** @type {string} */ p, kind = 'source', dependsOn = ['src/foundation/service.js']) =>
     ({ path: p, purpose: 'does something', kind, exports: ['x()'], dependsOn, approxLines: 10, covers: ['F1'] });
@@ -179,7 +179,7 @@ test('a plan cannot contain a file of the foundation, in any spelling, but may d
 });
 
 test('a plan holds files only: folders, files below files and unclean paths are sent back with a reason', () => {
-  const [stack] = loadStarters(FIXTURES);
+  const [stack] = loadStarters(FIXTURES).filter(({ id }) => id === 'tiny-web');
   const spec = /** @type {any} */ ({ features: [{ id: 'F1' }] });
   const file = (/** @type {string} */ p, kind = 'source') => ({ path: p, purpose: 'does something', kind, exports: ['x()'], dependsOn: kind === 'test' ? ['src/routes.js'] : [], approxLines: 10, covers: ['F1'] });
   const errorsOf = (/** @type {string[]} */ ...paths) => validatePlan(/** @type {any} */ ({

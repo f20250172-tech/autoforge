@@ -1,0 +1,17 @@
+{
+  "id": "tiny-grow",
+  "title": "Tiny foundation that grows by features",
+  "whenToUse": "Services that grow one feature at a time (for tests of AutoForge itself).",
+  "kind": "web",
+  "staged": true,
+  "conventions": "CONVENTIONS.md",
+  "template": "template",
+  "describe": "lib/describe.js",
+  "specRules": "Each feature has 1 to 4 statements about a request and its answer.",
+  "entryFiles": ["server.js"],
+  "requiredFiles": [],
+  "run": { "cmd": "node", "args": ["server.js"], "portEnv": "PORT", "defaultPort": 3000, "healthPath": "/healthz" },
+  "probes": [{ "path": "/healthz", "expectStatus": 200, "expectText": "\"ok\"" }],
+  "cliSmoke": null,
+  "needsTests": true
+}

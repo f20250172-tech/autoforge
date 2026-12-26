@@ -903,6 +903,13 @@ export interface BuildInput {
   config?: Record<string, unknown>;
   /** kind `capability`: install into the registry after verification. Default true. */
   install?: boolean;
+  /**
+   * Add to a project that was built in steps: one wish, or what is still missing (`missing`). `yes`: ask nobody. The
+   * `request` is not read then.
+   */
+  step?: { project: string; wish?: string; missing?: boolean; yes?: boolean };
+  /** Run every check on a project that was built in steps, and store the result. No model is asked. */
+  check?: { project: string };
 }
 
 export interface SpecFeature {
@@ -912,6 +919,46 @@ export interface SpecFeature {
   description: string;
   /** Observable, testable statements. */
   acceptance: string[];
+  /** Ids of earlier features that this one uses. Only on stacks that are built in steps. */
+  needs?: string[];
+}
+
+/** A feature of a project that is built in steps (builder/growth.js). */
+export interface GrowthFeature {
+  id: string;
+  /** Set for `kept`: 3 → its files are named 03-… */
+  number?: number;
+  title: string;
+  description: string;
+  statements: Array<{ id: string; text: string; test: string | null; alreadyTrue?: boolean }>;
+  needs?: string[];
+  state: 'kept' | 'missing' | 'skipped';
+  attempts: number;
+  /** Why it is not in the project. */
+  why?: string;
+  files?: { added: string[]; changed: string[] };
+  /** Every file that a model wrote for it. */
+  wrote?: Array<{ path: string; lines: number; model: string }>;
+  /** Serious findings of the review that nobody has resolved. */
+  open?: string[];
+  /** Files of it that no review has seen, and why. */
+  notReviewed?: { files: string[]; why: string };
+}
+
+/** What a project that is built in steps consists of, and what is missing (builder/growth.js). */
+export interface ProjectGrowth {
+  /** Everything that was asked for, in order. */
+  features: GrowthFeature[];
+  /** Steps that were not kept, the newest last. Only the newest attempt can still be read. */
+  tried: Array<{ at: number; wish: string; title: string; statements: string[]; why: string; lastFailedDir?: string }>;
+  /** What a wish that was too large was cut into, not built. */
+  suggestions: Array<{ title: string; description: string; statements: string[] }>;
+  /** Wishes of the request that are in no feature, in the words of the request. */
+  unmet: Array<{ quote: string; why: string }>;
+  /** Set when nobody could compare the request with the features; the reason. */
+  notCompared?: string;
+  /** Tests of features that are in the project: path → digest. */
+  locks: Record<string, string>;
 }
 
 export interface Spec {
@@ -1041,6 +1088,15 @@ export interface ProjectSummary {
    * status is then "unverified", shown as "checks passed, pages not tried in a browser".
    */
   pagesNotTried?: string;
+  /** Only for a project that is built in steps: its features. */
+  growth?: ProjectGrowth;
+  /** Next to `growth`: the specification that every step works with. */
+  spec?: Spec;
+  /**
+   * Every check passed, but features or wishes are missing; which. The status is then "unverified", shown as "Verified
+   * in part (6 of 8 features)".
+   */
+  partial?: string;
 }
 
 export interface Project {
@@ -1074,6 +1130,17 @@ export interface ProjectStore {
 }
 
 /** Output of run kind `build`. */
+export interface StepOutcome {
+  /** Absent when it is not in the project. */
+  id?: string;
+  title: string;
+  state: 'kept' | 'not kept';
+  statements: Array<{ id: string; text: string; test: string | null; alreadyTrue?: boolean }>;
+  why?: string;
+  /** Where the attempt that failed can be read. */
+  lastFailedDir?: string;
+}
+
 export interface BuildOutput {
   projectId: string;
   projectDir: string;
@@ -1087,6 +1154,12 @@ export interface BuildOutput {
   notReviewed?: string;
   /** See `ProjectSummary.pagesNotTried`. */
   pagesNotTried?: string;
+  /** Only for a project that is built in steps. */
+  growth?: { kept: number; of: number };
+  /** See `ProjectSummary.partial`. */
+  partial?: string;
+  /** What became of the steps that a person asked for (`BuildInput.step`). */
+  steps?: StepOutcome[];
 }
 
 /** Starts / stops built projects on demand (src/builder/processes.js). */

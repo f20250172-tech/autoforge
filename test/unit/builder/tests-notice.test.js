@@ -55,8 +55,7 @@ test('the example of the starter is noticed by its tests', TIMEOUT, async (t) =>
   const written = (await listProjectFiles(dir)).filter((file) => !Object.hasOwn(foundation, file) && file.endsWith('.js'));
   const { failures, notes, check: result } = await check(envOf(dir, written.map((file) => ({ path: file })), { stack: getStack('node-web-service'), foundation }));
   assert.deepEqual([failures, notes], [[], []]);
-  // A feature module exports an object with its functions inside, which the measurement does not look into yet.
-  assert.match(result.output, /src\/features\/01-appointments\.js|no file with functions to switch off/);
+  assert.equal(result.output, 'the tests fail when one of these files is switched off: src/features/01-appointments.js');
 });
 
 test('a file whose tests check nothing is found, whatever the tests look like', TIMEOUT, async (t) => {
@@ -183,4 +182,29 @@ test('a module that uses its functions only itself is a note when the tests need
   assert.match(honest.notes[0], /^src\/registry\.js: its tests use the values it exports, but none fails when its functions are switched off/);
   const unused = await check(project(t, { ...files, 'src/run.js': 'export const run = (name, text) => text.toUpperCase();' }));
   assert.deepEqual(unused.failures.map((f) => f.files), [['src/registry.js']]);
+});
+
+test('a feature module is noticed by the tests that start the service, not by those of another feature', TIMEOUT, async (t) => {
+  const starter = path.join(ROOT, 'starters', 'node-web-service', 'template');
+  const env = project(t, {
+    'src/features/01-notes.js': "export const feature = { routes({ router }) { router.get('/api/notes', () => ({ notes: [] })); } };",
+    'src/features/02-orders.js': "export const feature = { routes({ router }) { router.get('/api/orders', () => ({ orders: [] })); } };",
+    'src/features/03-prices.js': 'export const price = () => 5;\nexport const feature = { widgets: [] };',
+    'test/03-prices.test.js': `${HEAD}import { startTestService } from '../lib/testing.js';\nimport { createApp } from '../src/app.js';
+test('starts', async (t) => { const site = await startTestService(createApp); t.after(site.close); assert.equal((await site.request('GET', '/healthz')).status, 200); });`,
+    'test/01-notes.test.js': `${HEAD}import { startTestService } from '../lib/testing.js';\nimport { createApp } from '../src/app.js';
+test('notes', async (t) => { const site = await startTestService(createApp); t.after(site.close); assert.deepEqual((await site.request('GET', '/api/notes')).json, { notes: [] }); });`,
+    'test/02-orders.test.js': `${HEAD}import { feature } from '../src/features/02-orders.js';\ntest('orders', () => { assert.equal(typeof feature.routes, 'function'); });`,
+  });
+  for (const name of ['lib', 'src', 'public']) fs.cpSync(path.join(starter, name), path.join(env.projectDir, name), { recursive: true });
+  for (const file of env.plan.files.filter((/** @type {any} */ one) => one.kind === 'test')) file.dependsOn = [file.path.replace('test/', 'src/features/').replace('.test.js', '.js')];
+  const both = await check(env);
+  // The service still starts without the functions of the third: its real module must not be in the way of the loader.
+  assert.deepEqual(both.failures.map((f) => f.files), [['src/features/02-orders.js']], JSON.stringify(both));
+  assert.match(both.notes.join('\n'), /^src\/features\/03-prices\.js: its tests use the values it exports, but none fails when its functions are switched off/);
+  assert.deepEqual(fs.readdirSync(path.join(env.projectDir, 'src/features')), ['01-notes.js', '02-orders.js', '03-prices.js']);
+
+  // While a step is built only its own files are measured.
+  const own = await check({ ...env, own: new Set(['src/features/01-notes.js', 'test/01-notes.test.js']), notice: undefined });
+  assert.deepEqual([own.failures, own.check.output], [[], 'the tests fail when one of these files is switched off: src/features/01-notes.js']);
 });

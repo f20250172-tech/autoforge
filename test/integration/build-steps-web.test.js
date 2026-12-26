@@ -1,0 +1,133 @@
+// @ts-check
+/**
+ * One step on the real web starter: the feature of its example, with two pages that are tried in a real browser. The
+ * models are scripted, and make two of the mistakes that weak models make.
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { findProjectBrowser } from '../../src/builder/browser.js';
+import { answer, asksFor, growing, planned, target } from './steps-fixtures.js';
+
+const STARTER = fileURLToPath(new URL('../../starters/node-web-service/', import.meta.url));
+const BROWSER = await findProjectBrowser(path.join(STARTER, 'template'));
+/** Without the picture for the tab: it would be the ninth file. @param {string} name */
+const example = (name) => fs.readFileSync(path.join(STARTER, 'example', name), 'utf8').replace(/.*rel="icon".*\n/, '');
+const MODULE = 'src/features/01-appointments.js';
+const REQUESTS = 'test/01-appointments.test.js';
+const PAGES = 'test/01-appointments.page.test.js';
+const FEATURE = {
+  id: 'F1', title: 'Appointment requests', description: 'A visitor asks for an appointment, the owner answers.',
+  statements: ['A visitor who sends the form with a name, an e-mail address and a wish reads "Your request has arrived", and the owner reads the wish on /admin.html.',
+    'A visitor who sends the form without phone and e-mail address reads that one of them is needed.'],
+};
+const HEAD = `import assert from 'node:assert/strict';
+import test from 'node:test';
+import { startTestService } from '../lib/testing.js';
+import { createApp } from '../src/app.js';
+`;
+const REQUEST_TEST = `${HEAD}
+test('F1.1 what a visitor sends is in the list of the owner', async (t) => {
+  const site = await startTestService(createApp);
+  t.after(site.close);
+  const sent = await site.request('POST', '/api/appointments', { body: { name: 'Ada', email: 'ada@example.com', wish: 'Monday' } });
+  assert.equal(sent.status, 201);
+  const owner = await site.signInAsAdmin();
+  const { json } = await site.request('GET', '/api/admin/appointments', owner);
+  assert.equal(json.appointments[0].wish, 'Monday');
+  assert.equal((await site.request('PATCH', '/api/admin/appointments/1', { ...owner, body: { done: true } })).json.done, true);
+  assert.equal((await site.request('GET', '/api/admin/appointments.csv', owner)).status, 200);
+});
+
+test('F1.2 without phone and e-mail the visitor is told what is missing', async (t) => {
+  const site = await startTestService(createApp);
+  t.after(site.close);
+  const refused = await site.request('POST', '/api/appointments', { body: { name: 'Ada', wish: 'Monday' } });
+  assert.equal(refused.status, 400);
+  assert.match(refused.json.error.fields.phone, /phone number or an e-mail address/);
+});
+`;
+const PAGE_TEST = `${HEAD}import { openBrowser } from '../lib/browser-testing.js';
+
+test('F1.1 a visitor sends the form, and the owner reads the wish', async (t) => {
+  const site = await startTestService(createApp);
+  t.after(site.close);
+  const browser = await openBrowser(t);
+  const page = await browser.open(site, '/');
+  await page.fill('#name', 'Ada');
+  await page.fill('#email', 'ada@example.com');
+  await page.fill('#wish', 'A check-up on Monday');
+  await page.click('#request button');
+  await page.waitForText('main', 'Your request has arrived');
+  const owner = await browser.open(site, '/admin.html');
+  await owner.signInAsOwner();
+  await owner.waitForText('#list', 'A check-up on Monday');
+  assert.equal(owner.errors.length, 0);
+});
+
+test('F1.2 a visitor who leaves both out reads what is needed', async (t) => {
+  const site = await startTestService(createApp);
+  t.after(site.close);
+  const page = await (await openBrowser(t)).open(site, '/');
+  await page.fill('#name', 'Ada');
+  await page.fill('#wish', 'Monday');
+  await page.click('#request button');
+  await page.waitForText('main', 'phone number or an e-mail address');
+  assert.equal((await page.text('main')).includes('has arrived'), false);
+});
+`;
+const PLAN = {
+  overview: 'One module with the requests, the main page with the form, and the page of the owner.', changes: [],
+  routes: [
+    { method: 'POST', path: '/api/appointments', takes: ['name', 'phone', 'email', 'wish'], answers: '201 { received }', refuses: ['400 phone: Please enter a phone number or an e-mail address.'] },
+    { method: 'GET', path: '/api/admin/appointments', takes: ['page'], answers: '200 { appointments: [{ id, name, phone, email, wish, done, created_at }], total, pages }', refuses: [] },
+    { method: 'PATCH', path: '/api/admin/appointments/:id', takes: ['done'], answers: '200 { id, done }', refuses: ['404 This request does not exist any more.'] },
+    { method: 'GET', path: '/api/admin/appointments.csv', takes: [], answers: '200 a CSV file', refuses: [] },
+  ],
+  files: ['public/index.html', 'public/main.js', 'public/style.css', 'public/admin.html', 'public/admin.js', MODULE, REQUESTS, PAGES].map((name) => planned(name)),
+};
+
+test('a step with two pages on the real web starter is tried in a browser and kept', { timeout: 420_000, skip: BROWSER ? false : 'no browser here' }, async (t) => {
+  const world = await growing(t, { stack: 'node-web-service', starter: STARTER, browser: BROWSER });
+  const { llm } = world;
+  world.more.afterFailedAttempt = async () => 'stop';
+  llm.on({ purpose: 'build.step-plan' }, () => JSON.stringify(PLAN));
+  // A script that shows nothing after the request was sent, and a page test that guesses a class.
+  llm.on({ purpose: 'build.source', match: asksFor('public/main.js') }, () => answer('public/main.js', example('public/main.js').replace('Your request has arrived, and we', 'We')), 1);
+  llm.on({ purpose: 'build.test', match: asksFor(PAGES) }, () => answer(PAGES, PAGE_TEST.replace("waitForText('main', 'phone", "waitForText('.phone-error', 'phone")), 1);
+  for (const name of PLAN.files.map((file) => file.path)) {
+    llm.on({ match: asksFor(name) }, () => answer(name, name === REQUESTS ? REQUEST_TEST : name === PAGES ? PAGE_TEST : example(name)));
+  }
+  llm.on({ purpose: 'build.review' }, () => JSON.stringify({ verdict: 'approve', issues: [] }));
+  const { records: [record], keys } = await world.grow({ feature: FEATURE, number: 1 });
+  assert.equal(record.state, 'kept', record.why);
+  assert.deepEqual([record.attempts, record.pagesNotTried, record.verify?.ok], [1, undefined, true]);
+  assert.deepEqual(record.statements.map((s) => [s.id, s.test]), [['F1.1', PAGES], ['F1.2', PAGES]]);
+  assert.deepEqual(record.files.added, PLAN.files.map((file) => file.path).sort());
+  assert.match(world.read('public/main.js'), /Your request has arrived/);
+
+  const asked = llm.calls.filter((/** @type {any} */ call) => target(call) !== '').map(target);
+  assert.deepEqual(asked, [REQUESTS, MODULE, 'public/style.css', 'public/index.html', 'public/admin.html', PAGES, PAGES, 'public/main.js', 'public/admin.js', 'public/main.js'],
+    'the pages, then their test, then the scripts; at last the script that was wrong, and nothing else');
+  const [first, second] = llm.calls.filter((/** @type {any} */ call) => target(call) === PAGES).map((/** @type {any} */ call) => call.messages[1].content);
+  assert.match(first, /<server_module>[\s\S]*router\.post\('\/api\/appointments'/, 'the finished module is in view');
+  assert.match(first, /--- public\/index\.html \(complete file\) ---[\s\S]*<form id="request"/);
+  assert.doesNotMatch(first, /import \{ api, el/, 'the scripts are written later');
+  assert.match(second, /uses \.phone-error, which is in no page/);
+  assert.ok(keys.includes('s1.1:accept'), keys.join());
+});
+
+test('on a computer without a browser the step is kept as well, and the record says that its pages were not tried', { timeout: 420_000 }, async (t) => {
+  const world = await growing(t, { stack: 'node-web-service', starter: STARTER, browser: null });
+  world.more.afterFailedAttempt = async () => 'stop';
+  world.llm.on({ purpose: 'build.step-plan' }, () => JSON.stringify(PLAN));
+  for (const name of PLAN.files.map((file) => file.path)) {
+    world.llm.on({ match: asksFor(name) }, () => answer(name, name === REQUESTS ? REQUEST_TEST : name === PAGES ? PAGE_TEST : example(name)));
+  }
+  world.llm.on({ purpose: 'build.review' }, () => JSON.stringify({ verdict: 'approve', issues: [] }));
+  const { records: [record] } = await world.grow({ feature: FEATURE, number: 1 });
+  assert.equal(record.state, 'kept', record.why);
+  assert.deepEqual([record.pagesNotTried, record.verify?.ok, record.verify?.failures], [true, false, []]);
+});

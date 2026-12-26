@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolveInside } from '../core/fsx.js';
+import { sha256 } from '../core/util.js';
 import {
   END_SENTINEL, TEST_DISPUTE, cutToLastCompleteLine, exportSurface, parseDispute, parseSingleFile, stitchContinuation,
 } from '../agent/protocol.js';
@@ -17,6 +18,8 @@ import { describeFitted, findSpecialCases } from './fitted.js';
 import { isFoundationFile } from './foundation.js';
 import { auditSource, checkSyntax, fileAdvice, importSmoke } from './gates.js';
 import { listProjectFiles } from './projects.js';
+import { changedFileProblems } from './steps/changed.js';
+import { statementGate } from './steps/check-gate.js';
 
 /**
  * @typedef {import('../types.js').LlmRouter} LlmRouter
@@ -55,8 +58,12 @@ import { listProjectFiles } from './projects.js';
  * @property {string | null} [browser] the program in which the tests open pages, as the builder itself found it
  *   (`browser.js`); null: it looked and found none; absent: nobody looked, or the project has no such tests
  * @property {Set<string>} [own] paths that the running step wrote or changed; absent when the whole project is built
+ * @property {import('./steps/attempt.js').StepContext} [step] set for everything that runs while one step is built
+ * @property {Wrote[]} [wrote] set by the steps that write files (`noteIncidents`), in a step only
  * @property {boolean} [mayWait] the caller waits once for a reviewing model that is away (`findings.js`)
  */
+
+/** A version of a file that a model wrote. Which one was kept is known by its digest. @typedef {{ path: string, digest: string, model: string }} Wrote */
 
 /**
  * @typedef {object} GenerateResult
@@ -87,14 +94,17 @@ export function isSubject(file) {
  * The lists belong to the step, so they are stored and repeated with it when a run is resumed.
  * @template T
  * @param {BuildEnv} env @param {(env: BuildEnv) => Promise<T>} work gets the environment that keeps the lists
- * @returns {Promise<T & { incidents: import('./learn.js').Incident[], given: import('./lessons.js').LessonName[] }>}
+ * @returns {Promise<T & { incidents: import('./learn.js').Incident[], given: import('./lessons.js').LessonName[], wrote?: Wrote[] }>}
  */
 export async function noteIncidents(env, work) {
   /** @type {import('./learn.js').Incident[]} */
   const incidents = [];
   /** @type {import('./lessons.js').LessonName[]} */
   const given = [];
-  return { ...await work({ ...env, incidents, given }), incidents, given };
+  if (!env.step) return { ...await work({ ...env, incidents, given }), incidents, given };
+  /** @type {Wrote[]} */
+  const wrote = [];
+  return { ...await work({ ...env, incidents, given, wrote }), incidents, given, wrote };
 }
 
 /** @param {string} projectDir @param {string} relPath @param {string} content */
@@ -198,6 +208,7 @@ export async function gateFile(env, file, content) {
     zeroDependency: env.stack.zeroDependency, knownFiles: env.known, entryFiles: env.stack.entryFiles,
   });
   problems.push(...audit.problems);
+  problems.push(...statementGate(env, file.path, content)); // only while a step is built
   const syntax = await checkSyntax(env.projectDir, file.path, { signal: env.signal });
   if (!syntax.ok) problems.push(`syntax error:\n${syntax.detail}`);
   const advice = fileAdvice(file.kind, content);
@@ -216,6 +227,7 @@ export async function gateFile(env, file, content) {
       if (missing.length) problems.push(`missing export(s): ${missing.join(', ')} (the file exports: ${smoke.exports.join(', ') || 'nothing'})`);
     }
   }
+  if (syntax.ok) problems.push(...await changedFileProblems(env, file.path, content));
   return { problems, advice };
 }
 
@@ -279,6 +291,10 @@ export async function generateFile(env, file, buildMessages, options = {}) {
   if (isFoundationFile(env, file.path)) {
     env.log('warn', `${file.path} belongs to the tested foundation of this project, so it was not written again`);
     return { ok: false, attempts: 0, problems: ['this file is fixed foundation code and must not be changed'], model: null };
+  }
+  if (Object.hasOwn(env.step?.locks ?? {}, file.path)) {
+    env.log('warn', `${file.path} is a test of a finished step, so it was not written again`);
+    return { ok: false, attempts: 0, problems: ['this file is a test of a finished step and must not be changed'], model: null };
   }
   const maxAttempts = options.maxAttempts ?? 3;
   const purpose = options.purpose ?? 'build.file';
@@ -344,6 +360,7 @@ export async function generateFile(env, file, buildMessages, options = {}) {
     }
 
     writeProjectFile(env.projectDir, file.path, parsed.content);
+    env.wrote?.push({ path: file.path, digest: sha256(parsed.content), model });
     const gate = await gateFile(env, file, parsed.content);
     problems = gate.problems;
     const isBetter = !best || problems.length < best.problems.length

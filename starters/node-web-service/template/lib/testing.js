@@ -197,9 +197,10 @@ export async function startTestService(createApp, { env = {}, quiet = false, dat
   const standIns = createStandIns((message) => { if (!quiet) unanswered.push(message); });
   const hooks = {
     outside: standIns.standIn,
-    /** @param {{ method: string, pattern: string, status: number, body: unknown }} answer */
-    onAnswer({ method, pattern, status, body }) {
-      if (RECORD_FILE !== '') appendRecord(RECORD_FILE, { method, pattern, status, fields: fieldsOf(body) });
+    /** @param {{ method: string, pattern: string, status: number, body: unknown, page: boolean }} answer */
+    onAnswer({ method, pattern, status, body, page }) {
+      if (RECORD_FILE === '') return;
+      appendRecord(RECORD_FILE, { method, pattern, status, fields: fieldsOf(body), ...(page ? { page } : {}) });
     },
     now: () => Date.now() + ahead,
     requestMs,

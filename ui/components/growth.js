@@ -1,0 +1,139 @@
+// @ts-check
+/**
+ * What a project that is built in steps consists of, and how a person adds to it. Titles, statements, wishes, reasons
+ * and quotes were written by models and people: they only ever become text nodes.
+ */
+import { h } from '../dom.js';
+import { plural } from '../format.js';
+import { href } from '../router.js';
+import { featureState, isFinished } from '../status.js';
+import { badge, button, field, section, textarea, time } from './ui.js';
+
+/** The limit of POST /api/projects/:id/steps. */
+export const MAX_WISH_CHARS = 2_000;
+export const ONE_PIECE = 'Steps work on projects that were built in steps. This project was built in one piece, so nothing can be added to it this way.';
+
+/** @typedef {{ wish: string } | { missing: true }} StepRequest */
+
+/** @param {any[]} runs of the project, newest first @returns {any} the run that is working on it, or undefined */
+export const liveRun = (runs) => runs.find((run) => !isFinished(run.status));
+
+/** @param {any} suggestion @returns {string} its title and statements, as a person would have written the wish */
+export function suggestionWish({ title, statements = [] }) {
+  return [title, ...statements.map((/** @type {string} */ s) => `- ${s}`)].join('\n');
+}
+
+/**
+ * What is being done with the project right now, and where its questions appear.
+ * @param {any} run @param {boolean} outsideHours @returns {string}
+ */
+export function workText(run, outsideHours) {
+  const { step, check } = run.input ?? {};
+  const what = check ? 'AutoForge runs all checks of this project again.'
+    : step?.missing ? 'AutoForge builds what is missing.'
+      : step ? 'AutoForge works on the step that you asked for.' : 'AutoForge is working on this project.';
+  const waits = run.status === 'queued' && outsideHours && !run.ignoreWindow ? ' It starts when the production hours begin.' : '';
+  const asks = run.status === 'waiting_human' ? ' A question is waiting for you in the inbox.'
+    : step?.wish ? ' It first shows you what it understood. That question appears in the inbox.'
+      : step ? ' If it has a question, the question appears in the inbox.' : '';
+  return what + waits + asks;
+}
+
+/**
+ * @param {any} growth `summary.growth`
+ * @param {{ projectId: string, files: string[], busy: boolean, start: (request: StepRequest) => unknown }} options
+ *   `busy`: a run is working on the project, so nothing else can start
+ * @returns {import('../dom.js').Child}
+ */
+export function growthSections(growth, { projectId, files, busy, start }) {
+  const { features = [], tried = [], suggestions = [], unmet = [], notCompared } = growth;
+  const open = features.some((/** @type {any} */ f) => f.state === 'missing' || f.state === 'skipped');
+  /** @param {string} test */
+  const testName = (test) => (files.includes(test)
+    ? h('a', { href: href(['projects', projectId], { file: test }) }, h('code', null, test)) : h('code', null, test));
+
+  /** @param {any} statement @param {boolean} kept */
+  const statementItem = (statement, kept) => h('li', null, h('p', null, statement.text),
+    kept ? h('p', { class: 'meta' }, statement.test ? ['Checked by ', testName(statement.test)] : 'No test stands for this',
+      statement.alreadyTrue ? ' · was already true before this step' : null) : null);
+
+  /** @param {any} feature */
+  const featureItem = (feature) => {
+    const kept = feature.state === 'kept';
+    return h('li', { class: 'growth-item' },
+      h('div', { class: 'card-head' }, h('h3', null, feature.title), badge(featureState(feature.state))),
+      !kept && feature.why ? h('p', { class: 'growth-why' }, feature.why) : null,
+      !kept && feature.attempts > 0 ? h('p', { class: 'meta' }, `Tried ${plural(feature.attempts, 'time')}`) : null,
+      h('ol', { class: 'statements' }, (feature.statements ?? []).map((/** @type {any} */ s) => statementItem(s, kept))));
+  };
+
+  /** Only the newest names a folder: the next attempt that fails takes its place. @param {any} entry */
+  const triedItem = (entry) => h('li', { class: 'growth-item' },
+    h('h3', null, entry.title || 'A step without a title'),
+    entry.wish ? h('blockquote', { class: 'request' }, entry.wish) : null,
+    h('p', { class: 'growth-why' }, h('strong', null, 'Not kept, because: '), entry.why),
+    (entry.statements ?? []).length > 0 ? h('ol', { class: 'statements' }, entry.statements.map((/** @type {string} */ s) => h('li', null, s))) : null,
+    h('p', { class: 'meta' }, time(entry.at),
+      entry.lastFailedDir ? [' · the attempt can be read in ', h('code', null, entry.lastFailedDir)] : null));
+
+  /** @param {any} suggestion @param {number} i */
+  const suggestionItem = (suggestion, i) => h('li', { class: 'growth-item' },
+    h('h3', null, suggestion.title),
+    suggestion.description ? h('p', null, suggestion.description) : null,
+    h('ol', { class: 'statements' }, (suggestion.statements ?? []).map((/** @type {string} */ s) => h('li', null, s))),
+    h('div', { class: 'actions' }, button('Add this', {
+      icon: 'plus', small: true, key: `suggestion-${i}`, label: `Add this: ${suggestion.title}`, disabled: busy,
+      onClick: () => start({ wish: suggestionWish(suggestion) }),
+    })));
+
+  return [
+    section('Features', {
+      actions: open ? button('Build what is missing', { icon: 'plus', key: 'missing', disabled: busy, onClick: () => start({ missing: true }) }) : null,
+    }, features.length > 0 ? h('ol', { class: 'rows' }, features.map(featureItem)) : h('p', { class: 'hint' }, 'No features yet.'),
+      notCompared ? h('p', { class: 'hint' }, `Nobody could compare these features with your request: ${notCompared}`) : null),
+    unmet.length > 0 ? section('Wishes that were not built', { intro: 'These words of your request are not covered by any feature.' },
+      h('ul', { class: 'rows' }, unmet.map((/** @type {any} */ u) => h('li', { class: 'growth-item' },
+        h('blockquote', { class: 'request' }, u.quote), u.why ? h('p', { class: 'growth-why' }, u.why) : null)))) : null,
+    suggestions.length > 0 ? section('Suggestions', { intro: 'Parts of a larger wish that were left for later. Each is one step.' },
+      h('ul', { class: 'rows' }, suggestions.map(suggestionItem))) : null,
+    tried.length > 0 ? section('Tried, not added', { intro: 'These steps did not pass every check. They changed nothing in the project.' },
+      h('ul', { class: 'rows' }, tried.toReversed().map(triedItem))) : null,
+  ];
+}
+
+/**
+ * The field for a wish. It is made once and never drawn again, so that nothing typed gets lost when a run changes.
+ * @param {(request: StepRequest) => Promise<any>} start resolves to undefined when nothing was started
+ */
+export function stepForm(start) {
+  const wish = textarea({ rows: 3, maxlength: String(MAX_WISH_CHARS) });
+  const control = field('What should be added?', wish, {
+    hint: 'One thing that a person can do or see. AutoForge builds it in a copy and moves it into the project only when every check passes.',
+  });
+  const submit = async () => {
+    const text = wish.value.trim();
+    control.setError(text === '' ? 'Describe what should be added first.' : '');
+    if (text === '') wish.focus();
+    else if (await start({ wish: text })) wish.value = '';
+  };
+  const add = button('Add this step', { variant: 'primary', type: 'submit', onClick: submit });
+  const reason = h('p', { class: 'hint', id: 'step-blocked', hidden: true }, 'A run is working on this project. The next step can be added when it is finished.');
+  const form = h('form', { class: 'card stack', novalidate: true, on: { submit: (/** @type {Event} */ e) => e.preventDefault() } },
+    control, reason, h('div', { class: 'actions' }, add));
+  return {
+    element: section('Add to this project', {}, form),
+    /** @param {boolean} busy */
+    setBusy(busy) {
+      add.disabled = busy;
+      reason.hidden = !busy;
+      if (busy) add.setAttribute('aria-describedby', reason.id);
+      else add.removeAttribute('aria-describedby');
+    },
+    /** Put a text that is too long for one step into the field, to be shortened. @param {string} text */
+    shorten(text) {
+      wish.value = text;
+      control.setError(`This is longer than ${MAX_WISH_CHARS} characters. Shorten it, then add it.`);
+      wish.focus();
+    },
+  };
+}

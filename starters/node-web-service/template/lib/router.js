@@ -101,7 +101,8 @@ export function createRouter({
   /** @type {Map<string, Route>} */
   const routes = new Map();
   const VISITOR = `visitor_${cookieSuffix}`;
-  /** Which route a request belongs to. @type {WeakMap<ServerResponse, { method: string, pattern: string }>} */
+  /** Which route a request belongs to, and whether a page in a browser asked.
+   * @type {WeakMap<ServerResponse, { method: string, pattern: string, page: boolean }>} */
   const asked = new WeakMap();
   let warnedAboutProxy = false;
   const generalLimit = createLimit('all routes for visitors', GENERAL_LIMIT, now);
@@ -222,7 +223,7 @@ export function createRouter({
       throw new HttpError(405, 'This address cannot do that.', { headers: { Allow } });
     }
     const { handler, admin, limit } = /** @type {Entry} */ (hit.route.methods.get(wanted));
-    asked.set(res, { method: wanted, pattern: hit.route.pattern });
+    asked.set(res, { method: wanted, pattern: hit.route.pattern, page: req.headers['sec-fetch-mode'] !== undefined });
     if (admin && !session) throw new HttpError(401, 'Please sign in.');
     // A GET changes nothing, but its answer can hold data, and a link in a mail must not act as the owner.
     if (admin && !changing && isLinkedFromElsewhere(req)) {

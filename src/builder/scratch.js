@@ -12,9 +12,11 @@ import { returnToSafePoint, takeSafePoint } from './checkpoints.js';
 import { runNodeTests } from './gates.js';
 import { foundationNote, restoreFoundation } from './foundation.js';
 import { dependencyContext, generateFile, isSubject, noteIncidents, readProjectFile } from './generate.js';
+import { featuresForSteps } from './growth.js';
 import { fileLessons } from './lessons.js';
 import { isProjectFile } from './projects.js';
 import {
+  MAX_CRITERIA,
   PLAN_SCHEMA,
   planMessages,
   repairMessages,
@@ -24,6 +26,9 @@ import {
   testFileMessages,
 } from './prompts.js';
 import { getStack, listStacks } from './stacks.js';
+import { isStatementTest } from './steps/check-gate.js';
+import { repairTarget } from './steps/check-target.js';
+import { stepFileMessages, stepTestMessages } from './steps/prompts.js';
 
 /**
  * @typedef {import('../types.js').RunContext} RunContext
@@ -60,7 +65,7 @@ export async function writeSpec(ctx, request, extra = {}) {
   const { value } = await ctx.services.llm.completeJson({
     role: 'plan',
     messages: specMessages(request, { ...extra, stacks, available }),
-    schema: specSchema(stacks),
+    schema: specSchema(stacks, { inSteps: available.some((stack) => stack.staged && stacks.includes(stack.id)) }),
     schemaName: 'specification',
     purpose: 'build.spec',
     runId: ctx.runId,
@@ -68,12 +73,14 @@ export async function writeSpec(ctx, request, extra = {}) {
     cacheSalt: extra.salt,
   });
   const raw = /** @type {Partial<Spec> & Pick<Spec, 'title' | 'summary' | 'stack' | 'features'>} */ (value);
+  const isStaged = available.some((stack) => stack.staged && stack.id === raw.stack);
   return {
     title: raw.title.trim(),
     summary: raw.summary.trim(),
     stack: raw.stack,
     users: raw.users ?? [],
-    features: raw.features,
+    features: isStaged ? featuresForSteps(raw.features, (message) => ctx.log('info', `specification: ${message}`))
+      : raw.features.map(({ needs: _needs, ...feature }) => ({ ...feature, acceptance: feature.acceptance.slice(0, MAX_CRITERIA) })),
     dataModel: raw.dataModel ?? [],
     interfaces: raw.interfaces ?? [],
     nonGoals: raw.nonGoals ?? [],
@@ -83,17 +90,17 @@ export async function writeSpec(ctx, request, extra = {}) {
 }
 
 /** Written by AutoForge itself in every project, next to the README. */
-const WRITTEN_BY_FORGE = ['forge.spec.json', 'FORGE_REPORT.md'];
+export const WRITTEN_BY_FORGE = ['forge.spec.json', 'FORGE_REPORT.md'];
 
 /** `SRC/App.js` and `src/app.js` are one file on Windows and macOS. @param {string} file */
-const sameFileKey = (file) => path.posix.normalize(file.replaceAll('\\', '/')).replace(/\/+$/, '').toLowerCase();
+export const sameFileKey = (file) => path.posix.normalize(file.replaceAll('\\', '/')).replace(/\/+$/, '').toLowerCase();
 
 /**
  * What keeps a path from being written as a file of its own; '' when nothing does.
  * @param {string} file @param {Set<string>} existing keys of the files that the project already has
  * @param {Map<string, string>} planned key → path of the files planned so far, and later of all
  */
-function pathProblem(file, existing, planned) {
+export function pathProblem(file, existing, planned) {
   const shown = JSON.stringify(file);
   const normal = path.posix.normalize(file.replaceAll('\\', '/')).replace(/(?<=.)\/+$/, '');
   if (normal !== file || normal.split('/').includes('..')) {
@@ -266,6 +273,38 @@ export function describeTestRun(run) {
 }
 
 /**
+ * When each test is written, and with which file it is run. A test is written before the file it judges. In a step a
+ * test of pages is written when the pages exist and before their first script: it copies the names in the HTML, and the
+ * script is then written for the test.
+ * @param {PlanFile[]} order files to write @param {Map<string, PlanFile>} byPath the whole plan @param {boolean} isStep
+ * @returns {Record<'writtenBefore' | 'writtenAfter' | 'unitOf', Map<string, PlanFile[]>>} each by the path of a file
+ */
+export function placeTests(order, byPath, isStep) {
+  const position = new Map(order.map((f, i) => [f.path, i]));
+  const at = (/** @type {string} */ file) => position.get(file) ?? 0;
+  /** @type {Map<string, PlanFile[]>} */
+  const writtenBefore = new Map();
+  /** @type {Map<string, PlanFile[]>} */
+  const writtenAfter = new Map();
+  /** Tests grouped under the dependency that is written last. @type {Map<string, PlanFile[]>} */
+  const unitOf = new Map();
+  const add = (/** @type {Map<string, PlanFile[]>} */ map, /** @type {string} */ file, /** @type {PlanFile} */ t) => map.set(file, [...(map.get(file) ?? []), t]);
+  for (const t of order.filter((f) => f.kind === 'test')) {
+    const subjects = t.dependsOn.filter((d) => (!isStep || position.has(d)) && isSubject(byPath.get(d))).sort((a, b) => at(b) - at(a));
+    const isPageTest = isStep && /\.page\.test\.js$/.test(t.path);
+    const firstScript = isPageTest ? subjects.filter((d) => d.startsWith('public/')).at(-1) : undefined;
+    // A page that is changed without its script: the test comes after everything it opens.
+    const last = isPageTest && !firstScript ? t.dependsOn.filter((d) => position.has(d)).sort((a, b) => at(b) - at(a))[0] : undefined;
+    const owner = last ?? subjects[0];
+    if (!owner) continue;
+    add(unitOf, owner, t);
+    if (last) add(writtenAfter, last, t);
+    else add(writtenBefore, firstScript ?? owner, t);
+  }
+  return { writtenBefore, writtenAfter, unitOf };
+}
+
+/**
  * Generate every planned file unit by unit. A unit is a source module or page script plus the test files written for it:
  * tests first (from the specification and the planned contract), then the module, then the unit's tests are run
  * and the module is repaired at most three times, rewritten once from scratch, and — if a test still fails — an
@@ -277,17 +316,9 @@ export function describeTestRun(run) {
  *   incidents: Incident[] }>} `incidents`: what went wrong on the way, solved or not
  */
 export async function buildUnits(ctx, env) {
-  const order = /** @type {PlanFile[]} */ (orderFiles(env.plan));
-  const position = new Map(order.map((f, i) => [f.path, i]));
+  const order = /** @type {PlanFile[]} */ (orderFiles(env.plan)).filter((f) => !env.own || env.own.has(f.path));
   const byPath = new Map(env.plan.files.map((f) => [f.path, f]));
-  /** Tests grouped under the dependency that is written last. @type {Map<string, PlanFile[]>} */
-  const testsFor = new Map();
-  for (const t of order.filter((f) => f.kind === 'test')) {
-    const subjects = t.dependsOn.filter((d) => isSubject(byPath.get(d)));
-    const owner = subjects.sort((a, b) => (position.get(b) ?? 0) - (position.get(a) ?? 0))[0];
-    if (!owner) continue;
-    testsFor.set(owner, [...(testsFor.get(owner) ?? []), t]);
-  }
+  const { writtenBefore, writtenAfter, unitOf } = placeTests(order, byPath, Boolean(env.step));
   /** @type {Array<{ path: string, ok: boolean, problems: string[] }>} */
   const files = [];
   /** @type {Array<{ path: string, ok: boolean, detail: string }>} */
@@ -299,51 +330,61 @@ export async function buildUnits(ctx, env) {
   /** @type {Array<{ file: PlanFile, tests: PlanFile[] }>} */
   const postponed = [];
   let done = 0;
+  /** @param {PlanFile} t @param {string} [unwritten] the file that is written after it */
+  const writeTest = async (t, unwritten) => {
+    const subjects = /** @type {PlanFile[]} */ (t.dependsOn.map((d) => byPath.get(d)).filter(isSubject));
+    const written = t.dependsOn.filter((d) => d !== unwritten);
+    const res = await ctx.step(`gen:${t.path}`, () => noteIncidents(env, (own) =>
+      generateFile(
+        own,
+        t,
+        (feedback) => (env.step && isStatementTest(t.path)
+          ? stepTestMessages(env, t, { dependencies: dependencyContext(env, written), lessons: fileLessons(own, t), feedback })
+          : testFileMessages({
+            spec: env.spec, stack: env.stack, plan: env.plan, file: t, subjects, dependencies: dependencyContext(env, written),
+            lessons: fileLessons(own, t), feedback,
+          })),
+        { purpose: 'build.test' },
+      ),
+    ));
+    files.push({ path: t.path, ok: res.ok, problems: res.problems });
+    incidents.push(...(res.incidents ?? []));
+  };
 
   for (const file of sources) {
     ctx.checkpoint();
-    const tests = testsFor.get(file.path) ?? [];
+    const tests = unitOf.get(file.path) ?? [];
     ctx.progress({ phase: 'implement', percent: 20 + Math.round((done / Math.max(1, sources.length)) * 55), detail: file.path });
 
     // 1. Tests first: the contract is the plan entry, not an implementation.
-    for (const t of tests) {
-      const subjects = /** @type {PlanFile[]} */ (t.dependsOn.map((d) => byPath.get(d)).filter(isSubject));
-      const written = t.dependsOn.filter((d) => d !== file.path);
-      const res = await ctx.step(`gen:${t.path}`, () => noteIncidents(env, (own) =>
-        generateFile(
-          own,
-          t,
-          (feedback) => testFileMessages({
-            spec: env.spec, stack: env.stack, plan: env.plan, file: t, subjects, dependencies: dependencyContext(env, written),
-            lessons: fileLessons(own, t), feedback,
-          }),
-          { purpose: 'build.test' },
-        ),
-      ));
-      files.push({ path: t.path, ok: res.ok, problems: res.problems });
-      incidents.push(...(res.incidents ?? []));
-    }
+    for (const t of writtenBefore.get(file.path) ?? []) await writeTest(t, file.path);
 
     // 2. The file itself, with the tests it must satisfy in view.
-    const testContents = tests
+    const contentsOf = (/** @type {PlanFile[]} */ list) => list
       .map((t) => ({ path: t.path, content: readProjectFile(env.projectDir, t.path) ?? '' }))
       .filter((t) => t.content !== '');
+    let testContents = contentsOf(tests);
+    const inView = env.step ? contentsOf(env.plan.files.filter((t) => t.kind === 'test' && t.dependsOn.includes(file.path))) : testContents;
+    const before = env.step ? readProjectFile(env.step.projectDir, file.path) : null;
     const res = await ctx.step(`gen:${file.path}`, () => noteIncidents(env, (own) =>
       generateFile(
         own,
         file,
-        (feedback) => sourceFileMessages({
-          spec: env.spec, stack: env.stack, plan: env.plan, file, dependencies: dependencyContext(env, file.dependsOn), tests: testContents,
-          lessons: fileLessons(own, file), feedback,
-        }),
+        (feedback) => {
+          const seen = { dependencies: dependencyContext(env, file.dependsOn), tests: inView, lessons: fileLessons(own, file), feedback };
+          return env.step ? stepFileMessages(env, file, { ...seen, before })
+            : sourceFileMessages({ spec: env.spec, stack: env.stack, plan: env.plan, file, ...seen });
+        },
         { purpose: 'build.source' },
       ),
     ));
     files.push({ path: file.path, ok: res.ok, problems: res.problems });
+    for (const t of writtenAfter.get(file.path) ?? []) await writeTest(t);
     incidents.push(...(res.incidents ?? [])); // absent in a step that an earlier version of AutoForge has finished
 
     // 3. Run the unit's tests. A failure while other planned files are still missing (a page the server should
     //    serve, a module loaded at run time) is not evidence against this file: re-check after generation.
+    if (writtenAfter.has(file.path)) testContents = contentsOf(tests);
     if (testContents.length > 0) {
       const isLast = done === sources.length - 1;
       const check = await ctx.step(`unit-check:${file.path}`, async () => {
@@ -368,7 +409,7 @@ export async function buildUnits(ctx, env) {
     ctx.progress({ phase: 'implement', percent: 76, detail: `settling ${file.path}` });
     // Stored first, so that an interrupted repair starts again from this state and not from a half-written file.
     const safe = await ctx.step(`unit:${file.path}:checkpoint`, () =>
-      takeSafePoint(env.projectDir, [file, ...tests].map((f) => f.path), `before settling ${file.path}`, env.signal));
+      takeSafePoint(env.projectDir, env.own ? [...env.own] : [file, ...tests].map((f) => f.path), `before settling ${file.path}`, env.signal));
     const unit = await ctx.step(`unit:${file.path}`, async () => {
       const blocked = await returnToSafePoint(env.projectDir, safe, env.signal);
       if (blocked) throw new ForgeError(`${blocked} Check that the project folder can be written to, then retry.`, { code: 'E_RESTORE' });
@@ -386,18 +427,25 @@ export async function buildUnits(ctx, env) {
 }
 
 /**
+ * @typedef {{ ok: boolean, pass: number, failure: string, failingFile: string, problems: string[],
+ *   atFault: Array<{ file: string, problem: string }>, first?: import('../types.js').Failure }} CheckedUnit
+ *   `atFault`: set when nothing is wrong but the tests themselves; `first`: the first failure, as the project check would report it
+ */
+
+/**
  * Run the tests of a unit. Code that recognises their inputs is not a matter of the unit: the model was already asked
  * to write it again, and the final check decides.
  * @param {BuildEnv} env @param {string[]} testPaths
- * @returns {Promise<{ ok: boolean, pass: number, failure: string, failingFile: string, problems: string[],
- *   atFault: Array<{ file: string, problem: string }> }>} `atFault`: set when nothing is wrong but the tests themselves
+ * @returns {Promise<CheckedUnit>}
  */
 async function checkUnit(env, testPaths) {
   restoreFoundation(env);
   const run = await runNodeTests(env.projectDir, testPaths, { signal: env.signal, timeoutMs: 120_000, browser: env.browser });
   restoreFoundation(env); // the files that are written next are built on it
   const report = run.ok ? '' : describeTestRun(run);
+  const [failed] = run.summary.failures;
   return {
+    ...(failed ? { first: { check: 'tests', title: failed.name, detail: `${failed.file}${failed.line ? `:${failed.line}` : ''}\n${failed.error}`, files: [failed.file || testPaths[0]] } } : {}),
     ok: run.ok,
     pass: run.summary.pass,
     failure: [foundationNote(env, report), report].filter(Boolean).join('\n\n'),
@@ -414,9 +462,18 @@ async function checkUnit(env, testPaths) {
  * @returns {Promise<{ ok: boolean, detail: string, repairs: number, verdict?: string }>}
  */
 async function settleUnit(env, file, tests) {
+  /** In a step the kind of the failure says which file is at fault: a failed request is not the script's. @param {CheckedUnit} checked */
+  const aim = (checked) => {
+    const target = env.step && !checked.ok && checked.first ? repairTarget(env, checked.first) : undefined;
+    const other = env.plan.files.find((f) => f.path === target);
+    if (other && other.kind !== 'test') file = other;
+    // No other file can give a test what it wrongly asks its helpers for.
+    else if (other && checked.first) checked.atFault = [{ file: other.path, problem: checked.first.detail.split('\n').slice(1, 6).join('\n') }];
+    return checked;
+  };
   const present = tests.filter((t) => readProjectFile(env.projectDir, t.path) !== null);
   if (present.length === 0) return { ok: true, detail: 'no tests', repairs: 0 };
-  const check = () => checkUnit(env, present.map((t) => t.path));
+  const check = async () => aim(await checkUnit(env, present.map((t) => t.path)));
   const testContents = () => present.map((t) => ({ path: t.path, content: readProjectFile(env.projectDir, t.path) ?? '' }));
   /** @param {string} failure @param {{ salt: string, mayDispute: boolean }} options */
   const repair = (failure, options) => generateFile(

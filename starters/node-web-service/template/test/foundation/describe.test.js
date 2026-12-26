@@ -46,6 +46,7 @@ test("notes", async (t) => {
   await site.request('GET', '/api/admin/notes/5', await site.signInAsAdmin());
   await site.request('GET', '/index.html');
   assert.equal((await site.request('GET', '/api/none')).status, 404);
+  await site.request('GET', '/api/notes', { headers: { 'sec-fetch-mode': 'cors' } });
 });
 `;
 
@@ -127,8 +128,7 @@ test('the tests of a project leave a record without values, and its code does no
   assert.doesNotMatch(text, /secret|typed|Ann/);
   const lines = text.trimEnd().split('\n').map((line) => JSON.parse(line));
   const seen = lines.map(({ method, pattern, status, fields, ...more }) => {
-    assert.deepEqual(more, {});
-    return [method, pattern, status, fields];
+    return [method, pattern, status, fields, ...Object.entries(more).flat()];
   });
   const failed = '{ error: { message } }';
   assert.deepEqual(seen, [
@@ -139,6 +139,7 @@ test('the tests of a project leave a record without values, and its code does no
     ['GET', '/api/admin/notes/:id', 401, failed],
     ['POST', '/api/admin/login', 200, seen[5][3]],
     ['GET', '/api/admin/notes/:id', 200, '{ id, tags: [], by: { name } }'],
+    ['GET', '/api/notes', 200, '[{ id, text }]', 'page', true], // a browser says how it asks, a test does not
   ]);
 
   fs.appendFileSync(path.join(record, files[0]), '{"method":"GET","patt'); // a process that was ended meanwhile

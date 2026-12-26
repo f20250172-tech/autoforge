@@ -6,6 +6,9 @@
  * wrote is replaced, in a copy of the project, by a module whose functions and classes throw. Then at least one test has
  * to fail. When all of them still pass, nobody has tested that file, whatever its tests look like.
  *
+ * A feature module of the web starter exports an object `feature` and often nothing else. What it does is in the function
+ * `feature.routes`, so that one is switched off like an exported function.
+ *
  * The project itself is never touched. Entry files, files for the browser, foundation and scaffolded files are not
  * measured, and neither is a module that exports no function. What could not be measured (time, a module that cannot be
  * loaded on its own) is a note and no failure, and so is a file whose tests fail only when its exported values are taken
@@ -56,14 +59,16 @@ const USUAL_PART = 0.5;
 /** Name of the real module next to its replacement. */
 const REAL = '.switched-on';
 
+/** @typedef {[name: string, isFunction: boolean, isFeature?: boolean]} Exported `isFeature`: an object with a function `routes` */
+
 /** @returns {NoticeMemory} */
 export const newNoticeMemory = () => ({ results: new Map(), untested: new Set(), files: new Set(), spentMs: 0 });
 
-/** The files to measure. @param {BuildEnv} env @returns {string[]} */
+/** The files to measure; while a step is built, only its own (`env.own`). @param {BuildEnv} env @returns {string[]} */
 export function measuredFiles(env) {
   return env.plan.files.filter((file) => file.kind !== 'test' && file.kind !== 'doc' && /\.m?js$/.test(file.path)
     && !file.path.startsWith('public/') && !file.path.startsWith('test/') && !env.stack.entryFiles.includes(file.path)
-    && !env.stack.scaffolded.includes(file.path) && !isFoundationFile(env, file.path)
+    && !env.stack.scaffolded.includes(file.path) && !isFoundationFile(env, file.path) && (!env.own || env.own.has(file.path))
     && readProjectFile(env.projectDir, file.path) !== null).map((file) => file.path);
 }
 
@@ -185,7 +190,11 @@ export async function measure(env, file, all, left, usual) {
     const own = ownTests(env, all);
     const near = own.filter((test) => env.plan.files.some((planned) => planned.path === test && planned.dependsOn.includes(file)));
     const foundation = all.filter((test) => /^test\/.+\.test\.js$/.test(test) && isFoundationFile(env, test));
-    const groups = [near, own.filter((test) => !near.includes(test)), foundation].filter((tests) => tests.length > 0);
+    // Without `feature.routes` the service does not start, so every test that starts it fails, whatever it is about. That
+    // says something only about the tests of this feature.
+    const isFeature = exported.some(([, , hasRoutes]) => hasRoutes);
+    const groups = (isFeature ? [near.length > 0 ? near : own] : [near, own.filter((test) => !near.includes(test)), foundation])
+      .filter((tests) => tests.length > 0);
     /** @returns {Promise<Measurement>} */
     const runTests = async () => {
       for (const tests of groups) {
@@ -210,9 +219,9 @@ export async function measure(env, file, all, left, usual) {
   });
 }
 
-/** @param {string} dir @param {string} file @param {AbortSignal} signal @returns {Promise<Array<[name: string, isFunction: boolean]> | null>} */
+/** @param {string} dir @param {string} file @param {AbortSignal} signal @returns {Promise<Exported[] | null>} */
 async function exportsOf(dir, file, signal) {
-  const script = `import(${JSON.stringify(`./${file}`)}).then((m) => { console.log('@@EXPORTS@@' + JSON.stringify(Object.keys(m).map((name) => [name, typeof m[name] === 'function']))); process.exit(0); }, () => process.exit(1));`;
+  const script = `import(${JSON.stringify(`./${file}`)}).then((m) => { console.log('@@EXPORTS@@' + JSON.stringify(Object.keys(m).map((name) => name === 'feature' && typeof m.feature?.routes === 'function' && typeof m.feature === 'object' ? [name, true, true] : [name, typeof m[name] === 'function']))); process.exit(0); }, () => process.exit(1));`;
   const res = await runCommand({
     // The last argument is what a module finds in `process.argv[1]` when it asks whether it was started directly.
     cmd: process.execPath, args: ['--disable-warning=ExperimentalWarning', '--input-type=module', '-e', script, 'measure.js'], cwd: dir, timeoutMs: 10_000, signal,
@@ -221,10 +230,14 @@ async function exportsOf(dir, file, signal) {
   return res.code === 0 && match ? safeJsonParse(match[1], null) : null;
 }
 
-/** Rename the real module; it stays where it is, so that its own imports still work. @param {string} dir @param {string} file */
+/**
+ * Rename the real module; it stays where it is, so that its own imports still work. The dot in front keeps a program that
+ * loads every module of a folder (src/features/ of the web starter) from taking it for one of them.
+ * @param {string} dir @param {string} file
+ */
 async function setAside(dir, file) {
   const { name, ext } = path.posix.parse(file);
-  const real = `${name}${REAL}${ext}`;
+  const real = `.${name}${REAL}${ext}`;
   const target = resolveInside(dir, file);
   await fsp.rename(target, path.join(path.dirname(target), real));
   return real;
@@ -233,16 +246,21 @@ async function setAside(dir, file) {
 /**
  * Put a module in the place of a file whose functions and classes throw. The other names in `exported` are passed on
  * from the real one.
- * @param {string} dir @param {string} file @param {string} real @param {Array<[name: string, isFunction: boolean]>} exported
+ * @param {string} dir @param {string} file @param {string} real @param {Exported[]} exported
  */
 function switchOff(dir, file, real, exported) {
   const quoted = (/** @type {string} */ exportName) => (/^[A-Za-z_$][\w$]*$/.test(exportName) ? exportName : JSON.stringify(exportName));
-  const functions = exported.filter(([, isFunction]) => isFunction).map(([exportName]) => exportName);
+  const functions = exported.filter(([, isFunction, isFeature]) => isFunction && !isFeature).map(([exportName]) => exportName);
+  const hasFeature = exported.some(([, , isFeature]) => isFeature);
   const values = exported.filter(([, isFunction]) => !isFunction).map(([exportName]) => quoted(exportName));
   writeProjectFile(dir, file, [
     `import ${JSON.stringify(`./${real}`)};`,
     // Declarations, because they exist from the start: modules that import each other may need them early.
     ...functions.map((exportName, i) => `function off${i}() { throw new Error(${JSON.stringify(`${exportName}: switched off for a check`)}); }`),
+    ...(hasFeature ? [
+      `import { feature as switchedOn } from ${JSON.stringify(`./${real}`)};`,
+      "export const feature = { ...switchedOn, routes() { throw new Error('feature.routes: switched off for a check'); } };",
+    ] : []),
     `export { ${functions.map((exportName, i) => `off${i} as ${quoted(exportName)}`).join(', ')} };`,
     ...(values.length > 0 ? [`export { ${values.join(', ')} } from ${JSON.stringify(`./${real}`)};`] : []),
     '',

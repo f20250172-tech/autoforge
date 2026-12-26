@@ -8,6 +8,8 @@
  * finding (6 in a build), one more version of the file after an objection was turned down, and one question whether the
  * defects are gone.
  *
+ * While one step of the work is built (`env.own`), only the files of the step are reviewed and changed.
+ *
  * Lessons from earlier projects are a checklist for the reviewer, nothing more: a finding that rests on one needs a
  * quoted line like any other before it can block a project.
  */
@@ -99,7 +101,7 @@ export async function reviewProject(ctx, env, current, options) {
     const byFile = new Map();
     for (const issue of issues) {
       const planned = env.plan.files.find((f) => f.path === issue.file);
-      if (!planned || issue.severity === 'low' || issue.end === 'resolved' || issue.end === 'dismissed') continue;
+      if (!planned || (env.own && !env.own.has(issue.file)) || issue.severity === 'low' || issue.end === 'resolved' || issue.end === 'dismissed') continue;
       // A test is only written again for a finding that would otherwise keep the project from being verified, and
       // nothing is tried twice for a finding that blocks nothing.
       if (!isBlocking(issue) && (planned.kind === 'test' || issue.why)) continue;
@@ -205,7 +207,7 @@ async function fixFile(env, file, issues, { round, before, safe, allowed }) {
 
   const isChanged = result.ok && !isUnchanged();
   const after = isChanged ? await verifyProject(env) : null;
-  if (!after || isWorse(after, before)) {
+  if (!after || isWorse(after, before, env.step !== undefined)) {
     env.log('warn', `review fix for ${file.path} was not kept (it failed its checks or broke something)`);
     const why = after ? `a fix made a check fail and was undone (${after.failures.slice(0, 2).map((f) => f.title).join('; ').slice(0, 200)})`
       : result.ok ? 'the code was not changed' : 'no usable fix was written';

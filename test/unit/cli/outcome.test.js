@@ -15,7 +15,7 @@ function printed(summary, status = 'verified') {
     hint: (/** @type {string} */ line = '') => { lines.push(line); },
   };
   const project = { id: 'prj_1', name: 'Shop', slug: 'shop', dir: '/tmp/shop', status, summary };
-  printProject(/** @type {any} */ ({ out, node: 'node', self: 'bin/forge.js' }), /** @type {any} */ (project));
+  printProject(/** @type {any} */ ({ out, node: 'node', self: 'bin/forge.js', cmd: (/** @type {string} */ text) => `forge ${text}` }), /** @type {any} */ (project));
   return { text: lines.join('\n'), colours };
 }
 
@@ -53,4 +53,14 @@ test('a project that only lacked a browser for its pages says so, and is not sho
   assert.equal(colours.includes('green'), false);
   assert.match(printed({ verify: { ...verify, ok: false } }, 'unverified').text, /NOT verified - something failed/);
   assert.match(printed({ verify, pagesNotTried: 'left over from an earlier build' }).text, /Status: {3}verified/);
+});
+
+test('a project in which only features are missing is verified in part; with a failed check it is not', () => {
+  const growth = { features: [{ state: 'kept' }, { state: 'missing' }] };
+  const { text, colours } = printed({ verify, growth, partial: 'a feature is missing: F2 Orders' }, 'unverified');
+  assert.match(text, /Status: {3}verified in part \(1 of 2 features\) - every check ran and passed, 12 tests passed; a feature is missing: F2 Orders/);
+  assert.match(text, /step shop --missing/);
+  assert.equal(colours.includes('green'), false);
+  assert.match(printed({ verify: { ...verify, ok: false }, growth }, 'unverified').text, /NOT verified - something failed/);
+  assert.doesNotMatch(printed({ verify, growth: { features: [{ state: 'kept' }] } }).text, /--missing/);
 });

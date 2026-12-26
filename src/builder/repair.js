@@ -6,6 +6,9 @@
  * Two failures have a way of their own before anything is repaired: code that looks fitted to a test gets a second
  * opinion (`fitted-opinion.js`), and a file that no test notices gets tests (`cover.js`).
  *
+ * While one step of the work is built (`env.step`), only the files of the step are rewritten, one in each round, chosen by
+ * the kind of failure, and rounds are compared by the number of what fails (`steps/check-rounds.js`).
+ *
  * Files of a tested foundation are never repaired: a failure that points into one has its cause in the project's own
  * files, and the model is told so.
  */
@@ -17,6 +20,10 @@ import { foundationNote, isFoundationFile } from './foundation.js';
 import { dependencyContext, findFittedFiles, generateFile, isSubject, noteIncidents, readProjectFile, specialCaseKey } from './generate.js';
 import { fileLessons } from './lessons.js';
 import { repairMessages, sourceFileMessages, testFileMessages } from './prompts.js';
+import { isStatementTest } from './steps/check-gate.js';
+import { failingCount, failureKey } from './steps/check-target.js';
+import { createStepRounds } from './steps/check-rounds.js';
+import { stepTestMessages } from './steps/prompts.js';
 import { NOTICE_CHECK } from './tests-notice.js';
 import { FITTED_CHECK, isGreen, verifyProject } from './verify.js';
 
@@ -41,9 +48,10 @@ const countBadTestFiles = (result) =>
 /**
  * Whether a change made the project worse and has to be undone.
  * @param {VerifyResult} after @param {VerifyResult} before
+ * @param {boolean} [byCount] for one step of the work: compare the number of what fails and not the share of all tests
  * @returns {boolean}
  */
-export function isWorse(after, before) {
+export function isWorse(after, before, byCount = false) {
   if (isGreen(after)) return false;
   if (isGreen(before)) return true;
   // A test that is finally written may fail and so lower the score, and so may one whose answer is no longer written
@@ -55,7 +63,7 @@ export function isWorse(after, before) {
   // Untested files come to light once the other checks pass. That is progress, unless they were measured before.
   const wasMeasured = before.checks.some((c) => c.name === NOTICE_CHECK && !c.skipped);
   const lasting = ['files', 'secrets', FITTED_CHECK, ...(wasMeasured ? [NOTICE_CHECK] : [])];
-  return countFailures(after, lasting) > countFailures(before, lasting) || after.score < before.score;
+  return countFailures(after, lasting) > countFailures(before, lasting) || (byCount ? failingCount(after) > failingCount(before) : after.score < before.score);
 }
 
 /** A model that keeps its special case twice after being told so will not give it up in the next round. */
@@ -72,7 +80,7 @@ export const namedLines = (result, file) => result.failures.flatMap((f) => f.lin
   .map((line) => line.replace(/^([^\s:]+):\d+: /, '$1: ')).sort();
 
 /** Checks that blame the named file itself. Only these allow rewriting a test: a failing test may be right. */
-const FILE_CHECKS = ['files', 'syntax', 'secrets', FITTED_CHECK];
+const isFileCheck = (/** @type {string} */ check) => ['files', 'syntax', 'secrets', FITTED_CHECK].includes(check);
 
 /** Files for one round when a check names them line by line. Then each request is about certain defects. */
 const MAX_NAMED_TARGETS = 6;
@@ -94,7 +102,7 @@ export function pickRepairTargets(env, failures, max, stuck = new Set()) {
   for (const f of failures) {
     if (isNamed && !f.lines) continue; // the next round has fewer failures to choose from
     if (f.check === NOTICE_CHECK) continue; // nothing is wrong with the file: its tests are missing
-    const own = FILE_CHECKS.includes(f.check) || f.ownFault === true;
+    const own = isFileCheck(f.check) || f.ownFault === true;
     for (const file of f.files.filter(isOpen)) {
       const planned = env.plan.files.find((p) => p.path === file);
       if (!planned || isFoundationFile(env, file) || (planned.kind === 'test' && !own)) continue;
@@ -110,10 +118,10 @@ export function pickRepairTargets(env, failures, max, stuck = new Set()) {
 /**
  * What a model is told about the failures of a file. A list of its defects is complete, however long it is: what is cut
  * off would only come back in the next round.
- * @param {Failure[]} failures @param {string} file
+ * @param {Failure[]} failures @param {string} file @param {(failure: Failure) => boolean} [concerns] which of them are about the file
  */
-function describeFailures(failures, file) {
-  const relevant = failures.filter((f) => f.files.includes(file) || f.files.length === 0);
+function describeFailures(failures, file, concerns = (f) => f.files.includes(file) || f.files.length === 0) {
+  const relevant = failures.filter(concerns);
   const listed = relevant.flatMap(({ check, title, lines }) => (lines?.[file] ? [`[${check}] ${title}\n${lines[file].join('\n')}`] : []));
   const others = relevant.filter((f) => !f.lines).slice(0, 5).map((f) => `[${f.check}] ${f.title}\n${f.detail}`).join('\n\n').slice(0, 5000);
   return [...listed, others].filter(Boolean).join('\n\n');
@@ -134,9 +142,10 @@ function solvedFailures(before, after, targets) {
   });
 }
 
-/** Planned tests of a file that exist. @param {BuildEnv} env @param {PlanFile} file @returns {PlanFile[]} */
+/** Planned tests of a file that exist; while a step is built only its own, because the others are finished. @param {BuildEnv} env @param {PlanFile} file @returns {PlanFile[]} */
 function testsOf(env, file) {
-  return env.plan.files.filter((p) => p.kind === 'test' && p.dependsOn.includes(file.path) && readProjectFile(env.projectDir, p.path) !== null);
+  return env.plan.files.filter((p) => p.kind === 'test' && p.dependsOn.includes(file.path) && (!env.own || env.own.has(p.path))
+    && readProjectFile(env.projectDir, p.path) !== null);
 }
 
 /**
@@ -176,6 +185,8 @@ export async function rewriteFile(env, file, failure, options) {
         if (file.kind === 'test') {
           const subjects = plan.files.filter((p) => isSubject(p) && file.dependsOn.includes(p.path));
           const current = readProjectFile(env.projectDir, file.path) ?? undefined;
+          // A statement test of a step may only do what a user can do; the general form would ask it to import modules.
+          if (env.step && isStatementTest(file.path)) return stepTestMessages(env, file, { dependencies, current, feedback: reason, lessons: fileLessons(env, file) });
           return testFileMessages({ spec, stack, plan, file, subjects, dependencies, current, feedback: reason });
         }
         const context = { spec, stack, plan, file, dependencies, tests, mayDispute: how.mayDispute };
@@ -202,6 +213,25 @@ export async function rewriteFile(env, file, failure, options) {
     `${failure}\n\nThe test ${verdict.test.path} was wrong and has been corrected: ${verdict.reason}`,
     { salt: `${options.salt}-after-correction`, mayDispute: false },
   );
+}
+
+/**
+ * A test of the running step keeps failing whatever is written: an independent reviewer decides whether the test or the
+ * file is wrong, and a wrong test is corrected.
+ * @param {BuildEnv} env @param {PlanFile} file @param {string} testFile @param {string} failure @param {number} round
+ * @returns {Promise<{ settled: boolean, note: string }>} `settled`: the test was corrected, so the file waits for the
+ *   next check
+ */
+async function judgeTest(env, file, testFile, failure, round) {
+  const test = env.plan.files.find((planned) => planned.path === testFile);
+  if (!test) return { settled: false, note: '' };
+  const salt = `project-repair${round}-doubt`;
+  const verdict = await adjudicate(env, file, [test], { failure, failingFile: testFile, salt: `${salt}#${file.path}` });
+  if (verdict.fault === 'test') {
+    const corrected = await rewriteTest(env, file, verdict, salt);
+    if (corrected.ok) return { settled: true, note: '' };
+  }
+  return { settled: false, note: verdict.fault === 'implementation' ? `An independent reviewer has compared the test with the specification and holds that the test is right: ${verdict.reason}\n\n` : '' };
 }
 
 /**
@@ -233,6 +263,7 @@ export async function repairProject(ctx, env, initial, options) {
   let fittedRounds = 0;
   /** Set once tests for untested files were asked for. @type {string[] | null} */
   let notes = null;
+  const step = env.step ? createStepRounds(env) : null;
   const has = (/** @type {string} */ check) => best.failures.some((f) => f.check === check);
   for (;;) {
     if (has(FITTED_CHECK) && await askAboutSpecialCases(ctx, env)) {
@@ -250,8 +281,11 @@ export async function repairProject(ctx, env, initial, options) {
     }
     if (rounds >= options.maxRounds) break;
     if (best.failures.every((f) => f.check === FITTED_CHECK) && ++fittedRounds > MAX_FITTED_ROUNDS) break;
-    let targets = pickRepairTargets(env, best.failures, 2, stuck);
-    if (targets.length === 0 && stuck.size > 0) {
+    if (step?.isAtAnEnd()) break;
+    // Kept with the run: the choice reads files, and these are others when the loop is repeated after a pause.
+    const choice = step ? await ctx.step(`repair:${rounds + 1}:target`, async () => step.choose(best.failures)) : null;
+    let targets = choice ? env.plan.files.filter((file) => file.path === choice.target) : pickRepairTargets(env, best.failures, 2, stuck);
+    if (!step && targets.length === 0 && stuck.size > 0) {
       // Nothing else is failing: the rounds that are left belong to the files that were set aside.
       stuck.clear();
       targets = pickRepairTargets(env, best.failures, 2, stuck);
@@ -265,13 +299,19 @@ export async function repairProject(ctx, env, initial, options) {
       const blocked = await returnToSafePoint(env.projectDir, safe, env.signal);
       if (blocked) return { verify: before, undone: false, problem: blocked, worse: '' };
       for (const file of targets) {
-        const failureText = `${history}${describeFailures(before.failures, file.path)}`;
+        const about = describeFailures(before.failures, file.path, choice ? (f) => choice.about.includes(failureKey(f)) : undefined);
+        let failureText = `${history}${about}`;
+        if (choice?.doubted) {
+          const verdict = await judgeTest(own, file, choice.doubted, about, round);
+          if (verdict.settled) continue;
+          failureText = `${verdict.note}${failureText}`;
+        }
         env.log('info', `repair round ${round}: rewriting ${file.path}`);
         await rewriteFile(own, file, failureText, { salt: `project-repair${round}`, purpose: 'build.repair' });
       }
       const after = await verifyProject(env);
-      if (!isWorse(after, before)) return { verify: after, undone: false, problem: null, worse: '' };
-      env.log('warn', `repair round ${round} made things worse (${after.score} < ${before.score}); restoring the previous state`);
+      if (!isWorse(after, before, step !== null)) return { verify: after, undone: false, problem: null, worse: '' };
+      env.log('warn', `repair round ${round} made things worse (${step ? `${failingCount(before)} failed before, now ${failingCount(after)}` : `${after.score} < ${before.score}`}); restoring the previous state`);
       const worse = after.failures.slice(0, 3).map((f) => f.title).join('; ').slice(0, 600);
       return { verify: before, undone: true, problem: await returnToSafePoint(env.projectDir, safe, env.signal), worse };
     }));
@@ -284,13 +324,14 @@ export async function repairProject(ctx, env, initial, options) {
       const was = namedLines(before, file);
       if (was.length > 0 && was.join('\n') === namedLines(outcome.verify, file).join('\n')) stuck.add(file);
     }
+    if (choice) step?.note(before.failures, outcome.verify.failures, choice);
     best = outcome.verify;
     if (outcome.undone) reverted++;
     history = outcome.undone
       ? `Repair round ${round} was undone, because it made things worse: ${outcome.worse}\nFind another way.\n\n`
       : `Repair round ${round} did not solve this completely.\n\n`;
     if (outcome.problem) problems.push(outcome.problem);
-    ctx.progress({ phase: 'repair', detail: `round ${round}: score ${best.score}` });
+    ctx.progress({ phase: 'repair', detail: step ? `round ${round}: ${failingCount(best)} failed` : `round ${round}: score ${best.score}` });
   }
   return { verify: best, rounds, reverted, problems, incidents, notes: notes ?? [] };
 }

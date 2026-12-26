@@ -179,7 +179,7 @@ function stepName(key) {
 
 /** @param {any} run */
 function about(run) {
-  const request = run.input?.request ?? run.input?.question;
+  const request = run.input?.request ?? run.input?.question ?? run.input?.step?.wish;
   return h('details', { class: 'section', dataset: { key: 'about' } }, h('summary', null, 'About this run'),
     request ? h('blockquote', { class: 'request' }, String(request)) : null,
     facts([

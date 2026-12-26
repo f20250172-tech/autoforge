@@ -6,6 +6,9 @@
 
 import { MAX_VERDICTS_PER_BUILD, endOfFinding } from './findings.js';
 import { redactSecrets } from './gates.js';
+import { FILE_KIND_NAMES, countsOf, keptOf, partialLabel } from './growth.js';
+
+export { partialLabel } from './growth.js';
 
 /** @typedef {import('./lessons.js').LessonName} LessonName */
 /**
@@ -22,6 +25,16 @@ import { redactSecrets } from './gates.js';
  * @typedef {import('../types.js').ReviewIssue} ReviewIssue
  * @typedef {import('../types.js').Db} Db
  * @typedef {import('./stacks.js').Stack} Stack
+ * @typedef {import('../types.js').ProjectGrowth} Growth
+ * @typedef {import('./growth.js').AuthorRow} AuthorRow
+ */
+/**
+ * What a project that is built in steps adds to the README and the report.
+ * @typedef {object} InSteps
+ * @property {Growth} [growth]
+ * @property {AuthorRow[]} [authors] who wrote what
+ * @property {string} [pagesNotTried] why the pages were not tried, when that is all that is wrong (every kind of project)
+ * @property {string} [partial] what is missing, when that is all that is wrong
  */
 
 /**
@@ -48,6 +61,24 @@ export function llmUsageForRun(db, runId) {
   };
 }
 
+/**
+ * The models of a project that was built in more than one run.
+ * @param {ReturnType<typeof llmUsageForRun>} usage of this run
+ * @param {{ models?: string[], llmCalls?: number }} [before] stored by the runs before
+ * @returns {ReturnType<typeof llmUsageForRun>} `failedCalls` and `tokens` are those of this run
+ */
+export function mergeUsage(usage, before) {
+  if (!before) return usage;
+  /** @type {Map<string, number>} */
+  const calls = new Map();
+  for (const text of [...before.models ?? [], ...usage.models]) {
+    const [, name, count] = /^(.*) \((\d+)\)$/.exec(text) ?? [text, text, '0'];
+    calls.set(name, (calls.get(name) ?? 0) + Number(count));
+  }
+  const models = [...calls].sort((a, b) => b[1] - a[1]).map(([name, count]) => `${name} (${count})`);
+  return { ...usage, models, calls: usage.calls + (before.llmCalls ?? 0) };
+}
+
 /** @param {VerifyResult | null} verify @returns {string} markdown table of the checks */
 export function checksTable(verify) {
   if (!verify) return '_No checks were run._';
@@ -68,14 +99,66 @@ export function notReviewedLabel(gap) {
   return `Checks passed, ${gap && gap.files > 0 ? `${gap.files} of ${gap.of} source files ` : ''}not reviewed`;
 }
 
+/** The status of a project that passed every check but the one for which a browser is needed. */
+export const PAGES_NOT_TRIED_LABEL = 'Checks passed, pages not tried in a browser';
+
+/** Text of a model or a person inside a line of a table. @param {string} text */
+const cell = (text) => text.replace(/\s+/g, ' ').replaceAll('|', '\\|').trim();
+
+/** @param {AuthorRow[]} rows @returns {string[]} lines */
+function authorsTable(rows) {
+  const kinds = FILE_KIND_NAMES.filter((kind) => rows.some((row) => row.lines[kind]));
+  return [
+    `| Lines written by | ${kinds.join(' | ')} | Together |`, `|---|${'---|'.repeat(kinds.length + 1)}`,
+    ...rows.map((row) => `| ${cell(row.who)} | ${kinds.map((kind) => row.lines[kind] ?? 0).join(' | ')} | ${row.total} |`),
+  ];
+}
+
+/** @param {Growth} growth @returns {string[]} lines */
+function featuresSection({ features, tried, suggestions, unmet }) {
+  const out = ['', '## Features'];
+  for (const { id, title, description, state, attempts, why, statements } of features) {
+    const times = attempts === 1 ? '1 attempt' : `${attempts} attempts`;
+    const isKept = state === 'kept';
+    out.push('', `### ${id} ${title}: ${isKept ? `in the project (${times})` : state === 'skipped' ? 'missing, not tried' : `missing (${attempts === 0 ? 'not tried' : times})`}`, '', description, '');
+    if (!isKept && why) out.push(`It is missing because: ${oneLine(why)}`, '');
+    out.push(...statements.map((s) => `- ${s.id} ${s.text}${!isKept ? '' : s.test ? ` — tested in \`${s.test}\`` : ' — **no test stands for this**'}${
+      isKept && s.alreadyTrue ? ' (was already true before this step)' : ''}`));
+  }
+  if (unmet.length > 0) {
+    out.push('', '## Wishes of the request that are in no feature', '', ...unmet.map(({ quote, why }) => `- "${quote}": ${why}`));
+  }
+  if (tried.length > 0) {
+    out.push('', '## Tried, not added', '', 'These steps did not pass every check. They changed nothing in the project.', '');
+    for (const { at, title, wish, why, lastFailedDir } of tried.toReversed()) {
+      out.push(`- **${title}** (${new Date(at).toISOString().slice(0, 10)}${wish && wish !== title ? `, asked for as "${oneLine(wish).slice(0, 300)}"` : ''}): ${oneLine(why)}${
+        lastFailedDir ? ` The attempt can be read in \`${lastFailedDir}\`.` : ''}`);
+    }
+  }
+  if (suggestions.length > 0) {
+    out.push('', '## Suggestions', '', 'Parts of a wish that was too large for one step. Each can be added as a step of its own.', '',
+      ...suggestions.map(({ title, description }) => `- **${title}**: ${description}`));
+  }
+  return out;
+}
+
+/** @param {string} text */
+const oneLine = (text) => text.replace(/\s+/g, ' ').trim();
+
 /**
  * README for a from-scratch project.
- * @param {{ spec: Spec, plan: Plan, stack: Stack, verified: boolean, reason?: string, notReviewed?: string, reviewGap?: ReviewGap }} input
+ * @param {{ spec: Spec, plan: Plan, stack: Stack, verified: boolean, reason?: string, notReviewed?: string, reviewGap?: ReviewGap } & InSteps} input
  *   `reason`: why a project whose checks may all have passed is not verified; `notReviewed`: why it does not count as
  *   reviewed
  * @returns {string}
  */
-export function renderReadme({ spec, plan, stack, verified, reason = '', notReviewed = '', reviewGap }) {
+export function renderReadme({ spec, plan, stack, verified, reason = '', notReviewed = '', reviewGap, growth, authors, pagesNotTried, partial }) {
+  const features = growth ? keptOf(growth) : spec.features;
+  const missing = growth ? [
+    ...growth.features.filter(({ state }) => state !== 'kept').map(({ title, why }) => `- **${title}**: ${oneLine(why ?? 'not built')}`),
+    ...growth.unmet.map(({ quote, why }) => `- "${quote}": ${why}`),
+  ] : [];
+  const headline = pagesNotTried ? `${PAGES_NOT_TRIED_LABEL}. ` : growth && partial ? `${partialLabel(countsOf(growth))}. ` : '';
   const run = stack.run
     ? [
         '```bash',
@@ -97,7 +180,9 @@ export function renderReadme({ spec, plan, stack, verified, reason = '', notRevi
     '',
     '## Features',
     '',
-    ...spec.features.map((f) => `- **${f.title}** — ${f.description}`),
+    ...features.map((f) => `- **${f.title}** — ${f.description}`),
+    ...(features.length === 0 ? ['None yet.'] : []),
+    ...(missing.length > 0 ? ['', '## Asked for, but not in it', '', ...missing] : []),
     '',
     '## Requirements',
     '',
@@ -117,6 +202,7 @@ export function renderReadme({ spec, plan, stack, verified, reason = '', notRevi
     '',
     ...plan.files.map((f) => `- \`${f.path}\` — ${f.purpose}`),
     ...foundation,
+    ...(authors ? ['', '## Who wrote what', '', ...authorsTable(authors)] : []),
     ...(spec.assumptions.length ? ['', '## Assumptions', '', ...spec.assumptions.map((a) => `- ${a}`)] : []),
     '',
     '---',
@@ -125,7 +211,7 @@ export function renderReadme({ spec, plan, stack, verified, reason = '', notRevi
       ? `Built by AutoForge. **${notReviewedLabel(reviewGap)}**: ${notReviewed}. The verification record is in \`FORGE_REPORT.md\`.`
       : verified
       ? 'Built and verified by AutoForge. The verification record is in `FORGE_REPORT.md`.'
-      : `Built by AutoForge. **This project is not verified**${reason ? `: ${reason}` : ''} — read \`FORGE_REPORT.md\` before relying on it.`,
+      : `Built by AutoForge. **${headline}This project is not verified**${reason ? `: ${reason}` : ''} — read \`FORGE_REPORT.md\` before relying on it.`,
     '',
   ].join('\n');
 }
@@ -159,6 +245,7 @@ export function renderReadme({ spec, plan, stack, verified, reason = '', notRevi
  * @property {string} howToRun markdown
  * @property {number} finishedAt epoch ms
  */
+/** @typedef {ReportInput & InSteps} WholeReportInput */
 
 /**
  * @param {LessonReport} lessons @param {ReviewIssue[]} issues
@@ -198,7 +285,7 @@ function lessonsSection({ given, builtIn, learned }, issues) {
 }
 
 /**
- * @param {ReportInput} r
+ * @param {WholeReportInput} r
  * @returns {string}
  */
 export function renderReport(r) {
@@ -208,7 +295,11 @@ export function renderReport(r) {
         ? `**${notReviewedLabel(r.reviewGap)}** — every check listed below ran and passed, but ${r.reviewGap ? 'not all of the code was reviewed' : 'nobody has reviewed the code'}: ${r.notReviewed}.`
         : '**Verified** — every check listed below ran and passed.'
       : r.status === 'unverified'
-        ? r.verify?.ok
+        ? r.pagesNotTried
+          ? `**${PAGES_NOT_TRIED_LABEL}** · **Not verified** — every other check listed below ran and passed, but ${r.reason || `its pages were not tried in a browser (${r.pagesNotTried})`}.`
+          : r.growth && r.partial && r.reason === r.partial
+          ? `**${partialLabel(countsOf(r.growth))}** — every check listed below ran and passed for what is in the project, but ${r.partial}.`
+          : r.verify?.ok
           ? r.reason
             ? `**Not verified** — every check passed, but ${r.reason}.`
             : '**Not verified** — every check passed, but the project was not accepted. The reason is under "Notes".'
@@ -244,9 +335,11 @@ export function renderReport(r) {
   }
   const failed = (r.verify?.checks ?? []).filter((c) => !c.ok && !c.skipped);
   for (const c of failed) out.push('', `### Output of the failing check "${c.name}"`, '', '```', c.output.slice(0, 3000), '```');
+  if (r.growth) out.push(...featuresSection(r.growth));
   if (r.todo.length) out.push('', '## What you still need to do', '', ...r.todo.map((t) => `- [ ] ${t}`));
   if (r.knownIssues.length) out.push('', '## Known issues', '', ...r.knownIssues.map((t) => `- ${t}`));
   out.push('', '## How to run', '', r.howToRun);
+  if (r.authors) out.push('', '## Who wrote what', '', ...authorsTable(r.authors));
   if (r.files?.length) {
     const bad = r.files.filter((f) => !f.ok);
     out.push('', '## Generation record', '', `${r.files.length} file(s) generated; ${bad.length} did not pass their individual gates.`);

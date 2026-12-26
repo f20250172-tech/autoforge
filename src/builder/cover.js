@@ -61,6 +61,7 @@ export async function coverUntestedFiles(ctx, env, untested) {
       if (why !== '') continue;
       env.plan.files.push(test);
       env.known.add(test.path);
+      env.own?.add(test.path); // it belongs to the step that is running
       added++;
       break;
     }

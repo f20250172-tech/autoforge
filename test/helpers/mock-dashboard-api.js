@@ -54,6 +54,44 @@ export function makeLesson(id, patch = {}) {
   };
 }
 
+/**
+ * A project that is built in steps, with everything its page can show.
+ * @param {Partial<import('../../src/types.js').ProjectGrowth>} [growth] replaces parts of `summary.growth` @param {any} [patch] of the project
+ */
+export function makeGrownProject(growth = {}, patch = {}) {
+  const now = Date.now();
+  /** Typed, so that a fixture that differs from what the builder stores does not pass. @type {import('../../src/types.js').ProjectGrowth} */
+  const stored = {
+    features: [
+      { id: 'F1', number: 1, title: 'Order bread', description: '', state: 'kept', attempts: 1, statements: [
+        { id: 'F1.1', text: 'A visitor sends the form and sees the number of the order.', test: 'test/01-orders.test.js' },
+        { id: 'F1.2', text: 'The page has a title.', test: 'test/01-orders.page.test.js', alreadyTrue: true },
+      ] },
+      { id: 'F2', title: 'Opening hours', description: '', state: 'missing', attempts: 2, why: 'The page never showed Sunday.', statements: [{ id: 'F2.1', text: 'A visitor sees when the shop is open.', test: null }] },
+      { id: 'F3', title: 'Holiday notice', description: '', state: 'skipped', attempts: 0, why: 'It needs "Opening hours".', statements: [{ id: 'F3.1', text: 'A visitor sees the next holiday.', test: null }] },
+    ],
+    tried: [
+      { at: now - 50 * MIN, wish: 'Older wish', title: 'Vouchers', statements: ['A code lowers the price.'], why: 'The price stayed the same.' },
+      { at: now - 40 * MIN, wish: 'Newer wish', title: 'Newsletter', statements: [], why: 'The address was not stored.', lastFailedDir: '/home/me/autoforge/data/work/last-failed/bakery' },
+    ],
+    suggestions: [{ title: 'Print the orders', description: 'For the kitchen.', statements: ['The owner opens a page for printing.', 'It lists the orders of today.'] }],
+    unmet: [{ quote: 'I get a message on WhatsApp', why: 'No feature sends messages.' }],
+    locks: {},
+  };
+  return {
+    id: 'prj_bakery', slug: 'bakery', name: 'Bakery orders', kind: 'app', dir: '/home/me/autoforge/projects/bakery', stack: 'node-web-service', blueprint: null,
+    status: 'unverified', request: 'Customers order bread, I see the orders, and I get a message on WhatsApp.', lastRunId: null, createdAt: now - 60 * MIN, updatedAt: now - 30 * MIN,
+    ...patch,
+    summary: {
+      description: 'Customers order bread; the owner sees all orders.', run: { cmd: 'node', args: ['src/server.js'] },
+      verify: { ok: true, testsPassed: 12, testsFailed: 0, checks: [] },
+      partial: '2 features are missing: F2 Opening hours, F3 Holiday notice',
+      ...patch.summary,
+      growth: { ...stored, ...growth },
+    },
+  };
+}
+
 /** @param {boolean} configured */
 function initialState(configured) {
   const now = Date.now();
@@ -206,6 +244,12 @@ export async function startMockDashboard({ configured = true } = {}) {
   const wholeLesson = (l) => ({ lesson: { ...l, hash: lessonHash(lessonOf(l)), markdown: renderLesson(lessonOf(l)) } });
   /** @param {any} p */
   const withRunning = (p) => ({ ...p, running: state.running[p.id] ?? null });
+  /** Like the real server: one run at a time per project. @param {string} id @param {any} input @param {string} title */
+  const startWork = (id, input, title) => {
+    const project = find(state.projects, id, 'project');
+    if (state.runs.some((r) => r.projectId === id && !TERMINAL.includes(r.status))) throw new HttpError(409, 'E_CONFLICT', `"${project.name}" is still being worked on.`);
+    return { run: addRun({ title: `${project.name}: ${title}`, projectId: id, input }) };
+  };
   const childOf = (/** @type {string} */ id) => state.runs.filter((r) => r.parentRunId === id);
 
   /** Method, path pattern (`:x` = one segment), handler. @type {Array<[string, string, (p: string[], body: any, q: URLSearchParams) => any]>} */
@@ -278,6 +322,8 @@ export async function startMockDashboard({ configured = true } = {}) {
     ['POST', '/api/projects/:id/start', ([id]) => (state.running[id] = { port: 5123, url: 'http://localhost:5123', pid: 1 })],
     ['POST', '/api/projects/:id/stop', ([id]) => ({ ok: delete state.running[id] })],
     ['POST', '/api/projects/:id/incorporate', () => ({ capability: { name: 'word-count', version: '1.0.0' } })],
+    ['POST', '/api/projects/:id/steps', ([id], body) => startWork(id, { step: { project: id, ...body } }, body.wish ?? 'build what is missing')],
+    ['POST', '/api/projects/:id/check', ([id]) => startWork(id, { check: { project: id } }, 'check again')],
     ['DELETE', '/api/projects/:id', ([id], _b, q) => {
       const project = find(state.projects, id, 'project');
       const filesDeleted = q.get('files') === '1';

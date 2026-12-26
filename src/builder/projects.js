@@ -248,6 +248,13 @@ export function createProjectStore({ db, clock, paths }) {
       const remove = options.deleteFiles === true && mayDelete(current);
       if (remove && linkedTo !== null) fs.rmSync(dir, { force: true });
       else if (remove) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      // What the steps kept about it (locked tests, the record of its routes, the last attempt that failed). A new
+      // project of the same name would otherwise find the old one's memory.
+      if (remove && current.slug && paths.home) {
+        for (const kind of ['kept', 'last-failed']) {
+          fs.rmSync(path.join(paths.home, 'work', kind, current.slug), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+        }
+      }
       db.run("UPDATE projects SET status = 'archived', updated_at = ? WHERE id = ?", [clock.now(), id]);
       const filesDeleted = options.deleteFiles === true && linkedTo === null && !fs.existsSync(dir);
       let message = `Its files are still in ${dir} .`;

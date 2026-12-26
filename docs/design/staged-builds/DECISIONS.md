@@ -47,7 +47,9 @@ builder's present form of the request only 5 of 9 features got page tests that c
 form 6 of 6, and 19 of 20 files. Step plans: 27 of 27 valid at the first try. What made the difference is decided:
 
 1. **7 new files, not 6** (8 in all stays). A feature with two pages is a module, two tests, two pages and two
-   scripts; with 6 every such plan was refused, whatever the wording.
+   scripts; with 6 every such plan was refused, whatever the wording. The one step that must also bring the
+   starter's required files (main page, its script, the styles) may have 8 new files: a first feature with an
+   owner's page needs exactly 8.
 2. **The page test is written with the finished feature module in view**, in the trial's final form
    (`prompts/FINAL-page-test.txt`), and with one more gate: it may use only members that `page`, `browser` and `site`
    have, and only ids and classes that the step's HTML has.

@@ -60,10 +60,11 @@ const INCIDENTS = {
 /**
  * The provable problems of a build, the most telling first. Nothing is taken from research notes.
  * @param {{ incidents?: Incident[], issues?: ReviewIssue[], verify: VerifyResult | null,
- *   files?: Array<{ path: string, purpose: string }>, secrets?: string[] }} build
+ *   files?: Array<{ path: string, purpose: string }>, secrets?: string[],
+ *   notKept?: Array<{ title: string, why?: string }> }} build `notKept`: features that no attempt could build
  * @returns {Evidence[]}
  */
-export function collectEvidence({ incidents = [], issues = [], verify, files = [], secrets = [] }) {
+export function collectEvidence({ incidents = [], issues = [], verify, files = [], secrets = [], notKept = [] }) {
   const purposeOf = (/** @type {string} */ file) => files.find((f) => f.path === file)?.purpose ?? '';
   /** @type {Array<{ what: string, file: string, text: string }>} */
   const found = [
@@ -71,6 +72,9 @@ export function collectEvidence({ incidents = [], issues = [], verify, files = [
       what: `the final check "${failure.check}" failed`,
       file: failure.files[0] ?? '',
       text: `${failure.title}\n${failure.detail.split('\n').slice(0, 6).join('\n')}`,
+    })),
+    ...notKept.slice(0, 3).map(({ title, why }) => ({
+      what: 'a feature could not be built, because no attempt passed every check', file: '', text: `${title}: ${why ?? ''}`,
     })),
     // A finding about code that does not exist is no defect, whatever was changed because of it.
     ...issues.filter((issue) => issue.confirmed && issue.resolved && issue.severity !== 'low').map((issue) => ({

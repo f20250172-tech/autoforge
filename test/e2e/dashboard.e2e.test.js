@@ -13,7 +13,7 @@ import { createApp } from '../../src/app.js';
 import { createMockLlm } from '../../src/llm/mock.js';
 import { createServer } from '../../src/server/server.js';
 import { startFakeLlmServer } from '../helpers/fake-llm-server.js';
-import { XSS, startMockDashboard } from '../helpers/mock-dashboard-api.js';
+import { XSS, makeGrownProject, startMockDashboard } from '../helpers/mock-dashboard-api.js';
 
 const WAIT_MS = 8_000;
 
@@ -273,6 +273,215 @@ describe('dashboard with the mock API', { skip: browser ? false : reason }, () =
     await page.goto(`${mock.origin}/#/projects/prj_shop`);
     await page.locator('.markdown h3', { hasText: '<script>' }).waitFor();
     assert.equal(await page.getByRole('link', { name: 'ok', exact: true }).getAttribute('target'), '_blank');
+    await close();
+  });
+
+  test('a project built in steps shows its features, and what was tried, suggested and not built', async (t) => {
+    const mock = await startMockDashboard();
+    t.after(() => mock.close());
+    mock.state.projects.push(makeGrownProject());
+    mock.state.projects[2].summary.knownIssues = ['F2 Opening hours is missing: The page never showed Sunday.', 'This wish of the request is in no feature: "I get a message on WhatsApp" (x)', 'Review (high): A real problem'];
+    mock.state.files.prj_bakery = { 'test/01-orders.test.js': "import test from 'node:test';\n" };
+    const { page, close } = await openPage(mock.signInUrl);
+    await page.goto(`${mock.origin}/#/projects`);
+    await page.getByText('Verified in part (1 of 3 features)').waitFor();
+    await page.goto(`${mock.origin}/#/projects/prj_bakery`);
+    const features = page.getByRole('region', { name: 'Features' });
+    await features.waitFor();
+    assert.deepEqual(await features.locator('h3').allTextContents(), ['Order bread', 'Opening hours', 'Holiday notice']);
+    assert.deepEqual(await features.locator('.badge').allTextContents(), ['In the project', 'Missing', 'Skipped']);
+    await features.getByText('The page never showed Sunday.').waitFor();
+    await features.getByText('It needs "Opening hours".').waitFor();
+    await features.getByText('Tried 2 times').waitFor();
+    assert.deepEqual(await features.locator('.statements .meta').allTextContents(), ['Checked by test/01-orders.test.js', 'Checked by test/01-orders.page.test.js · was already true before this step']);
+    assert.equal(await page.getByText('This project is not verified.').count(), 0, 'the general notice gives way to the exact one');
+    await page.locator('.notice', { hasText: 'Verified in part (1 of 3 features). Every check of what is in the project passed, but 2 features are missing: F2 Opening hours' }).waitFor();
+
+    assert.deepEqual(await page.locator('.notice li').allTextContents(), ['Review (high): A real problem'], 'what the lists below say is not said twice');
+
+    const tried = page.getByRole('region', { name: 'Tried, not added' });
+    assert.deepEqual(await tried.locator('h3').allTextContents(), ['Newsletter', 'Vouchers'], 'newest first');
+    assert.equal(await tried.getByText('/data/work/last-failed/bakery').count(), 1, 'only the newest attempt can still be read there');
+    await tried.getByText('The address was not stored.').waitFor();
+    await tried.getByText('Newer wish').waitFor();
+    await page.getByRole('region', { name: 'Wishes that were not built' }).getByText('I get a message on WhatsApp').waitFor();
+
+    await features.getByRole('link', { name: 'test/01-orders.test.js' }).click();
+    await page.getByText("import test from 'node:test';").waitFor();
+
+    // On a phone nothing is cut off.
+    await page.setViewportSize({ width: 360, height: 740 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
+    await close();
+  });
+
+  test('steps are started from the field, a suggestion and the missing features, one at a time', async (t) => {
+    const mock = await startMockDashboard();
+    t.after(() => mock.close());
+    mock.state.projects.push(makeGrownProject());
+    const { page, close } = await openPage(mock.signInUrl);
+    const posts = () => mock.requests.filter((r) => r.method === 'POST').map(({ path: target, body }) => [target.replace('/api/projects/prj_bakery', ''), body]);
+    const add = page.getByRole('button', { name: 'Add this step' });
+    const wish = page.getByLabel('What should be added?');
+    const finish = async () => {
+      mock.updateRun(mock.state.runs[0].id, { status: 'succeeded', finishedAt: Date.now() });
+      await until(() => add.isEnabled(), 'the next step can be added');
+    };
+    await page.goto(`${mock.origin}/#/projects/prj_bakery`);
+    await add.click();
+    await page.getByText('Describe what should be added first.').waitFor();
+    assert.deepEqual(posts(), []);
+
+    await wish.fill('  Customers can cancel an order  ');
+    await add.click();
+    const work = page.locator('.notice', { hasText: 'It first shows you what it understood. That question appears in the inbox.' });
+    await work.waitFor();
+    assert.deepEqual(posts(), [['/steps', { wish: 'Customers can cancel an order' }]]);
+    assert.equal(await work.getByRole('link', { name: 'Open the run' }).getAttribute('href'), `#/runs/${mock.state.runs[0].id}`);
+    assert.equal(await work.getByRole('link', { name: 'Open the inbox' }).getAttribute('href'), '#/inbox');
+    assert.equal(await wish.inputValue(), '');
+    // While it runs nothing else can start, and the page says why.
+    for (const name of ['Add this step', 'Build what is missing', 'Check again', 'Add this: Print the orders']) {
+      await until(() => page.getByRole('button', { name }).isDisabled(), `"${name}" is switched off`);
+    }
+    await page.getByText('The next step can be added when it is finished.').waitFor();
+    // What is typed meanwhile survives the end of the run.
+    await wish.fill('A draft');
+    await finish();
+    assert.equal(await wish.inputValue(), 'A draft');
+    assert.equal(await page.getByText('The next step can be added when it is finished.').isVisible(), false);
+    assert.equal(await page.getByRole('link', { name: 'Open the inbox' }).count(), 0);
+
+    await page.getByRole('button', { name: 'Add this: Print the orders' }).click();
+    await until(() => posts().length === 2, 'the suggestion is sent');
+    assert.deepEqual(posts()[1], ['/steps', { wish: 'Print the orders\n- The owner opens a page for printing.\n- It lists the orders of today.' }]);
+    await until(() => add.isDisabled(), 'the step runs');
+    await finish();
+    await page.getByRole('button', { name: 'Build what is missing' }).click();
+    await until(() => posts().length === 3, 'the missing features are asked for');
+    assert.deepEqual(posts()[2], ['/steps', { missing: true }]);
+    await until(() => add.isDisabled(), 'the step runs');
+    await finish();
+    await page.getByRole('button', { name: 'Check again' }).click();
+    await until(() => posts().length === 4, 'the check is asked for');
+    assert.deepEqual(posts()[3], ['/check', {}]);
+    await page.getByText('AutoForge runs all checks of this project again.').waitFor();
+    await finish();
+
+    // A refusal is shown, and the text stays.
+    mock.failures.set('POST /api/projects/prj_bakery/steps', { status: 409, message: 'Somebody else was faster.' });
+    await add.click();
+    await page.getByText('Somebody else was faster.').waitFor();
+    assert.equal(await wish.inputValue(), 'A draft');
+    await close();
+  });
+
+  test('a suggestion that is too long for one step goes into the field to be shortened', async (t) => {
+    const mock = await startMockDashboard();
+    t.after(() => mock.close());
+    mock.state.projects.push(makeGrownProject({ suggestions: [{ title: 'Long', description: '', statements: ['a'.repeat(2_000)] }] }));
+    const { page, close } = await openPage(mock.signInUrl);
+    await page.goto(`${mock.origin}/#/projects/prj_bakery`);
+    await page.getByRole('button', { name: 'Add this: Long' }).click();
+    await page.getByText('This is longer than 2000 characters.').waitFor();
+    assert.match(await page.getByLabel('What should be added?').inputValue(), /^Long\n- a+$/);
+    assert.equal(mock.requests.filter((r) => r.method === 'POST').length, 0);
+    await close();
+  });
+
+  test('markup in everything a step stores stays text', async (t) => {
+    const mock = await startMockDashboard();
+    t.after(() => mock.close());
+    const all = `${XSS.script} ${XSS.image} ${XSS.link}`;
+    const statements = [{ id: 'F1.1', text: `Statement ${all}`, test: `test/${all}` }];
+    mock.state.projects.push(makeGrownProject({
+      features: [{ id: 'F1', title: `Title ${all}`, description: '', state: 'kept', attempts: 1, statements }, { id: 'F2', title: 'x', description: '', state: 'missing', attempts: 1, why: `Why ${all}`, statements }],
+      tried: [{ at: Date.now(), wish: `Wish ${all}`, title: all, statements: [`Tried ${all}`], why: all, lastFailedDir: `/x/${all}` }],
+      suggestions: [{ title: all, description: all, statements: [`Suggested ${all}`] }],
+      unmet: [{ quote: `Quote ${all}`, why: all }],
+    }, { summary: { pagesNotTried: all, partial: '' } }));
+    const { page, close } = await openPage(mock.signInUrl);
+    await page.goto(`${mock.origin}/#/projects/prj_bakery`);
+    for (const word of ['Title', 'Statement', 'Why', 'Wish', 'Quote', 'Tried', 'Suggested']) await page.getByText(`${word} ${all}`, { exact: true }).first().waitFor();
+    assert.deepEqual(await page.evaluate(() => ({
+      elements: document.querySelectorAll('#app script, #app img, #app iframe, #app [onerror]').length,
+      links: [...document.querySelectorAll('a[href]')].map((a) => /** @type {HTMLAnchorElement} */ (a).protocol).filter((p) => !/^https?:$/.test(p)),
+    })), { elements: 0, links: [] });
+    await close();
+  });
+
+  test('a project built in one piece says so instead of offering steps, and pages that nobody opened are named', async (t) => {
+    const mock = await startMockDashboard();
+    t.after(() => mock.close());
+    const reason = 'no Chrome, Edge or Chromium that starts was found on this computer';
+    mock.state.projects.push(makeGrownProject({}, { summary: { partial: '', verify: { ok: false }, pagesNotTried: reason, knownIssues: [`Checks passed, pages not tried in a browser: ${reason}`, 'Another problem.'] } }));
+    mock.state.projects.push({ ...mock.state.projects[0], id: 'prj_new', name: 'Just begun', status: 'building', summary: {} });
+    const { page, close } = await openPage(mock.signInUrl);
+    await page.goto(`${mock.origin}/#/projects/prj_shop`);
+    await page.getByText(/This project was built in one piece/).waitFor();
+    for (const name of ['Add this step', 'Check again', 'Build what is missing']) assert.equal(await page.getByRole('button', { name }).count(), 0, name);
+    assert.equal(await page.getByLabel('What should be added?').isVisible(), false);
+    assert.equal(await page.getByRole('region', { name: 'Features' }).count(), 0);
+
+    await page.goto(`${mock.origin}/#/projects/prj_bakery`);
+    await page.locator('.page-title .badge', { hasText: 'Checks passed, pages not tried in a browser' }).waitFor();
+    await page.locator('.notice', { hasText: `${reason}. Install one, then press "Check again".` }).waitFor();
+    assert.equal(await page.getByText(reason).count(), 1, 'said once');
+    await page.getByText('Another problem.').waitFor();
+    assert.equal(await page.getByText('This project is not verified.').count(), 0);
+    assert.equal(await page.getByText(/built in one piece/).isVisible(), false);
+
+    await page.goto(`${mock.origin}/#/projects/prj_new`);
+    await page.getByRole('heading', { level: 1, name: 'Just begun' }).waitFor();
+    assert.equal(await page.getByText(/built in one piece/).isVisible(), false, 'nobody knows that yet');
+    await close();
+  });
+
+  test('the two questions of a step are answered in the inbox', async (t) => {
+    const mock = await startMockDashboard();
+    t.after(() => mock.close());
+    const run = mock.addRun({ title: 'Bakery orders: cancel', status: 'running' });
+    const body = '**Cancel an order**\n\n1. A visitor opens the order and cancels it.\n2. The owner sees that it was cancelled.';
+    const { page, close } = await openPage(mock.signInUrl);
+    await page.goto(`${mock.origin}/#/inbox`);
+    await page.getByText('Nothing is waiting for you').waitFor();
+
+    const first = mock.ask(run.id, { kind: 'approval', stepKey: 'step:statements', title: 'Add this to Bakery orders?', body });
+    const card = page.getByRole('article', { name: 'Add this to Bakery orders?' });
+    await card.waitFor();
+    assert.deepEqual(await card.locator('ol > li').allTextContents(), ['A visitor opens the order and cancels it.', 'The owner sees that it was cancelled.']);
+    assert.equal(await card.locator('ol').evaluate((/** @type {Element} */ n) => getComputedStyle(n).listStyleType), 'decimal');
+    await card.getByRole('button', { name: 'Send the correction' }).click();
+    await card.getByText('Write what should be different first.').waitFor();
+    await card.getByLabel('Correction').fill('Only before noon');
+    // A correction that was written must not be lost by pressing "Yes".
+    await card.getByRole('button', { name: 'Yes, add this' }).click();
+    await card.getByText('You wrote a correction.').waitFor();
+    assert.equal(first.status, 'pending');
+    await card.getByRole('button', { name: 'Send the correction' }).click();
+    await until(() => first.status === 'answered', 'the correction arrives');
+    assert.deepEqual(first.answer, { approved: false, comment: 'Only before noon' });
+
+    // Applied once: the second time there is no field that would be ignored.
+    const second = mock.ask(run.id, { kind: 'approval', stepKey: 'step:statements:2', title: 'Add this to Bakery orders?', body });
+    await card.getByText('Your correction is included.').waitFor();
+    assert.equal(await card.getByRole('textbox').count(), 0);
+    await card.getByRole('button', { name: 'Yes, add this' }).click();
+    await until(() => second.status === 'answered', 'the yes arrives');
+    assert.deepEqual(second.answer, { approved: true });
+
+    const third = mock.ask(run.id, { kind: 'approval', stepKey: 'step:statements', title: 'Add this to Bakery orders?', body });
+    await card.getByRole('button', { name: 'Stop' }).click();
+    await until(() => third.status === 'answered', 'the stop arrives');
+    assert.deepEqual(third.answer, { approved: false });
+
+    const failed = mock.ask(run.id, { kind: 'choice', stepKey: 'step:after-failure:F2', title: 'The step did not pass', body: 'Expected: cancelled', options: [{ value: 'again', label: 'Try again' }, { value: 'stop', label: 'Stop' }] });
+    const choice = page.getByRole('article', { name: 'The step did not pass' });
+    await choice.getByRole('radio', { name: 'Try again' }).check();
+    assert.equal(await choice.getByRole('textbox').count(), 0, 'nobody would read a comment');
+    await choice.getByRole('button', { name: 'Send choice' }).click();
+    await until(() => failed.status === 'answered', 'the choice arrives');
+    assert.deepEqual(failed.answer, { value: 'again' });
     await close();
   });
 

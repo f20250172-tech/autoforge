@@ -6,7 +6,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-/** @typedef {{ method: string, pattern: string, status: number, fields: string }} RecordLine */
+/**
+ * @typedef {{ method: string, pattern: string, status: number, fields: string, page?: true }} RecordLine
+ *   `page`: a page in a browser asked, and not the test itself
+ */
 
 /** A name that somebody wrote in the code. Others can be data, such as the counts by e-mail address of `{ … }`. */
 const NAME = /^[A-Za-z_$][\w$]{0,39}$/;

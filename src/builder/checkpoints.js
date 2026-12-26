@@ -67,6 +67,21 @@ export async function checkpoint(projectDir, message, signal) {
 }
 
 /**
+ * Commit what has changed in a project that has a history of its own. Without one, none is begun: the person may have
+ * taken it out. It can be repeated: when nothing is left to commit, the last commit is the answer.
+ * @param {string} projectDir @param {string} message @param {AbortSignal} [signal]
+ * @returns {Promise<string | null>} the commit id; null when there is no history or git did not take the commit
+ */
+export async function commitChanges(projectDir, message, signal) {
+  if (!fs.existsSync(path.join(projectDir, '.git')) || !which('git')) return null;
+  const status = await git(projectDir, ['status', '--porcelain'], signal);
+  if (status.code !== 0) return null;
+  if (status.stdout.trim() !== '') return checkpoint(projectDir, message, signal);
+  const head = await git(projectDir, ['rev-parse', 'HEAD'], signal);
+  return head.code === 0 ? head.stdout.trim() : null;
+}
+
+/**
  * Restore the project to a commit (tracked files reset, untracked files removed).
  * @param {string} projectDir @param {string | null} commit @param {AbortSignal} [signal]
  * @returns {Promise<boolean>}

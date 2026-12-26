@@ -17,6 +17,9 @@ import { FILLED_IN_FILE, changedFoundationFiles, isFoundationFile, restoreFounda
 import { findSuspicions, isSubject, readProjectFile, specialCaseKey } from './generate.js';
 import { listProjectFiles } from './projects.js';
 import { describeTestRun } from './scratch.js';
+import { checkOf } from './steps/check-result.js';
+import { emptyRecord, isStatementTest, stepChecks } from './steps/checks.js';
+import { restoreLocks } from './steps/locks.js';
 import { NOTICE_CHECK, checkTestsNotice } from './tests-notice.js';
 
 export { checkpoint, restoreCheckpoint } from './checkpoints.js';
@@ -27,18 +30,6 @@ export { checkpoint, restoreCheckpoint } from './checkpoints.js';
  * @typedef {import('../types.js').Failure} Failure
  * @typedef {import('./generate.js').BuildEnv} BuildEnv
  */
-
-/**
- * @param {string} name @param {number} started @param {Failure[]} failures @param {string} [passed] output when it passed
- * @returns {CheckResult}
- */
-function checkOf(name, started, failures, passed = '') {
-  const ok = failures.length === 0;
-  return {
-    name, ok, skipped: false, exitCode: ok ? 0 : 1, timedOut: false, durationMs: Date.now() - started,
-    output: ok ? passed : failures.map((f) => f.title).join('\n').slice(0, 3000),
-  };
-}
 
 /**
  * Every planned file must exist, hold something and contain no stand-in for missing code. Without this a file that was
@@ -77,6 +68,27 @@ function foundationChanged(file, how, files) {
     detail: `${file} came with the project template and nobody may change or delete it. It was put back, but the next run changes it `
       + 'again. A test that needs a file on disk creates it in a temporary directory (os.tmpdir()), and a program keeps its data in '
       + 'DATA_DIR. Nothing may write into the folder of the project.',
+  };
+}
+
+/** For all tests of a project. One that grows in steps has the page tests of every feature. */
+const TESTS_MS = 240_000;
+const STEP_TESTS_MS = 480_000;
+
+/** @param {string} file a test of a finished step @returns {Failure} */
+function lockedTestChanged(file) {
+  return {
+    check: 'files', title: `${file} is not the test that was locked when its step was finished`, files: [file],
+    detail: `${file} shows that an earlier feature works, so nobody may change or delete it, and its text could not be put back.`,
+  };
+}
+
+/** @param {string} file @param {string[]} tests of the running step @returns {Failure} */
+function testOverwritten(file, tests) {
+  return {
+    check: 'files', title: `running the tests changed ${file}, a test of a finished step`, files: tests, ownFault: tests.length > 0,
+    detail: `${file} was put back, but the next run changes it again. Nothing may write into the folder of the project: a test that needs `
+      + 'a file on disk creates it in a temporary directory (os.tmpdir()).',
   };
 }
 
@@ -196,6 +208,9 @@ export function isGreen({ ok, checks, failures }) {
  * no answers fitted to the tests, the smoke run, and no hard-coded credentials. When all of that holds, and the stack has
  * tests of its own, it is measured whether the tests notice broken code. Without a browser (`env.browser` is null) the
  * tests of the pages are skipped, and a check of its own says so.
+ *
+ * While a step is built (`env.step`), the tests of the finished steps are put back first like the foundation, and the
+ * checks of a step are made as well (`steps/checks.js`).
  * @param {BuildEnv} env
  * @returns {Promise<VerifyResult>}
  */
@@ -210,6 +225,9 @@ export async function verifyProject(env) {
   const { restored, lost } = restoreFoundation(env);
   if (restored.length > 0) env.log('info', `put back the tested foundation code: ${restored.join(', ')}`);
   const changed = lost.map((file) => foundationChanged(file, 'something changed or deleted it, probably a test that writes into the project folder', [file]));
+  /** Tests of finished steps that are not what was locked, and cannot be put back. */
+  const locks = env.step ? restoreLocks(env) : { restored: [], lost: [] };
+  if (locks.restored.length > 0) env.log('info', `put back tests of finished steps: ${locks.restored.join(', ')}`);
   const all = await listProjectFiles(env.projectDir);
 
   // 1. Syntax of everything we can check.
@@ -236,6 +254,8 @@ export async function verifyProject(env) {
 
   // 2. The plan is complete and nothing unacceptable was left behind.
   const planned = checkPlannedFiles(env);
+  planned.failures.push(...locks.lost.map(lockedTestChanged));
+  if (locks.lost.length > 0) planned.check = checkOf('files', started, planned.failures);
   checks.push(planned.check);
   failures.push(...planned.failures);
   /** What a run has just changed. @param {(files: string[]) => string} how @param {() => Promise<string[]>} toRepair files to correct */
@@ -255,7 +275,13 @@ export async function verifyProject(env) {
   if (testFiles.length === 0) {
     checks.push({ name: 'tests', ok: false, skipped: true, exitCode: null, timedOut: false, durationMs: 0, output: '', reason: 'the project has no test files' });
   } else {
-    const run = await runNodeTests(env.projectDir, testFiles, { signal: env.signal, timeoutMs: 240_000, browser: env.browser });
+    const recordDir = env.step?.recordDir ?? null;
+    if (recordDir !== null) emptyRecord(recordDir);
+    const run = await runNodeTests(env.projectDir, testFiles, {
+      signal: env.signal, timeoutMs: env.step ? STEP_TESTS_MS : TESTS_MS, browser: env.browser,
+      ...(env.step ? { mustAssert: testFiles.filter(isStatementTest) } : {}),
+      ...(recordDir !== null ? { env: { TEST_RECORD: recordDir } } : {}),
+    });
     notes.push(...run.notes);
     testsPassed = run.summary.pass;
     testsFailed = run.summary.fail + run.summary.cancelled;
@@ -297,6 +323,8 @@ export async function verifyProject(env) {
     }
     await noteChanges((tests) => `running the tests changed it (${tests.slice(0, 5).join(', ')})`, () => testsThatChangeFoundation(env, testFiles));
   }
+  const overwritten = env.step ? restoreLocks(env).restored : [];
+  changed.push(...overwritten.map((file) => testOverwritten(file, [...env.own ?? []].filter((own) => own.startsWith('test/')))));
   const fitted = await checkFitted(env, all);
   checks.push(fitted.check);
   failures.push(...fitted.failures);
@@ -332,7 +360,15 @@ export async function verifyProject(env) {
   failures.push(...secrets.failures);
   notes.push(...secrets.notes);
 
-  // 7. The tests notice broken code. A static site has only the tests that came with it.
+  // 7. What a step has to show besides.
+  if (env.step) {
+    const step = await stepChecks(env, { testsPassed: checks.some((check) => check.name === 'tests' && check.ok) });
+    checks.push(...step.checks);
+    failures.push(...step.failures);
+    notes.push(...step.notes);
+  }
+
+  // 8. The tests notice broken code. A static site has only the tests that came with it.
   if (env.stack.needsTests) {
     if (failures.length === 0 && checks.every((c) => c.ok && !c.skipped)) {
       const notice = await checkTestsNotice(env, all);
@@ -344,7 +380,7 @@ export async function verifyProject(env) {
     }
   }
 
-  // 8. Pages that nobody could open. This is no failure of the project, and never a pass.
+  // 9. Pages that nobody could open. This is no failure of the project, and never a pass.
   if (env.browser === null) {
     checks.push({ name: PAGES_CHECK, ok: false, skipped: true, exitCode: null, timedOut: false, durationMs: 0, output: '', reason: PAGES_NOT_TRIED });
   }
