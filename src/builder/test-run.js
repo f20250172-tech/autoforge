@@ -19,6 +19,7 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
+import { fileURLToPath } from 'node:url';
 import { removeDir, resolveInside } from '../core/fsx.js';
 import { runCommand } from '../core/proc.js';
 import { trimLog } from '../llm/text.js';
@@ -49,6 +50,8 @@ import { NO_CATCH, hidingTests, mayAssertUnseen, silentTests, usesDriver } from 
  * @property {string[]} skippedNames those that were skipped
  */
 
+/** @typedef {{ file: string, line: number, column: number }} Place `file`: project-relative */
+
 /**
  * @typedef {object} TestRun
  * @property {boolean} ok every guard passed and nothing failed
@@ -71,6 +74,7 @@ import { NO_CATCH, hidingTests, mayAssertUnseen, silentTests, usesDriver } from 
  * @property {string[]} replaced sentences about code that has put another function in the place of one of node:assert:
  *   then no result of these tests counts, and no test is at fault
  * @property {number[]} pids the processes that ran the test files
+ * @property {Place[]} called the places in the test files that called an assertion, each once
  * @property {string[]} notes about test files that may check less than they seem to; they decide nothing
  * @property {string[]} told what tests of the foundation could not try and want a person to know, such as a table that they could
  *   not fill; it decides nothing
@@ -205,6 +209,17 @@ const MAX_TOLD_CHARS = 400;
 function relativeTo(dir, file) {
   const rel = path.relative(dir, file);
   return rel === '' || rel.startsWith('..') || path.isAbsolute(rel) ? null : rel.split(path.sep).join('/');
+}
+
+/**
+ * The place in a file of the project that a line of a stack names.
+ * @param {string} dir the project, without links in its path @param {string} frame
+ * @returns {Place | null}
+ */
+export function placeOf(dir, frame) {
+  const [, where = '', line, column] = /\(?((?:file:\/\/|\/|[A-Za-z]:\\).*):(\d+):(\d+)\)?$/.exec(frame) ?? [];
+  const file = where === '' ? null : relativeTo(dir, where.startsWith('file:') ? fileURLToPath(where) : where);
+  return file === null ? null : { file, line: Number(line), column: Number(column) };
 }
 
 /**
@@ -465,6 +480,7 @@ export async function runTestCommand(projectDir, args, options = {}) {
       noBrowserStart,
       replaced,
       pids: notes.pids,
+      called: [...notes.finished.values()].flatMap((counts) => counts.called).flatMap((frame) => placeOf(realDir, frame) ?? []),
       notes: remarks,
       told,
       longestMs: registry.longestMs,
@@ -487,7 +503,7 @@ export async function runNodeTests(projectDir, files, options = {}) {
     /** @type {TapSummary} */
     const summary = { tests: 0, pass: 0, fail: 0, cancelled: 0, skipped: 0, todo: 0, failures: [], names: [], passed: [], skippedNames: [] };
     const problems = ['there are no test files to run'];
-    return { ok: false, summary, problems, output: '', exitCode: null, timedOut: false, spawnFailed: false, durationMs: 0, atFault: [], passed: [], failed: [], overdue: [], noBrowserStart: null, replaced: [], pids: [], notes: [], told: [], longestMs: 0, pagesNotTried: 0 };
+    return { ok: false, summary, problems, output: '', exitCode: null, timedOut: false, spawnFailed: false, durationMs: 0, atFault: [], passed: [], failed: [], overdue: [], noBrowserStart: null, replaced: [], pids: [], called: [], notes: [], told: [], longestMs: 0, pagesNotTried: 0 };
   }
   for (const f of files) resolveInside(projectDir, f);
   const once = () => runTestCommand(

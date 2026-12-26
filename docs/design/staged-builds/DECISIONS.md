@@ -73,8 +73,16 @@ form 6 of 6, and 19 of 20 files. Step plans: 27 of 27 valid at the first try. Wh
 3. **The page-test helper** has `click(selector, text, { beside })`, `waitForTextGone(selector, text)` and
    `options(selector)`, and `waitForHidden`, `waitForVisible` and `isVisible` refuse a second argument. (Done.)
    "Gone" is stricter than "not seen": it is what was removed, hidden (`hidden`, `display: none`, `visibility: hidden`, a closed
-   `<details>`) or emptied. What is only covered, folded or out of view is still there; `isVisible` tells whether it is seen. With `beside` the parts
-   of one list item, table row, article or other repeated element belong together; the button of another entry is never pressed.
+   `<details>`) or emptied. What is only covered, folded or out of view is still there; `isVisible` tells whether it is seen.
+   With `beside` the parts of one list item, table row, article or other repeated element belong together. Parts that look alike (the
+   same tag and class), each with a text of its own, are entries of their own when a heading or another text stands before them in the
+   same entry, or when they stand in one table cell; then the button of another one is not pressed, and the message names the entry
+   that has none. When a page has the text as whole words, only those count: "Ann" is not "Annabel". What the page gives no
+   sign of stays open: alike parts in a list item without a heading, entries with different classes (`div.done`, `div.open`), a
+   name in the options of somebody else's select, and bare `span`s with line breaks. An honest entry with a heading and
+   two alike parts below it, the button in the second, is refused for the text of the first; its heading can be named.
+   A text is found as it is written. Only its first letter may be a capital or not, where a whole word or words begin the text or
+   a sentence; what follows a colon begins none.
 4. **Both statement tests of a step stand for every statement.** In all 27 plans both test files claimed the same
    statements. So code, not the model, sets it: the request test has one test per statement, sent as requests; when
    the step has a page test, it has one test per statement too, done on the page. `acceptance` then asks for both.
@@ -159,9 +167,16 @@ removes the working copies of its runs and everything that the steps remembered 
   again in `acceptance`, for: `catch` and `.catch()` anywhere (also `Promise.allSettled` and the like, a second function of
   `.then()`, `return` in `finally`, `process.on()`); an assertion, or a wait or action on a page, behind `if`, `? :`, `&&`, `||`, `??`,
   `while` or `switch`, behind a `return` or `continue`, in a function that is only passed somewhere or never called, or used
-  under another name; and the plain `assert(x)`, which cannot be counted. `try` with `finally`, loops over lists, subtests, `assert.throws`, `assert.rejects`
-  and helper functions that the file calls unconditionally are allowed. Of 147 different test files that free models had
+  under another name; and the plain `assert(x)`, which cannot be counted.
+  `try` with `finally`, loops over lists, subtests, `assert.throws`, `assert.rejects`, helper functions that the file calls
+  unconditionally, functions given to such a helper when it calls them unconditionally, and methods of an object of the file
+  that the test calls by name are allowed. `t.assert.ok` is refused like the plain `assert(x)`: neither can be counted. Of 147 different test files that free models had
   written in the trial and the first builds, 2 are refused, both for such a place.
+- **Every check that is written has to run.** The gate cannot know whether a loop has anything to go through, so this is measured: when the tests of the
+  finished step have run, every assertion and every wait on a page that stands in a statement test of the step must have run at least once. One that
+  did not keeps the step out, and the reason names its line and the line of the loop. The same rule finds conditions in other forms (`for (; x;)`, a named
+  block with `break`, a default value), so the gate needs no exceptions for them. `assert.fail()` is not meant: it must not run. Only the
+  tests of the running step are judged: nobody may change a locked test, so a project would be blocked without a way out.
 - **An assertion that failed and was caught fails a statement test** also when it runs, whatever its text looks like. So does
   a test in which no assertion was seen. For all other tests both are a note.
 - **The code under test cannot switch the measurement off and may not ask whether it runs under test.** Replacing a
@@ -175,21 +190,38 @@ removes the working copies of its runs and everything that the steps remembered 
 - `acceptance`: see above.
 - `sql`: every fixed SQL text in the step's modules (no `${`) is prepared, never run, against a database with all
   migrations. A refusal names the real tables and columns.
-- `statements`: when all else is green, every statement test of the step is measured in two states of the finished step, in
-  copies (without a browser only the tests of requests; the pages then count as not tried):
-  1. *hollow*: every route of the step's feature module answers 200 with an empty object, to anybody, and does nothing else.
-     Files of the server that the step changed are as before the step (when the service does not start so, the routes of the
-     changed feature modules are hollow too). The service starts, and every other feature works;
-  2. *no scripts*: the step's own page scripts are empty files, the server is as written.
+- `statements`: when all else is green, every statement test of the step is run on the finished step in copies (without a browser only the tests of requests;
+  the pages then count as not tried). First the step is as it is, and the builder's own files around the two test helpers of the copy note what the tests do.
+  Every written check must have run (above). Then the step is measured in up to four states:
+  1. *last hollow*, for a test with more than one request to the routes of the step's feature modules: all are answered for real, only the last one with 200 and an
+     empty object. The same request sent again and again counts as one. The test must fail, or its last check does not look at what that request answers;
+  2. *hollow*: every route of the step's feature module answers 200 with an empty object, to anybody, and does nothing else. Files of the server that the
+     step changed are as before the step (when the service does not start so, the routes of the changed feature modules are hollow too). The service
+     starts, and every other feature works;
+  3. *no scripts*: the step's own page scripts are empty files, the server is as written;
+  4. *no pages*, only for a test of a page that passed in 2 and 3: the step's module has no `pages` and no `widgets`. So a statement that the new page is in the
+     navigation can be kept.
 
-  A test of requests must fail in state 1, a test of a page in state 1 or 2. One that passes all the same checks only what
-  is written in the page, or nothing: the step is not kept, the reason names the statement and the state, and the test file
-  is written again. That a page complains about an answer without fields (`page.errors`) is no failure of the test there.
-  A test that does not end in a state, though it does with the step, has failed there; those behind it are run on their
-  own. A test without any result is "not measured", and that keeps the step out as well. A test for which there is nothing
-  to switch off (no route, no page script) is not measured in this way, and the report says so. So a statement about nothing
-  but fixed text of a page cannot be kept in a step that has routes: what a statement promises must come from the software.
-  The state before the step is measured for the note "was already true before this step", and at least one test must fail there.
+  A test of requests must fail in states 1 and 2, a test of a page in state 2, 3 or 4. One that passes all the same checks only what is written in the page, or
+  nothing: the step is not kept, the reason names the statement and the state, and the test file is written again. How a test fails there does not matter: a
+  TypeError while it reads a field of the empty answer shows that it reads the answer. That a page complains about an answer without fields (`page.errors`) is no failure
+  of the test there. A test that does not end in a state, though it does with the step, has failed there; those behind it are run on their own. A test without
+  any result is "not measured", and that keeps the step out as well. A test for which there is nothing to switch off (no route, no page script) is not measured
+  in this way, and the report says so. So a statement about nothing but fixed text of a page cannot be kept in a step that has routes: what a statement
+  promises must come from the software. The state before the step is measured for the note "was already true before this step", and at least one test must fail there.
+- **A page test that acts must wait for something that the action brings.** When everything that a page test waits for after its last action (click, fill, select, check) was
+  true already before that action, the step is not kept. It is measured, not read: a second run tries those waits once right before the action, with
+  the same rules for what a person can see. A test that only opens a page and reads it is not touched, and neither is a wait on a page that was opened later. The rule
+  asks about all waits after the action and not only about the last one: an honest test of a free model saved, waited for "saved successfully", opened the page again and
+  ended with a wait for a text that had been there before.
+- **What this costs.** The last request of a statement test to the routes of the step must be the one whose answer it checks: a request that only prepares
+  something, or only shows that a route works, comes before it, and "is gone" compares the whole list. A test that does the same thing twice and waits for the same
+  message, still on the page, is refused. The check took about a third longer than before (up to 40 seconds for one step in three real projects).
+- **What stays open, and only the review can see.** A weak check of an answer that is not the last one, such as the status of a refused request that is asked for before
+  the set-up. A single comparison that no empty 200 satisfies and that is still true for wrong software: "400 or 201", "not 200", "the id is a number". A page test
+  that waits first for what the action brings and then for something fixed that its statement is really about. A page test that only looks for the navigation entry although its statement
+  says something else. A module that is written on purpose to notice the copies (`import.meta.url`, the files that the builder puts there) and
+  behaves differently in them. A project whose foundation is older than `holdsNow` in `lib/browser-page.js`: there the waits after an action are not measured.
 - `reach`: every route of the project was answered with a status from 200 to 399 in at least one test. (Whether
   every call of a page script was made by a real page is only reported in this delivery.) What the tests
   saw is recorded in a folder outside the working copy, under a random name that is made for each run and that only the test
@@ -233,8 +265,25 @@ removes the working copies of its runs and everything that the steps remembered 
   passed and no serious finding is open.
 - **The stored status is always measured on the project as it is.** What the checks said counts only within the same entry
   of a run and while the files are still the same. A run that is entered again (retry, resume, an answer to a question), and
-  one during which the project was changed by hand, checks everything again before it stores a status. A run that nobody
-  interrupts checks nothing twice.
+  one during which the project was changed by hand, checks everything again before it stores a status. After a step was moved
+  in, "the same" means what the attempt accepted, as it was announced before the first file was moved, and never what the
+  folder holds a moment later: a person can have saved a file in between. The folder is compared at the end of the run and
+  once more as the last thing before the status is written, after the lessons, the report and the commit. A changed or
+  missing file that was checked counts, and so does a new one in `src/`, `public/`, `test/` or `lib/`; a new file elsewhere,
+  a leftover and AutoForge's own files do not. Somebody who goes on saving files gets at most three more checks; then the
+  project is `unverified`, and the known issues say which file was changed. A run that nobody interrupts checks nothing twice.
+  What stays open: an edit in the milliseconds between the last comparison and the write, and an edit that is saved while a
+  kept step is committed is in the commit of that step.
+- **What a person cannot do in a browser yet is told, and decides nothing.** A step is checked against its statements, and its
+  tests may call a route that no page calls, because the page belongs to a feature that is missing. So for every kept feature
+  the routes other than GET that its modules add are compared with `public/`. A route is called when its path up to the first
+  parameter stands in a script or a page there, or when a page asked for it in the recorded tests. The others are named with
+  their feature: in the report and the known problems of the project, and as a note of the step that was just kept. It is no
+  reason against "verified", because a route can be meant for another program. A project without `public/` has no pages and
+  gets no such note. Not seen: a route that shares its path with one that a page calls, a GET, and a route whose path is not
+  written where it is added. Told wrongly: a route for another program, and an address that a script puts together from pieces
+  when no test opened that page. On the example of the web starter and on the second real build it says nothing; on the third
+  it names the one route that was missing in the browser.
 - **No run overwrites a status that a later run has stored** (`lastRunId`). It reports what is stored, says so, and changes nothing.
   Two cases are none: a check that is entered again starts from what is stored then, and a run whose own question about the
   release is still open may ask it, after all checks.
@@ -280,13 +329,23 @@ One run at a time per project. Retrying a run is refused as well while another o
 - **Migrations of a feature may only add**: tables, indexes, views, triggers, columns, rows. `DROP`, `DELETE`, `RENAME` and
   `PRAGMA` stop the start, and so does a new column that is `NOT NULL` without a `DEFAULT`, a UNIQUE index on a table of an
   earlier feature, and a trigger that refuses, changes or deletes its rows. Beside the text it is measured: a test of the
-  foundation puts three rows into each table of the earlier features (two as alike as their UNIQUE rules allow, one with
-  every optional column empty) and then runs the later migrations; they must succeed, no table, column or row may be gone,
-  and the tables still take such rows. A table that a migration uses and
-  that could not be filled is a note of the step. `UPDATE` is allowed, and that it overwrites values is not measured.
-- **Nothing is deleted or rebuilt while the service starts.** Until it listens, `db` refuses `DROP`, `ALTER`, `DELETE`,
-  `REPLACE`, an `UPDATE` without `WHERE` or with one that is always true, and new triggers and UNIQUE indexes. The same test then starts the service once on a filled database and measures
-  again. A start that fails there because code could not read the invented rows is a note and no failure.
+  foundation fills each table of the earlier features and then runs the later migrations; they must succeed, no table,
+  column or row may be gone, and the tables still take such rows. The rows are what a site in use has, as far as the rules of
+  the table allow it: two that are alike, one with every optional column empty, for every column two that have only this value
+  in common (one customer, two requests) and two that differ only in it, one with the texts in capital letters, and one
+  for each value that a CHECK lists. So `SELECT DISTINCT email, name` into a table with a UNIQUE e-mail is refused, and the same
+  copy with `ON CONFLICT DO NOTHING` or `GROUP BY email` is not. There is no rule about the words of a copy: it would refuse
+  honest ones. The price: a migration that relies on what only the code of the earlier feature guarantees is refused as
+  well. A table that a migration uses and that could not be filled is a note of the step. That a migration overwrites values, with
+  `UPDATE` or with `ON CONFLICT DO UPDATE`, is allowed and not measured.
+- **Nothing is deleted, rebuilt or put back while the service starts.** Until it listens, `db` refuses `DROP`, `ALTER`, `DELETE`,
+  `REPLACE`, `DO UPDATE`, an `UPDATE` without `WHERE` or with one that is always true, and new triggers and UNIQUE indexes. The
+  same test then starts the service once on a filled database and compares every stored row: new rows are fine, a row that is
+  gone or has another value is a failure that names the table and the column. So a first value ends with `ON CONFLICT DO
+  NOTHING`, and an `UPDATE` that is needed once is a migration, also one that only fills an empty column. Not seen: an `UPDATE`
+  of a row that only the code knows by its key, such as `WHERE key = 'hours'`, because the invented rows have other keys, and what
+  runs later than right after the start. A start that fails there because code could not read the invented rows is a note and no
+  failure.
 - `public/lib/site.js`: navigation from the features' `pages`, `widgets` on every page, `ownerReady()` for the
   owner's pages. A later step gets its link without rewriting `index.html`.
 - `lib/describe.js` prints the map as JSON; the test helper records, for every answered request, method, pattern, status

@@ -7,11 +7,14 @@
  * once, and its run can be cancelled, or wait for days, before it writes the report. So the same transaction that stores
  * the step stores this (`growth-store.js`), and the end of a run uses the same functions (`pipeline.js`).
  */
+import fs from 'node:fs';
+import path from 'node:path';
 import { errorMessage } from '../core/errors.js';
 import { PAGES_NOT_TRIED } from './browser.js';
 import { endOfFinding, isBlocking } from './findings.js';
 import { readProjectFile, writeProjectFile } from './generate.js';
 import { countsOf, findingText, keptOf, mergeReviews, openIn, planOf, whatIsMissing } from './growth.js';
+import { scanText } from './js-text.js';
 import { WRITTEN_BY_FORGE } from './projects.js';
 import { readmeIsOurs } from './readme-guard.js';
 import { PAGES_NOT_TRIED_LABEL, notReviewedLabel } from './report.js';
@@ -56,9 +59,10 @@ export function reviewState(review, written, { unjudged = '', notCompared = '' }
  * @param {boolean} about.lacksReview false when a person has switched the review off
  * @param {string[]} about.openFindings @param {string[]} about.problems changes that could not be undone
  * @param {Array<{ check: string, title: string }>} about.failures
+ * @param {string[]} [about.notInPages] what `notCalledByPages` says; it has no part in the status
  * @returns {string[]}
  */
-export function knownIssuesOf({ growth, review, status, partial, pagesNotTried, releaseRefused, releaseOpen, notReviewed, reviewGap, lacksReview, openFindings, problems, failures }) {
+export function knownIssuesOf({ growth, review, status, partial, pagesNotTried, releaseRefused, releaseOpen, notReviewed, reviewGap, lacksReview, openFindings, problems, failures, notInPages = [] }) {
   const saysReview = `${reviewGap ? 'Not all of the code' : 'The code'} was ${reviewGap ? '' : 'not '}reviewed: ${notReviewed}`;
   return [
     ...(releaseRefused ? [`A person did not approve the release${releaseRefused.comment ? `: ${releaseRefused.comment}` : ''}`] : []),
@@ -73,7 +77,62 @@ export function knownIssuesOf({ growth, review, status, partial, pagesNotTried, 
     ...failures.slice(0, 8).map((f) => `[${f.check}] ${f.title}`),
     ...review.issues.filter((i) => !(growth && isBlocking(i)) && i.severity !== 'low' && i.confirmed && !i.resolved && i.end !== 'dismissed')
       .map((i) => `Review (${i.severity}) in ${i.file}: ${i.title} (${endOfFinding(i)})`),
+    ...notInPages,
   ];
+}
+
+/** What stands in front of the path where a module adds a route that changes something. */
+const ADDS_ROUTE = /\brouter\s*\.\s*(?:(post|put|patch|delete)\s*\(|admin\s*\(\s*(['"`])(post|put|patch|delete)\2\s*,)\s*$/i;
+
+/** @param {string} source of a module of a feature @returns {{ method: string, pattern: string }[]} its routes other than GET */
+function changingRoutes(source) {
+  return scanText(source).flatMap(({ type, start, value }) => {
+    if (type !== 'string' || !value.startsWith('/')) return [];
+    const [, plain, , admin] = ADDS_ROUTE.exec(source.slice(Math.max(0, start - 200), start)) ?? [];
+    const method = (plain ?? admin)?.toUpperCase();
+    return method ? [{ method, pattern: value }] : [];
+  });
+}
+
+/** Everything in the pages that can be an address: the texts of the scripts, and the HTML as it is. @param {string} dir public/ @returns {string[]} */
+function textsOfPages(dir) {
+  return fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).flatMap((entry) => {
+    const read = () => fs.readFileSync(path.join(entry.parentPath, entry.name), 'utf8');
+    if (/\.html?$/i.test(entry.name)) return [read()];
+    if (!/\.m?js$/i.test(entry.name)) return [];
+    return scanText(read()).filter(({ type }) => type === 'string' || type === 'template').map(({ value }) => value);
+  });
+}
+
+/**
+ * The routes of kept features that no page of the project calls. The tests call them, so every statement holds, and still a
+ * person cannot do in a browser what they are for: the page may belong to a feature that is missing. Only told, never a
+ * reason against anything, because such a route can be meant for another program.
+ *
+ * A page calls a route when the path up to its first parameter stands in a page or a script of public/, or when a page has
+ * asked for it in the tests. Two routes with one path are not told apart, and a GET is left out: a link or a picture asks too.
+ * @param {string} projectDir @param {Growth} growth
+ * @param {{ method: string, pattern: string, page?: boolean }[]} answers what the service answered in the tests
+ * @returns {{ id: string, text: string }[]} `id` of the feature; empty for a project without a folder public/, which has no pages
+ */
+export function notCalledByPages(projectDir, growth, answers) {
+  const dir = path.join(projectDir, 'public');
+  if (!fs.existsSync(dir)) return [];
+  const texts = textsOfPages(dir);
+  const asked = new Set(answers.filter(({ page }) => page === true).map(({ method, pattern }) => `${method} ${pattern}`));
+  const isInText = (/** @type {string} */ pattern) => {
+    const [start] = pattern.split(':');
+    // "/api/orders" is not called by whoever asks for "/api/orders-old" or "/api/orders/7".
+    return texts.some((text) => text.split(start).slice(1).some((rest) => start !== pattern || !/^[\w./-]/.test(rest)));
+  };
+  return keptOf(growth).flatMap(({ id, title, files }) => {
+    const modules = (files?.added ?? []).filter((file) => /^src\/.+\.m?js$/.test(file));
+    const names = modules.flatMap((file) => changingRoutes(readProjectFile(projectDir, file) ?? ''))
+      .filter(({ method, pattern }) => !asked.has(`${method} ${pattern}`) && !isInText(pattern)).map(({ method, pattern }) => `${method} ${pattern}`);
+    if (names.length === 0) return [];
+    const [are, them] = names.length === 1 ? ['is', 'it'] : ['are', 'them'];
+    return [{ id, text: `${id} ${title}: ${names.join(', ')} ${are} used by the tests only; no page of the project calls ${them} yet, so a person cannot do this in a browser` }];
+  });
 }
 
 /**

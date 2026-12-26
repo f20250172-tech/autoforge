@@ -8,7 +8,7 @@
 import { readStructure } from '../js-structure.js';
 import { lineAt } from '../js-text.js';
 import { listPublicFiles } from './check-pages.js';
-import { structureProblems } from './check-structure.js';
+import { readChecks } from './check-structure.js';
 import { isModule, underTestProblems } from './check-under-test.js';
 
 /** @typedef {import('./index.js').StepFeature} StepFeature */
@@ -123,6 +123,12 @@ export function topTests(text) {
   return readTests(readStructure(text)).top;
 }
 
+/** The assertions and the waits on pages that are written in a test. @param {string} text @returns {import('./check-structure.js').Written[]} */
+export function writtenChecks(text) {
+  const source = readStructure(text);
+  return readChecks(source, readImports(source).specifiers).written;
+}
+
 /* ─────────────────────────── the gate ─────────────────────────── */
 
 const ONLY = 'a statement test may only do what a user can do: send requests and use pages';
@@ -161,7 +167,7 @@ export function statementTestProblems(text, { path, feature, ids = statementIds(
 
   const { top, problems: misplaced } = readTests(source);
   // A test in the wrong place is said once: what is in it stands there with it.
-  problems.push(...misplaced.length > 0 ? misplaced : structureProblems(source, specifiers));
+  problems.push(...misplaced.length > 0 ? misplaced : readChecks(source, specifiers).problems);
   const known = statementIds(feature);
   for (const { id, name } of top) {
     if (id !== null && known.includes(id)) continue;

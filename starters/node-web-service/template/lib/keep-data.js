@@ -67,18 +67,25 @@ export function requireAdding(sql) {
 
 /** What would delete or rebuild, also behind a WITH. */
 const DESTROYS = /^(?:DROP|ALTER|DELETE|REPLACE)\b|\bDELETE FROM\b|\bOR REPLACE\b|\bREPLACE INTO\b/i;
+/** The row that is there already gets other values. DO and UPDATE stand together nowhere else. */
+const PUTS_BACK = /\bDO UPDATE\b/i;
 /** A condition that is always true is none. */
 const FOR_SOME_ROWS = /\bWHERE\b(?! (?:TRUE|[\d.]+(?: ?=+ ?[\d.]+)?) ?(?:$|RETURNING\b))/i;
 
 /**
  * While the service starts: `routes()` of a feature runs at every start, also on the site in use.
- * @param {string} sql one statement @throws {Error} when it could take stored data away
+ * @param {string} sql one statement @throws {Error} when it could take stored data away or put other values in its place
  */
 export function requireKeepingAtStart(sql) {
   for (const statement of statementsOf(sql)) {
     const start = `"${statement.split(' ').slice(0, 6).join(' ')} …"`;
     if (/^CREATE (?:(?:TEMP|TEMPORARY) )?(?:TRIGGER|UNIQUE INDEX)\b/i.test(statement)) {
       throw new Error(`${start} is not possible while the service starts. Write it into the migrations of the feature.`);
+    }
+    if (!/^CREATE\b/i.test(statement) && PUTS_BACK.test(statement)) {
+      throw new Error(`${start} with DO UPDATE is not possible while the service starts: routes() runs at every start, and it `
+        + 'would put the value from the code in place of what the owner has entered since. Write ON CONFLICT DO NOTHING '
+        + 'instead of ON CONFLICT … DO UPDATE SET …, so that what the owner has entered stays');
     }
     const changed = /^(?:UPDATE|WITH\b.*? UPDATE) (?!SET\b)(.*)/i.exec(outside(statement).replace(/\s+/g, ' ').trim())?.[1];
     if (/^CREATE\b/i.test(statement) || (!DESTROYS.test(statement) && (changed === undefined || FOR_SOME_ROWS.test(changed)))) {

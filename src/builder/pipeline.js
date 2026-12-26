@@ -45,7 +45,7 @@ import { collectEvidence, learnFromBuild } from './learn.js';
 import {
   chooseLessons, kindOfStack, lessonsGiven, nameLessons, namesIn, readLessons, recommendStack, specLessons, specTopicText,
 } from './lessons.js';
-import { isProjectFile, isWrittenByForge, listProjectFiles } from './projects.js';
+import { isProjectFile, listProjectFiles } from './projects.js';
 import { INTAKE_SCHEMA, blueprintConfigMessages, intakeMessages } from './prompts.js';
 import { clearForNewPlan, currentPlan, withKeys } from './replan.js';
 import { README_LEFT, readmeIsOurs, signedReadme } from './readme-guard.js';
@@ -55,9 +55,10 @@ import { reviewProject } from './review.js';
 import { withRunCache } from './run-cache.js';
 import { applicationStacks, buildUnits, requireStack, starterSource, writePlan, writeSpec } from './scratch.js';
 import { listStacks } from './stacks.js';
-import { RELEASE_OPEN, knownIssuesOf, reviewState, shortVerify } from './standing.js';
+import { RELEASE_OPEN, knownIssuesOf, notCalledByPages, reviewState, shortVerify } from './standing.js';
 import { checkProject, describeProject, nextNumber, runStep } from './steps/index.js';
-import { compareTrees, copyPlace, digestTree, removeCopy } from './steps/workcopy.js';
+import { readAnswers } from './steps/check-reach.js';
+import { changedSince, copyPlace, digestTree, memoryPlace, removeCopy } from './steps/workcopy.js';
 import { newNoticeMemory } from './tests-notice.js';
 import { checkSecrets, isGreen, verifyProject } from './verify.js';
 import { MAX_WISH_CHARS, coverageFeedback, coverageStep, failureBody, maskedIn, statementsBody, whyWishStays, wishToFeatures, withoutSecrets } from './wish.js';
@@ -76,6 +77,7 @@ import { MAX_WISH_CHARS, coverageFeedback, coverageStep, failureBody, maskedIn, 
  * @typedef {import('../types.js').StepOutcome} StepOutcome
  * @typedef {import('./steps/index.js').StepRecord} StepRecord
  * @typedef {import('./steps/index.js').StepBase} StepBase
+ * @typedef {import('./steps/index.js').PromotionStore} PromotionStore
  * @typedef {import('./growth-store.js').Since} Since
  */
 /**
@@ -262,6 +264,7 @@ const lowerFirst = (/** @type {string} */ text) => `${text[0].toLowerCase()}${te
  * @typedef {object} InSteps
  * @property {Growth} growth as it is stored
  * @property {() => Promise<VerifyResult>} measure all checks on the project as it is at this moment
+ * @property {() => Promise<boolean>} isCurrent whether the project is still what `measure` has answered for
  * @property {string | null} writer the run that has to be the last one that stored the status: another one has been here since
  *   when it is not
  * @property {StepRecord[]} notKept
@@ -522,29 +525,49 @@ function checkStep(ctx, key, engine, base, refusal, onRun = () => {}) {
   });
 }
 
+/** How often a run checks the project again because somebody goes on changing it. */
+const MAX_CHECKS_AGAIN = 3;
+
+/**
+ * Somebody saves files faster than they can be checked, so the last result is about a state that is gone.
+ * @param {VerifyResult} verify @param {string[]} changed @returns {VerifyResult}
+ */
+function neverStill(verify, changed) {
+  const title = `the project was changed again and again while its checks ran (last: ${changed.slice(0, 5).join(', ')}), so nobody knows whether it works as it is now`;
+  return { ...verify, ok: false, failures: [...verify.failures, { check: 'files', title, detail: 'Start a new check when nobody is working in the folder of the project.', files: [] }] };
+}
+
 /**
  * What the checks said, for as long as it is true. A run can be entered again after days, and a person can change the
  * project at any time, so a result counts only when it comes from this entry of the run and the files are still the ones
  * that were checked. Otherwise everything is checked again. A run that nobody disturbs checks nothing twice.
+ *
+ * What was checked is never read from the folder after a step was moved in: a person can have saved a file since. It is
+ * what the attempt has accepted, which the step engine announces before it moves the first file.
  * @param {Ctx} ctx @param {StepEngine} engine @param {Project} project
  */
 function measuring(ctx, engine, { dir }) {
   /** @type {{ verify: VerifyResult, files: Record<string, string> } | undefined} */
   let last;
   let cameIn = false;
-  /** Not what AutoForge writes itself, also between a check and the end of a run. */
-  const files = async () => Object.fromEntries(Object.entries(await digestTree(dir)).filter(([file]) => !isWrittenByForge(file)));
+  /** @type {Record<string, string> | undefined} */
+  let accepted;
+  let rounds = 0;
+  let gaveUp = false;
+  const changes = async () => (last ? changedSince(last.files, await digestTree(dir)) : []);
   return {
-    /** A step was moved in just now: the project is what its checks have seen. */
+    /** The same store, and what it is told is noted here. @param {PromotionStore} store @returns {PromotionStore} */
+    noting: (store) => ({ ...store, announce: (step) => { store.announce(step); ({ accepted } = step); } }),
+    /** A step was moved in just now. */
     onSettled: () => { cameIn = true; },
     /** @param {StepRecord} record */
-    async kept({ verify }) {
-      last = cameIn && verify ? { verify, files: await files() } : undefined;
-      cameIn = false;
+    kept({ verify }) {
+      last = cameIn && accepted && verify ? { verify, files: accepted } : undefined;
+      [cameIn, accepted] = [false, undefined];
     },
     /** @param {string} key @param {StepBase} base @param {(verify: VerifyResult) => ForgeError} [refusal] see `checkStep` */
     async check(key, base, refusal) {
-      const before = await files();
+      const before = await digestTree(dir);
       let ran = false;
       const verify = await checkStep(ctx, key, engine, base, refusal, () => { ran = true; });
       last = ran ? { verify, files: before } : undefined;
@@ -552,10 +575,23 @@ function measuring(ctx, engine, { dir }) {
     },
     /** @param {StepBase} base @returns {Promise<VerifyResult>} of the project as it is now */
     async now(base) {
-      if (last && Object.values(compareTrees(last.files, await files())).every((changes) => changes.length === 0)) return last.verify;
-      ctx.log('info', 'every check runs on the project as it is now, because the last result is from before');
-      return checkStep(ctx, `check:entry-${ctx.attempt}`, engine, base);
+      for (;;) {
+        const changed = await changes();
+        if (last && (gaveUp || changed.length === 0)) return last.verify;
+        if (last && rounds >= MAX_CHECKS_AGAIN) {
+          gaveUp = true;
+          last = { ...last, verify: neverStill(last.verify, changed) };
+          return last.verify;
+        }
+        const before = await digestTree(dir);
+        rounds++;
+        ctx.log('info', 'every check runs on the project as it is now, because the last result is from before');
+        const verify = await checkStep(ctx, `check:entry-${ctx.attempt}${rounds > 1 ? `.${rounds}` : ''}`, engine, base);
+        last = { verify, files: before }; // a file can be saved while the checks run, too
+      }
     },
+    /** Whether that is still true. */
+    isCurrent: async () => last !== undefined && (gaveUp || (await changes()).length === 0),
   };
 }
 
@@ -649,7 +685,7 @@ export async function buildInSteps(ctx, prepared, options, engine = STEPS) {
     const number = nextNumber(base.kept);
     const record = await engine.runStep(keysFor(number, feature.id), base, stepFeature(feature), {
       number, maxRepairRounds: options.maxRepairRounds, maxReviewRounds: options.maxReviewRounds, planGate: options.gates.plan,
-      promotion: promotionStore(services, project.id, { since, known, ...about }),
+      promotion: measured.noting(promotionStore(services, project.id, { since, known, ...about })),
     });
     records.push(record);
     ctx.log(record.state === 'kept' ? 'info' : 'warn', record.state === 'kept' ? `kept: ${feature.id} ${feature.title}` : `not kept: ${feature.id} ${feature.title}, because ${record.why ?? 'no attempt passed every check'}`);
@@ -657,12 +693,12 @@ export async function buildInSteps(ctx, prepared, options, engine = STEPS) {
     growth = await ctx.step(`growth:${feature.id}`, () => (record.state === 'kept' ? storeKept(ctx, prepared, since, record, about)
       : storeGrowth(ctx, prepared, since, (now) => rememberTried(missStep(now, record), record, { at: services.clock.now(), wish: feature.title, run: ctx.runId }))));
     if (record.state === 'kept') {
-      await measured.kept(record);
+      measured.kept(record);
       checked = record.verify ?? checked;
     }
   }
   return builtInSteps(ctx, prepared, records, checked, {
-    growth: readStored(services, project.id).growth, measure: () => measured.now(stepBase(prepared, growth, look)), writer: ctx.runId,
+    growth: readStored(services, project.id).growth, measure: () => measured.now(stepBase(prepared, growth, look)), isCurrent: measured.isCurrent, writer: ctx.runId,
   });
 }
 
@@ -769,7 +805,7 @@ export async function stepProject(ctx, input, options, engine = STEPS) {
   const growthNow = () => cleanGrowth(readStored(services, project.id).growth, known);
   if (!input.step) {
     const output = await finish(whole, options, prepared, builtInSteps(ctx, prepared, [], checked, {
-      growth: growthNow(), measure: () => measured.now(stepBase(prepared, growth, look)), before: begun.summary, onlyChecks: true,
+      growth: growthNow(), measure: () => measured.now(stepBase(prepared, growth, look)), isCurrent: measured.isCurrent, before: begun.summary, onlyChecks: true,
       // A check remembers nothing from an earlier entry, so it starts from what is stored when it is entered.
       writer: project.lastRunId,
     }));
@@ -845,7 +881,7 @@ export async function stepProject(ctx, input, options, engine = STEPS) {
     const number = nextNumber(base.kept);
     const record = await engine.runStep(keysFor(number, feature.id), base, stepFeature(feature), {
       number, maxRepairRounds: options.maxRepairRounds, maxReviewRounds: options.maxReviewRounds, planGate: options.gates.plan,
-      promotion: promotionStore(services, project.id, { since, known, ...about }),
+      promotion: measured.noting(promotionStore(services, project.id, { since, known, ...about })),
       afterFailedAttempt: async (failed) => {
         if (input.step?.yes) return 'again';
         const answer = /** @type {{ value: string }} */ (await ctx.human(input.step?.missing ? `step:after-failure:${feature.id}` : 'step:after-failure', {
@@ -870,12 +906,12 @@ export async function stepProject(ctx, input, options, engine = STEPS) {
       const tried = { at: services.clock.now(), wish: wish || feature.title, run: ctx.runId };
       return changeGrowth(services, project.id, (now) => rememberTried(now, record, tried), { since, known });
     });
-    if (isKept) await measured.kept(record);
+    if (isKept) measured.kept(record);
   }
   const last = records.findLast((record) => record.state === 'kept');
   if (!last) return unchanged(steps);
   return finish(whole, options, prepared, builtInSteps(ctx, prepared, records, last.verify ?? checked, {
-    growth: growthNow(), measure: () => measured.now(stepBase(prepared, growth, look)), writer: ctx.runId, steps, before: begun.summary,
+    growth: growthNow(), measure: () => measured.now(stepBase(prepared, growth, look)), isCurrent: measured.isCurrent, writer: ctx.runId, steps, before: begun.summary,
   }));
 }
 
@@ -950,9 +986,10 @@ const isAnswered = (ctx, key) => ctx.services.engine.listHumanTasks({ runId: ctx
 /**
  * The last checks, the outcome, installing a capability, lessons, README and report.
  * @param {BuildInput} input @param {Options} options @param {Prepared} prepared @param {Built} built
+ * @param {number} [round] from 2 on: somebody changed the project before its outcome could be stored
  * @returns {Promise<BuildOutput>}
  */
-async function finish(input, options, prepared, built) {
+async function finish(input, options, prepared, built, round = 1) {
   const { isCapability, credentials, known, spec, stack, kindOfSoftware, project } = prepared;
   const { ctx, env, review, incidents, problems: undoProblems, inSteps } = built;
   const growth = inSteps?.growth;
@@ -994,6 +1031,8 @@ async function finish(input, options, prepared, built) {
   /** @type {string[]} */
   const notes2 = undoProblems.map((problem) => `A rejected change is still in the project. ${problem}`);
   notes2.push(...built.notes, ...(final.notes ?? []));
+  /** It decides nothing, and stands with what is not done yet. */
+  const notInPages = growth ? notCalledByPages(project.dir, growth, readAnswers(memoryPlace(services.paths, project.slug).record)) : [];
   const authors = growth ? whoWrote(growth, stack.scaffold({ name: project.name, slug: project.slug, spec })) : undefined;
   // Wishes were masked when they arrived, so the masks in them are all that is known. They count as long as the feature is there.
   const inWords = [...new Set([...credentials.map((value) => maskedSecrets([value])), ...maskedIn(growth ? keptOf(growth).map((f) => f.wish ?? '') : [])])];
@@ -1086,12 +1125,13 @@ async function finish(input, options, prepared, built) {
   });
 
   // A project in steps is measured anew on every entry, so its outcome is stored anew as well.
-  return ctx.step(inSteps && ctx.attempt > 1 ? `package:entry-${ctx.attempt}` : 'package', async () => {
+  const key = `package${inSteps && ctx.attempt > 1 ? `:entry-${ctx.attempt}` : ''}${round > 1 ? `:again-${round}` : ''}`;
+  const stored = await ctx.step(key, async () => {
     if (inSteps && isOutdated(ctx, project.id, inSteps)) return presentState(ctx, project.id, inSteps);
     writeReadme();
     const usage = mergeUsage(llmUsageForRun(services.db, ctx.runId), inSteps?.before);
     const knownIssues = knownIssuesOf({
-      growth, review, status, partial, pagesNotTried, releaseRefused, releaseOpen, notReviewed, reviewGap, lacksReview, openFindings, problems: undoProblems, failures: final.failures,
+      growth, review, status, partial, pagesNotTried, releaseRefused, releaseOpen, notReviewed, reviewGap, lacksReview, openFindings, problems: undoProblems, failures: final.failures, notInPages: notInPages.map(({ text }) => text),
     });
     const howToRun = stack.run
       ? `\`\`\`bash\ncd "${project.dir}"\nnpm start\n\`\`\`\n\nThen open http://localhost:${stack.run.defaultPort} .`
@@ -1141,6 +1181,8 @@ async function finish(input, options, prepared, built) {
     // What a person has changed in the project is theirs to commit, and so is a history that they took out.
     if (inSteps?.before) await (inSteps.onlyChecks ? null : commitChanges(project.dir, 'packaged', ctx.signal));
     else await checkpoint(project.dir, 'packaged', ctx.signal);
+    // The last moment to see it: learning asks models, and the history of a large project takes its time.
+    if (inSteps && !await inSteps.isCurrent()) return null;
     services.projects.update(project.id, {
       status,
       lastRunId: ctx.runId,
@@ -1175,10 +1217,17 @@ async function finish(input, options, prepared, built) {
     if (partial) output.partial = partial;
     if (releaseRefused) output.releaseRefused = releaseRefused;
     if (releaseOpen) output.releaseOpen = releaseOpen;
-    if (inSteps?.steps) output.steps = inSteps.steps;
+    if (inSteps?.steps) output.steps = inSteps.steps.map((step) => withNotes(step, notInPages));
     if (capability) output.capability = capability;
     return output;
   });
+  return stored ?? finish(input, options, prepared, built, round + 1);
+}
+
+/** @param {StepOutcome} step @param {ReturnType<typeof notCalledByPages>} said about the features of the project @returns {StepOutcome} */
+function withNotes(step, said) {
+  const own = said.filter(({ id }) => id === step.id).map(({ text }) => text);
+  return own.length === 0 ? step : { ...step, notes: [...step.notes ?? [], ...own] };
 }
 
 /* ─────────────────────────────────── workflow definitions ─────────────────────────────────── */

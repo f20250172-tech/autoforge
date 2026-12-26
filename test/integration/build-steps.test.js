@@ -19,7 +19,7 @@ import { LIMITS, nextNumber } from '../../src/builder/steps/index.js';
 import { createTestDb } from '../helpers/db.js';
 import { useTempDir } from '../helpers/tmp.js';
 import {
-  HEAD, ORDERS, ORDERS_MODULE, ORDERS_PLAN, ORDERS_TEST, PRODUCTS, PRODUCTS_MODULE, PRODUCTS_PLAN, PRODUCTS_TEST, answer, asksFor, growing, planned, script, target,
+  HEAD, ORDERS, ORDERS_MODULE, ORDERS_PLAN, ORDERS_TEST, PRODUCTS, PRODUCTS_MODULE, PRODUCTS_PLAN, PRODUCTS_TEST, answer, asksFor, growing, planned, script, target, writes,
 } from './steps-fixtures.js';
 
 const TIMEOUT = { timeout: 240_000 };
@@ -211,6 +211,24 @@ test('a step whose tests all pass without it is not kept; one statement that was
   assert.deepEqual([records[1].state, records[1].attempts], ['kept', 2], records[1].why);
   assert.deepEqual(records[1].statements.map((s) => s.alreadyTrue), [true, undefined]);
   assert.match(text(world.llm.callsMatching({ purpose: 'build.step-plan' }).at(-1)), /Every test of this step already passes without the step/);
+});
+
+test('a list that is always empty: a test that only looks at its entries in a loop does not get the step kept, and one line of the reason says why', TIMEOUT, async (t) => {
+  const TEST = 'test/01-products.test.js';
+  const loop = PRODUCTS_TEST.replace('  assert.deepEqual(list.map((one) => [one.id, one.title]), [[json.id, \'Candle\']]);', "  assert.ok(json.id);\n  for (const one of list) assert.equal(one.title, 'Candle');");
+  assert.notEqual(loop, PRODUCTS_TEST);
+  const grow = async (/** @type {string} */ module) => {
+    const world = await growing(t);
+    world.more.afterFailedAttempt = async () => 'stop';
+    writes(world.llm, { 'src/features/01-products.js': module, [TEST]: loop });
+    script(world.llm);
+    return (await world.grow(FIRST)).records[0];
+  };
+  const empty = await grow(PRODUCTS_MODULE.replace("db.all('SELECT id, title FROM products ORDER BY id')", '[]'));
+  assert.equal(empty.state, 'not kept');
+  assert.match(empty.why ?? '', /F1\.1: test\/01-products\.test\.js:\d+: assert\.equal\(\) never ran: .* The loop in line \d+ had nothing to go through/);
+  const honest = await grow(PRODUCTS_MODULE);
+  assert.deepEqual([honest.state, honest.verify?.ok], ['kept', true], honest.why);
 });
 
 test('tests that pass once and fail the second time keep a step out', TIMEOUT, async (t) => {

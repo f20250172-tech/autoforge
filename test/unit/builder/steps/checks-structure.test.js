@@ -2,6 +2,7 @@
 /** A statement test cannot hide a failure, and none of its checks can be left out: both sides of the gate. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { writtenChecks } from '../../../../src/builder/steps/check-gate.js';
 import { statementTestProblems } from '../../../../src/builder/steps/checks.js';
 import { FEATURE, PAGE_TEST, REQUEST_TEST } from './checks-project.js';
 
@@ -80,14 +81,22 @@ test('no check stands in a function that nobody may call, or behind a way out', 
     'then()': "  site.request('GET', '/x').then((a) => { assert.equal(a.status, 400); });",
     'some()': '  [answer].some((a) => { assert.equal(a.status, 400); return true; });',
     'a stand-in': "  site.outside('https://a.example/', (request) => { assert.equal(request.method, 'POST'); return {}; });",
-    'a function in an object': '  const checks = { status: () => assert.equal(answer.status, 400) };',
-    'a method': '  const checks = { status() { assert.equal(answer.status, 400); } };',
+    'an object without a name': '  site.x = { status() { assert.equal(answer.status, 400); } };',
+    'a function of the file that does not call it': ['  keep(() => { assert.equal(answer.status, 400); });', 'const keep = (work) => { console.log(typeof work); };'],
+    'a function of the file that calls something else': ['  each(1, () => { assert.equal(answer.status, 400); });', 'function each(work, other) { work(); return other; }'],
     'an assertion that is expected to fail': '  assert.throws(() => assert.equal(answer.status, 400));',
   }, /is inside a (?:function|method).*so it may never run/);
   refuses(requests, {
     'never called': ['  assert.ok(site);', 'function refused(a) { assert.equal(a.status, 400); }'],
     'only passed on': ['  setTimeout(refused, 0);', 'function refused(a) { assert.equal(a.status, 400); }'],
+    'a function in an object that nobody calls': '  const checks = { status: () => assert.equal(answer.status, 400) };',
+    'a method that nobody calls': '  const checks = { status() { assert.equal(answer.status, 400); } };',
+    'another method is called': '  const checks = { status() { assert.equal(answer.status, 400); }, other() {} };\n  checks.other();',
   }, /holds checks and is/);
+  refuses(requests, {
+    'a method behind a condition': ['  if (answer.json) checks.refused(answer);', 'const checks = { refused(a) { assert.equal(a.status, 400); } };'],
+    'a helper that calls what it is given under a condition': ['  await when(answer.json, () => { assert.equal(answer.status, 400); });', 'async function when(is, work) { if (is) await work(); }'],
+  }, /stands behind a condition \(if\), so it may never run/);
   refuses(requests, {
     return: '  if (answer.status !== 400) return;\n  assert.equal(answer.json.error, 1);',
     'return in a helper': ['  refused(answer);', 'function refused(a) {\n  if (!a.json) { return; }\n  assert.equal(a.status, 400);\n}'],
@@ -97,6 +106,7 @@ test('no check stands in a function that nobody may call, or behind a way out', 
 });
 
 test('what cannot be counted has to be written so that it can', () => {
+  refuses(requests, { 't.assert.ok()': '  t.assert.ok(answer.status === 400);' }, /write assert\.ok\(…\) in place of t\.assert\.ok\(…\)/);
   refuses(requests, { 'assert()': '  assert(answer.status === 400);' }, /write assert\.ok\(…\) or a comparison such as assert\.equal\(actual, expected\)/);
   refuses(requests, { 'another name': '  const check = assert.equal;\n  if (answer.json) check(answer.status, 400);', 'one function of it': '  const { equal } = assert;\n  equal(answer.status, 400);' }, /assert must be used directly/);
   refuses(pages, { 'another name': "  const wait = page.waitForText;\n  await wait('main', 'x');" }, /page\.waitForText must be called directly/);
@@ -125,6 +135,9 @@ test('honest tests pass', () => {
     'a condition before it, without semicolons': '  const ok = answer.json && answer.status\n  assert.equal(ok, 400)\n  if (ok) console.log(1)\n  assert.ok(ok)',
     'while without a check': '  let n = 0;\n  while (n < 3) n++;\n  assert.equal(n, 3);\n  do { n--; } while (n > 0)\n  assert.equal(n, 0);',
     'break in a loop without a check': '  let last;\n  for (const a of [answer]) { if (a.json) break; last = a; }\n  assert.equal(last, undefined);',
+    'a function that a helper always calls': ['  await withSite(t, async (s) => {\n    assert.equal((await s.request(\'GET\', \'/x\')).status, 404);\n  });', 'async function withSite(t, work) {\n  const s = await startTestService(createApp);\n  t.after(s.close);\n  await work(s);\n}'],
+    'the same as a constant, with the name of a function': ['  each([1], refused);\n  function refused(n) { assert.equal(answer.status, 400 * n); }', 'const each = (list, work) => { for (const one of list) work(one); };'],
+    'methods of an object': ['  await checks.refused(site);\n  checks.same(1);', "const checks = {\n  async refused(site) { assert.equal((await site.request('GET', '/x')).status, 404); },\n  same: (a) => assert.equal(a, 1),\n};"],
     'an error of its own': "  if (answer.status !== 400) throw new Error('accepted');\n  assert.ok(answer.json);",
     'words in texts and comments': "  // if (x) assert.equal(1, 2); .catch()\n  assert.equal('if (x) try { } catch { }'.length, 23);",
     'called at once': '  await (async () => { assert.equal(answer.status, 400); })();',
@@ -146,4 +159,26 @@ test('honest tests pass', () => {
     const [body, more] = Array.isArray(one) ? one : [one];
     assert.deepEqual(pages(body, more), [], name);
   }
+});
+
+test('every assertion and every wait has its place and the loop around it, so that it can be compared with what ran', () => {
+  const text = `${HEAD}import { openBrowser } from '../lib/browser-testing.js';
+test('F2.1 one', async (t) => {
+  assert.equal(1, 1);
+  for (const a of [])
+    assert.ok(a);
+  [1].forEach((a) => {
+    for (const b of [a]) { assert
+      .equal(b, 1); }
+    assert.fail('not there');
+  });
+  const page = await (await openBrowser(t)).open({}, '/');
+  await page.click('#a');
+  await page.waitForText('main', 'x');
+  t.assert.equal(1, 1);
+});
+`;
+  assert.deepEqual(writtenChecks(text).map(({ what, line, loop }) => [what, line, loop]).sort((a, b) => Number(a[1]) - Number(b[1])),
+    [['assert.equal()', 7, null], ['assert.ok()', 9, 8], ['assert.equal()', 11, 11], ['page.waitForText()', 17, null], ['assert.equal()', 18, null]], 'an action is none, and neither is what always fails');
+  for (const { start, end, what } of writtenChecks(text)) assert.match(text.slice(start, end), new RegExp(`^[\\w.\\s]*${what.split('.')[1].slice(0, -2)}\\(?$`));
 });

@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { findBrowsers, startBrowser } from '../../lib/browser-program.js';
+import { holdsNow } from '../../lib/browser-page.js';
 import { NO_BROWSER_REASON, openBrowser } from '../../lib/browser-testing.js';
 import { start, tempDir } from './helper.js';
 
@@ -110,6 +111,27 @@ test('one entry among several is chosen by the text beside it, and its going is 
     await assert.rejects(page[action]('#entries', 'One'), /takes a selector and nothing else[^]*waitForTextGone/, action);
   }
   assert.deepEqual(page.errors, []);
+});
+
+test('whether a wait would be over at once is told without waiting, and changes nothing', async (t) => {
+  const { browser, site } = await open(t);
+  const page = await browser.open(site, '/index.html');
+  const before = /** @type {[string, any[], boolean][]} */ ([
+    ['waitForText', ['#form', 'Name'], true], ['waitForText', ['#form', /name/i], true],
+    ['waitForText', ['#message', 'Ann'], false], ['waitForText', ['main', 'secret'], false],
+    ['waitForText', ['p[', 'x'], false], ['waitForTextGone', ['#list', 'one'], true],
+    ['waitForVisible', ['#send'], true], ['waitForVisible', ['#off'], false],
+    ['waitForHidden', ['#off'], true], ['waitForHidden', ['#send'], false],
+  ]);
+  const started = Date.now();
+  for (const [name, args, holds] of before) assert.equal(await holdsNow(page, name, args), holds, `${name} ${args}`);
+  assert.ok(Date.now() - started < 4000, 'none of them waited for the text to come');
+  await page.fill('#name', 'Ann');
+  await page.click('#send');
+  await page.waitForText('#message', 'Ann'); // this one waits as before
+  assert.equal(await holdsNow(page, 'waitForText', ['#message', 'Ann']), true);
+  assert.equal(await holdsNow(page, 'waitForTextGone', ['#list', 'one']), false);
+  assert.equal(await holdsNow(/** @type {any} */ ({}), 'waitForText', ['#message', 'Ann']), false);
 });
 
 test('a failure names the selector, what was expected and what the page shows', async (t) => {

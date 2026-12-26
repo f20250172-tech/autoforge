@@ -52,6 +52,13 @@ export function isLeftover(rel) {
  */
 const CODE = /^(?:src|public|test|lib)\//;
 
+/**
+ * What of a project is compared. The reports of AutoForge are written anew at the end of the run, and a run that was begun
+ * by an earlier version may have counted leftovers. Neither is ever moved, deleted or taken for the work of somebody.
+ * @param {Digests} all @returns {Digests}
+ */
+const counted = (all) => Object.fromEntries(Object.entries(all).filter(([file]) => !isLeftover(file) && !isWrittenByForge(file)));
+
 /** @param {string} dir @returns {Promise<string[]>} the files of the project, without leftovers */
 const filesOf = async (dir) => (await listProjectFiles(dir)).filter((file) => !isLeftover(file));
 
@@ -125,6 +132,16 @@ export function compareTrees(before, after) {
 }
 
 /**
+ * What somebody has changed in a project since it was checked. A new file outside the folders of the code is their own
+ * business here as well: no check reads it.
+ * @param {Digests} checked @param {Digests} now @returns {string[]}
+ */
+export function changedSince(checked, now) {
+  const { added, changed, removed } = compareTrees(counted(checked), counted(now));
+  return [...added.filter((file) => CODE.test(file)), ...changed, ...removed].sort();
+}
+
+/**
  * @typedef {{ added: string[], changed: string[], removed: string[], commit: string | null, problem: string }} Promotion
  *   `problem`: why nothing was moved; '' when the step is in the project
  */
@@ -136,9 +153,6 @@ export function compareTrees(before, after) {
  * @returns {Promise<Promotion>}
  */
 export async function promote({ projectDir, copyDir, message, signal, ...digests }) {
-  // The reports of AutoForge are written anew at the end of the run. And a run that was begun by an earlier version may
-  // have counted leftovers. Neither is ever moved, deleted or taken for the work of somebody.
-  const counted = (/** @type {Digests} */ all) => Object.fromEntries(Object.entries(all).filter(([file]) => !isLeftover(file) && !isWrittenByForge(file)));
   const [opened, accepted] = [counted(digests.opened), counted(digests.accepted)];
   const isKnown = (/** @type {string} */ file) => Object.hasOwn(opened, file) || Object.hasOwn(accepted, file) || CODE.test(file);
   const { added, changed, removed } = compareTrees(opened, accepted);

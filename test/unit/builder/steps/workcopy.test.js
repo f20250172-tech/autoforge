@@ -9,7 +9,7 @@ import { PROJECT_GITIGNORE } from '../../../../src/builder/projects.js';
 import { finishPromotion } from '../../../../src/builder/steps/promotion.js';
 import { digestOf, restoreLocks, storeLocks } from '../../../../src/builder/steps/locks.js';
 import {
-  KEEP_COPIES_MS, copyPlace, digestTree, isLeftover, keepFailed, lastFailedDir, openCopy, promote, removeCopy, removeOldCopies,
+  KEEP_COPIES_MS, changedSince, copyPlace, digestTree, isLeftover, keepFailed, lastFailedDir, openCopy, promote, removeCopy, removeOldCopies,
 } from '../../../../src/builder/steps/workcopy.js';
 import { useTempDir } from '../../../helpers/tmp.js';
 
@@ -261,6 +261,14 @@ test('names that only look like leftovers belong to the project', () => {
     'public/intro.swf', 'src/idea/a.js', 'public/_a.html', 'src/forge-0123456789abcdef.tmp', 'src/.forge-notes.tmp', '.vscode.md']) {
     assert.equal(isLeftover(name), false, name);
   }
+});
+
+test('what counts as changed since a check: every file that was checked and new code, not a note of the person or a report', () => {
+  const checked = { 'src/a.js': '1', 'server.js': '1', 'docs/plan.md': '1', 'README.md': '1', '.idea/x.xml': '1' };
+  assert.deepEqual(changedSince(checked, checked), []);
+  assert.deepEqual(changedSince(checked, { ...checked, 'README.md': '2', 'FORGE_REPORT.md': '1', '.idea/x.xml': '2', 'notes.txt': '1', 'docs/mine.md': '1', 'src/a.js~': '1' }), []);
+  const { 'server.js': _gone, ...rest } = checked;
+  assert.deepEqual(changedSince(checked, { ...rest, 'src/a.js': '2', 'docs/plan.md': '2', 'public/new.js': '1', 'test/new.test.js': '1' }), ['docs/plan.md', 'public/new.js', 'server.js', 'src/a.js', 'test/new.test.js']);
 });
 
 test('locked tests are put back from the project or, when that has another text, from what AutoForge kept', async (t) => {

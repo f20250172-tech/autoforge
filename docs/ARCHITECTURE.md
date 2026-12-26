@@ -840,9 +840,12 @@ by the step engine (`src/builder/steps/`: `runStep`, `checkProject`) and moved i
 
 **One attempt** (`steps/attempt.js`) opens a copy, measures the map, has the plan and the files written, runs all checks,
 repairs, reviews, and runs the tests once more (`accept.js`). Beside the checks of every build a step has `acceptance`, `sql`,
-`reach` and `statements`. The last one (`check-statements.js`) runs the step's own statement tests in two copies of the finished
-step: one in which every route of the step answers 200 with `{}` and does nothing, and one in which its page scripts are empty.
-A test of requests has to fail in the first, a test of a page in one of the two; otherwise the step is not kept. A statement
+`reach` and `statements`. The last one (`check-statements.js`) runs the step's own statement tests in copies of the finished
+step. First as it is, watched (`check-watch.js`): every assertion and every wait on a page that is written in a statement test
+must have run at least once, and a page test that acts must wait for something that its last action brings. Then in up to four
+states (`check-off.js`): only the last request of a test answered 200 with `{}`; every route of the step answering 200 with `{}`
+and doing nothing; the step's page scripts empty; the step's pages and widgets taken out of the navigation. A test of requests
+has to fail in the first two, a test of a page in one of the last three; otherwise the step is not kept. A statement
 test that catches an error, or whose checks may be left out, is refused when it is written (`check-structure.js`), and so is a
 module that asks whether it is being tested (`check-under-test.js`). What the code of a step writes outside its copy is
 noticed and told, not prevented (`outside.js`): what AutoForge remembers is always put back, a file of the project only when

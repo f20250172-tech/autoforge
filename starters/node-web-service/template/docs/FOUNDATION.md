@@ -71,7 +71,7 @@ about one thing write one file, `/show.html?id=5`, whose script reads `location.
 | `public/lib/site.js` | For the pages: navigation, widgets, `ownerReady()` |
 | `public/lib/sign-in.html`, `sign-in.js` | Uses the one-time link of `npm run reset-password`, then opens the first page of the owner that a feature names |
 | `test/foundation/project-pages.test.js` | Checks the pages of the project: nothing that the browser would block, also in scripts and style sheets, no file or address that does not exist, every element that a script looks up by its id is in a page that runs the script, and every address that a script calls with `api()` or `fetch()` is a route of the service with that method. Every page has what all pages share, and every page and widget of a feature is there. Only what is certain is reported. When a script of a page gives an element an id that is worked out while it runs, or a route makes a page with the same script, ids are left alone; of an address, a part that is worked out is compared only when it stands between two slashes or at the end |
-| `test/foundation/project-data.test.js` | For each feature a database is made with the features before it and rows in every table: two that are alike as far as no UNIQUE rule forbids it, and one with nothing in what may be empty. Then the migrations of the feature run. They must succeed, no table may have fewer rows or have lost a column, and each still takes such rows. At last the service is started once with all features on a filled database, and again nothing may be gone. The report has a line `NOTE: …` for a table that a migration uses and whose rules refused every row, and for a start that failed in code of the project that could not read the invented rows. AutoForge shows it with the step; it fails nothing |
+| `test/foundation/project-data.test.js` | For each feature a database is made with the features before it and rows in every table: two that are alike as far as no UNIQUE rule forbids it, one with nothing in what may be empty, for each column two that have only this value in common and two that differ only in it, one with the texts in capital letters, and one for each value that a CHECK lists. Then the migrations of the feature run. They must succeed, no table may have fewer rows or have lost a column, and each still takes such rows. At last the service is started once with all features on a filled database: again nothing may be gone, and every stored row must have the values it had; new rows are fine. The report has a line `NOTE: …` for a table that a migration uses and whose rules refused every row, and for a start that failed in code of the project that could not read the invented rows. AutoForge shows it with the step; it fails nothing |
 | `test/foundation/project-routes.test.js` | Calls every route of the project once, as a visitor or, for the owner's routes, as the owner, with nothing or an empty body. Whatever the route answers is right, except an error of its own (status 500 that the code did not choose): then the test fails with what the service logged. Other services cannot be reached meanwhile. It exists because a project's own tests may check its functions and never call a route |
 | `test/foundation/project-pages-browser.test.js` | Opens every HTML page in `public/` in a browser and fails when one has an uncaught error, an error in the console, something that the security policy refused, a file of its own that did not load, or a request that was answered with 500 or more. The owner's pages are used after signing in as well |
 
@@ -97,7 +97,7 @@ Visible means that a person can see it, if need be after scrolling: not in a clo
 found as it is read and as it is written, so `text-transform` changes nothing; `text` returns it as it is written.
 The words must be there as written, except that the first letter may be a capital or not where the words begin the
 text or a sentence: "No dates are open." is the message "no dates are open", and "Deleted" is not in "could not be
-deleted".
+deleted". The text of a button and `beside` prefer whole words: when one entry shows "Ann", "Annabel" is not meant.
 
 Gone is more than not visible. `waitForTextGone` and `waitForHidden` pass when the element or the text was removed, has
 `hidden`, `display: none` or `visibility: hidden`, is in a closed `<details>`, or is empty. What is only covered, folded, cut
@@ -106,7 +106,9 @@ deleted it. For a folded panel ask `isVisible`.
 
 With `beside` the parts of one entry belong together: what stands in the same `li`, `tr`, `article` or other repeated element
 as the text is pressed, whatever other entries hold. Nothing is pressed when two fit there, or when the only one is in the
-entry of something else. An `li` inside of an `li` is an entry of its own, as is an `article` in an `article`. In plain `div`s or
+entry of something else. An `li` inside of an `li` is an entry of its own, as is an `article` in an `article`. So are parts that look
+alike, each with a text of its own, when a heading or another text stands before them (a day with its bookings) or when they
+stand in one table cell. In plain `div`s or
 `p`s that stand alone, with a text beside the button, nobody can tell parts from entries: use a list. After a click the action
 waits until the page has finished loading. A failure names the selector and what the page showed instead. When the page
 does not answer at all, for example in an endless loop, the action fails after 5 seconds. Questions of `confirm()` are
@@ -297,8 +299,9 @@ refused, and so is a migration after which a table has fewer rows.
 
 **It makes no rule for a table of an earlier feature**: no UNIQUE index, and no trigger that refuses, changes or deletes its rows.
 The rows that are stored may break it. A trigger may write into tables of its own feature. For what a new column cannot do,
-make a new table and leave the old one. Two stored rows can be alike and optional fields empty, so a copy into a column that is
-UNIQUE or NOT NULL says what happens then:
+make a new table and leave the old one. Two stored rows can be alike, or be two orders of one customer that differ in
+everything but the e-mail (`SELECT DISTINCT email, name` gives both), and optional fields can be empty, so a copy into a
+column that is UNIQUE or NOT NULL says what happens then:
 
 ```sql
 ALTER TABLE notes ADD COLUMN mood TEXT NOT NULL DEFAULT 'calm';
@@ -309,9 +312,13 @@ INSERT INTO customers SELECT email, created_at FROM orders WHERE email IS NOT NU
 ```
 
 **Nothing is deleted or rebuilt while the service starts.** `routes()` runs at every start. Until the service listens, `db`
-refuses `DROP`, `ALTER`, `DELETE`, `REPLACE`, an `UPDATE` without `WHERE` or with one that is always true, and new triggers and
-UNIQUE indexes. Delete inside a
-request, for example when the owner asks for it, and leave out expired rows when you read: `WHERE expires_at > ?`.
+refuses `DROP`, `ALTER`, `DELETE`, `REPLACE`, `DO UPDATE`, an `UPDATE` without `WHERE` or with one that is always true, and new
+triggers and UNIQUE indexes. Delete inside a request, for example when the owner asks for it, and leave out expired rows when
+you read: `WHERE expires_at > ?`.
+
+**Nothing stored gets another value while the service starts**, or the opening hours that the owner has entered would be those
+of the code again after every restart. A first value ends with `ON CONFLICT DO NOTHING`; an `UPDATE` that is needed once is
+a migration.
 
 A migration that makes a row refer to nothing is undone, and the message names the table. Rows that referred to nothing
 before, for example after changes with an SQLite tool, stop no migration; the log says how many there are and in which

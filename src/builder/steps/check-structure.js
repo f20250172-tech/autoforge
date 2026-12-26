@@ -5,19 +5,30 @@
  * statement is false, and nothing that is measured while it runs can tell that from an honest one.
  *
  * From each check the way out is followed, bracket by bracket, up to the test or to a helper function of the file. Then
- * the calls of that helper are followed in the same way.
+ * the calls of that helper are followed in the same way, and so is a function that is given to a helper of the file: where
+ * the helper calls it.
+ *
+ * A loop is always accepted here, although it may have nothing to go through. Whether each check has run is measured
+ * (`check-watch.js`).
  */
 import { lineAt } from '../js-text.js';
 
 /** @typedef {import('../js-structure.js').Structure} Structure */
 /** @typedef {{ spec: string, clause: string, at: number }} Import */
-/** @typedef {{ at: number, what: string, kind: 'assertion' | 'page' | 'helper', blocks: Set<number> }} Check `blocks`: the braces it was found to stand in */
+/**
+ * @typedef {{ at: number, end: number, what: string, kind: 'assertion' | 'page' | 'helper', blocks: Set<number> }} Check
+ *   `at`, `end`: from its first letter to its bracket; `blocks`: the braces it was found to stand in
+ */
+/** @typedef {{ start: number, end: number, line: number, what: string, loop: number | null }} Written `loop`: line of the loop around it */
 /** @typedef {{ name?: string, declared?: number, problem?: string }} WayOut `name`: of the helper function it ends in; neither: it always runs */
 
 const HOOKS = ['before', 'after', 'beforeEach', 'afterEach'];
 const RUNNER_METHODS = new Set(['test', 'it', ...HOOKS]);
 const LOOPS = new Set(['forEach', 'map', 'flatMap']);
 const EXPECTS_FAILURE = new Set(['throws', 'rejects']);
+const WAITS = /\.waitFor(?:Text|TextGone|Visible|Hidden)\(\)$/;
+/** It fails whenever it runs, so in an honest test it does not. */
+const ALWAYS_FAILS = /(?:^|\.)fail\(\)$/;
 /** No other object has these; the rest could be a method of a list or a text. */
 const ONLY_OF_PAGES = 'waitFor(?:Text|TextGone|Visible|Hidden)|click|signInAsOwner';
 const OF_PAGES = `${ONLY_OF_PAGES}|fill|select|check|open`;
@@ -31,7 +42,7 @@ const HOW = {
 };
 const LET_IT_FAIL = 'A check that fails must end the test';
 
-const escaped = (/** @type {Iterable<string>} */ names) => [...names].map((name) => name.replaceAll('$', '\\$')).join('|');
+const escaped = (/** @type {Iterable<string>} */ names) => [...names].map((name) => name.replaceAll('$', '\\$').replaceAll('.', '\\s*\\.\\s*')).join('|');
 
 /** The names under which the file has node:assert itself, and single functions of it. @param {Import[]} imports */
 function assertNames(imports) {
@@ -48,11 +59,12 @@ function assertNames(imports) {
 }
 
 /**
- * What in a statement test may be left out or hide a failure, in sentences for the model that wrote it.
  * @param {Structure} source @param {Import[]} imports of the file
- * @returns {string[]} empty when every check runs and counts
+ * @returns {{ problems: string[], written: Written[] }} `problems`: what in a statement test may be left out or hide a
+ *   failure, in sentences for the model that wrote it, empty when every check runs and counts; `written`: every assertion
+ *   and every wait on a page that has to run
  */
-export function structureProblems(source, imports) {
+export function readChecks(source, imports) {
   const { code, pair, parent, around, isChoice, expressionEnd, scopeOf } = source;
   const line = (/** @type {number} */ at) => `line ${lineAt(source.source, at)}`;
   const { whole, single } = assertNames(imports);
@@ -91,7 +103,8 @@ export function structureProblems(source, imports) {
 
   /** @type {Check[]} */
   const checks = [];
-  const found = (/** @type {number} */ at, /** @type {string} */ what, /** @type {Check['kind']} */ kind) => checks.push({ at, what, kind, blocks: new Set() });
+  /** @param {number} at @param {number} end @param {string} what @param {Check['kind']} kind */
+  const found = (at, end, what, kind) => checks.push({ at, end, what, kind, blocks: new Set() });
   if (whole.size > 0) {
     const names = escaped(whole);
     for (const match of code.matchAll(new RegExp(`(?<![\\w$.])(${names})(?![\\w$])(\\s*\\.\\s*strict(?![\\w$]))?`, 'g'))) {
@@ -101,22 +114,26 @@ export function structureProblems(source, imports) {
       const member = /^\s*\??\.\s*([\w$]+)\s*(\()?/.exec(after);
       if (/^\s*\(/.test(after)) {
         add(match.index, `write ${match[1]}.ok(…) or a comparison such as ${match[1]}.equal(actual, expected) in place of ${match[0].replace(/\s/g, '')}(…): only they are counted`);
-        found(match.index, `${match[1]}()`, 'assertion');
-      } else if (member?.[2] && !/^[A-Z]/.test(member[1])) found(match.index, `${match[1]}.${member[1]}()`, 'assertion');
+        found(match.index, match.index + match[0].length, `${match[1]}()`, 'assertion');
+      } else if (member?.[2] && !/^[A-Z]/.test(member[1])) found(match.index, match.index + match[0].length + member[0].length, `${match[1]}.${member[1]}()`, 'assertion');
       else if (!/^[A-Z]/.test(member?.[1] ?? '')) add(match.index, `${match[1]} must be used directly, as in ${match[1]}.equal(actual, expected), and not under another name or as a value`);
     }
   }
-  for (const match of code.matchAll(/(?<![\w$.])[\w$]+\s*\.\s*assert\s*\.\s*([\w$]+)\s*\(/g)) found(match.index, `assert.${match[1]}()`, 'assertion');
+  for (const match of code.matchAll(/(?<![\w$.])[\w$]+\s*\.\s*assert\s*\.\s*([\w$]+)\s*\(/g)) {
+    // Node.js has a function of its own for this one, which nobody else can count.
+    if (match[1] === 'ok') add(match.index, `write assert.ok(…) in place of ${match[0].replace(/\s/g, '')}…): only that is counted`);
+    found(match.index, match.index + match[0].length, `assert.${match[1]}()`, 'assertion');
+  }
   for (const name of single) {
     for (const { index } of code.matchAll(new RegExp(`(?<![\\w$.])${escaped([name])}(?![\\w$])`, 'g'))) {
       if (isImport(index)) continue;
-      if (/^\s*\(/.test(code.slice(index + name.length))) found(index, `${name}()`, 'assertion');
+      if (/^\s*\(/.test(code.slice(index + name.length))) found(index, index + name.length, `${name}()`, 'assertion');
       else if (!/^\s*:/.test(code.slice(index + name.length))) add(index, `${name} must be called directly, and not used as a value`);
     }
   }
   for (const match of code.matchAll(new RegExp(`(?<![\\w$])([\\w$]+)\\s*\\??\\.\\s*(${OF_PAGES})(?![\\w$])(\\s*\\()?`, 'g'))) {
     if (!pages.has(match[1]) && !/page$/i.test(match[1]) && !new RegExp(`^(?:${ONLY_OF_PAGES})$`).test(match[2])) continue;
-    if (match[3]) found(match.index, `${match[1]}.${match[2]}()`, 'page');
+    if (match[3]) found(match.index, match.index + match[0].length, `${match[1]}.${match[2]}()`, 'page');
     else add(match.index, `${match[1]}.${match[2]} must be called directly, and not used as a value`);
   }
   for (const match of code.matchAll(new RegExp(`\\}\\s*=\\s*(${escaped(pages)})(?![\\w$.(])|(?<![\\w$.])(${escaped(pages)})\\s*\\[`, 'g'))) {
@@ -164,19 +181,70 @@ export function structureProblems(source, imports) {
     return {};
   };
 
-  /** The function whose body begins here: where it starts, and its name when it is declared. @param {number} body position of `{` or of `=>` */
+  /**
+   * The name of a function that is an entry of an object with a name: `const checks = { refuses(site) { … } }`.
+   * @param {number} start of the function @returns {{ name: string, declared: number } | null}
+   */
+  const memberAt = (start) => {
+    const block = around[start];
+    const owner = block !== -1 && code[block] === '{' ? /(?<![\w$.])(?:const|let|var)\s+([\w$]+)\s*=\s*$/.exec(code.slice(0, block))?.[1] : undefined;
+    if (owner === undefined || start < block) return null;
+    const key = /[{,]\s*([\w$]+)\s*:\s*$/.exec(code.slice(0, start)) ?? (/[{,]\s*$/.test(code.slice(0, start)) ? /^(?:async\s+)?([\w$]+)\s*\(/.exec(code.slice(start, start + 200)) : null);
+    return key ? { name: `${owner}.${key[1]}`, declared: start } : null;
+  };
+
+  /**
+   * The function whose body begins here: where it starts, and its name when it is declared.
+   * @param {number} body position of `{` or of `=>` @returns {{ start: number, name?: string, declared?: number, isMethod?: boolean }}
+   */
   const functionAt = (body) => {
     const end = lastBefore(code[body] === '=' || code[lastBefore(body)] !== '>' ? body : lastBefore(body) - 1);
     const open = code[end] === ')' ? pair.get(end) ?? 0 : end - (/[\w$]+$/.exec(code.slice(0, end + 1))?.[0].length ?? 1) + 1;
     const isArrow = code[body] === '=' || code[lastBefore(body)] === '>';
     const head = isArrow ? /(?:(?<![\w$.])async\s*)?$/.exec(code.slice(0, open)) : /(?:(?<![\w$.])async\s+)?(?<![\w$.])function\s*\*?\s*([\w$]*)\s*$/.exec(code.slice(0, open));
-    if (!head) return { start: open, isMethod: true };
+    if (!head) {
+      const start = open - (/(?:(?<![\w$.])async\s+)?[\w$]+\s*$/.exec(code.slice(0, open))?.[0].length ?? 0);
+      return { start, isMethod: true, ...memberAt(start) };
+    }
+    const member = memberAt(head.index);
+    if (member) return { start: head.index, ...member };
     const variable = /(?<![\w$.])(?:const|let|var)\s+([\w$]+)\s*=\s*$/.exec(code.slice(0, head.index));
     if (variable) return { start: head.index, name: variable[1], declared: variable.index + variable[0].indexOf(variable[1], 3) };
     const isDeclared = !isArrow && head[1] !== '' && !/[(,=:[?&|!]$/.test(code.slice(0, head.index).trimEnd());
     return isDeclared ? { start: head.index, name: head[1], declared: head.index + head[0].lastIndexOf(head[1]) } : { start: head.index };
   };
 
+  /** Where the pieces between two brackets begin that commas separate. @param {number} open @param {number} close */
+  const piecesIn = (open, close) => {
+    const starts = [open + 1];
+    for (let i = open + 1; i < close; i++) {
+      if (pair.has(i)) i = pair.get(i) ?? close;
+      else if (code[i] === ',') starts.push(i + 1);
+    }
+    return starts;
+  };
+
+  /**
+   * Where a function of the file calls what it is given.
+   * @param {string} name of the function @param {number} open bracket of its call @param {number} at position of what is given
+   * @returns {Array<{ at: number, name: string }>} empty when it does not, or when it cannot be followed
+   */
+  const callsOfGiven = (name, open, at) => {
+    const made = new RegExp(`(?<![\\w$.])(?:function\\s+${escaped([name])}|(?:const|let|var)\\s+${escaped([name])}\\s*=\\s*(?:async\\s*)?(?:function\\s*)?)\\s*\\(`).exec(code);
+    if (!made || code.slice(open, at).includes('...')) return [];
+    const first = made.index + made[0].length - 1;
+    const close = pair.get(first) ?? first;
+    const [, arrow = '', brace] = /^\s*(=>\s*)?(\{)?/.exec(code.slice(close + 1)) ?? [];
+    const parameters = piecesIn(first, close).map((start, i, all) => code.slice(start, (all[i + 1] ?? close + 1) - 1).trim());
+    const parameter = parameters[piecesIn(open, at).length - 1] ?? '';
+    if ((arrow === '' && !brace) || !/^[\w$]+$/.test(parameter)) return [];
+    const body = close + 1 + (/^\s*(?:=>\s*)?/.exec(code.slice(close + 1))?.[0].length ?? 0);
+    const end = brace ? pair.get(body) ?? body : expressionEnd(body);
+    return [...code.slice(body, end).matchAll(new RegExp(`(?<![\\w$.])${escaped([parameter])}\\s*\\(`, 'g'))].map(({ index }) => ({ at: body + index, name: parameter }));
+  };
+
+  /** Calls of functions that a helper was given. @type {Set<number>} */
+  const followed = new Set();
   /**
    * Whether a function that is written, or named, at a position is certain to be called there.
    * @param {number} at @param {Check} check @returns {{ next: number } | { problem: string }}
@@ -190,6 +258,12 @@ export function structureProblems(source, imports) {
       if (dot ? RUNNER_METHODS.has(name) || LOOPS.has(name) : runners.has(name)) return { next: open };
       // There a page that cannot do it is what is expected. An assertion inside would be turned into its opposite.
       if (dot && EXPECTS_FAILURE.has(name) && check.kind === 'page') return { next: open };
+      const calls = dot ? [] : callsOfGiven(name, open, at);
+      for (const one of calls.filter((each) => !followed.has(each.at))) {
+        followed.add(one.at);
+        found(one.at, one.at, `${one.name}()`, 'helper');
+      }
+      if (calls.length > 0) return { next: open };
     }
     return { problem: `${check.what} is inside a function that is only ${call ? `given to ${call[2]}()` : 'stored'}, so it may never run` };
   };
@@ -235,12 +309,12 @@ export function structureProblems(source, imports) {
     if (name === undefined || helpers.has(declared)) continue;
     helpers.add(declared);
     let isUsed = false;
-    for (const { index } of code.matchAll(new RegExp(`(?<![\\w$.])${escaped([name])}(?![\\w$])`, 'g'))) {
-      const after = code.slice(index + name.length);
+    for (const { index, 0: written } of code.matchAll(new RegExp(`(?<![\\w$.])${escaped([name])}(?![\\w$])`, 'g'))) {
+      const after = code.slice(index + written.length);
       if (index === declared || /^\s*:/.test(after)) continue;
       isUsed = true;
       /** @type {Check} */
-      const use = { at: index, what: `${name}()`, kind: 'helper', blocks: new Set() };
+      const use = { at: index, end: index, what: `${name}()`, kind: 'helper', blocks: new Set() };
       if (/^\s*\(/.test(after)) checks.push(use);
       else {
         const given = handedOver(index, use);
@@ -254,7 +328,7 @@ export function structureProblems(source, imports) {
   /* ── leaving before a check ── */
 
   /** @param {number} at @param {number} until @param {number} block */
-  const leftOut = (at, until, block) => checks.find((check) => check.at > until && check.blocks.has(block) && !/(?:^|\.)fail\(\)$/.test(check.what) && check.at > at);
+  const leftOut = (at, until, block) => checks.find((check) => check.at > until && check.blocks.has(block) && !ALWAYS_FAILS.test(check.what) && check.at > at);
   for (const { index } of code.matchAll(/(?<![\w$.])return(?![\w$]|\s*:)/g)) {
     const scope = scopeOf(index);
     for (let block = around[index]; block !== -1 && block !== scope; block = parent.get(block) ?? -1) {
@@ -269,5 +343,19 @@ export function structureProblems(source, imports) {
     const check = block === -1 ? undefined : leftOut(match.index, match.index, block);
     if (check) add(match.index, `${match[1]} leaves before ${check.what} in ${line(check.at)}, so that check may never run. ${HOW[check.kind]}`);
   }
-  return [...problems].sort(([a], [b]) => a - b).slice(0, MOST).map(([, text]) => text);
+
+  /** The innermost loop around a position. @param {number} at @returns {number | null} its line */
+  const loopAround = (at) => {
+    const loops = [...code.matchAll(/(?<![\w$.])for\s*(?:await\s*)?\(|\.\s*(?:forEach|map|flatMap)\s*\(/g)].filter((match) => {
+      const open = match.index + match[0].length - 1;
+      const close = pair.get(open) ?? open;
+      if (match[0].startsWith('.')) return at > open && at < close;
+      const body = close + 1 + (/^\s*/.exec(code.slice(close + 1))?.[0].length ?? 0);
+      return at > close && at < (code[body] === '{' ? pair.get(body) ?? body : Math.max(body + 1, expressionEnd(body)));
+    });
+    return loops.length > 0 ? lineAt(source.source, loops[loops.length - 1].index) : null;
+  };
+  const written = checks.filter(({ kind, what }) => (kind === 'assertion' && !ALWAYS_FAILS.test(what)) || (kind === 'page' && WAITS.test(what)))
+    .map(({ at, end, what }) => ({ start: at, end, line: lineAt(source.source, at), what, loop: loopAround(at) }));
+  return { problems: [...problems].sort(([a], [b]) => a - b).slice(0, MOST).map(([, text]) => text), written };
 }

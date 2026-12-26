@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * What the features do to a site that is in use. All other tests start with an empty database, and so see neither that
- * stored rows go nor that something works only while there are none, or while no two of them are alike.
+ * stored rows go or change nor that something works only while there are none, or while no two of them are alike.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -25,16 +25,19 @@ function forms(type) {
   if (/INT/i.test(type)) return [(n) => 1 + n, (n) => n, (n) => 10 + n, (n) => 1000 + n, (n) => 2030 + n, (n) => 1.8e12 + n];
   if (/REAL|FLOA|DOUB|NUM|DEC/i.test(type)) return [(n) => 1.5 + n, (n) => n / 10, (n) => 100.5 + n];
   if (/BLOB/i.test(type)) return [(n) => new Uint8Array([1 + n])];
-  return [(n) => `stored${n || ''}`, (n) => `2030-01-1${n}`, (n) => `1${n}:00`, (n) => `+4930123456${n}`, (n) => `a${n}@example.com`,
+  return [(n) => `stored${n || ''}`, (n) => new Date(Date.UTC(2030, 0, 10 + n)).toISOString().slice(0, 10),
+    (n) => `1${n % 10}:${String(Math.floor(n / 10)).padStart(2, '0')}`, (n) => `+4930123456${n}`, (n) => `a${n}@example.com`,
     (n) => `https://example.com/${n}`, (n) => `[${n}]`, (n) => `{"n":${n}}`, (n) => `${n}`, (n) => `A${n}`];
 }
+
+/** A text or a number as SQL has it. @param {string} text */
+const literal = (text) => (/^'/.test(text) ? text.slice(1, -1).replaceAll("''", "'") : Number(text));
 
 /** The values that `CHECK (kind IN ('a', 'b'))` or `CHECK (id = 1)` names, by column. @param {string} sql of the table */
 function listed(sql) {
   const tokens = tokensOf(sql);
   /** @type {Map<string, unknown[]>} */
   const lists = new Map();
-  const literal = (/** @type {string} */ text) => (/^'/.test(text) ? text.slice(1, -1).replaceAll("''", "'") : Number(text));
   for (const [i, { word, text }] of tokens.entries()) {
     const isList = word === 'IN' && tokens[i + 1]?.text === '(';
     if (!isList && text !== '=') continue;
@@ -66,7 +69,7 @@ function insert(db, table, row) {
  */
 function store(db, table, row, first = false) {
   let why = insert(db, table, row);
-  for (let tries = 0; tries < 12 && /^UNIQUE constraint failed: /.test(why); tries++) {
+  for (let tries = 0; tries < 40 && /^UNIQUE constraint failed: /.test(why); tries++) {
     const named = why.slice('UNIQUE constraint failed: '.length).split(', ').filter((one) => one.startsWith(`${table}.`))
       .map((one) => one.slice(table.length + 1));
     // An index over an expression names no column. The clash can also be in another table, which a trigger fills.
@@ -85,8 +88,9 @@ function store(db, table, row, first = false) {
 const copyOf = (row) => new Map([...row].map(([name, one]) => [name, one && { ...one }]));
 
 /**
- * Put rows into a table as people leave them there: two that are alike, as far as no UNIQUE rule forbids it, and one in
- * which everything is empty that may be; when a rule asks for one of several, each of those is left empty once.
+ * Put rows into a table as people leave them there: two that are alike, as far as no UNIQUE rule forbids it, one in
+ * which everything is empty that may be (when a rule asks for one of several, each of those is left empty once), and
+ * those of `vary`.
  * @param {Database} db @param {string} table @returns {{ why: string, rows: Row[] }} `why`: when there is none
  */
 function fill(db, table) {
@@ -141,17 +145,66 @@ function fill(db, table) {
     if (why !== '') return { why, rows: [] };
   }
   const rows = [full];
-  /** @param {string[]} empty @param {boolean} [first] */
-  const add = (empty, first) => {
-    const row = copyOf(full);
-    for (const name of empty) row.set(name, null);
+  /** @param {Row} row @param {boolean} [first] @returns {boolean} whether the table took it */
+  const add = (row, first) => {
     const isStored = store(db, table, row, first) === '';
     if (isStored) rows.push(row);
     return isStored;
   };
-  add([]);
-  if (!add(mayBeEmpty, true)) for (const name of mayBeEmpty) add([name], true);
+  const without = (/** @type {string[]} */ empty) => {
+    const row = copyOf(full);
+    for (const name of empty) row.set(name, null);
+    return row;
+  };
+  add(copyOf(full));
+  if (!add(without(mayBeEmpty), true)) for (const name of mayBeEmpty) add(without([name]), true);
+  vary({ full, columns: columns.filter((column) => !isGiven(column)), makes, lists, add });
   return { why: '', rows };
+}
+
+/**
+ * More rows, so that for every column there are two rows with only this value in common, as of one customer with two
+ * orders, and two that differ in nothing else. What is unique in its table differs always. Then a row whose texts are
+ * those of the first one in capital letters, and one for each value that a rule lists.
+ * @param {{ full: Row, columns: Column[], makes: Map<string, Make[]>, lists: Map<string, unknown[]>,
+ *   add: (row: Row) => boolean }} table `full`: the first row, which all others are made from
+ */
+function vary({ full, columns, makes, lists, add }) {
+  /** Another value than in the first row. @param {Column} column @returns {Array<[string, { make: Make, n: number } | null]>} */
+  const another = ({ name, type, dflt_value: standard }) => {
+    const first = full.get(name);
+    if (first !== undefined) return [[name, first && { make: first.make, n: 1 }]];
+    const forms = makes.get(name) ?? [];
+    // What is 0 or 1 is often a yes or no.
+    const make = lists.has(name.toLowerCase()) || !/INT/i.test(type) ? forms[0] : forms[1] ?? forms[0];
+    return make ? [[name, { make: (n) => (make(n) === literal(String(standard)) ? make(n - 1) : make(n)), n: 1 }]] : [];
+  };
+  const other = new Map(columns.flatMap(another));
+  for (const shared of [null, ...other.keys()]) {
+    const row = copyOf(other);
+    const first = shared === null ? null : full.get(shared);
+    if (first) row.set(String(shared), { ...first });
+    else if (shared !== null) row.delete(shared); // the default
+    // A rule may be against another value than the default.
+    if (!add(row)) add(new Map([...row].filter(([name]) => full.has(name))));
+  }
+
+  /** @param {string} name @returns {{ make: Make, n: number } | null} `null`: capital letters change nothing */
+  const inCapitals = (name) => {
+    const one = full.get(name);
+    const text = one?.make(one.n);
+    if (!one || typeof text !== 'string' || lists.has(name.toLowerCase()) || /^[[{]/.test(text)) return null;
+    return text.toUpperCase() === text ? null : { make: (n) => String(one.make(n)).toUpperCase(), n: one.n };
+  };
+  const capitals = [...full.keys()].flatMap((name) => { const one = inCapitals(name); return one ? [/** @type {const} */ ([name, one])] : []; });
+  if (capitals.length > 0 && !add(new Map([...copyOf(full), ...capitals]))) {
+    for (const [name, one] of capitals) add(new Map([...copyOf(full), [name, one]]));
+  }
+
+  for (const { name } of columns) {
+    const list = lists.get(name.toLowerCase()) ?? [];
+    for (const value of list) add(new Map([...copyOf(full), [name, { make: () => value, n: 0 }]]));
+  }
 }
 
 /** @param {Database} db @returns {{ rows: Map<string, Row[]>, empty: Map<string, string> }} `empty`: tables without a row, and why */
@@ -174,7 +227,16 @@ function fillAll(db) {
   return done;
 }
 
-const USED = 'Each table had rows, as on a site that people use: some alike, some with nothing in what may be empty.';
+const USED = 'Each table had rows, as on a site that people use: some alike, some that have one value in common and differ in '
+  + 'the others, some texts that differ only in capital letters, some with nothing in what may be empty.';
+
+/** What to write when a copy or an update breaks a UNIQUE rule. @param {string} message @returns {string} */
+function wayOut(message) {
+  const column = /UNIQUE constraint failed: (\w+\.\w+(?:, \w+\.\w+)*)/.exec(message)?.[1];
+  return column === undefined ? '' : ` More than one row would have the same ${column}; SELECT DISTINCT over more columns than `
+    + 'this does not prevent it. End an INSERT with ON CONFLICT DO NOTHING, or take one row for each value with GROUP BY this '
+    + 'column alone. An UPDATE can be written as UPDATE OR IGNORE.';
+}
 
 /** @template T @param {(dir: string) => T} fn @returns {T} */
 function inFolder(fn) {
@@ -231,12 +293,44 @@ export function tryOnStoredData(modules) {
           after.close();
         }
       } catch (err) {
-        problems.push(`${module.file}: the site in use would not start any more. ${messageOf(err)}. ${USED}`);
+        problems.push(`${module.file}: the site in use would not start any more. ${messageOf(err)}.${wayOut(messageOf(err))} ${USED}`);
       }
     });
   }
   return { problems, notes };
 }
+
+/** Every stored row of the project by its number or, in a table WITHOUT ROWID, by its key.
+ * @param {Database} db @returns {Map<string, Map<string, Record<string, unknown>>>} */
+const contents = (db) => new Map([...measure(db).keys()].filter((name) => !/^lib_/i.test(name)).map((name) => {
+  const isNumbered = db.get("SELECT wr FROM pragma_table_list WHERE schema = 'main' AND name = ?", name)?.wr === 0;
+  const keys = isNumbered ? ['lib_number']
+    : db.all('SELECT name FROM pragma_table_info(?) WHERE pk > 0', name).map((column) => column.name);
+  const rows = db.all(`SELECT ${isNumbered ? '_rowid_ AS lib_number, ' : ''}* FROM ${quoted(name)}`);
+  return [name, new Map(rows.map((row) => [JSON.stringify(keys.map((key) => row[key])), row]))];
+}));
+
+/**
+ * What has another value than before, or is gone although as many rows are there. New rows are fine.
+ * @param {ReturnType<typeof contents>} before @param {ReturnType<typeof contents>} after
+ * @returns {string[]} for each table the first such row
+ */
+const overwritten = (before, after) => [...before].flatMap(([name, rows]) => {
+  const short = (/** @type {unknown} */ value) => String(JSON.stringify(value)).slice(0, 80);
+  for (const [key, row] of rows) {
+    const now = after.get(name)?.get(key);
+    if (now === undefined) return [`a stored row of the table "${name}" is gone`];
+    const changed = Object.keys(row).filter((column) => JSON.stringify(row[column]) !== JSON.stringify(now[column]));
+    if (changed.length === 0) continue;
+    return [`in the table "${name}" ${changed.map((column) => (
+      `the column "${column}" of a stored row had ${short(row[column])} and has ${short(now[column])}`)).join(', ')}`];
+  }
+  return [];
+});
+
+/** The line of a feature that an error came from. @param {unknown} err @returns {string} '' when there is none */
+const lineOf = (err) => (err instanceof Error
+  ? lineOf(err.cause) || (/src[/\\]features[/\\][^\s:()]+:\d+/.exec(String(err.stack))?.[0].replaceAll('\\', '/') ?? '') : '');
 
 /** Whether the database said no, and not code that could not use the values invented here. @param {unknown} err @returns {boolean} */
 const isOfDatabase = (err) => err instanceof Error
@@ -250,9 +344,11 @@ const isOfDatabase = (err) => err instanceof Error
  */
 export const startOnStoredData = (modules, createApp) => inFolder(async (dataDir) => {
   const open = () => openDatabase(dataDir, [], 0, () => {}, modules);
+  const look = (/** @type {Database} */ db) => ({
+    size: new Map([...measure(db)].filter(([name]) => !/^lib_/i.test(name))), rows: contents(db) });
   const db = open();
   fillAll(db);
-  const stored = new Map([...measure(db)].filter(([name]) => !/^lib_/i.test(name)));
+  const before = look(db);
   db.close();
   try {
     const site = await startTestService(createApp, { dataDir, quiet: true });
@@ -262,13 +358,21 @@ export const startOnStoredData = (modules, createApp) => inFolder(async (dataDir
       await site.close();
     }
   } catch (err) {
-    const what = `The service did not start on a database with rows in it: ${messageOf(err)}.`;
+    const line = lineOf(err);
+    const what = `The service did not start on a database with rows in it: ${messageOf(err)}${line && ` (${line})`}.`;
     return isOfDatabase(err) ? { problems: [`${what} ${USED}`], notes: [] }
       : { problems: [], notes: [`${what} The rows were invented for this, so perhaps only they are the cause.`] };
   }
-  const after = open();
-  const lost = losses(stored, measure(after));
-  after.close();
-  return { notes: [], problems: lost.length === 0 ? [] : [`Starting the service takes away what is stored: ${lost.join('; ')}. `
-    + 'routes() runs at every start: delete only inside a request, and leave out what has expired when it is read.'] };
+  const again = open();
+  const after = look(again);
+  again.close();
+  const lost = losses(before.size, after.size);
+  if (lost.length > 0) {
+    return { notes: [], problems: [`Starting the service takes away what is stored: ${lost.join('; ')}. `
+      + 'routes() runs at every start: delete only inside a request, and leave out what has expired when it is read.'] };
+  }
+  const changed = overwritten(before.rows, after.rows);
+  return { notes: [], problems: changed.length === 0 ? [] : [`Starting the service changes what is stored: ${changed.join('; ')}. `
+    + 'routes() runs at every start, and what the owner has entered since would be lost each time. Store a first value with '
+    + 'INSERT … ON CONFLICT DO NOTHING, and write an UPDATE that is needed once into "migrations".'] };
 });

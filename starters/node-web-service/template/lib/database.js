@@ -66,7 +66,7 @@ const refuseChange = () => new Error('A GET must not change anything: use POST, 
 
 /** Those of a service that does not listen yet. @type {WeakSet<Database>} */
 const starting = new WeakSet();
-/** Until `started(db)` nothing stored can be deleted or rebuilt. @param {Database} db */
+/** Until `started(db)` nothing stored can be deleted, rebuilt or put back. @param {Database} db */
 export const starts = (db) => void starting.add(db);
 /** @param {Database} db */
 export const started = (db) => void starting.delete(db);

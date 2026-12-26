@@ -148,7 +148,7 @@ export async function checkReach(env, { testsPassed, answers: recorded }) {
     return [{
       check: REACH_CHECK, title: `no test has shown that this works: ${routes.map(keyOf).join(', ')}`, files: own ? [test] : [], ...(own ? { ownFault: true } : {}),
       detail: `${routes.map((route) => `${keyOf(route)}: ${seen(route)}.`).join('\n')}\nEach route has to answer at least once with success (status 200 to 399). `
-        + 'Do that in the test of the statement that the route is for, with the right fields and, for a route of the owner, signed in: add it to an existing test. '
+        + 'Do that in the test of the statement that the route is for, with the right fields and, for a route of the owner, signed in: add it to an existing test, before the request that the statement is about. '
         + 'A route that no statement needs should not exist.',
     }];
   });

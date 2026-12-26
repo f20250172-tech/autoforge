@@ -6,9 +6,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { findProjectBrowser } from '../../../../src/builder/browser.js';
 import { digestsOf } from '../../../../src/builder/foundation.js';
+import { listProjectFiles } from '../../../../src/builder/projects.js';
 import { repairProject } from '../../../../src/builder/repair.js';
 import { runNodeTests } from '../../../../src/builder/test-run.js';
-import { countHollow, hollowRoutes } from '../../../../src/builder/steps/check-off.js';
+import { hollowRoutes, switchedOffIn } from '../../../../src/builder/steps/check-off.js';
+import { checkStatements } from '../../../../src/builder/steps/check-statements.js';
 import { fixedSql } from '../../../../src/builder/steps/check-sql.js';
 import { emptyRecord, keepRecordsOf, openRecord, stepChecks, testsThatPassBefore } from '../../../../src/builder/steps/checks.js';
 import { isGreen, verifyProject } from '../../../../src/builder/verify.js';
@@ -257,7 +259,7 @@ const ACCEPTS = STEP_FILES[MODULE].replace('name: field.text({ max: 100 }) });\n
 const SENDS = "const answer = await site.request('POST', '/api/orders', { body: {} });\n  ";
 
 test('statements: a test of requests that passes when the server does nothing is a failure that names the statement and its file', TIMEOUT, async (t) => {
-  for (const weak of ['assert.ok(answer);', 'assert.ok(answer.status < 500);', 'assert.equal(1, 1);', "assert.equal((await site.request('GET', '/api/orders/1')).status === 500, false);", "assert.equal(answer.json.error, undefined);"]) {
+  for (const weak of ['assert.ok(answer);', 'assert.ok(answer.status < 500);', 'assert.equal(1, 1);', "assert.equal(answer.json.error, undefined);"]) {
     const verify = await verifyProject(withSecond(t, SENDS + weak, { [MODULE]: ACCEPTS }));
     assert.deepEqual(verify.failures.map((failure) => [failure.check, failure.title, failure.files, failure.ownFault]), [['statements', `F2.2: its test in ${REQUEST_TEST} does not look at what this step does`, [REQUEST_TEST], true]], weak);
     assert.equal(isGreen(verify), false);
@@ -295,6 +297,18 @@ test('statements: a file of an earlier step that this one changes counts as what
   assert.equal(statementsOf(await verifyProject(weak)).length, 1);
 });
 
+test('statements: a page with fixed texts in the navigation of a step without routes is not measured either', TIMEOUT, async (t) => {
+  const env = stepProject(t, { files: {
+    [REQUEST_TEST]: null, [SCRIPT]: null, [MODULE]: "export const feature = { pages: [{ address: '/orders.html', title: 'Order' }] };\n",
+    'public/orders.html': STEP_FILES['public/orders.html'].replace(/<script type="module" src="\/orders\.js"><\/script>/, ''),
+    [PAGE_TEST]: STEP_FILES[PAGE_TEST].replace(/ {2}await page\.(?!waitForText).*\n/g, '').replace(/waitForText\(.*\)/g, "waitForText('#form', 'Name')"),
+  } });
+  env.browser = await findProjectBrowser(env.projectDir);
+  if (!env.browser) return t.skip('no browser on this computer');
+  const verify = await verifyProject(env);
+  assert.deepEqual([statementsOf(verify), verify.notes?.filter((note) => note.startsWith('2 statement test(s) not measured')).length], [[], 1]);
+});
+
 test('statements: a step with nothing to switch off is not measured, and the report says so', TIMEOUT, async (t) => {
   const test1 = "test('F2.1 the page has a title', async (t) => {\n  const site = await startTestService(createApp);\n  t.after(site.close);\n  assert.match((await site.request('GET', '/orders.html')).text, /<h1>Order/);\n});";
   const head = STEP_FILES[REQUEST_TEST].split("test('F2.1")[0];
@@ -325,11 +339,83 @@ test('statements: a test without any result keeps the step out, and never counts
   assert.equal(isGreen(verify), false);
 });
 
+const F21 = "  assert.equal((await site.request('GET', '/api/orders/' + json.id)).json.name, 'Ann');\n";
+/** The step with a list of the orders; F2.1 reads it as well. @param {import('node:test').TestContext} t @param {string} reads @param {string} [answer] of the list */
+function withList(t, reads, answer = "db.all('SELECT id, name FROM orders')") {
+  const module = STEP_FILES[MODULE].replace("router.get('/api/orders/:id'", `router.get('/api/orders', () => ${answer});\n    router.get('/api/orders/:id'`);
+  assert.ok(STEP_FILES[REQUEST_TEST].includes(F21));
+  return stepProject(t, { files: { [PAGE_TEST]: null, [MODULE]: module, [REQUEST_TEST]: STEP_FILES[REQUEST_TEST].replace(F21, `${F21}  const list = (await site.request('GET', '/api/orders')).json;\n${reads}`) } });
+}
+
+test('statements: a check that never ran is a failure with its line and the loop that had nothing to go through', TIMEOUT, async (t) => {
+  // The list is always empty, so "and it is in the list" is false.
+  const [failure] = (await verifyProject(withList(t, "  assert.ok(list);\n  for (const one of list) {\n    assert.equal(one.name, 'Ann');\n  }\n", '[]'))).failures;
+  assert.deepEqual([failure.check, failure.title, failure.files, failure.ownFault], ['statements', `F2.1: ${REQUEST_TEST}:15: assert.equal() never ran`, [REQUEST_TEST], true]);
+  assert.match(failure.detail, /in line 15 of test\/02-orders\.test\.js is written in the test, but it never ran .* The loop in line 14 had nothing to go through\. Make the test create what it loops over, or check the list itself first/);
+  // Conditions in another form: with software that accepts everything none of them runs.
+  for (const [name, second] of Object.entries({
+    'a filter': "for (const one of [answer].filter((a) => a.status === 400)) assert.ok(one.json.error);",
+    'for with a condition': 'for (; answer.status === 400;) { assert.ok(answer.json.error); break; }',
+    'a block with a name': 'go: { if (answer.status !== 400) break go;\n    assert.ok(answer.json.error); }',
+    'a default value': 'const { id = assert.equal(answer.status, 400) } = { id: 1 };',
+  })) {
+    const titles = statementsOf(await verifyProject(withSecond(t, `${SENDS}assert.equal(typeof answer.json.id, 'number');\n  ${second}`, { [MODULE]: ACCEPTS })));
+    assert.equal(titles.filter((/** @type {string} */ title) => /^F2\.2: test\/02-orders\.test\.js:\d+: assert\.\w+\(\) never ran$/.test(title)).length, 1, `${name}: ${titles}`);
+  }
+});
+
+test('statements: checks in finally, in a helper, in a subtest, in a hook and in loops with entries have run', TIMEOUT, async (t) => {
+  const honest = `  for (const one of list) named(one, 'Ann');
+  list.forEach((one) => { assert.ok(one.id, 'ü'); });
+  for (let i = 0; i < list.length; i++) t.assert.equal(list[i].name, 'Ann');
+  await t.test('part', () => { assert.equal(list.length, 1); });
+  t.after(() => { assert.equal(list.length, 1); });
+  function named(one, name) {
+    for (const each of [one]) if (each.name === name) return;
+    assert.fail('nobody has this name');
+  }
+  try { assert.deepEqual(list.map(({ name }) => name), ['Ann']); } finally { assert
+    .ok(site); }
+`;
+  assert.deepEqual((await verifyProject(withList(t, honest))).failures, []);
+});
+
+/** A good order first, then the bad one. */
+const BOTH = `const good = await site.request('POST', '/api/orders', { body: { name: 'Ann' } });
+  assert.equal(good.status, 201);
+  ${SENDS}`;
+
+test('statements: what a test asserts while it prepares does not hide that its last check says nothing', TIMEOUT, async (t) => {
+  for (const weak of ['assert.ok(answer.status < 500);', 'assert.ok(answer.status === 400 || answer.status === 200);', 'assert.equal(answer.json.error, undefined);', "assert.equal((await site.request('POST', '/api/orders', { body: { name: '' } })).status === 500, false);"]) {
+    const verify = await verifyProject(withSecond(t, BOTH + weak, { [MODULE]: ACCEPTS.replace('reply(201, { id: lastInsertRowid })', "reply(name ? 201 : 200, { id: lastInsertRowid })") }));
+    assert.deepEqual(statementsOf(verify), [`F2.2: its test in ${REQUEST_TEST} does not look at the answer to its last request`], weak);
+    assert.match(verify.failures[0].detail, /still passes when its last request to the routes of this step, POST \/api\/orders, is answered 200 with \{\} and all others for real/);
+  }
+});
+
+test('statements: an honest test with several requests looks at the last answer, also by reading a field of it or by asking again and again', TIMEOUT, async (t) => {
+  for (const honest of [
+    `${BOTH}assert.equal(answer.status, 400);`,
+    // An error of the test itself while it reads {} shows that it reads the answer.
+    `${BOTH}assert.match(answer.json.error.fields.name.trim(), /fill in/);`,
+    // A request to another feature behind it is none of the step.
+    `${BOTH}assert.equal(answer.status, 400);\n  await site.request('GET', '/api/notes');`,
+    // How often it asks does not matter.
+    `const { json } = await site.request('POST', '/api/orders', { body: { name: 'Ann' } });
+  let seen = {};
+  for (let i = 0; i < 5; i++) {
+    seen = await site.request('GET', '/api/orders/' + json.id);
+    if (i > 2 && seen.json.name) break;
+  }
+  assert.equal(seen.json.name, 'Ann');`,
+  ]) assert.deepEqual((await verifyProject(withSecond(t, honest))).failures, [], honest);
+});
+
 test('a hollow server: each route of the feature answers 200 with nothing, the service starts, and everything else works', TIMEOUT, async (t) => {
   const env = stepProject(t, { files: { 'src/features/02-orders.js': `import { feature as notes } from './01-notes.js';\nexport const same = () => notes.migrations.length;\n${STEP_FILES[MODULE].replace("router.get('/api/orders/:id'", "router.admin('DELETE', '/api/admin/orders/:id', () => reply(204));\n    router.get('/api/orders/:id'")}` } });
-  assert.equal(await countHollow(env.projectDir), 0);
+  assert.deepEqual(await switchedOffIn(env.projectDir), []);
   hollowRoutes(env.projectDir, MODULE);
-  assert.equal(await countHollow(env.projectDir), 3);
+  assert.deepEqual(await switchedOffIn(env.projectDir), ['POST /api/orders', 'DELETE /api/admin/orders/:id', 'GET /api/orders/:id']);
   write(env.projectDir, { 'test/off.test.js': `import assert from 'node:assert/strict';
 import test from 'node:test';
 import { startTestService } from '../lib/testing.js';
@@ -352,7 +438,7 @@ test('off', async (t) => {
   assert.deepEqual(run.problems, [], run.output);
   // A second one beside it: each still finds the other.
   hollowRoutes(env.projectDir, 'src/features/01-notes.js');
-  assert.equal(await countHollow(env.projectDir), 5);
+  assert.equal((await switchedOffIn(env.projectDir))?.length, 5);
 });
 
 test('a module that asks whether it is being tested is a failure of that module', TIMEOUT, async (t) => {
@@ -479,7 +565,7 @@ test('with a browser: a page test that sees only what is written in the page is 
   const env = stepProject(t);
   env.browser = await findProjectBrowser(env.projectDir);
   if (!env.browser) return t.skip('no browser on this computer');
-  const wait = "  await page.waitForText('#form', 'Please fill in this field');\n";
+  const wait = "  await page.click('#form button');\n  await page.waitForText('#form', 'Please fill in this field');\n";
   const test2 = async (/** @type {string} */ second, /** @type {string} */ script = STEP_FILES[SCRIPT]) => {
     write(env.projectDir, { [SCRIPT]: script, [PAGE_TEST]: `import assert from 'node:assert/strict';\n${STEP_FILES[PAGE_TEST].replace(wait, second)}` });
     return failuresOf(await verifyProject(env), 'statements');
@@ -487,12 +573,67 @@ test('with a browser: a page test that sees only what is written in the page is 
   for (const weak of ["  await page.waitForText('#form', 'Name');\n", "  await page.waitForText('#form', 'Name');\n  assert.equal((await page.text('main, body')).includes('Thank you'), false);\n"]) {
     const [failure, ...more] = await test2(weak);
     assert.deepEqual([failure?.title, failure?.files, more], [`F2.2: its test in ${PAGE_TEST} does not look at what this step does`, [PAGE_TEST], []], weak);
-    assert.match(failure.detail, /still passes when the feature's server does nothing, and also when the scripts of its pages are empty/);
+    assert.match(failure.detail, /still passes when the feature's server does nothing, and also when the scripts of its pages are empty, and also/);
   }
   // Only the script knows this sentence: the page works with a server that does nothing.
   const own = STEP_FILES[SCRIPT].replace("  try {\n", "  if (!form.elements.name.value) {\n    message.textContent = 'Please write your name';\n    return;\n  }\n  try {\n");
-  assert.deepEqual(await test2("  await page.waitForText('#message', 'Please write your name');\n", own), []);
+  assert.deepEqual(await test2("  await page.click('#form button');\n  await page.waitForText('#message', 'Please write your name');\n", own), []);
   // A page complains when an answer has no fields; a test that only counts complaints sees nothing of the statement.
-  const complains = await test2("  await page.fill('#name', 'Ann');\n  await page.click('#form button');\n  await page.waitForText('#form', 'Name');\n  assert.deepEqual(page.errors, []);\n");
-  assert.equal(complains.length, 1);
+  const complains = await test2("  await page.fill('#name', 'Ann');\n  await page.click('#form button');\n  assert.equal(await page.isVisible('#form'), true);\n  assert.deepEqual(page.errors, []);\n");
+  assert.deepEqual(complains.map((/** @type {any} */ f) => f.title), [`F2.2: its test in ${PAGE_TEST} does not look at what this step does`]);
+});
+
+/** The check `statements` alone: everything else was tried above, and a browser takes its time. @param {any} env */
+const measured = async (env) => (await checkStatements(env, await listProjectFiles(env.projectDir))).failures;
+
+test('with a browser: a wait for what the page shows before the action is refused, and one for what the action brings is not', { timeout: 480_000 }, async (t) => {
+  const env = stepProject(t);
+  env.browser = await findProjectBrowser(env.projectDir);
+  if (!env.browser) return t.skip('no browser on this computer');
+  const click = "  await page.click('#form button');\n";
+  const wait = "  await page.waitForText('#form', 'Please fill in this field');\n";
+  const test2 = async (/** @type {string} */ second, /** @type {string} */ script, first = '') => {
+    write(env.projectDir, { [SCRIPT]: script, [PAGE_TEST]: STEP_FILES[PAGE_TEST].replace(click + wait, first + click + second) });
+    return measured(env);
+  };
+  // The script writes a text when the page opens, and says nothing about a mistake: F2.2 is false.
+  const greets = STEP_FILES[SCRIPT].replace('form.addEventListener', "message.textContent = 'Every field is needed.';\nform.addEventListener");
+  const mute = greets.replace("showFieldErrors(form, error.fields ?? {});\n    message.textContent = error.message;", "console.log('failed');").replace('api, showFieldErrors', 'api');
+  assert.notEqual(mute, greets);
+  const order = "  await page.fill('#name', 'Ann');\n  await page.click('#form button');\n  await page.waitForText('#message', 'Thank you');\n  await page.fill('#name', '');\n  await page.click('#form button');\n";
+  for (const weak of ["  await page.waitForText('#message', /every/i);\n  await page.waitForVisible('#form');\n", `${order}  await page.waitForText('#form', 'Name');\n`, "  await page.waitForTextGone('#message', 'Thank you');\n"]) {
+    const [failure, ...more] = await test2(weak, mute);
+    assert.deepEqual([failure?.title, failure?.files, more], [`F2.2: its test in ${PAGE_TEST} waits for what the page shows anyway`, [PAGE_TEST], []], weak);
+    assert.match(failure.detail, /page\.click\("#form button"\): page\.waitFor\w+\(.*\) in line \d+ of test\/02-orders\.page\.test\.js\. The page shows this before the action/);
+  }
+  for (const honest of [
+    wait, `${wait}  await page.waitForText('#form', 'Name');\n`,
+    // A page that is opened after the action was not there before it: what it shows then is what the statement is about.
+    "  const other = await (await openBrowser(t)).open(site, '/orders.html');\n  await other.waitForText('#message', 'Every field');\n",
+  ]) assert.deepEqual(await test2(honest, greets), [], honest);
+  // It was there before the action, and is gone after it.
+  const greeting = "  await page.waitForText('#message', 'Every field is needed');\n";
+  assert.deepEqual(await test2("  await page.waitForTextGone('#message', 'Every field is needed');\n", greets, greeting), []);
+  // A foundation of an earlier version cannot tell, and then nothing is said about it.
+  const PAGE = 'lib/browser-page.js';
+  const older = fs.readFileSync(path.join(env.projectDir, PAGE), 'utf8').replace('export const holdsNow', 'const holdsNow');
+  write(env.projectDir, { [PAGE]: older });
+  assert.deepEqual(await test2("  await page.waitForText('#message', 'Every field');\n", mute), []);
+});
+
+test('with a browser: a test that the new page is in the navigation is kept; one that sees nothing of the step in any state is not', TIMEOUT, async (t) => {
+  const env = stepProject(t);
+  env.browser = await findProjectBrowser(env.projectDir);
+  if (!env.browser) return t.skip('no browser on this computer');
+  const opens = "open(site, '/orders.html');\n  await page.click('#form button');\n  await page.waitForText('#form', 'Please fill in this field');\n";
+  assert.ok(STEP_FILES[PAGE_TEST].includes(opens));
+  const test2 = async (/** @type {string} */ second) => {
+    write(env.projectDir, { [PAGE_TEST]: STEP_FILES[PAGE_TEST].replace(opens, second) });
+    return measured(env);
+  };
+  assert.deepEqual(await test2("open(site, '/');\n  await page.click('#site-nav a[href=\"/orders.html\"]');\n  await page.waitForText('h1', 'Order');\n"), []);
+  assert.deepEqual(await test2("open(site, '/');\n  await page.waitForText('#site-nav', 'Order');\n"), []);
+  const [failure, ...more] = await test2("open(site, '/orders.html');\n  await page.waitForText('#form', 'Name');\n");
+  assert.deepEqual([failure?.title, more], [`F2.2: its test in ${PAGE_TEST} does not look at what this step does`, []]);
+  assert.match(failure.detail, /still passes when the feature's server does nothing, and also when the scripts of its pages are empty, and also when the navigation has no link to its pages\. /);
 });

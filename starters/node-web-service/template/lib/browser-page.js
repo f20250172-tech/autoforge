@@ -44,10 +44,12 @@ const PAGE_MEMBERS = ['click(selector, text)', 'fill(selector, value)', 'select(
   'check(selector, true or false)', 'text(selector)', 'isVisible(selector)', 'waitForText(selector, text)',
   'waitForTextGone(selector, text)', 'options(selector)', 'waitForVisible(selector)', 'waitForHidden(selector)', 'signInAsOwner()', 'open(address)', 'errors'];
 
-/** @type {WeakMap<object, { asked: Asked[] }>} */
+/** @type {WeakMap<object, { asked: Asked[], holds: (name: string, args: any[]) => Promise<boolean> }>} */
 const insides = new WeakMap();
 /** For test/foundation/project-pages-browser.test.js: what a page has asked for. @param {Page} page */
 export const requestsOf = (page) => insides.get(page)?.asked ?? [];
+/** For AutoForge: whether a wait would be over at once. @param {Page} page @param {string} name @param {any[]} args */
+export const holdsNow = async (page, name, args) => await insides.get(page)?.holds(name, args) ?? false;
 
 /**
  * @param {import('./browser-watch.js').Connection} connection @param {Site} site @param {string} address
@@ -96,7 +98,7 @@ export async function openPage(connection, site, address, waitMs) {
   };
 
   /** Wait until the page has finished what it was doing. One that never stops loading is looked at as it is. */
-  let patience = WAIT_MS;
+  let [patience, limit] = [WAIT_MS, waitMs]; // `limit`: how long an action or a wait is tried
   const settle = async () => {
     const deadline = Date.now() + patience;
     await pause(QUIET_MS); // what a click starts is heard of a moment later
@@ -129,7 +131,7 @@ export async function openPage(connection, site, address, waitMs) {
    * @returns {Promise<T>}
    */
   const until = async (what, attempt) => {
-    const deadline = Date.now() + waitMs;
+    const deadline = Date.now() + limit;
     for (;;) {
       const result = /** @type {any} */ (await attempt());
       if (!result?.problem) return result;
@@ -367,7 +369,10 @@ export async function openPage(connection, site, address, waitMs) {
   Object.defineProperty(page, 'errors', { enumerable: true, get: () => watch.errors() });
   Object.setPrototypeOf(page, namesWhatExists('page', PAGE_MEMBERS,
     ' It is not the page object of Playwright or Puppeteer.'));
-  insides.set(page, watch);
+  insides.set(page, { asked: watch.asked, holds: (name, args) => {
+    limit = -1; // one look
+    return /** @type {any} */ (page)[name](...args).then(() => true, () => false).finally(() => { limit = waitMs; });
+  } });
   await go(address);
   return page;
 }

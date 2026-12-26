@@ -244,14 +244,12 @@ The numbers are of those days.
 
 **Checked by running it**
 
-- *AutoForge itself*: 1,734 unit tests, 214 integration tests (whole builds with a scripted model from request to
-  report: pauses, resumes, starters, lessons, and steps in a working copy with an interruption at every point) and 31
-  browser tests of the dashboard; strict type checks of AutoForge, the website blueprint and the web starter.
+- *AutoForge itself*: TESTS_LINE; strict type checks of AutoForge, the website blueprint and the web starter.
 - *The business website* (the blueprint behind `forge demo`): its own tests (more than 900), a smoke test of 17 steps
   against the started site, and 25 journeys in a real browser. Three very different businesses were built from it
   through the real checks. Its code was written beforehand and is not written by AutoForge.
-- *The web starter*: 285 tests of the foundation and a complete example application, including its pages in a real
-  browser, on Node.js 22 and on Node.js 24.
+- *The web starter*: STARTER_LINE tests of the foundation and a complete example application, including its pages in
+  a real browser, on Node.js 22 and on Node.js 24.
 - *Real builds in one pass with one free Google Gemini key*, the only real model provider this test environment
   could reach: a task list web application (29 tests), a CSV tool (23 tests) and a link shortener (13 tests, then
   used by a script the way a person would: 11 of 11 steps). All three ended "verified".
@@ -263,30 +261,38 @@ The numbers are of those days.
 - *A trial before the step engine was written*: 220 calls of the weakest free model on 15 hand-made features, to
   find the form of request with which it writes page tests that check the right thing (5 of 9 features with the
   first form, 19 of 20 files with the final one) and valid plans for a step (27 of 27).
-- *Real builds in steps, twice, the same sign-up website.* With the weakest models only: 1 of 3 features kept. With
-  stronger free models first, while their 20 requests of the day lasted: 1 of 4 features kept. Both times the kept
-  feature (the owner signs in and sets the workshop dates, the public page shows them) was then used in a browser as
-  a visitor and as the owner and did what its statements say; both times the next step failed its checks twice, was
-  left out, and the project stayed as it was; both were reported truthfully as "Verified in part". One of them is in
+- *Real builds in steps, three times, the same sign-up website.* With the weakest models only: 1 of 3 features
+  kept. With stronger free models first, while their 20 requests of the day lasted: 1 of 4 kept. On the final code:
+  1 of 2 kept. Each time the kept feature was then used in a browser as a visitor and as the owner and did what its
+  statements say; each time the next step failed its checks twice, was left out, and the project stayed as it was;
+  each was reported truthfully as "Verified in part". One of them is in
   `examples/built-by-autoforge/pottery-in-steps/`. **So the steps keep their promise that nothing unchecked gets
   into a project, but with the free models that could be reached here, one build produced one working feature of a
   small website, not the whole website.**
 - *Independent review.* Reviewers who had not written the code, each on a frozen copy, each finding reproduced with
-  a script: 203 findings in four rounds and a confirmation pass for everything before the steps; then 44 findings
-  (11 serious) in the new step engine, and, after those were fixed, 18 further points (8 serious) from the
-  confirmation pass, mostly ways in which a test could pass without checking its statement. All were fixed by
-  written decisions, each with a test of both sides. [The record](docs/reviews/2026-12-25-independent-review.md)
-  lists every one. The fixes of the last 18 points passed every suite but were not looked at again by an independent
-  reviewer, and each earlier round found variants that the round before had missed.
+  a script: 203 findings in four rounds and a confirmation pass for everything before the steps. Then, for the step
+  engine: 44 findings (11 serious); after those were fixed, 18 further points (8 serious); after those were fixed,
+  10 more (7 serious), of 29 points that were tried again with near variants. Most were ways in which a test could
+  pass without checking its statement, and ways in which a step could damage what a site has stored. All were fixed
+  by written decisions, each with a test of both sides. [The record](docs/reviews/2026-12-25-independent-review.md)
+  lists every one. **The fixes of the last 10 points passed every suite and were not looked at again by an
+  independent reviewer, and every round so far found variants that the round before had missed.** Whether a test
+  really checks its statement can be measured ever more closely, and cannot be proved.
 
 **Not checked, and limits**
 
 - *A whole website from the free models.* See above. What the steps give you today is small, checked pieces and an
   honest account of what is missing; `forge step <project> --missing` tries the rest again, and you can add steps
   one at a time with wishes of your own. Stronger models than the free ones that were reachable here were not tried.
-- *A kept step can show more than was checked.* In one real build the model put a sign-up form on the main page one
-  step early; every statement of the kept step held, and the form did nothing yet. Use what was built before you
-  rely on it: "kept" and "verified" mean that every check ran and passed, not that nothing is wrong.
+- *A kept step is checked against its statements, not against whether the project is useful without the steps that
+  are missing.* In one real build the model put a sign-up form on the main page one step early; every statement of
+  the kept step held, and the form did nothing yet. In another the public sign-up page was kept and offered no date,
+  because dates are made on the owner's page, which was the step that failed. The report now names a route that only
+  the tests call and no page offers. Use what was built before you rely on it: "kept" and "verified" mean that every
+  check ran and passed, not that nothing is wrong.
+- *Stricter checks keep fewer steps.* Each rule that refuses a test which may check nothing also refuses some honest
+  tests of a weak model, and the model then has to write the test again within the same two attempts. The last
+  rules were not tried with a real model.
 - *Windows and macOS.* Everything ran on Linux. The code avoids what differs between systems, but nobody has run it
   there, including starting a browser for the page checks.
 - *Real WhatsApp* (Meta's Cloud API, Baileys, CallMeBot), *real e-mail sending*, *real hosting* (Docker, Fly.io,

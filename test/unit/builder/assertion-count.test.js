@@ -208,3 +208,18 @@ test('the code under test cannot switch the assertions off', async (t) => {
   const mocked = await run(t, { 'test/a.test.js': `${HEAD}test('mocks for itself', (t) => { t.mock.method(assert, 'match', () => {}); assert.match('a', /b/); });\ntest('next', () => { assert.match('a', /a/); });` });
   assert.deepEqual([mocked.ok, mocked.replaced], [true, []], 'a mock that ends with its test');
 });
+
+test('every place in a test file that called an assertion is noted once, and none of the program', async (t) => {
+  const { called } = await run(t, {
+    'lib/own.js': "import assert from 'node:assert/strict';\nexport const own = () => assert.ok(1);",
+    'test/x.test.js': `${HEAD}import { equal } from 'node:assert/strict';\nimport { own } from '../lib/own.js';
+test('a', async (t) => {
+  for (const n of [1, 2]) assert.equal(n, n);
+  for (const n of []) assert.equal(n, n);
+  await 1;
+  t.assert.equal(1, 1); equal(1, 1);
+  own();
+});`,
+  });
+  assert.deepEqual(called, [[6, 34], [9, 12], [9, 25]].map(([line, column]) => ({ file: 'test/x.test.js', line, column })));
+});

@@ -63,6 +63,32 @@ test('the first letter of a text may be a capital or not where it begins the tex
   await page.waitForTextGone('#error', 'Deleted');
 });
 
+test('another first letter makes no other word, and what follows a colon begins no sentence', async (t) => {
+  const page = await show(t, `<p id="no">Opening failed. Notes were lost.</p><p id="why">Not possible: booked by somebody else.</p>
+    <p id="yes">Open now! Booked: Monday.</p><p id="signs">\u{1F389}\u{1F389}\u{1F389}\u{1F389} Sent. booked</p>`);
+  await assert.rejects(page.waitForText('#no', 'open'), /shows instead: "Opening failed/);
+  await assert.rejects(page.waitForText('#no', 'note'), /shows instead/);
+  await assert.rejects(page.waitForText('#why', 'Booked'), /shows instead: "Not possible: booked/);
+  await page.waitForText('#yes', 'open');
+  await page.waitForText('#yes', 'booked');
+  await page.waitForText('#signs', 'Booked');
+  await page.waitForText('#no', 'Opening fail'); // as written, a part of a word is enough
+  await page.waitForText('#no', 'opening failed');
+});
+
+test('an action takes the element with the whole words before one that only has the letters', async (t) => {
+  const page = await show(t, `<button value="1">Google</button><button value="2">Go</button><button value="3">Send all</button>
+    <button value="4">send</button><button value="5">Categories</button>
+    <ul id="both"><li>Annabel <button value="6">Done</button></li><li>Ann <button value="7">Done</button></li></ul>
+    <ul id="one"><li>Joan <button value="8">Done</button></li><li>Jo</li></ul><p id="out">-</p>`, '', TELL);
+  await page.click('button', 'Go');
+  await page.click('button', 'send');
+  await page.click('button', 'Categor'); // nothing has it as a whole word
+  await page.click('#both button', 'Done', { beside: 'Ann' });
+  await assert.rejects(page.click('#one button', 'Done', { beside: 'Jo' }), /there are 0\. .* stands in <li> "Jo", without such an element/);
+  assert.equal(await page.text('#out'), '-2457');
+});
+
 test('a text that is hidden is gone; one in a folded part is not shown, and still there', async (t) => {
   const page = await show(t, `<ul id="list"><li>Ann <span hidden>done</span></li><li hidden>Bob</li></ul>
     <div id="faq"><h2>Price?</h2><div class="panel"><p>Ten a month</p></div></div>`, `.panel { max-height: 0; overflow: hidden; }
@@ -233,6 +259,43 @@ test('the button of the entry that is meant is pressed, however the entry is bui
   await page.click('#card button', 'Done', { beside: 'Ann' });
   await page.click('#heading button', 'Done', { beside: 'Ann' });
   assert.match(await page.text('#out'), /,ch$/);
+});
+
+test('parts that look alike under a heading or in a cell are entries of their own', async (t) => {
+  // From a review: the button of Bob was pressed for Ann, who had none.
+  const done = (/** @type {string} */ value) => `<button value="${value}">Delete</button>`;
+  /** @type {Record<string, (ann: string, bob: string) => string>} */
+  const layouts = {
+    'a day with slots': (ann, bob) => `<ul><li><h3>Mon</h3><div class="slot">Ann${ann}</div><div class="slot">Bob ${bob}</div></li></ul>`,
+    'two days': (ann, bob) => `<ul><li><h3>Mon</h3><div class="slot">Ann${ann}</div><div class="slot">Bob ${bob}</div></li>
+      <li><h3>Tue</h3><div class="slot">Cem ${done('-')}</div></li></ul>`,
+    'days of divs': (ann, bob) => ['Mon', 'Tue'].map((day, i) => `<div class="day"><h3>${day}</h3><div class="slot">${i ? 'Cem' : `Ann${ann}`}</div>
+      <div class="slot">${i ? `Dan ${done('-')}` : `Bob ${bob}`}</div></div>`).join(''),
+    'a cell': (ann, bob) => `<table><tr><td>Mon</td><td><div>Ann${ann}</div><div>Bob ${bob}</div></td></tr></table>`,
+    'a cell alone': (ann, bob) => `<table><tr><td><div>Ann${ann}</div><div>Bob ${bob}</div></td></tr></table>`,
+    'cells of a calendar': (ann, bob) => `<table><tr><td><div>Ann${ann}</div><div>Bob ${bob}</div></td><td><div>Cem</div><div>Dan</div></td></tr></table>`,
+    'one article': (ann, bob) => `<article><h2>Requests</h2><div>Ann${ann}</div><div>Bob ${bob}</div></article>`,
+    'one article with a wrapper': (ann, bob) => `<article><h2>Requests</h2><div class="all"><div>Ann${ann}</div><div>Bob ${bob}</div></div></article>`,
+    'words over them': (ann, bob) => `<ul><li>Mon <p>Ann${ann}</p><p>Bob ${bob}</p></li></ul>`,
+  };
+  // Not a heading: what stands after the parts, or shows nothing.
+  const honest = [
+    (/** @type {string} */ button) => `<article><p>Ann</p><p>Mon ${button}</p><em>By the window</em></article>`,
+    (/** @type {string} */ button) => `<ul><li><h3 hidden>Mon</h3><button value="-">Edit</button><p>Ann</p><p>Mon ${button}</p></li></ul>`,
+    (/** @type {string} */ button) => `<table><tr><td>Mon</td><td><div>Ann</div><div>${button}</div></td></tr></table>`,
+    (/** @type {string} */ button) => `<ul><li><h3>Ann</h3><div>Mon</div><div>9:00 ${button}</div></li></ul>`,
+  ];
+  const page = await show(t, Object.values(layouts).map((layout, i) => (
+    `<div id="without${i}">${layout('', done('-'))}</div><div id="with${i}">${layout(` ${done(`${i},`)}`, done('-'))}</div>`)).join('')
+    + `${honest.map((layout, i) => `<div id="honest${i}">${layout(done(`h${i},`))}</div>`).join('')}<p id="out"></p>`, '', TELL);
+  for (const [i, what] of Object.keys(layouts).entries()) {
+    await assert.rejects(page.click(`#without${i} button`, 'Delete', { beside: 'Ann' }),
+      /but there are 0\. .*The text stands in .*<(?:div|p)(?: class="slot")?> "Ann".*, without such an element of its own\..* give that entry its button/, what);
+    await page.click(`#with${i} button`, 'Delete', { beside: 'Ann' });
+    await page.waitForText('#out', `${i},`);
+  }
+  for (const i of honest.keys()) await page.click(`#honest${i} button`, 'Delete', { beside: 'Ann' });
+  assert.equal(await page.text('#out'), '0,1,2,3,4,5,6,7,8,h0,h1,h2,h3,');
 });
 
 test('an entry inside of another one is one of its own, and two buttons in one entry are not guessed at', async (t) => {

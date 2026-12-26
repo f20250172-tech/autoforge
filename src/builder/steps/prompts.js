@@ -130,7 +130,8 @@ const ONE_FOR_EACH = (id) => `- Write exactly one top-level test() for each stat
 
 /** What the gate refuses (`check-structure.js`). */
 const EVERY_CHECK_RUNS = '- Every check runs and may fail: no catch, no .catch(), no assertion or step behind if, ? :, && or ||, and no return before a check. '
-  + 'Write assert.ok(x) or assert.equal(a, b), never assert(x). Loops with for (… of …) and functions of this file that you call are fine.';
+  + 'Write assert.ok(x) or assert.equal(a, b), never assert(x). Loops with for (… of …) and functions of this file that you call are fine, '
+  + 'but a check in a loop must run at least once: make the test create what it loops over, or assert the length of the list first.';
 
 /** @param {string} id of the feature */
 const PAGE_RULES = (id) => [
@@ -150,9 +151,11 @@ const PAGE_RULES = (id) => [
   "- An entry or element that is only covered, folded or out of view is not gone: both waits fail for it. Whether a folded panel can be seen is asked with page.isVisible('#that-panel').",
   "- page.options('#that-select') returns the texts of all options that can be chosen; page.text('#that-select') only the chosen one.",
   '- "Sees none", "does not see": first make the thing exist (with site.request or on a page), otherwise the test proves nothing. '
-    + "Then wait for something that is there, and check: assert.equal((await page.text('main')).includes('Hello'), false).",
+    + "When something done on the page makes it go, wait with page.waitForTextGone(selector, text). When nothing was done on the page, "
+    + "wait for something that is there, and check: assert.equal((await page.text('main')).includes('Hello'), false).",
   EVERY_CHECK_RUNS,
-  '- A text that is in the HTML from the start proves nothing. Wait for one that appears only when the statement is true.',
+  '- A text that is in the HTML from the start proves nothing. Wait for one that appears only when the statement is true. '
+    + 'Neither does one that the page shows already before the button is pressed: after the last click, wait for a text that this click brings.',
   '- No skip, todo or only. No network.',
 ];
 
@@ -169,6 +172,8 @@ const REQUEST_RULES = (id) => [
   '- "Sees none", "is not shown": first make the thing exist, otherwise the test proves nothing.',
   EVERY_CHECK_RUNS,
   '- Send the request, assert the status first, then the fields. The status 200 alone proves nothing: compare at least one field of an answer of the routes above.',
+  '- The last request of each test to the routes above is the one that the statement is about: compare its status and at least one of its fields. '
+    + 'Requests that prepare something, or only show that a route works, come before it. For "is gone" compare the whole list: assert.deepEqual(answer.json, []).',
   '- No skip, todo or only. No network.',
 ];
 

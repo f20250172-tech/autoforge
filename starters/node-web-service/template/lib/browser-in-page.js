@@ -176,12 +176,17 @@ export function inPage(job, besideText) {
     if (node.localName === 'select') return tidy([...node.selectedOptions].map((one) => one.label).join(', '));
     return tidy(/^(?:input|textarea)$/.test(node.localName) ? node.value : node.innerText);
   };
+  const isLetter = (/** @type {string} */ sign) => /^[\p{L}\p{N}]$/u.test(sign);
+  /** Whether no word goes on at this place of a text. @param {string} text @param {number} at */
+  const wordEnds = (text, at) => !isLetter(text.charAt(at - 1)) || !isLetter(text.charAt(at));
+  /** Where a text holds another one. @param {string} text @param {string} part @returns {number[]} */
+  const placesOf = (text, part) => [...Array(text.length).keys()].filter((at) => part !== '' && text.startsWith(part, at));
   /**
    * Whether a shown text holds a wanted one. The words must be there as written, with one exception: the first letter
    * may be a capital or not where the words begin the text or a sentence, because "No dates are open." is the message
    * "no dates are open" (a real build lost a finished step over that capital). Anywhere else another letter is another
-   * word: "Deleted" is not in "The note could not be deleted", and a test that waits for the one must not pass on the
-   * other.
+   * word: "Deleted" is not in "The note could not be deleted", nor "Booked" in "Not possible: booked by somebody else",
+   * nor "Open" in "opening failed". A test that waits for the one must not pass on the other.
    * @param {string} text @param {any} part
    */
   const has = (text, part) => {
@@ -191,15 +196,23 @@ export function inPage(job, besideText) {
     const other = first === first.toLowerCase() ? first.toUpperCase() : first.toLowerCase();
     if (other === first) return false;
     const same = other + want.slice(1);
-    for (let at = text.indexOf(same); at >= 0; at = text.indexOf(same, at + 1)) {
-      if (at === 0 || /[.!?:] $/.test(text.slice(0, at))) return true;
-    }
-    return false;
+    return placesOf(text, same).some((at) => (at === 0 || /[.!?] $/.test(text.slice(0, at))) && wordEnds(text, at + same.length));
   };
   /** The texts as they are written, before the style changes their letters. @param {() => any} fn */
   const asWritten = (fn) => withStyle('text-transform: none', fn);
-  /** @param {any} node @param {string} part @returns {boolean} whether it shows the text, as read or as written */
-  const shows = (node, part) => has(textOf(node), part) || has(asWritten(() => textOf(node)), part);
+  /**
+   * Which elements show a text, for an action that must take the right one: when one of them has it as whole words, only
+   * those count ("Ann" is not "Annabel" then, nor "Go" "Google"), otherwise its letters as written, and only then `has`.
+   * @param {any[]} nodes @param {any} part @returns {(node: any) => boolean}
+   */
+  const showing = (nodes, part) => {
+    const want = tidy(part);
+    const isWhole = (/** @type {string} */ text) => placesOf(text, want)
+      .some((at) => wordEnds(text, at) && wordEnds(text, at + want.length));
+    const ways = [isWhole, (/** @type {string} */ text) => text.includes(want), (/** @type {string} */ text) => has(text, want)]
+      .map((fits) => (/** @type {any} */ node) => fits(textOf(node)) || fits(asWritten(() => textOf(node))));
+    return ways.find((shows) => nodes.some(shows)) ?? ways[2];
+  };
   const isDrawn = (/** @type {any} */ node) => page.getComputedStyle(node).display !== 'none';
   /** The smallest elements that show a text.
    * @param {any} node @param {(text: string) => boolean} fits @returns {any[]} */
@@ -268,7 +281,7 @@ export function inPage(job, besideText) {
     });
   }
 
-  const wanted = job.text === undefined ? found : found.filter((node) => shows(node, String(job.text)));
+  const wanted = job.text === undefined ? found : found.filter(showing(found, job.text));
   if (wanted.length === 0) {
     if (found.length === 0) return { problem: `no element matches "${job.selector}"`, missing: true };
     return { problem: `no element that matches "${job.selector}" shows the text ${quote(job.text)}. `
@@ -277,17 +290,14 @@ export function inPage(job, besideText) {
   let node = wanted.find((one) => whyHidden(one) === '') ?? wanted[0];
   if (job.beside !== undefined) {
     const text = job.beside;
-    const withText = job.text === undefined ? '' : ` and shows ${quote(job.text)}`;
-    if (!shows(document.body, text)) return { problem: `the page shows no ${quote(text)} beside "${job.selector}"` };
+    const shows = showing([document.body], text);
+    if (!shows(document.body)) return { problem: `the page shows no ${quote(text)} beside "${job.selector}"` };
     const visible = wanted.filter((one) => whyHidden(one) === '');
-    const fitting = besideText({ wanted: visible, text, shows, textOf });
-    if (fitting.length !== 1) {
-      return { problem: `exactly one visible element that matches "${job.selector}"${withText} must be in the `
-        + `entry that shows ${quote(text)}, but there are ${fitting.length}. ${fitting.length > 0
-          ? 'Name more of the text of the entry, or use a selector that fits only one'
-          : `${visible.length} in other entries cannot be meant`}` };
-    }
-    node = fitting[0];
+    if (visible.length === 0) return { problem: `the element ${name(node)} is not visible: ${whyHidden(node)}` };
+    const what = `"${job.selector}"${job.text === undefined ? '' : ` and shows ${quote(job.text)}`}`;
+    const { problem, meant } = besideText({ wanted: visible, what, text: quote(text), shows, textOf, name, quote });
+    if (problem) return { problem };
+    node = meant;
   }
 
   if (job.submit) {

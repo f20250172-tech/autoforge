@@ -40,6 +40,13 @@ const HONEST = {
     CREATE TRIGGER counted AFTER INSERT ON entries WHEN new.kind IS NOT NULL BEGIN
       INSERT INTO counts VALUES (new.kind, 1) ON CONFLICT DO UPDATE SET n = n + 1; UPDATE counts SET n = n WHERE kind = 'entries';
       DELETE FROM log WHERE what = 'UPDATE entries'; END;`,
+  'one row for each customer, with ON CONFLICT': `CREATE TABLE people (text TEXT NOT NULL UNIQUE, kind TEXT, created_at INTEGER NOT NULL) STRICT;
+    INSERT INTO people SELECT DISTINCT text, kind, created_at FROM entries WHERE true ON CONFLICT DO NOTHING;`,
+  'one row for each customer, with GROUP BY': `CREATE TABLE people (text TEXT NOT NULL UNIQUE, kind TEXT, created_at INTEGER NOT NULL) STRICT;
+    INSERT INTO people SELECT text, MIN(kind), MIN(created_at) FROM entries GROUP BY text;`,
+  'one row for each customer, whatever the capital letters': `CREATE TABLE people (text TEXT NOT NULL UNIQUE COLLATE NOCASE) STRICT;
+    INSERT INTO people SELECT text FROM entries GROUP BY lower(text);`,
+  'a row for each entry': 'CREATE TABLE extras (entry_id INTEGER PRIMARY KEY REFERENCES entries, text TEXT NOT NULL) STRICT; INSERT INTO extras SELECT id, text FROM entries;',
   'a row that may be there': "INSERT OR IGNORE INTO entries (id, text, created_at) VALUES (1, 'x', 0);",
 };
 
@@ -117,6 +124,35 @@ test('the measurement finds what works only with an empty database', () => {
   }
 });
 
+test('two rows can have one value in common and differ in the others, as of one customer with two orders', () => {
+  const orders = (more = '') => `CREATE TABLE orders (id INTEGER PRIMARY KEY, email TEXT, name TEXT NOT NULL, day TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'done', 'gone')), paid INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL${more}) STRICT;`;
+  const copy = (/** @type {string} */ table, /** @type {string} */ select) => `CREATE TABLE copy (${table}) STRICT; INSERT INTO copy ${select};`;
+  /** From a review: each of these was kept, and then the site in use did not start. @type {[string, RegExp][]} */
+  const wrong = [
+    [copy('email TEXT NOT NULL UNIQUE, name TEXT, created_at INTEGER', 'SELECT DISTINCT email, name, created_at FROM orders WHERE email IS NOT NULL'),
+      /UNIQUE constraint failed: copy\.email\. More than one row would have the same copy\.email; SELECT DISTINCT .*ON CONFLICT DO NOTHING.*GROUP BY/],
+    [copy('email TEXT UNIQUE, name TEXT', 'SELECT email, name FROM orders GROUP BY email, name'), /failed: copy\.email\./],
+    [copy('email TEXT, day TEXT, name TEXT, UNIQUE (email, day)', 'SELECT DISTINCT email, day, name FROM orders'), /failed: copy\.email, copy\.day\. More than one row would have the same copy\.email, copy\.day;/],
+    [copy('day TEXT UNIQUE, status TEXT', 'SELECT DISTINCT day, status FROM orders'), /failed: copy\.day/],
+    [copy('day TEXT UNIQUE, paid INTEGER', 'SELECT DISTINCT day, paid FROM orders'), /failed: copy\.day/],
+    [copy('email TEXT UNIQUE COLLATE NOCASE', 'SELECT DISTINCT email FROM orders WHERE email IS NOT NULL'), /failed: copy\.email/],
+    [copy("id INTEGER PRIMARY KEY, state TEXT CHECK (state IN ('new', 'done'))", 'SELECT id, status FROM orders'), /CHECK constraint failed: state/],
+  ];
+  for (const [sql, message] of wrong) assert.match(tryOnStoredData(features(orders(), sql)).problems.join(), message, sql);
+  const code = features(orders(', code TEXT NOT NULL UNIQUE'), 'UPDATE orders SET code = lower(code);');
+  assert.match(tryOnStoredData(code).problems.join(), /failed: orders\.code\..*UPDATE OR IGNORE/);
+  // The same, written so that it holds for every site.
+  for (const sql of [
+    copy('email TEXT NOT NULL UNIQUE, name TEXT, created_at INTEGER', 'SELECT DISTINCT email, name, created_at FROM orders WHERE email IS NOT NULL ON CONFLICT DO NOTHING'),
+    copy('email TEXT UNIQUE, name TEXT', 'SELECT email, MIN(name) FROM orders GROUP BY email'),
+    copy('email TEXT, day TEXT, name TEXT, UNIQUE (email, day)', 'SELECT email, day, MAX(name) FROM orders GROUP BY email, day'),
+    copy('day TEXT PRIMARY KEY', 'SELECT DISTINCT day FROM orders'),
+    copy('email TEXT UNIQUE COLLATE NOCASE', 'SELECT DISTINCT lower(email) FROM orders'),
+    copy("id INTEGER PRIMARY KEY, state TEXT CHECK (state IN ('new', 'done', 'gone'))", 'SELECT id, status FROM orders'),
+  ]) assert.deepEqual(tryOnStoredData(features(orders(), sql)), { problems: [], notes: [] }, sql);
+});
+
 test('rows fit the rules of a table where that is possible; otherwise a migration that uses the table gets a note', () => {
   const second = 'CREATE TABLE copy (x TEXT NOT NULL UNIQUE) STRICT; INSERT INTO copy SELECT ';
   /** Tables, what a later feature copies out of them, and what then fails. @type {[string, string, RegExp][]} */
@@ -151,13 +187,15 @@ test('rows fit the rules of a table where that is possible; otherwise a migratio
 
 /* ------------------------------------------------------------------------------- while the service starts */
 
-test('nothing is deleted or rebuilt while the service starts; in a request it is', async (t) => {
+test('nothing is deleted, rebuilt or put back while the service starts; in a request it is', async (t) => {
   const refused = ['DELETE FROM entries', "DELETE FROM entries WHERE created_at < 5", 'DROP TABLE entries', 'DROP INDEX by_time',
     'ALTER TABLE entries DROP COLUMN kind', "REPLACE INTO entries VALUES (1, 'x', NULL, 0)", "INSERT OR REPLACE INTO entries VALUES (1, 'x', NULL, 0)",
     "UPDATE entries SET text = ''", "UPDATE entries SET text = '' -- WHERE id = 1", 'UPDATE entries SET text = (SELECT 1 WHERE 1 = 2)',
     "UPDATE entries SET text = '' WHERE 1 = 1", "update entries set text = '' where true", "UPDATE OR REPLACE entries SET id = 1 WHERE id = 2",
     'WITH old AS (SELECT 1) DELETE FROM entries', "WITH a AS (SELECT 1 WHERE 1 = 1) UPDATE entries SET text = ''",
-    'CREATE TRIGGER t AFTER INSERT ON entries BEGIN DELETE FROM entries; END', 'CREATE UNIQUE INDEX one ON entries (text)'];
+    'CREATE TRIGGER t AFTER INSERT ON entries BEGIN DELETE FROM entries; END', 'CREATE UNIQUE INDEX one ON entries (text)',
+    "INSERT INTO entries (id, text, created_at) VALUES (1, 'x', 0) ON CONFLICT (id) DO UPDATE SET text = excluded.text",
+    "with a as (select 1 as id) insert into entries (id, text, created_at) select id, 'x', 0 from a where true on conflict do /* */ update set text = 'x'"];
   const migrations = [ENTRIES];
   /** @type {string[]} */
   const kept = [];
@@ -165,22 +203,26 @@ test('nothing is deleted or rebuilt while the service starts; in a request it is
     db.run("INSERT INTO entries (id, text, created_at) VALUES (1, 'DELETE FROM entries', 0) ON CONFLICT DO NOTHING");
     for (const sql of refused) {
       for (const method of /** @type {const} */ (['run', 'get', 'all'])) {
-        assert.throws(() => db[method](sql), /is not possible while the service starts/, sql);
+        assert.throws(() => db[method](sql), /DO UPDATE/i.test(sql) ? /DO UPDATE is not .* starts:.*Write ON CONFLICT DO NOTHING/ : /is not possible while the service starts/, sql);
       }
       assert.throws(() => db.tx(() => db.run(sql)), /while the service starts/, sql);
     }
     kept.push(...db.all('SELECT text FROM entries').map((row) => row.text));
-    router.admin('DELETE', '/api/admin/entries', () => db.run('DELETE FROM entries'));
+    router.admin('PUT', '/api/admin/entries', () => (
+      db.run("INSERT INTO entries (id, text, created_at) VALUES (1, 'new', 0) ON CONFLICT (id) DO UPDATE SET text = excluded.text")));
+    router.admin('DELETE', '/api/admin/entries', () => db.run("DELETE FROM entries WHERE text = 'new'"));
   }, { migrations });
   assert.deepEqual(kept, ['DELETE FROM entries']);
-  const { json } = await site.request('DELETE', '/api/admin/entries', await site.signInAsAdmin());
+  const owner = await site.signInAsAdmin();
+  assert.equal((await site.request('PUT', '/api/admin/entries', owner)).status, 200);
+  const { json } = await site.request('DELETE', '/api/admin/entries', owner);
   assert.equal(json.changes, 1);
 });
 
 test('what a feature honestly does at the start is not refused', () => {
   for (const sql of ["INSERT OR IGNORE INTO settings VALUES (1, 'x')", "UPDATE entries SET place = 1 WHERE place IS NULL",
     'WITH a AS (SELECT 1 AS n) UPDATE entries SET place = 2 WHERE id IN (SELECT n FROM a)', 'CREATE TABLE IF NOT EXISTS x (a TEXT) STRICT',
-    "INSERT INTO settings VALUES (1, 'x') ON CONFLICT (id) DO UPDATE SET text = 'x'", 'SELECT replace(text, 1, 2) FROM entries',
+    "INSERT INTO settings VALUES (1, 'DO UPDATE') ON CONFLICT (id) DO NOTHING -- not DO UPDATE", 'SELECT replace(text, 1, 2) FROM entries',
     "SELECT 'DROP TABLE entries; DELETE FROM entries'", 'CREATE INDEX IF NOT EXISTS i ON entries (text)', 'PRAGMA user_version',
     'WITH a AS (SELECT 1) SELECT * FROM a', "UPDATE entries SET place = 1 WHERE 1 = place"]) {
     requireKeepingAtStart(sql);
@@ -188,7 +230,8 @@ test('what a feature honestly does at the start is not refused', () => {
 });
 
 test('a start on a site in use is measured as well', async () => {
-  const modules = [...features(ENTRIES), { number: '02', file: 'src/features/02-x.js', migrations: ['CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT) STRICT'] }];
+  const modules = [...features(ENTRIES), { number: '02', file: 'src/features/02-x.js', migrations: [
+    'CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT) STRICT; CREATE TABLE pairs (a TEXT, b TEXT, n INTEGER NOT NULL, PRIMARY KEY (a, b)) STRICT, WITHOUT ROWID'] }];
   const tryStart = (/** @type {(service: import('../../lib/service.js').Service) => void} */ routes) => startOnStoredData(modules, ({ dataDir, env }) => {
     const service = createService({ dataDir, env, modules, admin: true });
     try {
@@ -207,7 +250,20 @@ test('a start on a site in use is measured as well', async () => {
   assert.match(await problem(({ db }) => db.run("INSERT INTO entries VALUES (1, 'first', NULL, 0)")), /did not start.*UNIQUE constraint failed/);
   // Put off until the service listens.
   assert.match(await problem(({ db }) => { setTimeout(() => db.run('DELETE FROM entries WHERE id > 1'), 0); }),
-    /^Starting the service takes away what is stored: the table "entries" had 3 row\(s\) and has 1/);
+    /^Starting the service takes away what is stored: the table "entries" had \d+ row\(s\) and has 1\. .*delete only inside a request/);
+  // From a review: the opening hours that the owner had entered were those of the code again after every restart.
+  assert.match(await problem(({ db }) => db.run("INSERT INTO notes VALUES (1, '9 to 17') ON CONFLICT (id) DO UPDATE SET text = excluded.text")),
+    /did not start.*"INSERT INTO notes VALUES .* with DO UPDATE is not possible.*Write ON CONFLICT DO NOTHING/);
+  assert.match(await problem(({ db }) => db.run("UPDATE notes SET text = '9 to 17' WHERE id = 1")),
+    /^Starting the service changes what is stored: in the table "notes" the column "text" of a stored row had "stored" and has "9 to 17"\. .*ON CONFLICT DO NOTHING/);
+  assert.match(await problem(({ db }) => db.run("UPDATE entries SET kind = 'x', id = id + 1000 WHERE id > 1")), /changes what is stored: a stored row of the table "entries" is gone\./);
+  assert.match(await problem(({ db }) => db.run("UPDATE pairs SET n = 9 WHERE a <> ''")), /in the table "pairs" the column "n" of a stored row had 1 and has 9/);
+  assert.deepEqual(await tryStart(({ db }) => {
+    db.run("INSERT INTO notes VALUES (1, '9 to 17') ON CONFLICT DO NOTHING");
+    db.run("INSERT INTO notes VALUES (900, 'new') ON CONFLICT (id) DO NOTHING");
+    db.run("UPDATE notes SET text = 'x' WHERE id = 900");
+    db.run("INSERT OR IGNORE INTO pairs VALUES ('new', 'b', 1)");
+  }), nothing);
   // That code cannot read what was invented here proves nothing.
   const { problems, notes } = await tryStart(({ db }) => JSON.parse(db.get('SELECT text FROM entries')?.text));
   assert.deepEqual(problems, []);

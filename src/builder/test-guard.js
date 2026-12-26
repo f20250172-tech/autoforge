@@ -10,6 +10,7 @@
  * It also counts, for each test, the assertions that were executed and those that failed, so that the report can name a
  * test that checks nothing or hides a failure. Both are lower bounds: `assert(x)` as a plain call cannot be seen (see
  * `mayAssertUnseen` in `test-asserts.js`). Assertions that the program itself makes (src/, lib/) are none of the test.
+ * The places that called one are noted as well: an assertion that is written and never ran has checked nothing.
  *
  * The program runs in the same process and could replace the functions of node:assert. Everything that is needed of them
  * is therefore taken before any code of the project is loaded, and they are compared when a test starts and at the end.
@@ -97,6 +98,7 @@ const EXPECTS_FAILURE = new Set(['throws', 'rejects', 'doesNotThrow', 'doesNotRe
  * @property {Array<{ name: string, assertions: number, failed: number }>} tests the same for each test and subtest, by
  *   its full name; '' stands for what ran before the first one
  * @property {string[]} replaced functions of node:assert that somebody has put another one in the place of
+ * @property {string[]} called every place outside of the program that called an assertion, once, as a line of a stack
  */
 
 /**
@@ -107,6 +109,8 @@ function countAssertions() {
   let expecting = 0;
   let current = { name: '', assertions: 0, failed: 0 };
   const tests = [current];
+  /** @type {Set<string>} */
+  const called = new Set();
   const assert = createRequire(import.meta.url)('node:assert');
   const { AssertionError, strict } = assert;
   const capture = Error.captureStackTrace;
@@ -114,22 +118,25 @@ function countAssertions() {
   const root = process.cwd();
   const program = [`${pathToFileURL(root).href}/`, `${root}/`, `${root}\\`].flatMap((base) => [`${base}src`, `${base}lib`]);
 
-  /** The place that called a function. @param {Function} below */
+  /** The place that called a function; `t.assert.equal` is handed on by Node.js itself. @param {Function} below */
   const callerOf = (below) => {
     const at = { stack: '' };
     const limit = Error.stackTraceLimit;
-    Error.stackTraceLimit = 1;
+    Error.stackTraceLimit = 4;
     capture(at, below);
     const stack = String(at.stack);
     Error.stackTraceLimit = limit;
-    return stack.slice(stack.indexOf('\n') + 1).trim();
+    const [, first = '', ...more] = stack.split('\n');
+    return ([first, ...more].find((line) => !line.includes('node:internal/')) ?? first).trim();
   };
   const isOfProgram = (/** @type {string} */ caller) => program.some((base) => caller.includes(`${base}/`) || caller.includes(`${base}\\`));
 
   /** @param {string} name @param {Function} call */
   const count = (name, call) => Object.defineProperty(/** @this {unknown} @param {unknown[]} args */ function counted(...args) {
     const caller = callerOf(counted);
-    const test = isOfProgram(caller) ? { assertions: 0, failed: 0 } : current;
+    const isOwn = !isOfProgram(caller);
+    if (isOwn) called.add(caller);
+    const test = isOwn ? current : { assertions: 0, failed: 0 };
     test.assertions++;
     const expects = EXPECTS_FAILURE.has(name);
     const fails = (/** @type {any} */ err) => {
@@ -188,7 +195,7 @@ function countAssertions() {
     end() {
       compare();
       const sum = (/** @type {'assertions' | 'failed'} */ what) => tests.reduce((all, test) => all + test[what], 0);
-      return { assertions: sum('assertions'), failed: sum('failed'), tests, replaced: [...replaced] };
+      return { assertions: sum('assertions'), failed: sum('failed'), tests, replaced: [...replaced], called: [...called] };
     },
   };
 }

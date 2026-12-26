@@ -53,10 +53,10 @@ RULES THAT STAY YOUR JOB
 - Contact details typed by a visitor are claims, not proof: store them with this request, never add them to another
   record, and never tell whether an address is known. Data about people is read through router.admin only.
 - A code or link opens only the one record it was made for; make it with randomBytes(16) from node:crypto.
-- Tables are made only in migrations. Never edit one that exists; a new one only adds: ALTER TABLE t ADD COLUMN c TEXT
-  (NOT NULL needs a DEFAULT). DROP, DELETE, RENAME and PRAGMA are refused there; on tables of earlier features also
-  UNIQUE indexes and triggers that change or refuse rows. Copy: … SELECT … WHERE c IS NOT NULL ON CONFLICT DO NOTHING.
-- Only handlers delete, never routes() itself. Tables are STRICT with created_at INTEGER NOT NULL (ms); none is lib_*.
+- Tables are made only in migrations: STRICT, created_at INTEGER NOT NULL (ms), none is lib_*. Never edit one, only
+  add: ALTER TABLE t ADD COLUMN c TEXT (NOT NULL needs a DEFAULT). DROP, DELETE, RENAME and PRAGMA are refused there;
+  on tables of earlier features also UNIQUE indexes and triggers that change or refuse rows. Copy: … SELECT … WHERE c
+  IS NOT NULL ON CONFLICT DO NOTHING. Only handlers delete or overwrite: INSERT in routes() itself has DO NOTHING too.
 - A GET never changes anything. Never use innerHTML. Never log passwords, keys or personal data; keys come from env.
 - Prices, products, opening hours and contact details of the business are never in code: the owner enters them.
 - Money is a whole number of cents. Named exports only; nothing runs at import; no process.exit(). Files < 200 lines.

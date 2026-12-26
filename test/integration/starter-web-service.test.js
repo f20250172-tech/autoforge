@@ -211,6 +211,8 @@ test('a second feature that would harm a site in use fails the tests of its proj
     ['ALTER TABLE entries ADD COLUMN at TEXT DEFAULT CURRENT_TIMESTAMP;', 'Each table had rows'],
     ['CREATE UNIQUE INDEX one ON entries (text);', 'belongs to an earlier feature'],
     ['CREATE TABLE texts (text TEXT NOT NULL UNIQUE) STRICT; INSERT INTO texts SELECT text FROM entries;', 'UNIQUE constraint failed: texts.text'],
+    ['CREATE TABLE texts (text TEXT NOT NULL UNIQUE, created_at INTEGER) STRICT; INSERT INTO texts SELECT DISTINCT text, created_at FROM entries;',
+      'End an INSERT with ON CONFLICT DO NOTHING'],
   ]) {
     const { code, passed, failed, output } = await second(sql);
     assert.deepEqual([code, passed, failed], [1, 0, 1], output.slice(-3000));
@@ -228,6 +230,15 @@ test('a second feature that would harm a site in use fails the tests of its proj
   fs.writeFileSync(path.join(atStart, 'src', 'features', '02-tidy.js'),
     "export const feature = { routes({ db }) { db.run('DELETE FROM entries'); } };\n");
   assert.match((await runTests(atStart)).output, /02-tidy\.js: "DELETE FROM entries …" is not possible while the service starts/);
+  // What the owner has entered stays when the service starts again.
+  const hours = (/** @type {string} */ conflict) => fs.writeFileSync(path.join(atStart, 'src', 'features', '02-tidy.js'), `export const feature = {
+  migrations: ['CREATE TABLE hours (id INTEGER PRIMARY KEY, text TEXT NOT NULL) STRICT'],
+  routes({ db }) { db.run("INSERT INTO hours VALUES (1, 'Monday 9 to 17') ON CONFLICT (id) ${conflict}"); } };\n`);
+  hours('DO UPDATE SET text = excluded.text');
+  assert.match((await runTests(atStart)).output, /DO UPDATE is not possible while the service starts.*ON CONFLICT DO NOTHING.*\(src\/features\/02-tidy\.js:3\)/);
+  hours('DO NOTHING');
+  const seeded = await runTests(atStart);
+  assert.deepEqual([seeded.passed, seeded.failed], [1, 0], seeded.output.slice(-3000));
   const good = await second("ALTER TABLE entries ADD COLUMN status TEXT NOT NULL DEFAULT 'new'; UPDATE entries SET status = 'old';");
   assert.deepEqual([good.code, good.passed, good.failed], [0, 1, 0], good.output.slice(-3000));
 });

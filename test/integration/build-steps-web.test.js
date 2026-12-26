@@ -36,10 +36,10 @@ test('F1.1 what a visitor sends is in the list of the owner', async (t) => {
   const sent = await site.request('POST', '/api/appointments', { body: { name: 'Ada', email: 'ada@example.com', wish: 'Monday' } });
   assert.equal(sent.status, 201);
   const owner = await site.signInAsAdmin();
+  assert.equal((await site.request('GET', '/api/admin/appointments.csv', owner)).status, 200);
   const { json } = await site.request('GET', '/api/admin/appointments', owner);
   assert.equal(json.appointments[0].wish, 'Monday');
   assert.equal((await site.request('PATCH', '/api/admin/appointments/1', { ...owner, body: { done: true } })).json.done, true);
-  assert.equal((await site.request('GET', '/api/admin/appointments.csv', owner)).status, 200);
 });
 
 test('F1.2 without phone and e-mail the visitor is told what is missing', async (t) => {
@@ -156,6 +156,20 @@ function scripted(world, files = {}) {
   for (const name of PLAN.files.map((file) => file.path)) world.llm.on({ match: asksFor(name) }, () => answer(name, files[name] ?? right(name)));
   world.llm.on({ purpose: 'build.review' }, () => JSON.stringify({ verdict: 'approve', issues: [] }));
 }
+
+test('a page test that waits for a text the script shows as soon as the page opens does not get the step kept', { timeout: 420_000, skip: BROWSER ? false : 'no browser here' }, async (t) => {
+  const world = await growing(t, { stack: 'node-web-service', starter: STARTER, browser: BROWSER });
+  // Nobody reads what is missing: F1.2 is false on the page.
+  const says = example('public/main.js').replace('form.addEventListener', "button.textContent = 'Send my request';\n\nform.addEventListener");
+  const mute = says.replace(/showFieldErrors\(form, error\.fields \?\? \{\}\);\n {4}message\.textContent = error\.message;/, 'console.log(error.message);').replace(', showFieldErrors', '');
+  assert.notEqual(mute, says);
+  const waits = PAGE_TEST.replace("waitForText('main', 'phone number or an e-mail address')", "waitForText('#request', 'Send my request')");
+  assert.notEqual(waits, PAGE_TEST);
+  scripted(world, { 'public/main.js': mute, [PAGES]: waits });
+  const { records: [record] } = await world.grow({ feature: FEATURE, number: 1 });
+  assert.equal(record.state, 'not kept');
+  assert.match(record.why ?? '', /F1\.2: its test in test\/01-appointments\.page\.test\.js waits for what the page shows anyway/);
+});
 
 test('without a browser a test of requests may not be skipped with the reason of the pages', { timeout: 420_000 }, async (t) => {
   const world = await growing(t, { stack: 'node-web-service', starter: STARTER, browser: null });

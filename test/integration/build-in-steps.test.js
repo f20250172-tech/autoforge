@@ -12,6 +12,7 @@ import { PAGES_CHECK, PAGES_NOT_TRIED } from '../../src/builder/browser.js';
 import { BUILT_IN_ONE_PIECE } from '../../src/builder/growth.js';
 import { settlePending } from '../../src/builder/growth-store.js';
 import { registerBuildKind } from '../../src/builder/pipeline.js';
+import { digestTree } from '../../src/builder/steps/workcopy.js';
 import { runCommand, which } from '../../src/core/proc.js';
 import { LlmInvalidOutputError, LlmUnavailableError } from '../../src/core/errors.js';
 import { script, setup } from './build-fixtures.js';
@@ -43,7 +44,7 @@ function world(t, { spec = SPEC, results = {}, verify = GREEN, coverage = [] } =
   w.llm.on({ purpose: 'build.coverage' }, () => '{"missing": []}');
   w.llm.on({ purpose: 'build.learn' }, () => '{"lessons": []}');
   /** @type {any} */
-  const state = { results, verify, ran: [], bases: [], checks: 0, options: [] };
+  const state = { results, verify, ran: [], bases: [], checks: 0, options: [], files: {} };
   /** @type {any} */
   const steps = {
     async checkProject() {
@@ -52,7 +53,7 @@ function world(t, { spec = SPEC, results = {}, verify = GREEN, coverage = [] } =
     },
     async runStep(/** @type {any} */ ctx, /** @type {any} */ base, /** @type {any} */ wanted, /** @type {any} */ options) {
       const nn = String(options.number).padStart(2, '0');
-      const files = { [`src/features/${nn}-step.js`]: `// ${wanted.title}\n// second line\n`, [`test/${nn}-step.test.js`]: `// ${wanted.title}\n` };
+      const files = { [`src/features/${nn}-step.js`]: `// ${wanted.title}\n// second line\n`, [`test/${nn}-step.test.js`]: `// ${wanted.title}\n`, ...state.files };
       const tests = `test/${nn}-step.test.js`;
       const attempt = (/** @type {number} */ n) => ctx.step(`s${options.number}.${n}:stage`, async () => {
         state.ran.push(`${wanted.title}#${n}`);
@@ -74,6 +75,8 @@ function world(t, { spec = SPEC, results = {}, verify = GREEN, coverage = [] } =
           fs.mkdirSync(path.dirname(path.join(base.project.dir, file)), { recursive: true });
           fs.writeFileSync(path.join(base.project.dir, file), text);
         }
+        // As the real engine does it: what the checks have accepted is announced, not read from the folder later.
+        options.promotion.announce({ name: `s${options.number}.${n}`, record, opened: {}, accepted: await digestTree(base.project.dir), judged: {} });
         return record;
       });
       const first = await attempt(1);
@@ -683,6 +686,109 @@ test('a file that is changed by hand while a later feature is built is checked b
   const { output } = /** @type {any} */ (await w.run({ step: { project: w.id, missing: true, yes: true } }));
   assert.deepEqual([output.steps.map((/** @type {any} */ s) => s.state), output.verify.ok, output.partial], [['kept', 'not kept'], false, undefined]);
   assert.match(w.project().summary.knownIssues.join('\n'), /F1\.1 a visitor sees the products/);
+});
+
+/** The real step engine: a shop with one feature, and a scripted model that can add the orders. @param {import('node:test').TestContext} t */
+async function realShop(t) {
+  const w = setup(t, { starters: true });
+  w.llm.on({ purpose: 'build.spec' }, () => JSON.stringify({ ...SPEC, features: [{ ...PRODUCTS, acceptance: PRODUCTS.statements, statements: undefined }] }));
+  w.llm.on({ purpose: 'build.coverage' }, () => '{"missing": []}');
+  w.llm.on({ purpose: 'build.wish' }, () => JSON.stringify({ features: [{ title: ORDERS.title, description: ORDERS.description, statements: ORDERS.statements }] }));
+  scriptSteps(w.llm);
+  const go = async (/** @type {any} */ input) => {
+    const run = w.engine.createRun({ kind: 'build', title: 'x', input });
+    const done = await w.engine.runToCompletion(run.id);
+    assert.equal(done.status, 'succeeded', JSON.stringify(done.error));
+    return { output: /** @type {any} */ (done.output), checks: w.engine.listSteps(run.id).filter(({ key }) => /^check:(?:0|entry-\d+(?:\.\d+)?)$/.test(key)).map(({ key }) => key) };
+  };
+  const { output } = await go({ request: 'A shop for candles.', mode: 'scratch' });
+  const project = () => w.services.projects.get(output.projectId);
+  /** Do something at the very moment at which the step is stored as kept. @param {() => void} act */
+  const whenStored = (act) => {
+    const { update } = w.services.projects;
+    w.services.projects.update = (/** @type {any} */ id, /** @type {any} */ patch) => {
+      const updated = update(id, patch);
+      const { growth } = patch.summary ?? {};
+      if (growth?.features.length === 2 && !growth.pending) {
+        w.services.projects.update = update;
+        act();
+      }
+      return updated;
+    };
+  };
+  return { go, project, whenStored, dir: project().dir, addOrders: () => go({ step: { project: output.projectId, wish: 'Visitors order a product', yes: true } }) };
+}
+
+test('a file that is saved while a kept step is committed and stored is checked before anything counts as verified', TIMEOUT, async (t) => {
+  const w = await realShop(t);
+  const file = path.join(w.dir, 'src/features/01-products.js');
+  w.whenStored(() => fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('Please enter a title.', 'Title!')));
+  const { output, checks } = await w.addOrders();
+  assert.deepEqual([output.steps[0].state, output.status, w.project().status, checks], ['kept', 'unverified', 'unverified', ['check:0', 'check:entry-1']]);
+  assert.match(w.project().summary.knownIssues.join('\n'), /F1\.2/);
+});
+
+test('a note of the person beside the code costs no second check, and an undisturbed step has none', TIMEOUT, async (t) => {
+  const w = await realShop(t);
+  w.whenStored(() => fs.writeFileSync(path.join(w.dir, 'notes of mine.txt'), 'call the printer'));
+  const { output, checks } = await w.addOrders();
+  assert.deepEqual([output.status, w.project().status, checks], ['verified', 'verified', ['check:0']]);
+  assert.equal(read(w.project(), 'notes of mine.txt'), 'call the printer');
+
+  // Also not when it is written while a later feature is built, which is not kept.
+  const stub = await grown(t, { results: { Orders: FAILS, 'Opening hours': FAILS } });
+  stub.state.results = { 'Opening hours': () => { fs.writeFileSync(path.join(stub.row.dir, 'notes of mine.txt'), 'call the printer'); return FAILS; } };
+  const before = stub.state.checks;
+  assert.deepEqual([(await stub.run({ step: { project: stub.id, missing: true, yes: true } })).status, stub.state.checks], ['succeeded', before + 1]);
+});
+
+test('a file that is saved while the report is written is checked as well; whoever never stops is told', TIMEOUT, async (t) => {
+  const w = await grown(t);
+  const { db } = w.services;
+  const all = db.all.bind(db);
+  let edits = 0;
+  /** The models are counted while the report is written. @param {number} times */
+  const editWhileReporting = (times) => {
+    edits = 0;
+    db.all = (/** @type {string} */ sql, /** @type {any} */ values) => {
+      if (/FROM llm_calls\s+WHERE run_id/.test(sql) && edits < times) fs.appendFileSync(path.join(w.row.dir, 'src/features/01-step.js'), `// ${++edits}\n`);
+      return all(sql, values);
+    };
+  };
+  editWhileReporting(1);
+  let { checks } = w.state;
+  assert.equal(/** @type {any} */ ((await w.step({ yes: true })).output).status, 'verified');
+  assert.deepEqual([edits, w.state.checks], [1, checks + 2], 'before the step, and once more for the file');
+
+  editWhileReporting(Infinity);
+  ({ checks } = w.state);
+  const { output } = /** @type {any} */ (await w.run({ check: { project: w.id } }));
+  assert.deepEqual([output.status, w.project().status, w.state.checks], ['unverified', 'unverified', checks + 4]);
+  assert.match(w.project().summary.knownIssues.join('\n'), /changed again and again while its checks ran \(last: src\/features\/01-step\.js\)/);
+
+  editWhileReporting(0);
+  ({ checks } = w.state);
+  assert.equal(/** @type {any} */ ((await w.run({ check: { project: w.id } })).output).status, 'verified');
+  assert.equal(w.state.checks, checks + 1);
+});
+
+test('a route that no page calls is told with the step and in the report, and decides nothing', TIMEOUT, async (t) => {
+  const w = await grown(t);
+  const place = (/** @type {string} */ file, /** @type {string} */ text) => {
+    fs.mkdirSync(path.dirname(path.join(w.row.dir, file)), { recursive: true });
+    fs.writeFileSync(path.join(w.row.dir, file), text);
+  };
+  place('public/main.js', "api('POST', '/api/track', {});\n");
+  w.state.files = { 'src/features/04-step.js': "router.post('/api/track', a);\nrouter.admin('POST', '/api/admin/states', b);\n" };
+  const told = 'F4 Order tracking: POST /api/admin/states is used by the tests only; no page of the project calls it yet, so a person cannot do this in a browser';
+  const { output } = /** @type {any} */ (await w.step({ yes: true }));
+  assert.deepEqual([output.status, output.steps[0].notes, w.project().status, w.project().summary.knownIssues], ['verified', [told], 'verified', [told]]);
+  assert.equal(read(w.row, 'FORGE_REPORT.md').split(told).length, 2, 'once in the report');
+  // The page comes, and the note goes.
+  place('public/admin.js', "api('POST', '/api/admin/states', {});\n");
+  await w.run({ check: { project: w.id } });
+  assert.deepEqual([w.project().status, w.project().summary.knownIssues], ['verified', []]);
+  assert.doesNotMatch(read(w.row, 'FORGE_REPORT.md'), /used by the tests only/);
 });
 
 test('a run is not tried again while another one works on the project', TIMEOUT, async (t) => {
