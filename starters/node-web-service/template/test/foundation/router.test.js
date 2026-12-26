@@ -360,7 +360,10 @@ test('what the language and tools read by themselves from the service, router an
     assert.match(`${one}`, /object/);
     assert.ok(Array.isArray(Object.keys({ ...one })));
     if (one !== service) JSON.stringify(one); // the server refers to itself
-    // A failing comparison has to show the object.
+    // A failing comparison prints the object in full, however deep it is. It has to stay small: through the server
+    // it once reached everything that was running, and a single failed comparison used gigabytes of memory.
+    const printed = inspect(one, { customInspect: false, depth: 1000, getters: true }).length;
+    assert.ok(printed < 20_000, `printed in full it has ${printed} characters`);
     assert.throws(() => assert.deepEqual(one, { a: 1 }), { code: 'ERR_ASSERTION' });
     assert.throws(() => assert.equal(one, 1), { code: 'ERR_ASSERTION' });
     one.note = 1; // a project may keep something there

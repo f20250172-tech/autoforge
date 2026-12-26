@@ -716,6 +716,12 @@ one more thing that a written rule had not prevented and that a check now measur
   tests, the page checks for missing files and unknown addresses). Six repair rounds did not raise the score. One plan
   for everything and one repair loop over everything is too much for these models. Decided: larger software is built
   in short steps, one feature at a time, each checked before the next.
+- **On Node 24 one test of the web starter used all the memory of the machine** (found by the engineer who added the
+  browser checks; it killed other programs here). A failed comparison prints both sides in full. The service object
+  listed its server, and from the server the print reached, through the timers, everything else that was running.
+  Every project built on the starter carried that test. Decided: `service.server` works as before but is left out of
+  what a service lists and prints, and a test measures that a service, router and database printed in full stay
+  under 20,000 characters. The whole starter suite now passes on Node 22 and on Node 24.
 
 ## What this record shows
 

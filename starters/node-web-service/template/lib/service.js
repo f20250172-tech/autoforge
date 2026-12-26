@@ -125,6 +125,10 @@ export function createService({ dataDir, migrations = [], admin = false, publicD
   };
   Object.setPrototypeOf(service, namesWhatExists('service', ['server', 'router', 'db', 'limiter', 'log', 'now'],
     " Everything else is imported from '../lib/service.js'."));
+  // A service must stay small when it is printed. A failed comparison prints both sides in full, and the server
+  // leads through its timers to everything else that is running: on Node 24 one such comparison in a test used
+  // gigabytes of memory. `service.server` works as before; it is only left out of what is listed and printed.
+  Object.defineProperty(service, 'server', { enumerable: false });
   services.set(server, service);
   // Somebody who only has the server closes it alone; the database must not stay open then.
   server.on('close', () => db.close());
