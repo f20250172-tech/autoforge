@@ -637,10 +637,16 @@ export function createEngine(deps) {
   }
 
   /** @type {Engine['resumeRun']} */
-  function resumeRun(id) {
+  function resumeRun(id, { now = false } = {}) {
     const run = getRun(id);
     if (run.status !== 'paused') {
       if (run.pauseRequested) db.run('UPDATE runs SET pause_requested = 0 WHERE id = ?', [id]);
+      // A run that waits for model capacity is asked again now: the person may have added a provider or a model.
+      // If nothing answers yet, it waits again. Timers and production hours are not touched.
+      if (now && run.status === 'waiting_quota') {
+        db.run('UPDATE runs SET wake_at = ?, updated_at = ? WHERE id = ?', [clock.now(), clock.now(), id]);
+        announce(id, 'waiting_quota', 'asked again now');
+      }
       return getRun(id);
     }
     db.run("UPDATE runs SET status = 'queued', pause_requested = 0, wait_reason = NULL, updated_at = ? WHERE id = ?", [clock.now(), id]);

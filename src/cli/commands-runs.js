@@ -264,7 +264,7 @@ export const runCommands = [
       return `${state}: ${oneLine(run.title)}\nContinue with: ${ctx.cmd(`resume ${run.id}`)}`;
     }),
   runAction('resume', 'Continue a paused run',
-    'With --wait it is continued right here when AutoForge is not running, whatever it was waiting for.',
+    'With --wait it is continued right here when AutoForge is not running. A run that waits for free model capacity is asked again at once, for example after you added a provider or a model.',
     (ctx, app, run) => {
       if (isFinished(run)) {
         throw new ConflictError(
@@ -274,7 +274,7 @@ export const runCommands = [
       if (run.status !== 'paused' && !run.pauseRequested && !ctx.flags.wait) {
         throw new ConflictError(`This run is not paused: it is ${statusText(run.status)}.`);
       }
-      return app.services.engine.resumeRun(run.id);
+      return app.services.engine.resumeRun(run.id, { now: Boolean(ctx.flags.wait) });
     },
     (_ctx, run) => `${run.status === 'queued' ? 'Back in the queue' : 'Continuing'}: ${oneLine(run.title)}`, true),
   runAction('retry', 'Start a failed or cancelled run again',

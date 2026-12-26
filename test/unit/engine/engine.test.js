@@ -87,6 +87,33 @@ test('an exhausted LLM quota suspends the run and it resumes after the retry tim
   assert.equal(calls, 2);
 });
 
+test('a run that waits for model capacity can be asked again now; one that waits for a timer cannot be hurried', async (t) => {
+  // From a real build: every free model had used up its day, the person added models that still answered, and the
+  // run went on waiting until the next morning.
+  const { engine, clock } = setup(t);
+  let calls = 0;
+  engine.registerKind('quota', async (ctx) => {
+    await ctx.step('llm', () => {
+      calls++;
+      if (calls === 1) throw new LlmUnavailableError('no model', { retryAt: clock.now() + 3_600_000 });
+      return 'answer';
+    });
+    await ctx.sleep('nap', 5000);
+    return 'done';
+  });
+  const run = engine.createRun({ kind: 'quota', title: 'Quota' });
+  assert.equal((await engine.runToCompletion(run.id, { waitForTimers: false })).status, 'waiting_quota');
+  // Without "now" nothing changes: resume is for paused runs.
+  assert.equal(engine.resumeRun(run.id).wakeAt, clock.now() + 3_600_000);
+  assert.equal(engine.tick(), 0, 'not due yet');
+  assert.equal(engine.resumeRun(run.id, { now: true }).wakeAt, clock.now());
+  const napping = await engine.runToCompletion(run.id, { waitForTimers: false });
+  assert.deepEqual([napping.status, calls], ['sleeping', 2], 'the model was asked again at once');
+  // The other side: a timer is not model capacity.
+  assert.equal(engine.resumeRun(run.id, { now: true }).wakeAt, napping.wakeAt);
+  assert.equal((await engine.runToCompletion(run.id)).output, 'done');
+});
+
 test('durable timers keep their deadline across re-entries', async (t) => {
   const { engine, clock } = setup(t);
   const start = clock.now();

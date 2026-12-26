@@ -569,7 +569,8 @@ export interface Engine {
   cancelRun(id: string): Run;
   pauseRun(id: string): Run;
   /** paused → queued. */
-  resumeRun(id: string): Run;
+  /** Continue a paused run. With `now`, a run that waits for model capacity is asked again at once. */
+  resumeRun(id: string, options?: { now?: boolean }): Run;
   /** failed | cancelled → queued, keeping completed steps so work continues where it stopped. */
   retryRun(id: string): Run;
   listHumanTasks(filter?: { status?: HumanTask['status']; runId?: string }): HumanTask[];
