@@ -94,7 +94,7 @@ async function writeTests(env, file, test, complaint, round) {
     { purpose: 'build.test', salt: `cover${round}`, maxAttempts: 2 },
   );
   if (!written.ok) return refuse(`No usable test file was written: ${written.problems.join('; ')}`);
-  const run = await runNodeTests(env.projectDir, [test.path], { signal: env.signal, timeoutMs: 60_000 });
+  const run = await runNodeTests(env.projectDir, [test.path], { signal: env.signal, timeoutMs: 60_000, browser: env.browser });
   if (!run.ok) {
     const failed = run.summary.failures.slice(0, 3).map((f) => `"${f.name}": ${f.error}`).join('\n');
     return refuse(`New tests failed with the real code, so either they or ${file.path} are wrong:\n${failed || run.problems.join('; ')}`);

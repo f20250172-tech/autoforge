@@ -5,11 +5,11 @@ import { createApp } from '../src/app.js';
 
 const REQUEST = { name: 'Siobhán O\'Brien', phone: '+44 7911 123456', email: '', wish: 'A check-up, any Tuesday.' };
 
-test('a visitor asks for an appointment and the owner sees it', async (t) => {
+test('what a visitor sends is stored as the owner needs it', async (t) => {
   const site = await startTestService(createApp);
   t.after(site.close);
   const sent = await site.request('POST', '/api/appointments', { body: REQUEST });
-  assert.deepEqual([sent.status, sent.json], [201, { received: true }]);
+  assert.deepEqual([sent.status, sent.json.received], [201, true]);
   const owner = await site.signInAsAdmin();
   const { json } = await site.request('GET', '/api/admin/appointments', owner);
   assert.equal(json.total, 1);
@@ -25,7 +25,7 @@ test('an e-mail address alone is enough to be reached', async (t) => {
   assert.equal((await site.request('POST', '/api/appointments', { body })).status, 201);
 });
 
-test('without phone and e-mail the visitor is told what is missing', async (t) => {
+test('F1.2 without phone and e-mail the visitor is told what is missing', async (t) => {
   const site = await startTestService(createApp);
   t.after(site.close);
   const res = await site.request('POST', '/api/appointments', { body: { name: 'Ada', wish: 'Monday' } });
@@ -72,7 +72,7 @@ test('typing mistakes do not use up the limit', async (t) => {
   assert.equal((await site.request('POST', '/api/appointments', { body: REQUEST })).status, 201);
 });
 
-test('strangers see no request and change none', async (t) => {
+test('F1.3 strangers see no request and change none', async (t) => {
   const site = await startTestService(createApp);
   t.after(site.close);
   await site.request('POST', '/api/appointments', { body: REQUEST });
@@ -85,14 +85,14 @@ test('strangers see no request and change none', async (t) => {
   }
 });
 
-test('the owner marks a request as done and opens it again', async (t) => {
+test('F1.4 the owner marks a request as done and opens it again', async (t) => {
   const site = await startTestService(createApp);
   t.after(site.close);
   await site.request('POST', '/api/appointments', { body: REQUEST });
   const owner = await site.signInAsAdmin();
   for (const done of [true, false]) {
     const res = await site.request('PATCH', '/api/admin/appointments/1', { ...owner, body: { done } });
-    assert.deepEqual([res.status, res.json], [200, { id: 1, done }]);
+    assert.deepEqual([res.status, res.json.done], [200, done]);
     const { json } = await site.request('GET', '/api/admin/appointments', owner);
     assert.equal(json.appointments[0].done, Number(done));
   }

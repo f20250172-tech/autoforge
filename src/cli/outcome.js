@@ -89,7 +89,7 @@ function printBuild(ctx, app, output, project) {
 /** Details of a project, as after a build. @param {CommandContext} ctx @param {Project} project */
 export function printProject(ctx, project) {
   const { out } = ctx;
-  const { verify, run, todo = [], knownIssues = [], reportFile, notReviewed, reviewGap } = project.summary;
+  const { verify, run, todo = [], knownIssues = [], reportFile, notReviewed, reviewGap, pagesNotTried } = project.summary;
   const tests = verify?.testsPassed == null
     ? ''
     : `, ${verify.testsPassed} tests passed${verify.testsFailed ? `, ${verify.testsFailed} failed` : ''}`;
@@ -101,7 +101,9 @@ export function printProject(ctx, project) {
         ? `checks passed, ${reviewGap.files > 0 ? `${reviewGap.files} of ${reviewGap.of} source files ` : ''}not reviewed - every check ran and passed${tests}; ${notReviewed}`
         : `checks passed, not reviewed - every check ran and passed${tests}; no second model read the code (${notReviewed})`
       : `verified - every check ran and passed${tests}`,
-    unverified: `NOT verified - something failed or was not checked${tests}`,
+    unverified: pagesNotTried
+      ? `checks passed, pages not tried in a browser - every other check ran and passed${tests}; ${pagesNotTried}`
+      : `NOT verified - something failed or was not checked${tests}`,
     building: 'still being built',
     failed: 'the build failed',
     archived: 'removed from the list',

@@ -49,9 +49,12 @@ const lookup = (table, status) =>
 export const runStatus = (status) => lookup(RUN, status);
 /**
  * @param {unknown} status @param {any} [summary] the project's summary: a project whose checks passed but which no
- *   second model could read, or not all of it, is not called "Verified" without saying so
+ *   second model could read, or not all of it, is not called "Verified" without saying so; and one that is only not
+ *   verified because there was no browser for its pages does not look like a failed one
  */
-export const projectStatus = (status, summary) => (status === 'verified' && summary?.notReviewed
+export const projectStatus = (status, summary) => (status === 'unverified' && summary?.pagesNotTried
+  ? { label: 'Checks passed, pages not tried in a browser', tone: /** @type {const} */ ('warn') }
+  : status === 'verified' && summary?.notReviewed
   ? { label: `Checks passed, ${summary.reviewGap?.files > 0 ? `${summary.reviewGap.files} of ${summary.reviewGap.of} source files ` : ''}not reviewed`, tone: /** @type {const} */ ('warn') }
   : lookup(PROJECT, status));
 /** @param {unknown} status */

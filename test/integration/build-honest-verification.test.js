@@ -72,12 +72,13 @@ test('of several tests exactly the one that changes the foundation is named, and
 
 test('an application that changes the foundation when it starts is told apart from a test, and its own code is to be corrected', TIMEOUT, async (t) => {
   const { dir, project } = await appointments(t);
-  const app = fs.readFileSync(path.join(dir, 'src/app.js'), 'utf8');
+  const own = 'src/features/01-appointments.js';
+  const code = fs.readFileSync(path.join(dir, own), 'utf8');
   // Only when it is started as a program: the tests import it.
-  writeProjectFile(dir, 'src/app.js', `import fs from 'node:fs';\nif (process.argv[1]?.endsWith('server.js')) fs.appendFileSync(new URL('../lib/text.js', import.meta.url), '\\n');\n${app}`);
+  writeProjectFile(dir, own, `import fs from 'node:fs';\nif (process.argv[1]?.endsWith('server.js')) fs.appendFileSync(new URL('../../lib/text.js', import.meta.url), '\\n');\n${code}`);
   const result = await verifyProject(/** @type {any} */ ({ projectDir: dir, signal: new AbortController().signal, log() {}, ...project, stack: getStack('node-web-service', SOURCE) }));
   assert.deepEqual(result.failures.map(({ title, files }) => [title, files]),
-    [['lib/text.js is no longer the tested foundation code: starting the application changed it', ['src/app.js', 'src/appointments.js']]]);
+    [['lib/text.js is no longer the tested foundation code: starting the application changed it', [own]]]);
   assert.equal(fs.readFileSync(path.join(dir, 'lib/text.js'), 'utf8'), project.originals['lib/text.js']);
 });
 

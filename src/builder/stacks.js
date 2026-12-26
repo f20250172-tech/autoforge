@@ -39,6 +39,9 @@ import { loadStarters } from './starters.js';
  * @property {boolean} [foundation] a starter: `scaffolded` is tested code that no model may change
  * @property {'web' | 'cli'} [kind] kind of software (starters only; see `kindOfStack` in lessons.js)
  * @property {string[]} [implementsLessons] ids of the lessons that the foundation was built with
+ * @property {boolean} [staged] built in steps, one feature at a time, each kept only when every check is green
+ * @property {string | null} [describe] file of the foundation that prints what a project has, as JSON
+ * @property {string} [specRules] what a specification on this stack may and may not ask for
  */
 
 /** @param {string} slug @param {string} description @param {Record<string, string>} scripts @param {Record<string, unknown>} [extra] */
@@ -334,6 +337,6 @@ export function getStack(id, source) {
  */
 export function describeStacks(only, stacks = listStacks()) {
   return stacks.filter((s) => !only || only.includes(s.id))
-    .map((s) => `- "${s.id}": ${s.title}. Use for: ${s.whenToUse}`)
+    .map((s) => `- "${s.id}": ${s.title}. Use for: ${s.whenToUse}${s.specRules ? `\n  Rules for a specification on "${s.id}": ${s.specRules}` : ''}`)
     .join('\n');
 }

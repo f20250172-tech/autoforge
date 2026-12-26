@@ -81,6 +81,13 @@ test('a model that is not used right now says why, with the words of the provide
   for (const [, model] of [['g', 'old'], ['g', 'older'], ['g', 'local']]) assert.doesNotMatch(goneText(now, 'g', model), /remove it/);
 });
 
+test('a project that only lacked a browser for its pages is told apart from one that failed', () => {
+  assert.deepEqual(projectStatus('unverified', { pagesNotTried: 'no browser' }), { label: 'Checks passed, pages not tried in a browser', tone: 'warn' });
+  assert.equal(projectStatus('unverified', {}).label, 'Not verified');
+  assert.equal(projectStatus('verified', { pagesNotTried: 'no browser' }).label, 'Verified');
+  assert.equal(projectStatus('archived', { pagesNotTried: 'no browser' }).label, 'Deleted');
+});
+
 test('a project whose checks passed without any review is not simply called verified', () => {
   assert.deepEqual(projectStatus('verified'), { label: 'Verified', tone: 'ok' });
   assert.deepEqual(projectStatus('verified', { notReviewed: '' }), { label: 'Verified', tone: 'ok' });

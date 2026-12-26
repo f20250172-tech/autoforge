@@ -14,11 +14,11 @@ import { returnToSafePoint, takeSafePoint } from './checkpoints.js';
 import { coverUntestedFiles } from './cover.js';
 import { askAboutSpecialCases } from './fitted-opinion.js';
 import { foundationNote, isFoundationFile } from './foundation.js';
-import { dependencyContext, findFittedFiles, generateFile, noteIncidents, readProjectFile, specialCaseKey } from './generate.js';
+import { dependencyContext, findFittedFiles, generateFile, isSubject, noteIncidents, readProjectFile, specialCaseKey } from './generate.js';
 import { fileLessons } from './lessons.js';
 import { repairMessages, sourceFileMessages, testFileMessages } from './prompts.js';
 import { NOTICE_CHECK } from './tests-notice.js';
-import { FITTED_CHECK, verifyProject } from './verify.js';
+import { FITTED_CHECK, isGreen, verifyProject } from './verify.js';
 
 export { isBlocking, quotesRealCode } from './findings.js';
 
@@ -44,8 +44,8 @@ const countBadTestFiles = (result) =>
  * @returns {boolean}
  */
 export function isWorse(after, before) {
-  if (after.ok) return false;
-  if (before.ok) return true;
+  if (isGreen(after)) return false;
+  if (isGreen(before)) return true;
   // A test that is finally written may fail and so lower the score, and so may one whose answer is no longer written
   // into the code. That reveals a defect; it does not cause one.
   const basics = ['syntax', 'smoke'];
@@ -174,7 +174,7 @@ export async function rewriteFile(env, file, failure, options) {
         const reason = [foundationNote(env, why), why, feedback].filter(Boolean).join('\n\n');
         const dependencies = dependencyContext(env, file.dependsOn, { fullBudgetChars: 8000 });
         if (file.kind === 'test') {
-          const subjects = plan.files.filter((p) => p.kind === 'source' && file.dependsOn.includes(p.path));
+          const subjects = plan.files.filter((p) => isSubject(p) && file.dependsOn.includes(p.path));
           const current = readProjectFile(env.projectDir, file.path) ?? undefined;
           return testFileMessages({ spec, stack, plan, file, subjects, dependencies, current, feedback: reason });
         }
@@ -238,7 +238,7 @@ export async function repairProject(ctx, env, initial, options) {
     if (has(FITTED_CHECK) && await askAboutSpecialCases(ctx, env)) {
       best = await ctx.step(`fitted:verify:${env.opinions?.calls}`, () => verifyProject(env));
     }
-    if (best.ok || problems.length > 0) break;
+    if (isGreen(best) || problems.length > 0) break;
     if (best.failures.every((f) => f.check === NOTICE_CHECK)) {
       if (options.maxRounds === 0 || notes) break;
       const covered = await coverUntestedFiles(ctx, env, best.failures.flatMap((f) => f.files));

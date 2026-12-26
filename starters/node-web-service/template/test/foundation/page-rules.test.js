@@ -38,7 +38,7 @@ test('a good page passes, and so does a project without pages', (t) => {
     <body><p title="style=x onclick=y" data-style="a" one two>Text</p><a href="https://maps.example">Map</a>
     <a href="mailto:a@b.example">Mail</a><a href="#top">Up</a><img src="data:image/png;base64,AA==" alt="">
     <textarea><script>only text</script></textarea></body></html>`, files), []);
-  assert.deepEqual(checkPages(path.join(tempDir(t), 'missing')), { problems: [], references: [], calls: [], files: [] });
+  assert.deepEqual(checkPages(path.join(tempDir(t), 'missing')), { problems: [], references: [], calls: [], files: [], shared: [] });
 });
 
 test('scripts and styles inside of the HTML are found, each with its line and what to do', (t) => {
@@ -359,4 +359,31 @@ test('a script and a style sheet that ask another website are found, addresses t
       + 'b { mask: url(#shape); background: url(/a.png) }',
     'main.js': "say('fetch(\"https://x.example\")'); client.fetch('https://x.example/'); open('https://x.example/');",
   } }), []);
+});
+
+test('a page without what all pages share is found; a script may bring it, and pages of the foundation are left alone', (t) => {
+  const shared = (/** @type {string} */ html, /** @type {Record<string, string>} */ files = {}) => (
+    checkPages(pages(t, { 'index.html': html, 'lib/site.js': '', 'lib/sign-in.html': '<title>x</title>', ...files })).shared);
+  const nav = '<nav id="site-nav"></nav>';
+  const load = '<script type="module" src="/lib/site.js"></script>';
+  assert.deepEqual(shared(load + nav), []);
+  assert.deepEqual(shared(`<script type="module" src="/admin.js"></script>${nav}`,
+    { 'admin.js': "import './part.js';", 'part.js': "import { ownerReady } from './lib/site.js';\nownerReady();" }), []);
+  const [noScript, ...none] = shared(nav);
+  assert.match(noScript, /^public\/index\.html:1: this page does not load \/lib\/site\.js.*<script type="module" src="\/lib\/site\.js">/);
+  assert.deepEqual(none, []);
+  const [noPlace, ...more] = shared(load);
+  assert.match(noPlace, /^public\/index\.html:1: this page has no place for the navigation\. Write <nav id="site-nav">/);
+  assert.deepEqual(more, []);
+});
+
+test('the ids of a page are judged although every page loads a script of the foundation that is open', (t) => {
+  const site = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'public', 'lib', 'site.js'), 'utf8');
+  assert.equal(readUses(site, String).open, true, 'read like a script of the project it would end the check of all ids');
+  const html = '<script type="module" src="/lib/site.js"></script><script type="module" src="/main.js"></script><p id="a"></p>';
+  const files = { 'lib/site.js': site, 'lib/api.js': '',
+    'main.js': "for (const id of ['a']) id;\ndocument.querySelector('#a');\ndocument.querySelector('#owner-sign-in');" };
+  assert.deepEqual(problemsOf(t, html, files), []);
+  const [problem] = problemsOf(t, html, { ...files, 'main.js': "document.querySelector('#b');" });
+  assert.match(problem, /public\/main\.js:1: no element has the id "b"/);
 });

@@ -31,6 +31,7 @@ test('every page of the project works in a browser without an error', async (t) 
   const { createApp } = await import(new URL('../../src/app.js', import.meta.url).href);
   const site = await startTestService(createApp, { quiet: true });
   t.after(site.close);
+  site.outside('https://', null);
   const browser = await openBrowser(t);
   /** @type {string[]} */
   const problems = [];

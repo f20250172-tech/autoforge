@@ -19,6 +19,11 @@ import { checkpoint } from './checkpoints.js';
 const PATH_ERRORS = new Set(['EISDIR', 'ENOTDIR', 'EEXIST', 'ENOENT', 'ENAMETOOLONG', 'EINVAL', 'E_POLICY']);
 const FAILED = 'plan:failed:';
 
+/** Whether a planned path could not be written, so that another plan is needed. @param {unknown} err @returns {boolean} */
+export function isPathError(err) {
+  return PATH_ERRORS.has(/** @type {{ code?: string }} */ (err)?.code ?? '');
+}
+
 /**
  * The plan that this build is working with.
  * @template {RunContext} C
@@ -39,7 +44,7 @@ export function currentPlan(ctx) {
       try {
         return await work();
       } catch (err) {
-        if (!PATH_ERRORS.has(/** @type {{ code?: string }} */ (err)?.code ?? '')) throw err;
+        if (!isPathError(err)) throw err;
         const why = errorMessage(err);
         await ctx.step(`${FAILED}${round}`, () => why);
         throw new ForgeError(`The files of this build could not be written as they were planned (${why}). Retry the build: it then asks for a new plan.`, { code: 'E_PLAN' });
@@ -59,8 +64,12 @@ export async function clearForNewPlan(projectDir, signal) {
   }
 }
 
-/** The same context with other keys for everything durable. @template {RunContext} C @param {C} ctx @param {string} prefix @returns {C} */
-function withKeys(ctx, prefix) {
+/**
+ * The same context with other keys for everything durable. Prefixes add up: `withKeys(withKeys(ctx, 'a:'), 'b:')` stores
+ * the step `x` as `a:b:x`.
+ * @template {RunContext} C @param {C} ctx @param {string} prefix @returns {C}
+ */
+export function withKeys(ctx, prefix) {
   /** @type {Partial<RunContext>} */
   const own = {
     step: (key, fn, options) => ctx.step(prefix + key, fn, options),

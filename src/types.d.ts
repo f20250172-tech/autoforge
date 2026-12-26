@@ -1036,6 +1036,11 @@ export interface ProjectSummary {
   notReviewed?: string;
   /** Next to `notReviewed` when there was a review: how many of the source files that were written it has not seen. */
   reviewGap?: { files: number; of: number };
+  /**
+   * Every other check passed, but the pages could not be opened, because the builder found no browser; the reason. The
+   * status is then "unverified", shown as "checks passed, pages not tried in a browser".
+   */
+  pagesNotTried?: string;
 }
 
 export interface Project {
@@ -1080,6 +1085,8 @@ export interface BuildOutput {
   workflowId?: string;
   /** Every check passed, but nobody has reviewed the code, or not all of it; the reason. Shown as "checks passed, not reviewed". */
   notReviewed?: string;
+  /** See `ProjectSummary.pagesNotTried`. */
+  pagesNotTried?: string;
 }
 
 /** Starts / stops built projects on demand (src/builder/processes.js). */

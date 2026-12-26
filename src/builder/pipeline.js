@@ -20,6 +20,7 @@ import { validate } from '../core/schema-validate.js';
 import { getSetting } from '../core/settings.js';
 import { deepMerge, getPath, isPlainObject, safeJsonParse } from '../core/util.js';
 import { trimLog } from '../llm/text.js';
+import { PAGES_NOT_TRIED, findProjectBrowser } from './browser.js';
 import { checkpoint } from './checkpoints.js';
 import { readCount, resolveCommand } from './commands.js';
 import { endOfFinding, isBlocking } from './findings.js';
@@ -41,7 +42,7 @@ import { withRunCache } from './run-cache.js';
 import { applicationStacks, buildUnits, requireStack, starterSource, writePlan, writeSpec } from './scratch.js';
 import { listStacks } from './stacks.js';
 import { newNoticeMemory } from './tests-notice.js';
-import { checkSecrets, verifyProject } from './verify.js';
+import { checkSecrets, isGreen, verifyProject } from './verify.js';
 
 /**
  * @typedef {import('../types.js').RunContext<BuildInput>} Ctx
@@ -180,13 +181,57 @@ function specMarkdown(spec) {
 
 /* ─────────────────────────────────── from scratch ─────────────────────────────────── */
 
+/** The status of a project that passed every check but the one for which a browser is needed. */
+const PAGES_NOT_TRIED_LABEL = 'Checks passed, pages not tried in a browser';
+const lowerFirst = (/** @type {string} */ text) => `${text[0].toLowerCase()}${text.slice(1)}`;
+
+/** @typedef {{ gates: Required<import('../types.js').BuildGates>, maxRepairRounds: number, maxReviewRounds: number, maxFiles: number, research: string }} Options */
+
 /**
- * @param {Ctx} ctx @param {BuildInput} input @param {string} name
- * @param {{ gates: Required<import('../types.js').BuildGates>, maxRepairRounds: number, maxReviewRounds: number, maxFiles: number, research: string }} options
+ * What is decided before anything is planned.
+ * @typedef {object} Prepared
+ * @property {boolean} isCapability
+ * @property {string[]} credentials in the request
+ * @property {string[]} doubtful values in the request that only look like credentials
+ * @property {string[]} known everything of the request that has to be masked
+ * @property {Spec} spec
+ * @property {import('./stacks.js').Stack} stack
+ * @property {ReturnType<typeof kindOfStack>} kindOfSoftware
+ * @property {import('../lessons/match.js').LessonMatch[]} lessons
+ * @property {Project} project
+ */
+
+/**
+ * What a way of building hands over: a project with all its files, and how they came about.
+ * @typedef {object} Built
+ * @property {Ctx} ctx the context for everything that follows; its keys belong to the plan that was carried out
+ * @property {import('./generate.js').BuildEnv} env with the plan of all files
+ * @property {Awaited<ReturnType<typeof buildUnits>>['files']} files
+ * @property {Awaited<ReturnType<typeof buildUnits>>['units']} units
+ * @property {{ rounds: number, reverted: number }} repair
+ * @property {Awaited<ReturnType<typeof reviewProject>>} review its `verify` is the last result of all checks
+ * @property {import('./learn.js').Incident[]} incidents what went wrong on the way, solved or not
+ * @property {string[]} notes for the report
+ * @property {string[]} problems changes that could not be undone
+ */
+
+/**
+ * @param {Ctx} ctx @param {BuildInput} input @param {string} name @param {Options} options
  * @param {'app' | 'capability'} kind
  * @returns {Promise<BuildOutput>}
  */
 async function buildFromScratch(ctx, input, name, options, kind) {
+  const prepared = await prepare(ctx, input, name, options, kind);
+  return finish(input, options, prepared, await buildAtOnce(ctx, prepared, options));
+}
+
+/**
+ * From the request to an empty project: research, lessons, specification, stack.
+ * @param {Ctx} ctx @param {BuildInput} input @param {string} name @param {Options} options
+ * @param {'app' | 'capability'} kind
+ * @returns {Promise<Prepared>}
+ */
+async function prepare(ctx, input, name, options, kind) {
   const { services } = ctx;
   const isCapability = kind === 'capability';
   /** Credentials in the person's own words. They must not turn up in the project, whatever they are called there. */
@@ -252,7 +297,16 @@ async function buildFromScratch(ctx, input, name, options, kind) {
   );
   ctx.setProject(project.id);
   ctx.event('artifact', `project directory: ${project.dir}`, { projectId: project.id, dir: project.dir });
+  return { isCapability, credentials, doubtful, known, spec, stack, kindOfSoftware, lessons, project };
+}
 
+/**
+ * Build the whole project from one plan: plan, files, checks, repair, review.
+ * @param {Ctx} ctx @param {Prepared} prepared @param {Options} options
+ * @returns {Promise<Built>}
+ */
+async function buildAtOnce(ctx, { credentials, doubtful, known, spec, stack, lessons, project }, options) {
+  const { services } = ctx;
   // From here on everything rests on the plan. When an earlier one made this build crash, a new one is asked for.
   const planned = currentPlan(ctx);
   ctx = planned.ctx;
@@ -274,6 +328,9 @@ async function buildFromScratch(ctx, input, name, options, kind) {
     return { foundation: stack.foundation ? digestsOf(files) : null };
   }));
 
+  // Before a model writes the first file: afterwards the project could answer whatever a model wants.
+  const look = scaffolded.foundation ? await ctx.step('browser', () => lookForBrowser(ctx, project.dir)) : { looked: false, browser: null };
+
   /** @type {import('./generate.js').BuildEnv} */
   const env = {
     llm: services.llm,
@@ -291,6 +348,7 @@ async function buildFromScratch(ctx, input, name, options, kind) {
     secrets: credentials,
     doubtful,
     notice: newNoticeMemory(),
+    browser: look.looked ? look.browser : undefined,
   };
 
   const generation = await planned.guard(() => buildUnits(ctx, env));
@@ -298,27 +356,65 @@ async function buildFromScratch(ctx, input, name, options, kind) {
 
   ctx.progress({ phase: 'verify', percent: 78, detail: 'running every check' });
   const first = await ctx.step('verify:initial', () => verifyProject(env));
-  ctx.log('info', `verification: ${first.ok ? 'all checks pass' : `score ${first.score}, ${first.failures.length} failure(s)`}`);
-  const repaired = first.ok ? { verify: first, rounds: 0, reverted: 0, problems: [], incidents: [], notes: [] } : await repairProject(ctx, env, first, { maxRounds: options.maxRepairRounds });
+  ctx.log('info', `verification: ${isGreen(first) ? 'all checks pass' : `score ${first.score}, ${first.failures.length} failure(s)`}`);
+  const repaired = isGreen(first) ? { verify: first, rounds: 0, reverted: 0, problems: [], incidents: [], notes: [] } : await repairProject(ctx, env, first, { maxRounds: options.maxRepairRounds });
 
   ctx.progress({ phase: 'review', percent: 88, detail: 'independent review' });
   const review = options.maxReviewRounds > 0 ? await reviewProject(ctx, env, repaired.verify, { maxRounds: options.maxReviewRounds }) : { verify: repaired.verify, issues: [], fixed: [], abstained: true, reason: 'the review is switched off for this build (0 review rounds)', unseen: [], problems: [], incidents: [], verdicts: 0 };
 
+  return {
+    ctx, env, files: generation.files, units: generation.units, repair: { rounds: repaired.rounds, reverted: repaired.reverted }, review,
+    incidents: [...generation.incidents, ...repaired.incidents, ...review.incidents], notes: repaired.notes,
+    problems: [...repaired.problems, ...review.problems],
+  };
+}
+
+/**
+ * @param {Ctx} ctx @param {string} projectDir
+ * @returns {Promise<{ looked: boolean, browser: string | null }>} `looked`: false when the project has no tests that
+ *   open pages, or could not say; then a skipped test counts as a problem, like in every other project
+ */
+async function lookForBrowser(ctx, projectDir) {
+  try {
+    const browser = await findProjectBrowser(projectDir, ctx.signal);
+    if (browser === undefined) return { looked: false, browser: null };
+    ctx.log(browser ? 'info' : 'warn', browser ? `the tests open pages in ${browser}` : `the pages of this project are not tried in a browser: ${PAGES_NOT_TRIED}`);
+    return { looked: true, browser };
+  } catch (err) {
+    rethrowIfControl(err);
+    if (!(err instanceof ForgeError)) throw err;
+    ctx.log('warn', err.message);
+    return { looked: false, browser: null };
+  }
+}
+
+/**
+ * The last checks, the outcome, installing a capability, lessons, README and report.
+ * @param {BuildInput} input @param {Options} options @param {Prepared} prepared @param {Built} built
+ * @returns {Promise<BuildOutput>}
+ */
+async function finish(input, options, prepared, built) {
+  const { isCapability, credentials, known, spec, stack, kindOfSoftware, project } = prepared;
+  const { ctx, env, review, incidents, problems: undoProblems } = built;
+  const { plan } = env;
+  const { services } = ctx;
   ctx.progress({ phase: 'package', percent: 95, detail: 'running every check once more' });
   // Special cases that nobody could judge before, and those that a fix of the review has brought in.
   await askAboutSpecialCases(ctx, env);
   const final = await ctx.step('verify:final', () => verifyProject(env));
 
-  // A change that could not be undone leaves the project in a state that nobody intended, whatever the checks say.
-  const undoProblems = [...repaired.problems, ...review.problems];
   // Checks only find what they look for. A serious defect that the reviewer pointed out in the code and that nobody
   // could fix is reason enough not to call the project verified, and not to install it.
   const openFindings = review.issues.filter(isBlocking);
+  // A change that could not be undone leaves the project in a state that nobody intended, whatever the checks say.
   let status = /** @type {'verified' | 'unverified'} */ (
     final.ok && undoProblems.length === 0 && openFindings.length === 0 ? 'verified' : 'unverified');
   /** Why a project that passed every check is not verified; '' when there is no such reason. */
   let reason = openFindings.length === 0 ? '' : `the independent review found ${openFindings.length === 1 ? 'a serious defect that was' : `${openFindings.length} serious defects that were`} not resolved: `
     + openFindings.slice(0, 3).map((i) => `${i.title} (\`${i.file}\`)`).join('; ');
+  /** Why nobody knows whether the pages work, when that is all that is missing. */
+  const pagesNotTried = !final.ok && isGreen(final) && undoProblems.length === 0 && openFindings.length === 0 ? PAGES_NOT_TRIED : '';
+  if (pagesNotTried) reason = `its pages were not tried in a browser (${pagesNotTried})`;
   /** Checks alone are not what "verified" promises to somebody who relies on it, so it is said wherever the status is. */
   const written = plan.files.filter((f) => f.kind !== 'test' && f.kind !== 'doc').map((f) => f.path);
   const unseen = review.abstained ? [] : review.unseen.filter((file) => written.includes(file));
@@ -336,7 +432,7 @@ async function buildFromScratch(ctx, input, name, options, kind) {
   const lacksReview = notReviewed !== '' && (options.maxReviewRounds > 0 || unjudged !== '');
   /** @type {string[]} */
   const notes2 = undoProblems.map((problem) => `A rejected change is still in the project. ${problem}`);
-  notes2.push(...repaired.notes, ...(final.notes ?? []));
+  notes2.push(...built.notes, ...(final.notes ?? []));
   const todo = credentials.length === 0 ? [] : [
     `Your request contains a password or key (${maskedSecrets(credentials)}). It does not belong into the project, because that is passed on. Put it into the settings file by hand (usually \`.env\`, or an environment variable).`,
   ];
@@ -390,7 +486,7 @@ async function buildFromScratch(ctx, input, name, options, kind) {
   const given = lessonsGiven(ctx);
   const learned = await learnFromBuild(ctx, {
     evidence: collectEvidence({
-      incidents: [...generation.incidents, ...repaired.incidents, ...review.incidents],
+      incidents,
       issues: review.issues,
       verify: final,
       files: plan.files,
@@ -406,6 +502,8 @@ async function buildFromScratch(ctx, input, name, options, kind) {
     writeReadme();
     const usage = llmUsageForRun(services.db, ctx.runId);
     const knownIssues = [
+      ...(pagesNotTried ? [`${PAGES_NOT_TRIED_LABEL}: ${pagesNotTried}`] : []),
+      ...(pagesNotTried && lacksReview ? [`${reviewGap ? 'Not all of the code' : 'The code'} was ${reviewGap ? '' : 'not '}reviewed: ${notReviewed}`] : []),
       ...(status === 'verified' && lacksReview ? [`${label}: ${notReviewed}`] : []),
       ...undoProblems,
       ...final.failures.slice(0, 8).map((f) => `[${f.check}] ${f.title}`),
@@ -438,11 +536,11 @@ async function buildFromScratch(ctx, input, name, options, kind) {
         reviewGap,
         secrets: known,
         verify: final,
-        files: generation.files,
-        units: generation.units,
-        repair: { rounds: repaired.rounds, reverted: repaired.reverted },
+        files: built.files,
+        units: built.units,
+        repair: built.repair,
         review,
-        changedTests: [...generation.incidents, ...repaired.incidents, ...review.incidents].filter((i) => i.kind === 'test rewritten'),
+        changedTests: incidents.filter((i) => i.kind === 'test rewritten'),
         addedTests: plan.files.filter((f) => /\.functions\.test\.js$/.test(f.path)).map((f) => ({ path: f.path, purpose: f.purpose })),
         usage,
         todo,
@@ -464,6 +562,7 @@ async function buildFromScratch(ctx, input, name, options, kind) {
         verify: { ok: final.ok, testsPassed: final.testsPassed, testsFailed: final.testsFailed, checks: final.checks.map((c) => ({ name: c.name, ok: c.ok, skipped: c.skipped })) },
         run: stack.run ? { ...stack.run } : null,
         ...(notReviewed ? { notReviewed, ...(reviewGap ? { reviewGap } : {}) } : {}),
+        ...(pagesNotTried ? { pagesNotTried } : {}),
         todo,
         knownIssues,
         models: usage.models,
@@ -471,10 +570,11 @@ async function buildFromScratch(ctx, input, name, options, kind) {
         reportFile,
       },
     });
-    ctx.progress({ phase: 'done', percent: 100, detail: status === 'verified' && notReviewed ? `${label[0].toLowerCase()}${label.slice(1)}` : status });
+    ctx.progress({ phase: 'done', percent: 100, detail: pagesNotTried ? lowerFirst(PAGES_NOT_TRIED_LABEL) : status === 'verified' && notReviewed ? lowerFirst(label) : status });
     /** @type {BuildOutput} */
     const output = { projectId: project.id, projectDir: project.dir, status, mode: 'scratch', verify: final, reportFile: path.join(project.dir, reportFile) };
     if (notReviewed) output.notReviewed = notReviewed;
+    if (pagesNotTried) output.pagesNotTried = pagesNotTried;
     if (capability) output.capability = capability;
     return output;
   });

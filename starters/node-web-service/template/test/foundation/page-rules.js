@@ -6,11 +6,13 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { FOUNDATION_SCRIPT, HOLE, readScript, readUses, shown } from './page-scripts.js';
+import { readTags } from '../../lib/html.js';
+import { FOUNDATION_IDS, FOUNDATION_SCRIPTS, HOLE, readScript, readUses, shown } from './page-scripts.js';
+
+export { readTags };
 
 /** @typedef {import('./page-scripts.js').Call} Call */
 /** @typedef {{ method: string, pattern: string }} RouteInfo */
-/** @typedef {{ name: string, attributes: Map<string, string>, content: string, line: number }} Tag */
 /** @typedef {{ where: string, address: string, page: string }} Reference `page`: address of the page that names it */
 
 const HANDLERS = new RegExp(`^on(?:${[
@@ -22,6 +24,8 @@ const HANDLERS = new RegExp(`^on(?:${[
   'toggle', 'touch\\w+', 'transition\\w+', 'unload', 'volumechange', 'waiting', 'wheel',
 ].join('|')})$`);
 
+const SITE_SCRIPT = 'lib/site.js';
+
 /** Attributes whose address the browser loads by itself, by element; the security policy allows only this site. */
 const LOADED = new Map([
   ['script', ['src']], ['img', ['src', 'srcset']], ['source', ['src', 'srcset']], ['video', ['src', 'poster']],
@@ -30,42 +34,6 @@ const LOADED = new Map([
 ]);
 /** Of `<link>` only these are loaded; `canonical`, for example, only tells something. */
 const LOADED_LINKS = /(?:^|\s)(?:stylesheet|icon|apple-touch-icon|manifest|preload|modulepreload)(?:\s|$)/i;
-
-/** @param {string} text value of an attribute */
-const decode = (text) => text.replace(/&(?:amp|#38|#x26);/gi, '&').replace(/&(?:quot|#34|#x22);/gi, '"')
-  .replace(/&(?:apos|#39|#x27);/gi, "'").replace(/&(?:#47|#x2f|sol);/gi, '/').replace(/&(?:#58|#x3a|colon);/gi, ':');
-
-/** @param {string} html @returns {Tag[]} opening tags; the text inside of scripts and the like is no HTML */
-export function readTags(html) {
-  /** @type {Tag[]} */
-  const tags = [];
-  const next = /<!--[\s\S]*?(?:-->|$)|<([a-z][^\s/>]*)((?:"[^"]*"|'[^']*'|[^>"'])*)>/gi;
-  let line = 1;
-  let counted = 0;
-  for (let found = next.exec(html); found; found = next.exec(html)) {
-    if (found[1] === undefined) continue;
-    line += html.slice(counted, found.index).split('\n').length - 1;
-    counted = found.index;
-    const name = found[1].toLowerCase();
-    /** @type {Map<string, string>} */
-    const attributes = new Map();
-    for (const [, key, a, b, c] of found[2].matchAll(
-      /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g,
-    )) {
-      if (!attributes.has(key.toLowerCase())) attributes.set(key.toLowerCase(), decode(a ?? b ?? c ?? '').trim());
-    }
-    let content = '';
-    if (/^(?:script|style|textarea|title)$/.test(name)) {
-      const end = new RegExp(`</${name}[\\s/>]`, 'gi');
-      end.lastIndex = next.lastIndex;
-      const stop = end.exec(html)?.index ?? html.length;
-      content = html.slice(next.lastIndex, stop);
-      next.lastIndex = stop;
-    }
-    tags.push({ name, attributes, content, line });
-  }
-  return tags;
-}
 
 /** @param {string} dir @returns {string[]} files as addresses without the first slash */
 const filesIn = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true, withFileTypes: true }) : [])
@@ -229,9 +197,10 @@ function readServer(sourceDir) {
 /**
  * @param {string} publicDir
  * @param {string} [sourceDir] src/ of the project, whose routes may make pages as well
- * @returns {{ problems: string[], references: Reference[], calls: Call[], files: string[] }} `references`: addresses
+ * @returns {{ problems: string[], references: Reference[], calls: Call[], files: string[], shared: string[] }} `references`: addresses
  *   of this site that the pages name. Whether they exist is known when the service runs, because a route can answer
- *   them as well. `calls`: what the scripts ask the service, for `findUnknownCalls`
+ *   them as well. `calls`: what the scripts ask the service, for `findUnknownCalls`.
+ *   `shared`: pages without what every page of the site has
  */
 export function checkPages(publicDir, sourceDir = '') {
   /** @type {string[]} */
@@ -321,7 +290,7 @@ export function checkPages(publicDir, sourceDir = '') {
 
   /** @type {Map<string, ReturnType<typeof readUses>>} */
   const uses = new Map();
-  for (const name of files.filter((file) => /\.m?js$/i.test(file) && file !== FOUNDATION_SCRIPT)) {
+  for (const name of files.filter((file) => /\.m?js$/i.test(file) && !FOUNDATION_SCRIPTS.includes(file))) {
     const where = (/** @type {number} */ line) => `public/${name}:${line}`;
     problems.push(...checkScript({ source: read(name), address: `/${name}`, files, where }));
     const used = readUses(read(name), where);
@@ -334,7 +303,7 @@ export function checkPages(publicDir, sourceDir = '') {
   // is judged only when every id is known: no script of these pages makes one that is worked out while it runs, and
   // the script runs in files of public/ alone.
   const server = sourceDir === '' ? { ids: [], open: false, scripts: [] } : readServer(sourceDir);
-  const made = new Set([...server.ids, ...[...uses.values()].flatMap((used) => used.made)]);
+  const made = new Set([...FOUNDATION_IDS, ...server.ids, ...[...uses.values()].flatMap((used) => used.made)]);
   /** The scripts a page runs: those it loads and all that they import. @param {string[]} first */
   const reached = (first) => {
     /** @type {Set<string>} */
@@ -352,6 +321,19 @@ export function checkPages(publicDir, sourceDir = '') {
   };
   const elsewhere = reached([...uses.keys()].filter((name) => server.scripts.includes(name.replace(/^.*\//, ''))));
   const runs = [...pages].map(([page, { ids, scripts }]) => ({ page, ids, scripts: reached(scripts) }));
+  /** @param {string} page @param {{ ids: Set<string>, scripts: string[] }} seen @returns {string[]} */
+  const missingParts = (page, { ids, scripts }) => {
+    const imported = [...reached(scripts)].some((name) => (uses.get(name)?.imports ?? [])
+      .some((address) => resolve(address, `/${name}`)?.pathname === `/${SITE_SCRIPT}`));
+    return [
+      ...(scripts.includes(SITE_SCRIPT) || imported ? [] : [`public/${page}:1: this page does not load /${SITE_SCRIPT}, `
+        + 'which fills the navigation and runs what belongs on every page. Write '
+        + `<script type="module" src="/${SITE_SCRIPT}"></script> into its <head>.`]),
+      ...(ids.has('site-nav') ? [] : [`public/${page}:1: this page has no place for the navigation. Write `
+        + '<nav id="site-nav"></nav> at the beginning of its <body>.']),
+    ];
+  };
+  const shared = [...pages].filter(([page]) => !page.startsWith('lib/')).flatMap(([page, seen]) => missingParts(page, seen));
   for (const [name, used] of uses) {
     const mine = runs.filter((run) => run.scripts.has(name));
     if (mine.length === 0 || server.open || elsewhere.has(name)) continue; // nothing certain can be said
@@ -365,7 +347,7 @@ export function checkPages(publicDir, sourceDir = '') {
         + `nothing. ${known.join('; ')}. Use the id that is meant, or give the element id="${id}" in the page.`);
     }
   }
-  return { problems, references, calls, files };
+  return { problems, references, calls, files, shared };
 }
 
 /**

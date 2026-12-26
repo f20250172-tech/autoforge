@@ -49,6 +49,35 @@ test('a starter becomes a stack whose template files are all scaffolded, byte fo
   assert.equal(pkg.description.length, 200);
 });
 
+test('a starter may say that its projects are built in steps, name the file that describes a project, and give rules for specifications', (t) => {
+  const world = copy(t);
+  // Without the three settings a starter is what it was.
+  const [plain] = world.load();
+  assert.deepEqual([plain.staged, plain.describe, plain.specRules], [false, null, '']);
+  assert.doesNotMatch(describeStacks(['tiny-web'], [plain]), /Rules for a specification/);
+
+  world.manifest({ staged: true, describe: 'server.js', specRules: 'F1 holds the main page.' });
+  const [staged] = world.load();
+  assert.deepEqual([staged.staged, staged.describe, staged.specRules, world.warnings], [true, 'server.js', 'F1 holds the main page.', []]);
+  // The model that writes the specification sees the rules before it chooses the stack.
+  assert.match(describeStacks(['tiny-web'], [staged]), /Rules for a specification on "tiny-web": F1 holds the main page\./);
+
+  // The limits, both sides.
+  world.manifest({ specRules: 'x'.repeat(1500) });
+  assert.equal(world.load().length, 1);
+  for (const [changes, reason] of /** @type {Array<[Record<string, unknown>, RegExp]>} */ ([
+    [{ specRules: 'x'.repeat(1501) }, /specRules/],
+    [{ specRules: '   ' }, /specRules/],
+    [{ staged: 'yes' }, /staged/],
+    [{ describe: 'lib/nowhere.js' }, /lib\/nowhere\.js, which is not a file of the template/],
+  ])) {
+    world.warnings.length = 0;
+    world.manifest({ staged: true, describe: 'server.js', specRules: 'ok', ...changes });
+    assert.deepEqual(world.load(), [], JSON.stringify(changes));
+    assert.match(world.warnings.join('\n'), reason);
+  }
+});
+
 test('what running a template leaves behind, and what the builder writes itself, is not part of it', (t) => {
   const world = copy(t);
   const template = path.join(world.starter, 'template');

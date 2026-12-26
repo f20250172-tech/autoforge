@@ -237,7 +237,9 @@ test('the page calls only addresses that exist', () => {
 
 test('pages that the real starter refuses: exactly those files are repaired, each with the complete list of its defects', TIMEOUT, async (t) => {
   const starter = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'starters', 'node-web-service');
-  const example = Object.fromEntries((await listFiles(path.join(starter, 'example'))).map((name) => [name, fs.readFileSync(path.join(starter, 'example', name), 'utf8')]));
+  // Without the example's own test in a browser: it fails for the same defects, and this is about what the foundation says.
+  const written = (await listFiles(path.join(starter, 'example'))).filter((name) => !name.endsWith('.page.test.js'));
+  const example = Object.fromEntries(written.map((name) => [name, fs.readFileSync(path.join(starter, 'example', name), 'utf8')]));
   const world = setup(t);
   fs.cpSync(starter, path.join(world.root, 'starters', 'node-web-service'), { recursive: true });
   const { llm } = world;
@@ -245,8 +247,8 @@ test('pages that the real starter refuses: exactly those files are repaired, eac
   const kindOf = (/** @type {string} */ name) => (name.startsWith('test/') ? 'test' : name.startsWith('public/') ? 'asset' : 'source');
   llm.on({ purpose: 'build.spec' }, () => JSON.stringify({ ...SPEC, stack: 'node-web-service' }));
   llm.on({ purpose: 'build.plan' }, () => JSON.stringify({
-    ...PLAN, files: names.map((name) => file(name, kindOf(name), kindOf(name) === 'source' ? [name === 'src/app.js' ? 'createApp({ dataDir, env })' : 'addAppointmentRoutes(service, env)'] : [],
-      { 'src/app.js': ['src/appointments.js'], 'test/appointments.test.js': ['src/app.js'] }[name] ?? [])),
+    ...PLAN, files: names.map((name) => file(name, kindOf(name), kindOf(name) === 'source' ? ['feature'] : [],
+      name.startsWith('test/') ? ['src/features/01-appointments.js'] : [])),
   }));
   // What models write first: code and styles inside the page, and far more of it than fits into a shortened message.
   const button = (/** @type {number} */ i) => `<button type="button" onclick="choose(${i})" style="order: ${i}">Time ${i}</button>`;

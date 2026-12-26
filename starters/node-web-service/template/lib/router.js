@@ -3,6 +3,7 @@
  * Finds the handler for a request, after the checks that no handler may forget: origin, session, CSRF token, size and
  * form of the body. Handlers return data or throw an `HttpError`.
  */
+import { randomBytes } from 'node:crypto';
 import { STATUS_CODES } from 'node:http';
 import path from 'node:path';
 import { ABORTED, firstValues, readBody } from './body.js';
@@ -11,8 +12,9 @@ import { errorMessage, HttpError, namesWhatExists } from './errors.js';
 import { findPublicFile, sendFile } from './files.js';
 import { Reply, reply } from './reply.js';
 import {
-  clientIp, createLimit, isHttps, isInternalIp, isLinkedFromElsewhere, parseCookies, requireOwnSite, setSecurityHeaders,
+  clientIp, cookie, createLimit, isHttps, isInternalIp, isLinkedFromElsewhere, parseCookies, requireOwnSite, setSecurityHeaders,
 } from './security.js';
+import { UNDER_TEST_HEADER } from './test-hooks.js';
 import { escapeHtml } from './text.js';
 
 /** @typedef {import('node:http').IncomingMessage} IncomingMessage */
@@ -31,6 +33,7 @@ import { escapeHtml } from './text.js';
  * @property {Record<string, string>} cookies
  * @property {import('node:http').IncomingHttpHeaders} headers
  * @property {string} ip                         address of the visitor, for limits; do not store it
+ * @property {string} visitor                    random id of this browser, the same in all of its requests
  * @property {boolean} secure                    whether the visitor uses https
  * @property {{ expiresAt: number } | null} admin  the signed-in owner
  */
@@ -50,6 +53,8 @@ export const LOGIN = `${ADMIN_PREFIX}login`;
 export const LOGIN_LINK = `${ADMIN_PREFIX}login-link`;
 /** For everything a visitor can change, so that a route without a limiter of its own is not open to endless writing. */
 export const GENERAL_LIMIT = Object.freeze({ max: 100, windowMs: 10 * 60_000 });
+/** The id of a browser is kept for a year after its first visit. */
+const VISITOR_SEC = 365 * 24 * 60 * 60;
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 /** Methods that change nothing. Every other one, known or not, has to pass the checks against foreign sites. */
 const SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -82,14 +87,22 @@ const errorPage = (title, message) => `<!doctype html>
  * @param {string} deps.publicDir
  * @param {ReturnType<typeof import('./auth.js').createAuth> | null} deps.auth
  * @param {() => number} deps.now
+ * @param {string} deps.cookieSuffix tells the cookies of several projects on one computer apart
  * @param {string} [deps.uncountedIp] set by tests only: see lib/test-hooks.js
  * @param {(req: IncomingMessage) => void} [deps.onUnexpected] the same
+ * @param {import('./test-hooks.js').Hooks['onAnswer']} [deps.onAnswer] the same
+ * @param {boolean} [deps.underTest]
  */
-export function createRouter({ log, settings, publicDir, auth, now, uncountedIp, onUnexpected }) {
+export function createRouter({
+  log, settings, publicDir, auth, now, cookieSuffix, uncountedIp, onUnexpected, onAnswer, underTest = false,
+}) {
   const { trustProxy, publicUrl } = settings;
   const root = path.resolve(publicDir);
   /** @type {Map<string, Route>} */
   const routes = new Map();
+  const VISITOR = `visitor_${cookieSuffix}`;
+  /** Which route a request belongs to. @type {WeakMap<ServerResponse, { method: string, pattern: string }>} */
+  const asked = new WeakMap();
   let warnedAboutProxy = false;
   const generalLimit = createLimit('all routes for visitors', GENERAL_LIMIT, now);
 
@@ -128,13 +141,32 @@ export function createRouter({ log, settings, publicDir, auth, now, uncountedIp,
     }
   }).sort((a, b) => a.route.names.length - b.route.names.length);
 
+  /**
+   * The id of a browser. A page brings it before its scripts run, because two of their first requests at the same
+   * moment would get two. A program that only asks routes gets a cookie when a handler asks for the id.
+   * @param {ServerResponse} res @param {Record<string, string>} cookies @param {boolean} secure
+   */
+  const visitorOf = (res, cookies, secure) => {
+    let id = /^[\w-]{22}$/.test(cookies[VISITOR] ?? '') ? cookies[VISITOR] : '';
+    return () => {
+      if (id === '') {
+        id = randomBytes(16).toString('base64url');
+        res.appendHeader('Set-Cookie', cookie(VISITOR, id, { secure, maxAgeSec: VISITOR_SEC }));
+      }
+      return id;
+    };
+  };
+
   /** @param {ServerResponse} res @param {any} result what a handler returned */
   const send = (res, result) => {
     const prepared = result instanceof Reply ? result : new Reply(result === undefined ? 204 : 200, result, {});
     const { status, body, headers } = prepared;
+    const route = asked.get(res);
+    if (route) onAnswer?.({ ...route, status, body });
     if (!res.hasHeader('Cache-Control')) res.setHeader('Cache-Control', 'no-store');
     for (const [name, value] of Object.entries(headers)) {
       if (name.toLowerCase() === 'set-cookie') res.appendHeader(name, value);
+      else if (name.toLowerCase() === UNDER_TEST_HEADER.toLowerCase()) continue; // not for the project to say
       else res.setHeader(name, value);
     }
     if (status === 204 || status === 304) {
@@ -152,10 +184,12 @@ export function createRouter({ log, settings, publicDir, auth, now, uncountedIp,
     res.writeHead(status, { 'Content-Length': bytes.length }).end(bytes);
   };
 
-  /** @type {(req: IncomingMessage, res: ServerResponse, pathname: string, query: URLSearchParams) => Promise<void>} */
-  const servePublic = async (req, res, pathname, query) => {
+  /** @type {(req: IncomingMessage, res: ServerResponse, pathname: string, query: URLSearchParams,
+   *   visitor: () => string) => Promise<void>} */
+  const servePublic = async (req, res, pathname, query, visitor) => {
     const found = await findPublicFile(root, pathname);
     if (found && 'redirect' in found) return send(res, reply(308, '', { Location: found.redirect }));
+    if (found && 'file' in found && /\.html$/i.test(found.file)) visitor();
     if (found && SAFE.has(req.method ?? '')) return sendFile(req, res, found, query.has('v'));
     if (found) throw new HttpError(405, 'This address cannot do that.', { headers: { Allow: 'GET, HEAD' } });
     throw new HttpError(404, 'There is nothing at this address.');
@@ -166,7 +200,9 @@ export function createRouter({ log, settings, publicDir, auth, now, uncountedIp,
     const method = req.method ?? 'GET';
     const secure = isHttps(req, trustProxy);
     const cookies = parseCookies(req.headers.cookie);
+    const visitor = visitorOf(res, cookies, secure);
     setSecurityHeaders(res, secure);
+    if (underTest) res.setHeader(UNDER_TEST_HEADER, '1');
     if (!pathname.startsWith('/')) throw new HttpError(400, 'This address is not valid.');
 
     const changing = !SAFE.has(method);
@@ -175,7 +211,7 @@ export function createRouter({ log, settings, publicDir, auth, now, uncountedIp,
     if (session?.renew) res.appendHeader('Set-Cookie', auth?.renewedCookie(cookies, session, secure) ?? '');
 
     const candidates = match(pathname);
-    if (candidates.length === 0) return servePublic(req, res, pathname, query);
+    if (candidates.length === 0) return servePublic(req, res, pathname, query, visitor);
     const wanted = method === 'HEAD' ? 'GET' : method;
     const hit = candidates.find(({ route }) => route.methods.has(wanted));
     if (!hit) {
@@ -186,6 +222,7 @@ export function createRouter({ log, settings, publicDir, auth, now, uncountedIp,
       throw new HttpError(405, 'This address cannot do that.', { headers: { Allow } });
     }
     const { handler, admin, limit } = /** @type {Entry} */ (hit.route.methods.get(wanted));
+    asked.set(res, { method: wanted, pattern: hit.route.pattern });
     if (admin && !session) throw new HttpError(401, 'Please sign in.');
     // A GET changes nothing, but its answer can hold data, and a link in a mail must not act as the owner.
     if (admin && !changing && isLinkedFromElsewhere(req)) {
@@ -204,7 +241,7 @@ export function createRouter({ log, settings, publicDir, auth, now, uncountedIp,
     const { body, rawBody } = changing ? await readBody(req) : { body: {}, rawBody: Buffer.alloc(0) };
     const context = {
       method, path: pathname, params: hit.params, query: firstValues(query), body, rawBody, cookies,
-      headers: req.headers, ip, secure, admin: session && { expiresAt: session.expiresAt },
+      headers: req.headers, ip, secure, get visitor() { return visitor(); }, admin: session && { expiresAt: session.expiresAt },
       session: /** @type {Session} */ (session),
     };
     send(res, await (admin && !changing ? readingOnly(() => handler(context)) : handler(context)));

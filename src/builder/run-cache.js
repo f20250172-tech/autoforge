@@ -19,8 +19,20 @@
  * @returns {C} the same context, whose `services.llm` answers only from the cache of this run and this retry
  */
 export function withRunCache(ctx) {
+  return withSalt(ctx, `${ctx.runId}#retry${ctx.getRun().progress.retries ?? 0}`);
+}
+
+/**
+ * Keep the cached answers of a part of the work apart from those of every other part: a second attempt at the same
+ * thing sends the same requests, and must not get the answers that made the first one fail. Scopes add up, so a part of
+ * a run stays within the cache of its run.
+ * @template {import('../types.js').RunContext<any>} C
+ * @param {C} ctx
+ * @param {string} scope
+ * @returns {C} the same context, whose `services.llm` answers only from the cache of this scope
+ */
+export function withSalt(ctx, scope) {
   const { services } = ctx;
-  const scope = `${ctx.runId}#retry${ctx.getRun().progress.retries ?? 0}`;
   /** @template {{ cacheSalt?: string }} R @param {R} request @returns {R} */
   const scoped = (request) => ({ ...request, cacheSalt: `${scope}|${request.cacheSalt ?? ''}` });
   /** @type {LlmRouter} */

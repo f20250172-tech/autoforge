@@ -20,6 +20,7 @@ body {
 
 main { max-width: 34rem; margin: 0 auto; }
 main.wide { max-width: 50rem; }
+nav { max-width: 34rem; margin: 0 auto 1rem; font-size: 0.875rem; }
 footer { max-width: 34rem; margin: 3rem auto 0; font-size: 0.875rem; }
 h1 { font-size: 1.75rem; line-height: 1.2; text-wrap: balance; }
 h2 { margin: 0; font-size: 1.125rem; }

@@ -10,10 +10,11 @@
 import { findPlaceholders } from '../agent/protocol.js';
 import { runCommand } from '../core/proc.js';
 import { trimLog } from '../llm/text.js';
+import { PAGES_CHECK, PAGES_NOT_TRIED } from './browser.js';
 import { checkSyntax, runNodeTests, scanSecrets, smokeServer } from './gates.js';
 import { describeFitted, describeSuspicion } from './fitted.js';
 import { FILLED_IN_FILE, changedFoundationFiles, isFoundationFile, restoreFoundation } from './foundation.js';
-import { findSuspicions, readProjectFile, specialCaseKey } from './generate.js';
+import { findSuspicions, isSubject, readProjectFile, specialCaseKey } from './generate.js';
 import { listProjectFiles } from './projects.js';
 import { describeTestRun } from './scratch.js';
 import { NOTICE_CHECK, checkTestsNotice } from './tests-notice.js';
@@ -97,7 +98,7 @@ async function testsThatChangeFoundation(env, tests) {
     const left = end - Date.now();
     if (left < 1_000) break;
     restoreFoundation(env);
-    await runNodeTests(env.projectDir, [file], { signal: env.signal, timeoutMs: Math.min(60_000, left) });
+    await runNodeTests(env.projectDir, [file], { signal: env.signal, timeoutMs: Math.min(60_000, left), browser: env.browser });
     if (changedFoundationFiles(env).length > 0) found.push(file);
   }
   return found.length > 0 ? found : own;
@@ -171,9 +172,30 @@ export function checkSecrets(projectDir, files, known = [], doubtful = []) {
 }
 
 /**
+ * What can keep the application from starting when one step of the work is checked: everything else worked before it.
+ * @param {BuildEnv} env
+ * @returns {string[] | null} the modules for the server that the step wrote; null when the whole project is built
+ */
+function serverSources({ own }) {
+  return own ? [...own].filter((file) => /\.m?js$/.test(file) && !/^(?:public|test)\//.test(file)) : null;
+}
+
+/**
+ * Whether there is nothing to repair: no failure, and every check passed, except that the pages may not have been
+ * opened for want of a browser. Such a project is not verified (`verify.ok` is false), but no model can change that.
+ * @param {VerifyResult} verify
+ * @returns {boolean}
+ */
+export function isGreen({ ok, checks, failures }) {
+  return ok || (failures.length === 0 && checks.length > 0 && checks.every((check) => (check.ok && !check.skipped)
+    || (check.name === PAGES_CHECK && check.skipped && check.reason === PAGES_NOT_TRIED)));
+}
+
+/**
  * Run every check of a from-scratch project: syntax of all files, all planned files are there and complete, all tests,
  * no answers fitted to the tests, the smoke run, and no hard-coded credentials. When all of that holds, and the stack has
- * tests of its own, it is measured whether the tests notice broken code.
+ * tests of its own, it is measured whether the tests notice broken code. Without a browser (`env.browser` is null) the
+ * tests of the pages are skipped, and a check of its own says so.
  * @param {BuildEnv} env
  * @returns {Promise<VerifyResult>}
  */
@@ -233,11 +255,14 @@ export async function verifyProject(env) {
   if (testFiles.length === 0) {
     checks.push({ name: 'tests', ok: false, skipped: true, exitCode: null, timedOut: false, durationMs: 0, output: '', reason: 'the project has no test files' });
   } else {
-    const run = await runNodeTests(env.projectDir, testFiles, { signal: env.signal, timeoutMs: 240_000 });
+    const run = await runNodeTests(env.projectDir, testFiles, { signal: env.signal, timeoutMs: 240_000, browser: env.browser });
     notes.push(...run.notes);
     testsPassed = run.summary.pass;
     testsFailed = run.summary.fail + run.summary.cancelled;
-    testRatio = run.summary.tests > 0 ? run.summary.pass / run.summary.tests : 0;
+    // Tests that need a browser say nothing about the code where there is none.
+    const counted = run.summary.tests - run.pagesNotTried;
+    testRatio = counted > 0 ? run.summary.pass / counted : 0;
+    if (run.ok && run.summary.pass === 0) Object.assign(run, { ok: false, problems: ['no test passed: all of them need a browser'] });
     if (!run.ok && run.summary.tests > 0 && testRatio === 1) testRatio = 0.9; // guard violations without failing tests
     checks.push({
       name: 'tests',
@@ -246,7 +271,7 @@ export async function verifyProject(env) {
       exitCode: run.exitCode,
       timedOut: run.timedOut,
       durationMs: run.durationMs,
-      output: run.ok ? `${run.summary.pass} passed` : describeTestRun(run).slice(0, 4000),
+      output: run.ok ? `${run.summary.pass} passed${run.pagesNotTried > 0 ? `, ${run.pagesNotTried} skipped because they need a browser` : ''}` : describeTestRun(run).slice(0, 4000),
     });
     if (!run.ok) {
       for (const f of run.summary.failures) {
@@ -256,7 +281,7 @@ export async function verifyProject(env) {
           continue;
         }
         const planned = env.plan.files.find((p) => p.path === f.file);
-        const implicated = planned ? planned.dependsOn.filter((d) => env.plan.files.some((p) => p.path === d && p.kind === 'source')) : [];
+        const implicated = planned ? planned.dependsOn.filter((d) => env.plan.files.some((p) => p.path === d && isSubject(p))) : [];
         const detail = `${f.file}${f.line ? `:${f.line}` : ''}\n${f.error}`;
         // A test that did not end is the first to look at, but code that never answers can be the reason as well.
         if (f.timedOut && planned) failures.push({ check: 'tests', title: f.name, detail, files: [planned.path, ...implicated], ownFault: true });
@@ -284,12 +309,12 @@ export async function verifyProject(env) {
     const smoke = await smokeServer(env.projectDir, { ...env.stack.run, cmd: process.execPath, args: env.stack.run.args, probes: env.stack.probes, signal: env.signal });
     smokeOk = smoke.ok;
     checks.push({ name: 'smoke', ok: smoke.ok, skipped: false, exitCode: smoke.ok ? 0 : 1, timedOut: false, durationMs: Date.now() - t0, output: smoke.ok ? 'server started and answered every probe' : `${smoke.detail}\n${smoke.output}`.slice(0, 3000) });
-    if (!smoke.ok) failures.push({ check: 'smoke', title: `the application does not start or answer: ${smoke.detail}`, detail: smoke.output, files: env.stack.requiredFiles.map((f) => f.path).filter((p) => /\.js$/.test(p)) });
+    if (!smoke.ok) failures.push({ check: 'smoke', title: `the application does not start or answer: ${smoke.detail}`, detail: smoke.output, files: serverSources(env) ?? env.stack.requiredFiles.map((f) => f.path).filter((p) => /\.js$/.test(p)) });
   } else if (env.stack.cliSmoke) {
     const res = await runCommand({ cmd: process.execPath, args: env.stack.cliSmoke.args, cwd: env.projectDir, timeoutMs: 20_000, signal: env.signal });
     smokeOk = res.code === 0 && res.output.toLowerCase().includes(env.stack.cliSmoke.expectText);
     checks.push({ name: 'smoke', ok: smokeOk, skipped: false, exitCode: res.code, timedOut: res.timedOut, durationMs: res.durationMs, output: smokeOk ? 'the command runs and prints its usage' : trimLog(res.output, 2000) });
-    if (!smokeOk) failures.push({ check: 'smoke', title: `"node ${env.stack.cliSmoke.args.join(' ')}" must exit 0 and print its usage`, detail: trimLog(res.output, 2000), files: env.stack.requiredFiles.map((f) => f.path) });
+    if (!smokeOk) failures.push({ check: 'smoke', title: `"node ${env.stack.cliSmoke.args.join(' ')}" must exit 0 and print its usage`, detail: trimLog(res.output, 2000), files: serverSources(env) ?? env.stack.requiredFiles.map((f) => f.path) });
   }
 
   // 5. The foundation is untouched, also after the tests and the application have run.
@@ -317,6 +342,11 @@ export async function verifyProject(env) {
     } else {
       checks.push({ name: NOTICE_CHECK, ok: false, skipped: true, exitCode: null, timedOut: false, durationMs: 0, output: '', reason: 'it is measured once every other check passes' });
     }
+  }
+
+  // 8. Pages that nobody could open. This is no failure of the project, and never a pass.
+  if (env.browser === null) {
+    checks.push({ name: PAGES_CHECK, ok: false, skipped: true, exitCode: null, timedOut: false, durationMs: 0, output: '', reason: PAGES_NOT_TRIED });
   }
 
   const syntaxOk = syntaxErrors.length === 0;

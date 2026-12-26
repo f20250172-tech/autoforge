@@ -11,7 +11,7 @@ import { adjudicate, objectionRejected, rewriteTest } from './adjudicate.js';
 import { returnToSafePoint, takeSafePoint } from './checkpoints.js';
 import { runNodeTests } from './gates.js';
 import { foundationNote, restoreFoundation } from './foundation.js';
-import { dependencyContext, generateFile, noteIncidents, readProjectFile } from './generate.js';
+import { dependencyContext, generateFile, isSubject, noteIncidents, readProjectFile } from './generate.js';
 import { fileLessons } from './lessons.js';
 import { isProjectFile } from './projects.js';
 import {
@@ -266,7 +266,7 @@ export function describeTestRun(run) {
 }
 
 /**
- * Generate every planned file unit by unit. A unit is a source module plus the test files written for it:
+ * Generate every planned file unit by unit. A unit is a source module or page script plus the test files written for it:
  * tests first (from the specification and the planned contract), then the module, then the unit's tests are run
  * and the module is repaired at most three times, rewritten once from scratch, and — if a test still fails — an
  * independent model decides whether the test or the implementation is wrong.
@@ -283,7 +283,7 @@ export async function buildUnits(ctx, env) {
   /** Tests grouped under the dependency that is written last. @type {Map<string, PlanFile[]>} */
   const testsFor = new Map();
   for (const t of order.filter((f) => f.kind === 'test')) {
-    const subjects = t.dependsOn.filter((d) => byPath.get(d)?.kind === 'source');
+    const subjects = t.dependsOn.filter((d) => isSubject(byPath.get(d)));
     const owner = subjects.sort((a, b) => (position.get(b) ?? 0) - (position.get(a) ?? 0))[0];
     if (!owner) continue;
     testsFor.set(owner, [...(testsFor.get(owner) ?? []), t]);
@@ -307,7 +307,7 @@ export async function buildUnits(ctx, env) {
 
     // 1. Tests first: the contract is the plan entry, not an implementation.
     for (const t of tests) {
-      const subjects = /** @type {PlanFile[]} */ (t.dependsOn.map((d) => byPath.get(d)).filter((d) => d && d.kind === 'source'));
+      const subjects = /** @type {PlanFile[]} */ (t.dependsOn.map((d) => byPath.get(d)).filter(isSubject));
       const written = t.dependsOn.filter((d) => d !== file.path);
       const res = await ctx.step(`gen:${t.path}`, () => noteIncidents(env, (own) =>
         generateFile(
@@ -394,7 +394,7 @@ export async function buildUnits(ctx, env) {
  */
 async function checkUnit(env, testPaths) {
   restoreFoundation(env);
-  const run = await runNodeTests(env.projectDir, testPaths, { signal: env.signal, timeoutMs: 120_000 });
+  const run = await runNodeTests(env.projectDir, testPaths, { signal: env.signal, timeoutMs: 120_000, browser: env.browser });
   restoreFoundation(env); // the files that are written next are built on it
   const report = run.ok ? '' : describeTestRun(run);
   return {

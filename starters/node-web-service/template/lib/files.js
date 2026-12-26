@@ -87,7 +87,8 @@ function hasSame(header, etag) {
 export async function sendFile(req, res, { file, stat }, versioned) {
   const etag = `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
   res.setHeader('ETag', etag);
-  res.setHeader('Cache-Control', versioned ? 'public, max-age=31536000, immutable' : 'no-cache');
+  // A proxy that keeps an answer with a cookie would give one visitor's cookie to others.
+  res.setHeader('Cache-Control', res.hasHeader('Set-Cookie') ? 'private, no-cache' : versioned ? 'public, max-age=31536000, immutable' : 'no-cache');
   if (hasSame(req.headers['if-none-match'], etag)) {
     res.writeHead(304).end();
     return;

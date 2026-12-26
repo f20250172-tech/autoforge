@@ -59,6 +59,8 @@ const COMMON_ENV = [
   'PATH', 'HOME', 'TMPDIR', 'TMP', 'TEMP', 'LANG',
   'HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'https_proxy', 'NO_PROXY', 'no_proxy',
   'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'REQUESTS_CA_BUNDLE', 'npm_config_cafile',
+  // Where the browser is that the tests of a web project open pages in.
+  'AUTOFORGE_BROWSER', 'AUTOFORGE_BROWSER_SEARCH', 'CHROME_PATH', 'PLAYWRIGHT_BROWSERS_PATH',
 ];
 
 const WINDOWS_ENV = [

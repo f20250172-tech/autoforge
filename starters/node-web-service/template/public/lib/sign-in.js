@@ -2,7 +2,6 @@
 /** Uses the one-time link that `npm run reset-password` prints: /lib/sign-in.html#… */
 import { api } from './api.js';
 
-const OWNER_PAGE = '/admin.html';
 const message = /** @type {HTMLElement} */ (document.querySelector('#message'));
 
 async function useLink() {
@@ -20,8 +19,10 @@ async function useLink() {
     return;
   }
   message.textContent = 'You are signed in now. Please open the page of the owner.';
-  const page = await fetch(OWNER_PAGE, { method: 'HEAD' }).catch(() => null);
-  if (page?.ok) location.replace(OWNER_PAGE);
+  // The first page of the owner that a feature brings.
+  const { pages } = await api('GET', '/api/site').catch(() => ({ pages: [] }));
+  const page = pages.find((/** @type {{ owner: boolean }} */ one) => one.owner);
+  if (page) location.replace(page.address);
 }
 
 void useLink();

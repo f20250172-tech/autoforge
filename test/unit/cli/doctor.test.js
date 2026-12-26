@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { isNodeSupported } from '../../../src/cli/doctor.js';
 import { useCli, writeFile } from './helpers.js';
 
@@ -60,4 +61,29 @@ test('what AutoForge cannot work without fails', async (t) => {
 test('supported Node versions', () => {
   assert.deepEqual(['v22.13.0', '22.24.1', '23.0.0', '24.1.0'].map(isNodeSupported), [true, true, true, true]);
   assert.deepEqual(['22.12.9', '20.19.0', '18.0.0'].map(isNodeSupported), [false, false, false]);
+});
+
+test('the browser for page checks is named, or what it means that there is none', async (t) => {
+  const cli = useCli(t, { llm: null });
+  assert.equal(find((await cli.forgeJson(['doctor'])).json, 'browser'), undefined, 'nothing to say when no starter opens pages');
+  // Only the search is the starter's; what it finds is started here in a way that needs no browser.
+  const lib = fileURLToPath(new URL('../../../starters/node-web-service/template/lib/', import.meta.url));
+  const target = path.join(cli.dir, 'install', 'starters', 'web', 'template', 'lib');
+  fs.cpSync(lib, target, { recursive: true });
+  writeFile(path.join(target, '..', 'package.json'), { type: 'module' });
+  const names = ['AUTOFORGE_BROWSER', 'CHROME_PATH', 'AUTOFORGE_BROWSER_SEARCH'];
+  const before = names.map((name) => process.env[name]);
+  t.after(() => names.forEach((name, i) => { if (before[i] === undefined) delete process.env[name]; else process.env[name] = before[i]; }));
+  Object.assign(process.env, { AUTOFORGE_BROWSER: '', CHROME_PATH: '', AUTOFORGE_BROWSER_SEARCH: 'off' });
+  const none = await cli.forgeJson(['doctor']);
+  assert.equal(none.code, 0, 'AutoForge works without one');
+  assert.equal(find(none.json, 'browser').status, 'warn');
+  assert.match(find(none.json, 'browser').detail, /none found.*nobody tries their pages, so they are not called verified/);
+  assert.match(find(none.json, 'browser').fix, /Install Chrome, Edge or Chromium/);
+
+  const program = fs.readFileSync(path.join(target, 'browser-program.js'), 'utf8');
+  fs.writeFileSync(path.join(target, 'browser-program.js'), program.replace('export async function startBrowser(', 'export const startBrowser = async () => ({ end: async () => {} });\nexport async function realStart('));
+  process.env.AUTOFORGE_BROWSER = process.execPath;
+  const found = find((await cli.forgeJson(['doctor'])).json, 'browser');
+  assert.deepEqual([found.status, found.detail], ['ok', process.execPath]);
 });

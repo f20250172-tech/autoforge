@@ -328,3 +328,66 @@ test('a run started by a person, not by the scheduler, is not suspended by a clo
   await engine.idle();
   assert.equal(engine.getRun(scheduled.id).status, 'succeeded');
 });
+
+test('a step may contain steps: a suspended run goes on in the inner step where it stopped', async (t) => {
+  const { engine, clock } = setup(t);
+  /** @type {string[]} */
+  const ran = [];
+  engine.registerKind('nested', (ctx) => ctx.step('outer', async () => {
+    ran.push('outer');
+    const first = await ctx.step('outer:first', () => { ran.push('first'); return 1; });
+    const second = await ctx.step('outer:second', () => {
+      ran.push('second');
+      if (ran.filter((name) => name === 'second').length === 1) throw new LlmUnavailableError('no model', { retryAt: clock.now() + 60_000 });
+      return 2;
+    });
+    if (!ran.includes('paused')) {
+      ran.push('paused');
+      engine.pauseRun(ctx.runId);
+    }
+    const third = await ctx.step('outer:third', () => { ran.push('third'); return 3; });
+    return { first, second, third };
+  }));
+  const run = engine.createRun({ kind: 'nested', title: 'Nested' });
+  const states = () => Object.fromEntries(engine.listSteps(run.id).map((s) => [s.key, s.status]));
+
+  const waiting = await engine.runToCompletion(run.id, { waitForTimers: false });
+  assert.equal(waiting.status, 'waiting_quota');
+  assert.deepEqual(states(), { outer: 'running', 'outer:first': 'done', 'outer:second': 'running' }, 'waiting is no failure of either');
+
+  const paused = await engine.runToCompletion(run.id);
+  assert.equal(paused.status, 'paused');
+  assert.deepEqual(states(), { outer: 'running', 'outer:first': 'done', 'outer:second': 'done' });
+
+  engine.resumeRun(run.id);
+  const done = await engine.runToCompletion(run.id);
+  assert.equal(done.status, 'succeeded', JSON.stringify(done.error));
+  assert.deepEqual(done.output, { first: 1, second: 2, third: 3 });
+  assert.deepEqual(ran, ['outer', 'first', 'second', 'outer', 'second', 'paused', 'outer', 'third']);
+  assert.deepEqual(engine.listSteps(run.id).find((s) => s.key === 'outer')?.result, { first: 1, second: 2, third: 3 });
+});
+
+test('an error in an inner step fails both steps, and a retry repeats only what has failed', async (t) => {
+  const { engine } = setup(t);
+  /** @type {string[]} */
+  const ran = [];
+  let isBroken = true;
+  engine.registerKind('nested', (ctx) => ctx.step('outer', async () => {
+    await ctx.step('outer:first', () => void ran.push('first'));
+    return ctx.step('outer:second', () => {
+      ran.push('second');
+      if (isBroken) throw new ForgeError('boom', { code: 'E_BOOM' });
+      return 'whole';
+    });
+  }));
+  const run = engine.createRun({ kind: 'nested', title: 'Nested' });
+  const failed = await engine.runToCompletion(run.id);
+  assert.deepEqual([failed.status, failed.error?.code], ['failed', 'E_BOOM']);
+  assert.deepEqual(Object.fromEntries(engine.listSteps(run.id).map((s) => [s.key, s.status])),
+    { outer: 'failed', 'outer:first': 'done', 'outer:second': 'failed' });
+  isBroken = false;
+  engine.retryRun(run.id);
+  const done = await engine.runToCompletion(run.id);
+  assert.deepEqual([done.status, done.output], ['succeeded', 'whole']);
+  assert.deepEqual(ran, ['first', 'second', 'second']);
+});

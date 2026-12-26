@@ -7,30 +7,17 @@
   <title>Appointment requests</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/lib/site.js"></script>
   <script type="module" src="/admin.js"></script>
 </head>
 <body>
+  <nav id="site-nav"></nav>
   <main class="wide">
     <h1>Appointment requests</h1>
     <p id="message" role="status"></p>
-    <form id="login" hidden>
-      <label for="password">Password</label>
-      <input id="password" name="password" type="password" autocomplete="current-password" required>
-      <button type="submit">Sign in</button>
-    </form>
-    <form id="choose" hidden>
-      <h2>Choose your own password</h2>
-      <p>The password in use was made by the program and stands in its log.</p>
-      <label for="currentPassword">Password that was printed</label>
-      <input id="currentPassword" name="currentPassword" type="password" autocomplete="current-password" required>
-      <label for="newPassword">New password, at least 8 characters</label>
-      <input id="newPassword" name="newPassword" type="password" autocomplete="new-password" required>
-      <button type="submit">Save password</button>
-    </form>
-    <section id="area" hidden>
+    <section id="area">
       <p class="actions">
         <a href="/api/admin/appointments.csv" download>Download as CSV</a>
-        <button type="button" id="logout">Sign out</button>
       </p>
       <ul id="list"></ul>
       <p class="actions">

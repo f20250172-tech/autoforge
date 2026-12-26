@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import { findProjectBrowser } from '../builder/browser.js';
 import { openDb } from '../core/db.js';
 import { errorMessage } from '../core/errors.js';
 import { ensureDirs } from '../core/paths.js';
@@ -105,6 +106,31 @@ async function checkGit(ctx) {
     id: 'git', title: 'Git (optional)', status: 'warn', detail: 'not found',
     fix: 'Builds work without it, but cannot go back to an earlier state as precisely. Get it from https://git-scm.com',
   };
+}
+
+/**
+ * The browser for the page checks of built websites, asked the way a build asks: with the code of an installed starter.
+ * @param {CommandContext} ctx @returns {Promise<Check[]>} none when no starter opens pages
+ */
+async function checkBrowser(ctx) {
+  const base = { id: 'browser', title: 'Browser for page checks' };
+  const dir = path.join(ctx.paths.root, 'starters');
+  const starters = fs.existsSync(dir) ? fs.readdirSync(dir).sort() : [];
+  for (const name of starters) {
+    try {
+      const browser = await findProjectBrowser(path.join(dir, name, 'template'), ctx.interruptible());
+      if (browser === undefined) continue;
+      if (browser) return [{ ...base, status: 'ok', detail: browser }];
+      return [{
+        ...base, status: 'warn', detail: 'none found that starts. Websites can be built, but nobody tries their pages, so they are not called verified',
+        fix: 'Install Chrome, Edge or Chromium. If one is installed in an unusual place, name its program in the variable AUTOFORGE_BROWSER.',
+      }];
+    } catch (err) {
+      ctx.interruptible().throwIfAborted();
+      return [{ ...base, status: 'warn', detail: errorMessage(err) }];
+    }
+  }
+  return [];
 }
 
 /** @param {number} port @param {string} host @returns {Promise<NodeJS.ErrnoException | null>} why it cannot be used */
@@ -224,6 +250,7 @@ async function runChecks(ctx) {
     checkWritable('projects', 'Projects folder', ctx.paths.projectsDir, 'FORGE_PROJECTS'),
     checkDisk(ctx),
     await checkGit(ctx),
+    ...(await checkBrowser(ctx)),
     checkDaemon(ctx),
   );
   if (checks.some((c) => c.status === 'fail')) return checks; // the app could not be opened

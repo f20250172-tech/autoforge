@@ -52,6 +52,9 @@ import { listProjectFiles } from './projects.js';
  *   nothing, but the project does not count as reviewed
  * @property {import('./fitted-opinion.js').OpinionMemory} [opinions] what was asked about special cases so far
  * @property {import('./tests-notice.js').NoticeMemory} [notice] what `tests-notice` has measured in this process
+ * @property {string | null} [browser] the program in which the tests open pages, as the builder itself found it
+ *   (`browser.js`); null: it looked and found none; absent: nobody looked, or the project has no such tests
+ * @property {Set<string>} [own] paths that the running step wrote or changed; absent when the whole project is built
  * @property {boolean} [mayWait] the caller waits once for a reviewing model that is away (`findings.js`)
  */
 
@@ -68,6 +71,16 @@ import { listProjectFiles } from './projects.js';
  */
 
 const JS_EXT = new Set(['.js', '.mjs']);
+
+/**
+ * Whether tests are written for this file, and it is the one to change when they fail: a module, or a script of a page,
+ * which is often planned as an "asset".
+ * @param {Pick<PlanFile, 'path' | 'kind'> | undefined} file
+ * @returns {boolean}
+ */
+export function isSubject(file) {
+  return file !== undefined && (file.kind === 'source' || /^public\/.+\.js$/.test(file.path));
+}
 
 /**
  * Do the work of a step and return, with its result, what went wrong on the way and which lessons its prompts held.

@@ -46,3 +46,11 @@ test('a project that was reviewed only in part says how much is missing, and why
   // Every file was seen, but one question about the code is open.
   assert.match(printed({ verify, notReviewed: 'nobody could judge x', reviewGap: { files: 0, of: 3 } }).text, /checks passed, not reviewed - every check ran and passed, 12 tests passed; nobody could judge x/);
 });
+
+test('a project that only lacked a browser for its pages says so, and is not shown like a verified or a failed one', () => {
+  const { text, colours } = printed({ verify: { ...verify, ok: false }, pagesNotTried: 'no browser was found' }, 'unverified');
+  assert.match(text, /Status: {3}checks passed, pages not tried in a browser - every other check ran and passed, 12 tests passed; no browser was found/);
+  assert.equal(colours.includes('green'), false);
+  assert.match(printed({ verify: { ...verify, ok: false } }, 'unverified').text, /NOT verified - something failed/);
+  assert.match(printed({ verify, pagesNotTried: 'left over from an earlier build' }).text, /Status: {3}verified/);
+});

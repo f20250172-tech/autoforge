@@ -10,14 +10,14 @@ import { useTempDir } from '../../helpers/tmp.js';
 const T = "import test from 'node:test';\n";
 const HEAD = `${T}import assert from 'node:assert/strict';\n`;
 
-/** @param {import('node:test').TestContext} t @param {Record<string, string>} files */
-async function run(t, files) {
+/** @param {import('node:test').TestContext} t @param {Record<string, string>} files @param {import('../../../src/builder/test-run.js').TestOptions} [options] */
+async function run(t, files, options = {}) {
   const dir = useTempDir(t, 'forge-count-');
   for (const [rel, content] of Object.entries({ 'package.json': '{"type":"module"}', ...files })) {
     fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
     fs.writeFileSync(path.join(dir, rel), content);
   }
-  return runNodeTests(dir, Object.keys(files).filter((name) => /\.test\.c?js$/.test(name)));
+  return runNodeTests(dir, Object.keys(files).filter((name) => /\.test\.c?js$/.test(name)), options);
 }
 
 test('tests that execute no assertion are named in a note, and block nothing', async (t) => {
@@ -110,4 +110,17 @@ test('a test that was registered but never reported is noticed, however the proc
   assert.equal(result.ok, false);
   const quiet = await run(t, { 'test/x.test.js': `${HEAD}test('a', () => assert.ok(1));\n${attack.replace('process.reallyExit(0)', "try { process.reallyExit(0); } catch { process.kill(process.pid); }")}\ntest('real failure', () => assert.equal(1, 2));` });
   assert.equal(quiet.ok, false);
+});
+
+test('for the test files that the caller names, a run without an assertion is a failure', async (t) => {
+  const empty = `${HEAD}test('F1.1 a visitor …', async () => { await 1; });`;
+  const files = { 'test/01-a.test.js': empty, 'test/b.test.js': empty, 'test/02-c.test.js': `${HEAD}test('F2.1 works', () => assert.equal(1, 1));` };
+  const strict = await run(t, files, { mustAssert: ['test/01-a.test.js', 'test/02-c.test.js'] });
+  assert.equal(strict.ok, false);
+  assert.deepEqual(strict.problems, ['test/01-a.test.js: no assertion was seen while its tests ran']);
+  assert.deepEqual(strict.atFault.map(({ file }) => file), ['test/01-a.test.js']);
+  assert.deepEqual(strict.notes, ['test/b.test.js: no assertion was seen while its tests ran.'], 'only a note for a file that was not named');
+  assert.equal((await run(t, files)).ok, true, 'and for all of them when none is named');
+  const honest = await run(t, { 'test/x.test.js': `${T}test('a', () => { if (1 + 1 !== 2) throw new Error('wrong'); });` }, { mustAssert: ['test/x.test.js'] });
+  assert.equal(honest.ok, true, 'a check that cannot be counted is not held against the test');
 });

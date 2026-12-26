@@ -23,7 +23,9 @@ const conventions = fs.readFileSync(path.join(STARTER, starter.conventions), 'ut
 
 const [BROWSER] = findBrowsers();
 /** As on a computer without a browser. */
-const WITHOUT_BROWSER = { AUTOFORGE_BROWSER: path.join(ROOT, 'no-such-browser'), AUTOFORGE_BROWSER_SEARCH: 'off' };
+const WITHOUT_BROWSER = {
+  AUTOFORGE_BROWSER: path.join(ROOT, 'no-such-browser'), CHROME_PATH: '', AUTOFORGE_BROWSER_SEARCH: 'off',
+};
 /** The runner of the builder passes on few variables, so the browser that was found here is named to the projects. */
 const WITH_BROWSER = BROWSER === undefined ? WITHOUT_BROWSER : { AUTOFORGE_BROWSER: BROWSER };
 const needsBrowser = { timeout: 200_000, skip: BROWSER === undefined && NO_BROWSER_REASON };
@@ -111,12 +113,13 @@ test('the example in the conventions is complete and passes its test and the che
   { timeout: 200_000 }, async (t) => {
     const files = printedExample();
     assert.deepEqual(Object.keys(files),
-      ['src/app.js', 'public/index.html', 'public/style.css', 'public/main.js', 'test/guestbook.test.js']);
+      ['src/features/01-entries.js', 'public/index.html', 'public/style.css', 'public/main.js',
+        'test/01-entries.test.js', 'test/01-entries.page.test.js']);
     const dir = createProject(t, { from: '', files });
     keepOnly(dir, [...PAGE_CHECK, ...BROWSER_CHECK]);
     const result = await runTests(dir);
     const inBrowser = 2; // its own test of the page, and the check of every page
-    assert.deepEqual([result.code, result.passed + result.skipped, result.failed], [0, 4 + inBrowser, 0],
+    assert.deepEqual([result.code, result.passed + result.skipped, result.failed], [0, 6 + inBrowser, 0],
       result.output.slice(-3000));
     assert.equal(result.skipped, BROWSER === undefined ? inBrowser : 0);
   });
@@ -126,6 +129,7 @@ test('a page that would stay empty in a browser fails the tests of its project',
     ...printedExample(),
     'public/index.html': '<!doctype html><title>x</title><style>p { color: red }</style>\n'
       + '<a href="/admin/login">Owner</a>\n'
+      + '<script type="module" src="/lib/site.js"></script><nav id="site-nav"></nav>'
       + "<script type=\"module\">import { api } from './lib/api.js'; list.innerHTML = await api('GET', '/x');</script>\n"
       + '<ul id="entries"></ul><script type="module" src="/main.js"></script>',
     // What a weak model gets wrong between files it writes in separate calls: the script and the page name an
@@ -136,11 +140,11 @@ test('a page that would stay empty in a browser fails the tests of its project',
   const dir = createProject(t, { from: '', files });
   keepOnly(dir, PAGE_CHECK);
   const result = await runTests(dir, WITHOUT_BROWSER);
-  assert.deepEqual([result.code, result.passed, result.failed], [1, 1, 3], result.output.slice(-3000));
+  assert.deepEqual([result.code, result.passed, result.failed], [1, 3, 3], result.output.slice(-3000));
   for (const text of ['public/index.html:1: the styles inside this <style> are blocked',
     'public/index.html:3: the code inside this <script> is blocked', 'public/index.html:3: innerHTML is blocked',
     'public/index.html:2: "/admin/login" leads to nothing',
-    'public/main.js:2: no element has the id "entry-list"', 'public/index.html has "entries"',
+    'public/main.js:2: no element has the id "entry-list"', 'public/index.html has "site-nav", "entries"',
     'public/main.js:3: GET /api/entry is no route of this service', 'POST /api/entries']) {
     assert.ok(result.output.includes(text), text);
   }
@@ -152,10 +156,15 @@ test('a copy of the printed example whose page names an element differently fail
   const dir = createProject(t, { from: '', files });
   keepOnly(dir, PAGE_CHECK);
   const result = await runTests(dir, WITHOUT_BROWSER);
-  assert.deepEqual([result.code, result.passed, result.failed], [1, 3, 1], result.output.slice(-3000));
+  assert.deepEqual([result.code, result.passed, result.failed], [1, 5, 1], result.output.slice(-3000));
   assert.match(result.output, /public\/main\.js:3: no element has the id "list"/);
-  assert.match(result.output, /public\/index\.html has "form", "text", "message", "entries"/);
+  assert.match(result.output, /public\/index\.html has "site-nav", "form", "text", "message", "entries"/);
 });
+
+/** @param {string} dir a project with the printed example */
+function removeOwnTests(dir) {
+  for (const name of ['01-entries.test.js', '01-entries.page.test.js']) fs.rmSync(path.join(dir, 'test', name));
+}
 
 test('a route that fails on every call fails the tests of its project, with the cause', { timeout: 200_000 }, async (t) => {
   // From a real build: the project's own test called its functions and never a route, the owner's export crashed on
@@ -164,30 +173,31 @@ test('a route that fails on every call fails the tests of its project, with the 
   const example = printedExample();
   const good = createProject(t, { from: '', files: example });
   keepRouteCheckOnly(good);
-  fs.rmSync(path.join(good, 'test', 'guestbook.test.js'));
+  removeOwnTests(good);
   const fine = await runTests(good);
   assert.deepEqual([fine.code, fine.passed, fine.failed], [0, 1, 0], fine.output.slice(-3000));
 
-  const app = example['src/app.js'];
-  assert.ok(app.includes('  return server;'), 'the printed example changed: adapt this test');
+  const own = example['src/features/01-entries.js'];
+  const last = '    router.admin(\'DELETE\'';
+  assert.ok(own.includes(last), 'the printed example changed: adapt this test');
   const broken = createProject(t, { from: '', files: {
     ...example,
-    'src/app.js': `import { csvFile } from '../lib/service.js';\n${app.replace('  return server;',
-      "  router.admin('GET', '/api/admin/export', () => csvFile('guests.csv', 'not a list of rows'));\n  return server;")}`,
+    'src/features/01-entries.js': `import { csvFile } from '../../lib/service.js';\n${own.replace(last,
+      `    router.admin('GET', '/api/admin/export', () => csvFile('guests.csv', 'not a list of rows'));\n${last}`)}`,
   } });
   keepRouteCheckOnly(broken);
-  fs.rmSync(path.join(broken, 'test', 'guestbook.test.js'));
+  removeOwnTests(broken);
   const result = await runTests(broken);
   assert.deepEqual([result.code, result.passed, result.failed], [1, 0, 1], result.output.slice(-3000));
   for (const text of ['1 route(s) of the project fail when they are called', 'GET /api/admin/export: the service failed',
-    'defect in the project\'s code, not in the test', 'src/app.js:']) {
+    'defect in the project\'s code, not in the test', 'src/features/01-entries.js:']) {
     assert.ok(result.output.includes(text), `${text}\n${result.output.slice(-2500)}`);
   }
 });
 
 /** The printed example with other files, and of all tests only the check in the browser and `ownTest`. */
 function browserProject(t, files, ownTest = '') {
-  const { 'test/guestbook.test.js': _, ...example } = printedExample();
+  const { 'test/01-entries.test.js': _, 'test/01-entries.page.test.js': __, ...example } = printedExample();
   const dir = createProject(t, { from: '', files: {
     ...example, ...files, ...(ownTest === '' ? {} : { 'test/page.test.js': ownTest }),
   } });
@@ -203,9 +213,10 @@ test('a page that throws while it loads fails in the browser, with the page and 
 });
 
 test('a page that asks a failing address while it loads fails in the browser, with the cause', needsBrowser, async (t) => {
-  const app = printedExample()['src/app.js'].replace('SELECT id, text FROM entries', 'SELECT id, text FROM guests');
-  assert.ok(app.includes('guests'), 'the printed example changed: adapt this test');
-  const result = await runTests(browserProject(t, { 'src/app.js': app }));
+  const file = 'src/features/01-entries.js';
+  const own = printedExample()[file].replace('SELECT id, text FROM entries', 'SELECT id, text FROM guests');
+  assert.ok(own.includes('guests'), 'the printed example changed: adapt this test');
+  const result = await runTests(browserProject(t, { [file]: own }));
   assert.deepEqual([result.code, result.passed, result.failed], [1, 0, 1], result.output.slice(-3000));
   assert.match(result.output, /public\/index\.html: GET \/api\/entries was answered with 500.*no such table: guests/);
 });
@@ -317,14 +328,14 @@ test('an update with a changed migration does not start and takes nothing from t
   async (t) => {
     const dir = createProject(t);
     const service = await startService(t, dir);
-    const file = path.join(dir, 'src', 'appointments.js');
+    const file = path.join(dir, 'src', 'features', '01-appointments.js');
     const text = fs.readFileSync(file, 'utf8');
     fs.writeFileSync(file, text.replace('  wish TEXT NOT NULL,', '  wish TEXT NOT NULL, place TEXT,'));
     const update = await runCommand({
       cmd: process.execPath, args: ['server.js'], cwd: dir, env: { PORT: '0' }, timeoutMs: 20_000,
     });
     assert.equal(update.code, 1);
-    assert.match(update.output, /Could not start: Migration 1 of the project has already run.*delete the data folder/);
+    assert.match(update.output, /Could not start: Migration 1 of src\/features\/01-appointments\.js has already run.*delete the data folder/);
     const sent = await fetch(`${service.url}/api/appointments`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ name: 'Ada', email: 'ada@example.com', wish: 'Monday' }),
@@ -392,6 +403,10 @@ test('starter.json is complete and names only things that exist', () => {
     assert.ok(!template.includes(file) && example.includes(file) && purpose, `${file} is written by the project`);
   }
   assert.deepEqual(example.filter((file) => template.includes(file)), [], 'the example leaves the foundation alone');
+  assert.equal(starter.staged, true);
+  assert.ok(template.includes(starter.describe), starter.describe);
+  assert.ok(starter.specRules.length > 0 && starter.specRules.length <= 1500, `${starter.specRules.length} characters`);
+  for (const file of ['src/app.js', 'public/lib/site.js']) assert.ok(template.includes(file), `${file} is delivered`);
   const lessons = filesIn(path.join(ROOT, 'knowledge', 'lessons')).map((file) => path.posix.basename(file, '.md'));
   assert.ok(starter.implementsLessons.length > 0);
   assert.deepEqual(starter.implementsLessons.filter((/** @type {string} */ id) => !lessons.includes(id)), []);
@@ -401,7 +416,8 @@ test('starter.json is complete and names only things that exist', () => {
 
 test('the conventions fit into every prompt and name only files that exist', () => {
   const lines = conventions.trimEnd().split('\n');
-  assert.ok(lines.length <= 122, `${lines.length} lines`);
+  assert.ok(lines.length <= 140, `${lines.length} lines`);
+  assert.ok(conventions.length <= 13_000, `${conventions.length} characters`);
   assert.deepEqual(lines.filter((line) => line.length > 118), []);
   const exists = conventions.slice(conventions.indexOf('ALREADY THERE'), conventions.indexOf('They do:'));
   const named = (exists.match(/[\w./-]*[\w/]/g) ?? [])
@@ -412,7 +428,7 @@ test('the conventions fit into every prompt and name only files that exist', () 
 
 test('everything the conventions tell a project to call exists', async () => {
   const service = await import(pathToFileURL(path.join(TEMPLATE, 'lib', 'service.js')).href);
-  const functions = ['createService', 'HttpError', 'validationError', 'reply', 'readFields', 'isUniqueViolation',
+  const functions = ['HttpError', 'validationError', 'reply', 'readFields', 'isUniqueViolation',
     'csvFile', 'escapeHtml'];
   for (const name of functions) {
     assert.ok(conventions.includes(name), `${name} is in the conventions`);
@@ -420,6 +436,88 @@ test('everything the conventions tell a project to call exists', async () => {
   }
   const rules = new Set([...conventions.matchAll(/field\.(\w+)\(/g)].map((match) => match[1]));
   assert.deepEqual([...rules].sort(), Object.keys(service.field).sort());
+});
+
+test('the tests that the models copy import only what a test of a statement may, and begin with its id', () => {
+  const allowed = new Set(['node:test', 'node:assert/strict', 'node:crypto', '../lib/testing.js',
+    '../lib/browser-testing.js', '../src/app.js']);
+  const printed = Object.entries(printedExample()).filter(([name]) => name.startsWith('test/'));
+  const folder = path.join(STARTER, 'example', 'test');
+  const example = filesIn(folder).map((name) => [`test/${name}`, fs.readFileSync(path.join(folder, name), 'utf8')]);
+  for (const [name, text] of [...printed, ...example]) {
+    assert.match(name, /^test\/\d\d-[\w-]+(?:\.page)?\.test\.js$/);
+    for (const [, from] of text.matchAll(/^import .* from '([^']+)';$/gm)) assert.ok(allowed.has(from), `${name}: ${from}`);
+  }
+  for (const texts of [printed, example]) {
+    const ids = texts.flatMap(([, text]) => [...text.matchAll(/^test\('(F\d+\.\d+) /gm)].map((match) => match[1]));
+    assert.ok(ids.length >= 2 && new Set(ids).size === ids.length, `each statement has one test: ${ids}`);
+  }
+  assert.doesNotMatch(printed.map(([, text]) => text).join('\n'), /deepEqual\([^;]*\.json,/, 'no whole answer is compared');
+});
+
+test('a second feature uses the table of the first, gets its link by itself, and is found by the map', needsBrowser, async (t) => {
+  const dir = createProject(t, { from: '', files: {
+    ...printedExample(),
+    'src/features/02-likes.js': `import { field, readFields } from '../../lib/service.js';
+export const feature = {
+  migrations: [\`CREATE TABLE likes (entry_id INTEGER NOT NULL REFERENCES entries (id) ON DELETE CASCADE,
+    visitor TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (entry_id, visitor)) STRICT;\`],
+  pages: [{ address: '/likes.html', title: 'Favourites' }],
+  routes({ router, db, now, outside }) {
+    // Asked by the check of all routes, for which no service on the internet answers.
+    router.get('/api/weather', async () => ({ sky: (await outside('https://weather.example/today')).json.sky }));
+    router.get('/api/likes', () => db.all(\`SELECT e.id, e.text, COUNT(l.visitor) AS likes FROM entries e
+      LEFT JOIN likes l ON l.entry_id = e.id GROUP BY e.id ORDER BY e.id\`));
+    router.post('/api/likes', ({ body, visitor }) => {
+      const { id } = readFields(body, { id: field.integer({ min: 1 }) });
+      db.run('INSERT INTO likes VALUES (?, ?, ?) ON CONFLICT DO NOTHING', id, visitor, now());
+    });
+  },
+};
+`,
+    'public/likes.html': '<!doctype html><html lang="en"><title>Favourites</title><script type="module" src="/lib/site.js"></script>\n'
+      + '<script type="module" src="/likes.js"></script><nav id="site-nav"></nav><ul id="likes"></ul></html>',
+    'public/likes.js': `import { api, el } from './lib/api.js';
+const list = document.querySelector('#likes');
+const show = async () => list.replaceChildren(...(await api('GET', '/api/likes')).map((one) => el('li', one.text, ' ',
+  el('button', { onclick: async () => { await api('POST', '/api/likes', { id: one.id }); await show(); } }, String(one.likes)))));
+show();
+`,
+    'test/02-likes.page.test.js': `import assert from 'node:assert/strict';
+import test from 'node:test';
+import { openBrowser } from '../lib/browser-testing.js';
+import { startTestService } from '../lib/testing.js';
+import { createApp } from '../src/app.js';
+test('F2.1 a visitor likes an entry once, however often the button is clicked', async (t) => {
+  const site = await startTestService(createApp);
+  t.after(site.close);
+  await site.request('POST', '/api/entries', { body: { text: 'Hello' } });
+  const browser = await openBrowser(t);
+  for (const count of ['1', '2']) {
+    const page = await browser.open(site, '/index.html');
+    await page.click('#site-nav a', 'Favourites');
+    await page.click('#likes button');
+    await page.waitForText('#likes button', count);
+    await page.click('#likes button');
+    assert.equal(await page.text('#likes button'), count);
+  }
+});
+`,
+  } });
+  keepOnly(dir, [...PAGE_CHECK, ...BROWSER_CHECK, 'project-routes.test.js']);
+  const record = path.join(dir, 'record');
+  const result = await runTests(dir, { ...WITH_BROWSER, TEST_RECORD: record });
+  assert.deepEqual([result.code, result.failed, result.skipped], [0, 0, 0], result.output.slice(-3000));
+  const { stdout, code, output } = await runCommand({
+    cmd: process.execPath, args: [starter.describe, record], cwd: dir, timeoutMs: 20_000,
+  });
+  assert.equal(code, 0, output);
+  const map = JSON.parse(stdout ?? output);
+  assert.deepEqual(map.tables.map((/** @type {any} */ table) => table.name), ['entries', 'likes']);
+  assert.deepEqual(map.features.map((/** @type {any} */ one) => one.file), ['src/features/01-entries.js', 'src/features/02-likes.js']);
+  const answers = Object.fromEntries(map.routes.map((/** @type {any} */ one) => [`${one.method} ${one.pattern}`, one.answer]));
+  assert.equal(answers['GET /api/likes'], '[{ id, text, likes }]');
+  assert.equal(answers['POST /api/entries'], '{ saved }');
 });
 
 test('the files of the starter pass the gates a build applies to every file', async (t) => {
@@ -433,8 +531,10 @@ test('the files of the starter pass the gates a build applies to every file', as
     if (bytes.length > 200_000 || bytes.includes(0)) problems.push(`${file} is large or binary`);
     if (!isProjectFile(file)) problems.push(`${file} would be left out of downloads`);
     const text = bytes.toString('utf8');
-    if (/^lib\//.test(file) && text.split('\n').length > 401) problems.push(`${file} has more than 400 lines`);
-    const audit = auditSource(file, text, { zeroDependency: true, knownFiles, entryFiles: starter.entryFiles });
+    if (/^(?:lib|src|public)\//.test(file) && text.split('\n').length > 401) problems.push(`${file} has more than 400 lines`);
+    // lib/describe.js is a program of its own: it ends although the project may have left a timer running.
+    const entryFiles = [...starter.entryFiles, starter.describe];
+    const audit = auditSource(file, text, { zeroDependency: true, knownFiles, entryFiles });
     problems.push(...audit.problems.map((problem) => `${file}: ${problem}`));
   }
   const checks = await Promise.all(files.filter((file) => file.endsWith('.js')).map((file) => checkSyntax(dir, file)));

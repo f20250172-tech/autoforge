@@ -20,6 +20,34 @@ export class ApiError extends Error {
   }
 }
 
+/** Sent by lib/router.js, and only by it, while the tests of the project run. */
+const UNDER_TEST = 'X-Under-Test';
+
+/**
+ * For the tests: an answer that says so when a script reads a field that it does not have. Without this the script gets
+ * `undefined` and goes on, and the page shows the wrong part or nothing. The data itself stays an ordinary object: only
+ * its prototype, which is asked when there is no such field, is another one.
+ * @param {any} value @param {string} what for the message @returns {any} the same value
+ */
+function namesItsFields(value, what) {
+  if (typeof value !== 'object' || value === null) return value;
+  const isList = Array.isArray(value);
+  const inside = isList ? `an entry of ${what.replace(/^an entry of /, '')}` : what;
+  for (const child of Object.values(value)) namesItsFields(child, inside);
+  const known = isList ? `is a list with ${value.length} entries` : `has: ${Object.keys(value).join(', ') || 'nothing'}`;
+  return Object.setPrototypeOf(value, new Proxy(Object.getPrototypeOf(value), {
+    get(target, key, receiver) {
+      // `then` is read by every await, `toJSON` by JSON.stringify, a number by a loop over a list.
+      if (typeof key === 'symbol' || key in target || key === 'then' || key === 'toJSON' || (isList && /^\d+$/.test(key))) {
+        return Reflect.get(target, key, receiver);
+      }
+      const error = new TypeError(`${what} has no field ${key}; it ${known}`);
+      reportError(error); // also when the script catches it
+      throw error;
+    },
+  }));
+}
+
 /** Proves to the server that a change comes from this page. Known once the owner is signed in. */
 let csrf = '';
 
@@ -49,7 +77,7 @@ async function send(method, path, body) {
   } catch {
     if (response.ok) data = text;
   }
-  if (response.ok) return data;
+  if (response.ok) return { data, strict: response.headers.has(UNDER_TEST) };
   throw new ApiError(response.status, data?.error?.message ?? `The server reported an error (${response.status}).`,
     data?.error ?? {});
 }
@@ -69,11 +97,12 @@ export async function api(method, path, body) {
   } catch (err) {
     if (!(err instanceof ApiError) || err.code !== 'csrf') throw err;
     // The page was loaded after signing in, or somebody signed in again in another tab. Nothing was done so far.
-    csrf = (await send('GET', ME, undefined)).csrf;
+    csrf = (await send('GET', ME, undefined)).data.csrf;
     answer = await send(verb, path, body);
   }
-  if (typeof answer?.csrf === 'string' && path.startsWith('/api/admin/')) csrf = answer.csrf;
-  return answer;
+  const { data, strict } = answer;
+  if (typeof data?.csrf === 'string' && path.startsWith('/api/admin/')) csrf = data.csrf;
+  return strict ? namesItsFields(data, `the answer of ${verb} ${path.split('?')[0]}`) : data;
 }
 
 /** Set as properties: the attribute of the same name only means the first value. */

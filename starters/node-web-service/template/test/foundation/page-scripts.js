@@ -13,8 +13,14 @@
 /** Stands in a `Call.path` for a part that is only known when the script runs. */
 export const HOLE = '\u0000';
 
-/** What the foundation brings and tests itself. */
-export const FOUNDATION_SCRIPT = 'lib/api.js';
+/**
+ * What the foundation brings and tests itself. These are not read for ids: site.js runs scripts whose names are known
+ * only while it runs, and because every page loads it, no id of any page could be judged any more.
+ */
+export const FOUNDATION_SCRIPTS = ['lib/api.js', 'lib/site.js'];
+/** Ids of elements that lib/site.js makes. */
+export const FOUNDATION_IDS = ['site-sign-out', 'owner-sign-in', 'owner-password', 'owner-new-password', 'owner-current',
+  'owner-new'];
 
 /** An address as a message shows it. @param {string} text */
 export const shown = (text) => text.replaceAll(HOLE, '…');
@@ -214,7 +220,7 @@ export function readUses(source, where) {
   // Another function that is called api() may take its arguments in another way.
   const ownApi = /\b(?:function|const|let|var|class)\s+api\b/.test(code)
     || [...code.matchAll(/\bimport\b([^"]*?)\bfrom\s*"(\d+)"/g)].some(([, names, from]) => (
-      /\bapi\b/.test(names) && !texts[Number(from)].endsWith(FOUNDATION_SCRIPT)));
+      /\bapi\b/.test(names) && !texts[Number(from)].endsWith('lib/api.js')));
   for (const found of ownApi ? [] : code.matchAll(/(?<![.\w$])api\s*\(\s*"(\d+)"\s*,\s*/g)) {
     const path = argumentText(code, found.index + found[0].length, texts);
     const method = texts[Number(found[1])].toUpperCase();

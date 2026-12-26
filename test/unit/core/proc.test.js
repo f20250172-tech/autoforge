@@ -315,7 +315,7 @@ describe('runCommand', () => {
 describe('sanitizedEnv', () => {
   const secrets = {
     FORGE_HOME: 'x', FORGE_TOKEN: 'x', OPENAI_API_KEY: 'x', GITHUB_TOKEN: 'x', NPM_TOKEN: 'x',
-    AWS_SECRET_ACCESS_KEY: 'x',
+    AWS_SECRET_ACCESS_KEY: 'x', AUTOFORGE_BROWSER_TOKEN: 'x',
     NODE_OPTIONS: '--require evil', npm_config__authToken: 'x', DATABASE_URL: 'x', PATH_SECRET: 'x', LCX: 'x',
   };
 
@@ -324,6 +324,7 @@ describe('sanitizedEnv', () => {
       PATH: '/bin', HOME: '/h', TMPDIR: '/t', LANG: 'C', LC_ALL: 'C', LC_CTYPE: 'C',
       HTTP_PROXY: '1', http_proxy: '2', HTTPS_PROXY: '3', https_proxy: '4', NO_PROXY: '5', no_proxy: '6',
       NODE_EXTRA_CA_CERTS: 'a', SSL_CERT_FILE: 'b', SSL_CERT_DIR: 'c', REQUESTS_CA_BUNDLE: 'd', npm_config_cafile: 'e',
+      AUTOFORGE_BROWSER: 'f', AUTOFORGE_BROWSER_SEARCH: 'off', CHROME_PATH: 'g', PLAYWRIGHT_BROWSERS_PATH: 'h',
     };
     const source = { ...kept, ...secrets, HOMEX: undefined };
     assert.deepEqual(sanitizedEnv(undefined, { source, platform: 'linux' }), {

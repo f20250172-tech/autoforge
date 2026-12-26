@@ -161,7 +161,7 @@ async function runUnchanged(env, all, left) {
   const tests = ownTests(env, all);
   // Without tests nothing tests the files of the project, and that is what comes out.
   if (tests.length === 0) return { obstacle: null, usual: { longestMs: 0, durationMs: 0 } };
-  const run = await inCopy(env, (dir) => runNodeTests(dir, tests, { signal: env.signal, timeoutMs: Math.min(RUN_TIMEOUT_MS, left) }));
+  const run = await inCopy(env, (dir) => runNodeTests(dir, tests, { signal: env.signal, timeoutMs: Math.min(RUN_TIMEOUT_MS, left), browser: env.browser }));
   return {
     obstacle: run.ok ? null : `the tests do not pass in a copy of the project (${run.problems.slice(0, 2).join('; ').slice(0, 300)})`,
     usual: { longestMs: run.longestMs, durationMs: run.durationMs },
@@ -191,7 +191,7 @@ export async function measure(env, file, all, left, usual) {
       for (const tests of groups) {
         const time = end - Date.now();
         if (time < 1_000) return { state: 'not measured', reason: 'there was no time left' };
-        const run = await runNodeTests(dir, tests, { signal: env.signal, timeoutMs: Math.min(RUN_TIMEOUT_MS, time), testTimeoutMs: TEST_TIMEOUT_MS });
+        const run = await runNodeTests(dir, tests, { signal: env.signal, timeoutMs: Math.min(RUN_TIMEOUT_MS, time), testTimeoutMs: TEST_TIMEOUT_MS, browser: env.browser });
         if (run.timedOut && time < RUN_TIMEOUT_MS) return { state: 'not measured', reason: 'there was no time left' };
         if (run.spawnFailed) return { state: 'not measured', reason: 'the tests could not be started' };
         if (run.ok) continue;

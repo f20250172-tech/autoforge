@@ -3,11 +3,13 @@
   "title": "Web service on a tested foundation (Node.js server + browser front end + database)",
   "whenToUse": "Web applications that take input from the public or store data about people: contact and booking forms, orders, sign-ups, waiting lists, and everything with an owner's admin area or sign-in. Security, limits, database and sign-in are already built and tested. For a small tool without any of these use node-web.",
   "kind": "web",
+  "staged": true,
   "conventions": "CONVENTIONS.md",
   "template": "template",
+  "describe": "lib/describe.js",
+  "specRules": "The software grows feature by feature, in the order you list them, and each is finished and tested before the next. F1 holds the main page. A feature that others use comes before them: customers before orders, products before the shop, sending messages before everything that sends one. Each feature adds at most two pages and has 1 to 4 statements. A statement says what a person does on a page or sends to an address, and what they then see, so that a test can do the same: \"A visitor who sends the order form without a name reads that the name is missing.\" Sign-in for the owner, limits, CSRF and security headers exist already: no feature and no statement about them. There is one owner; visitors have no accounts. An owner's page shows the sign-in form when nobody is signed in; nothing redirects. Facts about the business (products, prices, opening hours, addresses, phone numbers) are never invented and never written into the code: they are data that the owner enters on an owner's page, so the feature with that page comes before the pages that show them. Another service on the internet (messages, e-mail, payment) is asked by the server and needs a key of the owner in the settings; a statement about it says what is sent to it and what happens when it does not answer.",
   "entryFiles": ["server.js"],
   "requiredFiles": [
-    { "path": "src/app.js", "purpose": "createApp({ dataDir, env }) → http.Server: calls createService with the migrations and adds the routes of every feature" },
     { "path": "public/index.html", "purpose": "main page: only HTML, it loads /main.js as a module and /style.css" },
     { "path": "public/main.js", "purpose": "script of the main page: loads and sends its data with api() and builds elements with el()" },
     { "path": "public/style.css", "purpose": "styles of all pages" }

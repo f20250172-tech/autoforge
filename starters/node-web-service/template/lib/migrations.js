@@ -148,11 +148,17 @@ function applyChecked(raw, db, sql) {
 }
 
 /**
- * @param {DatabaseSync} raw @param {Database} db @param {'foundation' | 'project'} owner
- * @param {readonly string[]} migrations @param {number} now @param {string} folder named in the advice
- * @param {(message: string) => void} warn
+ * A list of migrations. In the database one is known by the list it belongs to and its position in it. Each feature
+ * module has a list of its own, named by its number: 02 and 1 is the first migration of src/features/02-…js. So a
+ * module that is added later, or gets one more migration, never changes the number of another one.
+ * @typedef {{ owner: string, name: string, migrations: readonly string[] }} MigrationList `name`: for messages
  */
-export function migrate(raw, db, owner, migrations, now, folder, warn) {
+
+/**
+ * @param {DatabaseSync} raw @param {Database} db @param {MigrationList} list @param {number} now
+ * @param {string} folder named in the advice @param {(message: string) => void} warn
+ */
+export function migrate(raw, db, { owner, name, migrations }, now, folder, warn) {
   raw.exec(`CREATE TABLE IF NOT EXISTS lib_migrations (
     owner TEXT NOT NULL, number INTEGER NOT NULL, checksum TEXT NOT NULL, applied_at INTEGER NOT NULL,
     PRIMARY KEY (owner, number)) STRICT`);
@@ -164,7 +170,7 @@ export function migrate(raw, db, owner, migrations, now, folder, warn) {
     for (const { number, checksum: before } of done) {
       const sql = migrations[number - 1];
       if (sql !== undefined && checksum(sql) === before) continue;
-      throw new Error(`Migration ${number} of the ${owner} has already run on this database, but its text was changed `
+      throw new Error(`Migration ${number} of ${name} has already run on this database, but its text was changed `
         + 'or removed since. Nothing was changed. While you are still developing, stop the program and delete the data '
         + `folder ${path.resolve(folder)}. If it holds real data, put back the old text and add the change as a new `
         + 'migration at the end of the list.');
@@ -182,16 +188,16 @@ export function migrate(raw, db, owner, migrations, now, folder, warn) {
       db.tx(() => {
         if (countDone() > i) return; // done just now by another process
         try {
-          if (owner === 'project') notes = applyChecked(raw, db, sql);
+          if (owner !== 'foundation') notes = applyChecked(raw, db, sql);
           else raw.exec(sql);
         } catch (err) {
-          throw new Error(`Migration ${i + 1} failed, nothing of it was kept: ${errorMessage(err)}`, { cause: err });
+          throw new Error(`Migration ${i + 1} of ${name} failed, nothing of it was kept: ${errorMessage(err)}`, { cause: err });
         }
         db.run('INSERT INTO lib_migrations VALUES (?, ?, ?, ?)', owner, i + 1, checksum(sql), now);
       });
     } finally {
       raw.exec('PRAGMA foreign_keys = ON');
     }
-    for (const note of notes) warn(`Migration ${i + 1}: ${note}`);
+    for (const note of notes) warn(`Migration ${i + 1} of ${name}: ${note}`);
   }
 }

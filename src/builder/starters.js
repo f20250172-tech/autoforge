@@ -37,13 +37,18 @@ import { PROJECT_GITIGNORE, isProjectFile } from './projects.js';
  * @property {Stack['cliSmoke']} [cliSmoke]
  * @property {boolean} [needsTests]
  * @property {string[]} [implementsLessons]
+ * @property {boolean} [staged] projects on this starter are built in steps, one feature at a time
+ * @property {string} [describe] a file of the template that prints what a project has (routes, tables, pages) as JSON
+ * @property {string} [specRules] what a specification on this starter may and may not ask for
  */
 
 export const STARTER_FILE = 'starter.json';
 const MAX_FILE_BYTES = 200_000;
 const MAX_FILES = 150;
-/** The conventions go into every prompt of a build: 90 lines of 118 characters, with their line ends. */
-const MAX_CONVENTIONS_CHARS = 90 * 119;
+/** The conventions go into every prompt of a build. A starter that grows by features needs its two worked examples. */
+const MAX_CONVENTIONS_CHARS = 13_000;
+/** Shown to the model that writes the specification, beside every other stack. */
+export const MAX_SPEC_RULES_CHARS = 1500;
 const MAX_SUMMARY_CHARS = 200;
 /** Written by the builder itself for every project, so a template cannot bring its own. */
 const WRITTEN_BY_BUILDER = ['README.md', 'FORGE_REPORT.md', 'forge.spec.json'];
@@ -65,6 +70,9 @@ const STARTER_SCHEMA = {
     kind: { enum: ['web', 'cli'] },
     conventions: TEXT,
     template: TEXT,
+    staged: { type: 'boolean' },
+    describe: TEXT,
+    specRules: { type: 'string', minLength: 1, maxLength: MAX_SPEC_RULES_CHARS, pattern: '\\S' },
     entryFiles: TEXTS,
     requiredFiles: {
       type: 'array',
@@ -175,6 +183,9 @@ function readStarter(root, folder) {
   if (manifest.run && typeof pkg.scripts.start !== 'string') {
     throw problem(`${manifest.template}/package.json has no "start" script, which the README of every project names`);
   }
+  if (manifest.describe !== undefined && !Object.hasOwn(files, manifest.describe)) {
+    throw problem(`"describe" names ${manifest.describe}, which is not a file of the template`);
+  }
   const twice = manifest.requiredFiles.find((file) => Object.hasOwn(files, file.path));
   if (twice) throw problem(`${twice.path} is in the template and also a file that every plan must contain`);
   // Without it, the runtime data of the project would end up in its history.
@@ -199,6 +210,9 @@ function readStarter(root, folder) {
     needsTests: manifest.needsTests ?? true,
     foundation: true,
     implementsLessons: manifest.implementsLessons ?? [],
+    staged: manifest.staged === true,
+    describe: manifest.describe ?? null,
+    specRules: manifest.specRules ?? '',
   };
 }
 

@@ -10,12 +10,13 @@ import test from 'node:test';
 import { startTestService } from '../../lib/testing.js';
 
 /** Routes that the foundation brings; its own tests ask them, and two of them would end the session used here. */
-const OF_THE_FOUNDATION = /^\/(?:healthz|api\/admin\/(?:login|login-link|logout|password|me))$/;
+const OF_THE_FOUNDATION = /^\/(?:healthz|api\/site|api\/admin\/(?:login|login-link|logout|password|me))$/;
 
 test('every route of the project answers without an error of its own', async (t) => {
   const { createApp } = await import(new URL('../../src/app.js', import.meta.url).href);
   const site = await startTestService(createApp);
   t.after(site.close);
+  site.outside('https://', null); // other services are not there, which a route has to survive
   // The cause is in the failure below; the same lines on the screen would only repeat it.
   t.mock.method(process.stderr, 'write', () => true);
   const routes = site.routes().filter((route) => !OF_THE_FOUNDATION.test(route.pattern));

@@ -14,6 +14,8 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { notReached, parseJson } from './outside.js';
+import { appendRecord, fieldsOf } from './record.js';
 import { closeServer } from './service.js';
 import { TEST_HOOKS } from './test-hooks.js';
 
@@ -23,7 +25,19 @@ import { TEST_HOOKS } from './test-hooks.js';
  */
 const DEFAULT_IP = '127.0.0.1';
 
-/** Remembers cookies like a browser. */
+/**
+ * AutoForge names a folder here to learn which routes the tests of a project reached and which fields they answered.
+ * The variable is taken away at once: code of the project must not find the folder and write its own results there.
+ */
+const RECORD_FOLDER = process.env.TEST_RECORD ?? '';
+delete process.env.TEST_RECORD;
+/** The tests of the foundation ask every route with nothing. That says nothing about what the project's tests reach. */
+const OF_FOUNDATION = path.resolve(process.argv[1] ?? '')
+  .startsWith(path.join(import.meta.dirname, '..', 'test', 'foundation') + path.sep);
+const RECORD_FILE = RECORD_FOLDER === '' || OF_FOUNDATION ? ''
+  : path.resolve(RECORD_FOLDER, `${process.pid}-${randomBytes(6).toString('hex')}.jsonl`);
+
+/** Remembers cookies like a browser: give the same one to all requests of one visitor. */
 export class CookieJar {
   /** @type {Map<string, string>} */
   #cookies = new Map();
@@ -111,6 +125,58 @@ export function serverErrorDigest(logged) {
   return kept.slice(0, 12).join('\n').slice(0, 1500);
 }
 
+/** @typedef {import('./outside.js').OutsideRequest} OutsideRequest */
+/** @typedef {{ status?: number, json?: unknown, text?: string }} Prepared `status`: 200 when left out */
+/**
+ * What answers in place of another service; null: that service cannot be reached.
+ * @typedef {((request: OutsideRequest) => Prepared | Promise<Prepared>) | null} OutsideAnswerer
+ */
+
+/** Everything a test knows of other services. @param {(message: string) => void} onMissing */
+function createStandIns(onMissing) {
+  /** @type {Map<string, OutsideAnswerer>} */
+  const answers = new Map();
+  /** @type {{ method: string, url: string, body: any }[]} */
+  const calls = [];
+  /** @param {string} address the whole address or its beginning @param {OutsideAnswerer} answer */
+  const register = (address, answer) => {
+    if (typeof address !== 'string' || !address.startsWith('https://')
+      || (typeof answer !== 'function' && answer !== null)) {
+      throw new TypeError("site.outside(address, answer) needs an address that begins with https:// and a function: "
+        + "site.outside('https://api.example.com/', (request) => ({ status: 200, json: { id: 1 } }))");
+    }
+    answers.set(address, answer);
+  };
+  /** @type {import('./outside.js').StandIn} */
+  const standIn = async (request) => {
+    const { method, url } = request;
+    const body = request.body instanceof URLSearchParams ? String(request.body)
+      : typeof request.body === 'object' && !(request.body instanceof Uint8Array)
+        ? JSON.parse(JSON.stringify(request.body)) : request.body;
+    calls.push({ method, url, body });
+    // The longest address fits best.
+    const [known] = [...answers.keys()].filter((one) => url.startsWith(one)).sort((a, b) => b.length - a.length);
+    const { origin, host, pathname } = new URL(url);
+    if (known === undefined) {
+      const message = `outside() was called for ${method} ${origin}${pathname}, but in a test nothing leaves this `
+        + 'computer. Say in the test, before the request, what that service answers: '
+        + `site.outside('${origin}/', (request) => ({ status: 200, json: { … } }));`;
+      onMissing(message);
+      throw new Error(message);
+    }
+    const answer = answers.get(known);
+    if (!answer) throw notReached(host, 'the test says that it cannot be reached');
+    const { status = 200, json, text, ...others } = (await answer({ ...request, body })) ?? { nothing: true };
+    if (!Number.isInteger(status) || Object.keys(others).length > 0) {
+      throw new TypeError(`The function of site.outside('${known}', …) must return { status: 200, json: { … } } or `
+        + '{ status: 200, text: \'…\' }');
+    }
+    const sent = text ?? (json === undefined ? '' : JSON.stringify(json));
+    return { status, text: sent, json: parseJson(sent) };
+  };
+  return { register, calls, standIn };
+}
+
 /**
  * @param {(options: { dataDir: string, env: any }) => http.Server | Promise<http.Server>} createApp of src/app.js
  * @param {{ env?: Record<string, string>, quiet?: boolean, dataDir?: string, requestMs?: number }} [options]
@@ -125,7 +191,16 @@ export async function startTestService(createApp, { env = {}, quiet = false, dat
   let ahead = 0;
   /** What the service logged about an unexpected error, by the port of the request. @type {Map<number, string>} */
   const failures = new Map();
+  /** Calls of outside() that nobody answered. A handler may catch the error; the test has to fail all the same. */
+  /** @type {string[]} */
+  const unanswered = [];
+  const standIns = createStandIns((message) => { if (!quiet) unanswered.push(message); });
   const hooks = {
+    outside: standIns.standIn,
+    /** @param {{ method: string, pattern: string, status: number, body: unknown }} answer */
+    onAnswer({ method, pattern, status, body }) {
+      if (RECORD_FILE !== '') appendRecord(RECORD_FILE, { method, pattern, status, fields: fieldsOf(body) });
+    },
     now: () => Date.now() + ahead,
     requestMs,
     uncountedIp: DEFAULT_IP,
@@ -179,6 +254,8 @@ export async function startTestService(createApp, { env = {}, quiet = false, dat
     const { answer, port = 0 } = await send(url, method, target, options);
     const logged = failures.get(port);
     failures.delete(port);
+    const missing = unanswered.splice(0);
+    if (missing.length > 0) throw new Error(`${method} ${target}: ${missing.join('\n')}`);
     if (answer.status !== 500 || logged === undefined) return answer;
     throw new Error(`${method} ${target}: the service failed while it answered (status 500). This is a defect in `
       + `the project's code, not in the test. What the service logged:\n${serverErrorDigest(logged.trim())}\n`
@@ -193,6 +270,14 @@ export async function startTestService(createApp, { env = {}, quiet = false, dat
     adminPassword,
     /** The routes of the service, as registered: `{ method, pattern, admin }`. */
     routes: () => hooks.routes?.() ?? [],
+    /**
+     * What another service answers when a feature asks it with `outside()`: `site.outside('https://api.example.com/',
+     * (request) => ({ status: 200, json: { id: 1 } }))`. The request has `method`, `url`, `headers` and `body`. With
+     * null in place of the function the service cannot be reached. Of several addresses that fit the longest counts.
+     */
+    outside: standIns.register,
+    /** What was asked so far, answered or not: `{ method, url, body }`. */
+    outsideCalls: standIns.calls,
     /** Move the time of limits, sessions and `service.now()`. */
     clock: { now: hooks.now, advance: (/** @type {number} */ ms) => { ahead += ms; } },
 

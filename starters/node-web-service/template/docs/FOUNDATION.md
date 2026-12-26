@@ -4,14 +4,48 @@ This project was not written from nothing. The files in `lib/`, `server.js`, `pu
 are a finished foundation: the parts of a web application that are dangerous to get wrong. They come from a website that
 was attacked by reviewers on purpose, and each protection here has a test that fails without it.
 
-The project itself is in `src/`, `public/` and `test/*.test.js`. Change those freely. Change the foundation only with
-its tests running: `npm test`.
+The project itself is in `src/features/`, other files in `src/`, `public/` and `test/*.test.js`. Change those freely.
+Change the foundation, which includes `src/app.js`, only with its tests running: `npm test`.
+
+## Features
+
+The project grows by features. Each one is a file `src/features/NN-name.js`; `NN` are two digits. `src/app.js` finds
+them, takes them in order of their numbers and starts the service. To add a feature, add a file: nothing else changes.
+
+```js
+export const feature = {
+  migrations: [SQL],                                        // run once each, in this order
+  routes({ router, db, limiter, now, log, outside }, env) { router.get('/api/orders', …); },   // may be async
+  pages: [{ address: '/orders.html', title: 'Order' },      // links of the navigation
+    { address: '/admin-orders.html', title: 'Orders', owner: true }],   // only for the signed-in owner
+  widgets: ['/chat-widget.js'],                             // scripts that run on every page
+};
+```
+
+All four may be left out. A later feature uses the tables of an earlier one and imports what its file exports. The start
+stops, with a sentence that names the file and says what to write, when two files have the same number, a file has no
+number, `feature` is missing or has a member that nothing uses, a page or widget has no file in `public/`, a page is
+listed twice, or `routes` or a migration fails. Without any feature the foundation starts and serves `public/`.
+
+**What pages share.** Every page loads `/lib/site.js` and has `<nav id="site-nav"></nav>`. The script fills it with the
+links from `GET /api/site`, which answers `{ signedIn, pages, widgets }` and names the owner's pages only to the signed-in
+owner, adds the button to sign out, and runs the widgets as modules. A page that leaves one of the two out fails
+`project-pages.test.js`.
+
+**Pages of the owner.** `import { ownerReady } from './lib/site.js'; await ownerReady();` before the first request to
+`/api/admin/…`. While nobody is signed in the page shows its first heading and a sign-in form in place of its content.
+After the sign-in the form is removed, the content is back and the promise is resolved. While the password that the
+program printed is still in use, a form to choose another one stands under the heading. The ids are `owner-sign-in`,
+`owner-password`, `owner-new-password`, `owner-current`, `owner-new` and `site-sign-out`. This hides the page, it does not
+protect anything: what only the owner may see comes from `router.admin`. Nothing links to the owner's pages for a
+stranger; put a link into the footer of the first page, or keep the address as a bookmark.
 
 ## What each file does
 
 | File | Job |
 | --- | --- |
 | `server.js` | Reads the settings, starts the service, stops it cleanly |
+| `src/app.js`, `lib/features.js` | Find, check and start the features |
 | `lib/service.js` | `createService()`: puts the parts together. The project imports everything from here |
 | `lib/router.js` | Finds the handler for a request. Checks origin, sign-in, token and the general limit before any handler runs |
 | `lib/body.js` | Reads JSON and form data, at most 100 kB |
@@ -20,15 +54,18 @@ its tests running: `npm test`.
 | `lib/auth.js` | The owner's password, sessions and the limits for guessing |
 | `lib/database.js`, `lib/migrations.js` | One SQLite file (`data/app.db`), migrations, transactions |
 | `lib/validate.js`, `lib/phone.js` | Rules for what people type |
+| `lib/outside.js` | `outside()`: asks another service, see below |
 | `lib/reply.js`, `lib/text.js` | Prepared answers, downloads, HTML and CSV text |
 | `lib/errors.js`, `lib/log.js`, `lib/settings.js` | Errors for visitors, log lines, environment and `.env` |
 | `lib/testing.js`, `lib/test-hooks.js` | Starts the real service for a test, with a movable clock. When an unexpected error of the service answers a test's request (status 500), the request fails with what the service logged, so that a failing test names the cause and not only the status; a test that causes such an error on purpose starts its service with `quiet: true`. A 500 that a route answers itself, with `reply` or `HttpError`, is an answer like any other |
 | `lib/browser-testing.js` | `openBrowser(t)`: uses a page in a real browser, see "Pages in a browser". Its parts: `browser-program.js` finds, starts and ends the browser, `browser-page.js` holds the actions, `browser-in-page.js` is what runs inside the page, `browser-watch.js` is the connection and records the errors |
 | `lib/reset-password.js` | `npm run reset-password` |
+| `lib/describe.js`, `lib/record.js`, `lib/html.js` | For AutoForge: what the project consists of, see "The map and the record" |
 | `public/lib/api.js` | For the pages: `api()`, `el()`, `showFieldErrors()` |
-| `public/lib/sign-in.html`, `sign-in.js` | Uses the one-time link of `npm run reset-password`, then opens `/admin.html` |
-| `test/foundation/project-pages.test.js` | Checks the pages of the project: nothing that the browser would block, also in scripts and style sheets, no file or address that does not exist, every element that a script looks up by its id is in a page that runs the script, and every address that a script calls with `api()` or `fetch()` is a route of the service with that method. Only what is certain is reported. When a script of a page gives an element an id that is worked out while it runs, or a route makes a page with the same script, ids are left alone; of an address, a part that is worked out is compared only when it stands between two slashes or at the end |
-| `test/foundation/project-routes.test.js` | Calls every route of the project once, as a visitor or, for the owner's routes, as the owner, with nothing or an empty body. Whatever the route answers is right, except an error of its own (status 500 that the code did not choose): then the test fails with what the service logged. It exists because a project's own tests may check its functions and never call a route |
+| `public/lib/site.js` | For the pages: navigation, widgets, `ownerReady()` |
+| `public/lib/sign-in.html`, `sign-in.js` | Uses the one-time link of `npm run reset-password`, then opens the first page of the owner that a feature names |
+| `test/foundation/project-pages.test.js` | Checks the pages of the project: nothing that the browser would block, also in scripts and style sheets, no file or address that does not exist, every element that a script looks up by its id is in a page that runs the script, and every address that a script calls with `api()` or `fetch()` is a route of the service with that method. Every page has what all pages share, and every page and widget of a feature is there. Only what is certain is reported. When a script of a page gives an element an id that is worked out while it runs, or a route makes a page with the same script, ids are left alone; of an address, a part that is worked out is compared only when it stands between two slashes or at the end |
+| `test/foundation/project-routes.test.js` | Calls every route of the project once, as a visitor or, for the owner's routes, as the owner, with nothing or an empty body. Whatever the route answers is right, except an error of its own (status 500 that the code did not choose): then the test fails with what the service logged. Other services cannot be reached meanwhile. It exists because a project's own tests may check its functions and never call a route |
 | `test/foundation/project-pages-browser.test.js` | Opens every HTML page in `public/` in a browser and fails when one has an uncaught error, an error in the console, something that the security policy refused, a file of its own that did not load, or a request that was answered with 500 or more. The owner's pages are used after signing in as well |
 
 ## Pages in a browser
@@ -71,6 +108,67 @@ installed` (`NO_BROWSER_REASON`), and `npm test` still succeeds. Then nobody has
 is installed but does not start, the reason goes on with what it printed. A skipped test ends with an error that says
 "Skipped, not failed", which some reports of Node.js list although it does not count.
 
+**A field that an answer does not have.** While a test runs, a script that reads such a field of an answer of `api()` gets
+an error that names those it has: `the answer of GET /api/admin/me has no field authenticated; it has: signedIn, csrf`.
+It is in `page.errors` also when the script catches it. Send `null` for a value that is missing: `undefined` is left out
+of JSON. `await`, `JSON.stringify`, `in`, copying, adding fields and an index after the end of a list work as usual. A
+page learns that it is under test from the header `X-Under-Test`, which only `lib/router.js` sends, and only when the
+service was started with the hooks of `lib/testing.js`. Those travel under a symbol that no environment can hold, a
+feature gets its `env` without it, and the router takes the header out of what a handler returns. So a deployed site
+never sends it, and there reading such a field gives `undefined`, as always.
+
+## The id of a browser
+
+Every browser gets a random id in the cookie `visitor_…`, and each handler gets it as `visitor`: for a cart, a chat or
+"only once per person" without a sign-in. The cookie comes with the first page, or with the answer of a route whose
+handler reads `visitor`. It is HttpOnly, so no script can read it, SameSite=Lax, and Secure when the visitor uses https
+(`TRUST_PROXY` has to be set for that). It lasts a year. Whoever knows the id is this visitor: never send it to a page and
+never put it into an address. It says nothing about who a person is; clearing the cookies gives a new one, so it is no
+limit against people who want to get around it. Say on the site that such a cookie is used. In a test, requests with the
+same `cookieJar: new CookieJar()` come from one browser.
+
+## Asking other services
+
+`outside(url, { method, headers, body })` is the one way to ask another service, for example to send a message:
+
+```js
+const { status, json, text } = await outside('https://api.example.com/messages', {
+  headers: { Authorization: `Bearer ${env.MESSAGES_KEY}` }, body: { to, text },
+});
+```
+
+Only `https`, at most 10 seconds and 1 MB of answer, no redirects. An object is sent as JSON, a text or `URLSearchParams`
+as it is; with a body the method is POST. A status such as 400 is an answer and no error, so check `status`; `json` is null
+when the answer is no JSON. When the service cannot be reached, `outside` throws an `HttpError` with status 502 and a
+sentence for the visitor; the log names the host and the cause, without path and query. Store first and ask then, so that
+nothing is lost, and never take the address from what a visitor typed.
+
+In a test nothing leaves the computer. A test says what the service answers:
+
+```js
+site.outside('https://api.example.com/', ({ method, url, headers, body }) => ({ status: 200, json: { id: 1 } }));
+site.outside('https://api.example.com/', null);      // it cannot be reached
+assert.equal(site.outsideCalls[0].body.to, '+15550100200');   // { method, url, body } of every call
+```
+
+The longest address that fits counts. A call that nothing answers fails the request of the test, also when the handler
+catches the error, unless the service was started with `quiet`. Such tests show what the project sends, and not that the
+real service accepts it: try that once with a real key.
+
+## The map and the record
+
+`node lib/describe.js` starts the service on an empty temporary folder and prints one line of JSON: `routes`
+(`{ method, pattern, admin, answer }`, those of the foundation included), `tables` (`{ name, columns }`), `pages`
+(`{ address, title, owner, ids, fields, scripts }`) and `features` (`{ number, file, pages, widgets }`). What the project
+itself prints goes to the error output. When the project does not start, the exit code is 1 and the reason is there.
+
+With `TEST_RECORD=<folder>` the tests of the project (not those in `test/foundation/`) leave a file `*.jsonl` for each
+process, with one line for every answer of a route: `{ method, pattern, status, fields }`. `fields` is a text with the
+names of the fields and never a value: `{ id, code }`, `[{ id, name }]`, `{ orders: [{ id }], total }`; `[]` is a list
+without entries or of texts and numbers, `{ … }` an object whose names are data. `lib/testing.js` reads the variable when
+it is loaded and takes it out of the environment. Given such a folder, `describe.js` fills in `answer` with the fullest
+successful one.
+
 ## Lessons that are built in
 
 | Lesson | How |
@@ -112,8 +210,8 @@ middle of a typed text before a comma, which may be a decimal sign there.
 - Backups. Stop the service and copy the data folder, or run `VACUUM INTO 'copy.db'` with an SQLite tool while it runs.
   Copying `app.db` alone from a running service can lose the newest changes.
 
-The foundation has no user accounts for visitors, no e-mail, no uploads and no live connections. One owner signs in.
-Limits are kept in memory: they start afresh after a restart and are not shared between several running copies.
+The foundation has no user accounts for visitors, no uploads and no live connections, and sends no e-mail by itself. One
+owner signs in. Limits are kept in memory: they start afresh after a restart and are not shared between several running copies.
 
 ## Putting it on the internet
 
@@ -147,8 +245,11 @@ password. A browser in which you signed in before is not affected by the attempt
 
 ## Changing the data
 
-`migrations` in `src/app.js` is a list of SQL texts. Each runs once, completely or not at all. To change a table, add a
-new text at the end. Never edit one that has run: the service then does not start and says which one it is.
+`migrations` of a feature is a list of SQL texts. Each runs once, completely or not at all. The database knows a migration
+by the number of its feature and its place in the list, such as 02 and 1. So a feature that is added later, or gets one
+more text, never changes the number of another, and a file may get another name but never another number. To change a
+table, add a new text at the end of the list, or in a later feature. Never edit one that has run: the service then does
+not start and says which one it is.
 
 - While you are developing, stop the program and delete the data folder.
 - With real data, put back the old text and add the change as a new text at the end.

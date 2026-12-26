@@ -22,6 +22,7 @@ import { removeDir, resolveInside } from '../core/fsx.js';
 import { runCommand } from '../core/proc.js';
 import { relativeImports } from '../agent/protocol.js';
 import { trimLog } from '../llm/text.js';
+import { NO_BROWSER_REASON, browserEnv } from './browser.js';
 import { codeOnly } from './js-text.js';
 
 /**
@@ -60,6 +61,21 @@ import { codeOnly } from './js-text.js';
  *   define no tests, or some of their tests are skipped or marked todo
  * @property {string[]} notes about test files that may check less than they seem to; they decide nothing
  * @property {number} longestMs the longest time without a test starting or ending: about the longest single test
+ * @property {number} pagesNotTried tests that were skipped because the builder found no browser; always 0 when it
+ *   found one or did not look
+ */
+
+/**
+ * @typedef {object} TestOptions
+ * @property {number} [timeoutMs] for the whole run
+ * @property {number} [testTimeoutMs] for a single test, only when the files run one after another
+ * @property {AbortSignal} [signal]
+ * @property {Record<string, string>} [env]
+ * @property {string | null} [browser] what the builder itself found (`findProjectBrowser`). A program: the tests get
+ *   exactly this one. null: there is none, so tests that are skipped for exactly that reason are accepted and counted.
+ *   Absent: nothing is accepted
+ * @property {string[]} [mustAssert] project-relative test files for which it is a failure, and not only a note, when no
+ *   assertion was seen while their tests ran
  */
 
 /** What a single test may take. A file has no limit of its own: many short tests may well add up. */
@@ -141,6 +157,21 @@ export function parseTap(output, projectDir) {
     failures,
     names,
   };
+}
+
+const NO_BROWSER_SKIP = new RegExp(`^\\s*(?:not )?ok \\d+ - (.*) # SKIP ${NO_BROWSER_REASON}$`);
+
+/**
+ * Tests that were skipped for exactly the reason that the browser driver of the starter gives. What a test prints
+ * begins with "#" in the report, and a "#" in its name is written as "\\#", so neither looks like this.
+ * @param {string} report
+ * @returns {string[]} their names
+ */
+function skippedForBrowser(report) {
+  return report.replace(/\r\n/g, '\n').split('\n').flatMap((line) => {
+    const name = NO_BROWSER_SKIP.exec(line)?.[1];
+    return name === undefined ? [] : [name.replace(/\\([\\#])/g, '$1')];
+  });
 }
 
 /** @param {string} dir @param {string} file absolute @returns {string | null} POSIX path inside `dir`, else null */
@@ -285,6 +316,16 @@ function mayAssertUnseen(projectDir, testFile) {
   }
   return false;
 }
+
+/** Whether a test file opens pages. @param {string} projectDir @param {string} testFile project-relative */
+function usesDriver(projectDir, testFile) {
+  try {
+    return relativeImports(fs.readFileSync(resolveInside(projectDir, testFile), 'utf8')).some((spec) => /(?:^|\/)browser-testing\.js$/.test(spec));
+  } catch {
+    return false;
+  }
+}
+
 /** Functions of node:assert that the guard counts when they are imported by name. */
 const COUNTED_BY_NAME = /^(?:(?:not)?(?:[eE]qual|[dD]eep(?:Strict)?Equal|[sS]trictEqual)|(?:does)?(?:not)?(?:[mM]atch|[rR]ejects?|[tT]hrows?)|fail|ifError|partialDeepStrictEqual)$/;
 
@@ -309,8 +350,7 @@ const WHY_SLOW = 'It waits for something that never comes, leaves a server or a 
  * was cancelled, skipped or marked todo, every registered test was reported, and every test file ran to its end.
  * @param {string} projectDir
  * @param {string[]} args arguments for node, including `--test`
- * @param {{ timeoutMs?: number, testTimeoutMs?: number, signal?: AbortSignal, env?: Record<string, string> }} [options]
- *   `timeoutMs`: for the whole run; `testTimeoutMs`: for a single test, only when the files run one after another
+ * @param {TestOptions} [options]
  * @returns {Promise<TestRun & { finished: Set<string> }>} `finished`: test files that ran to their end
  */
 export async function runTestCommand(projectDir, args, options = {}) {
@@ -337,7 +377,7 @@ export async function runTestCommand(projectDir, args, options = {}) {
       cwd: projectDir,
       timeoutMs,
       maxOutputBytes: 200_000,
-      env: options.env,
+      env: { ...options.env, ...browserEnv(options.browser) },
       signal: options.signal,
     });
     const text = await readReport(report);
@@ -356,6 +396,8 @@ export async function runTestCommand(projectDir, args, options = {}) {
         error: `${what} within the limit of ${seconds(options.testTimeoutMs ?? 0)} for a single test, so ${file} was stopped. ${WHY_SLOW}`,
       });
     }
+    // A model can write this reason into its own test. Only where the builder has looked and found no browser is it true.
+    const pages = options.browser === null ? skippedForBrowser(text) : [];
     /** @type {TestRun['atFault']} */
     const atFault = [];
     /** @type {string[]} */
@@ -366,11 +408,11 @@ export async function runTestCommand(projectDir, args, options = {}) {
       for (const file of notes.unfinished.filter((name) => !summary.failures.some((f) => f.file === name))) atFault.push({ file, problem: `it did not end within the limit of ${seconds(timeoutMs)} for the whole run. ${WHY_SLOW}` });
     }
     if (summary.tests === 0) problems.push('no tests were executed');
-    else if (summary.pass === 0) problems.push('no test passed');
+    else if (summary.pass === 0 && pages.length < summary.tests) problems.push('no test passed');
     if (summary.fail > overdue.length) problems.push(`${summary.fail - overdue.length} test(s) failed`);
     if (overdue.length > 0) problems.push(`${overdue.length} test(s) did not end within the limit of ${seconds(options.testTimeoutMs ?? 0)} for a single test`);
     if (summary.cancelled > 0) problems.push(`${summary.cancelled} test(s) timed out or were cancelled`);
-    if (summary.skipped > 0) problems.push(`${summary.skipped} test(s) were skipped`);
+    if (summary.skipped > pages.length) problems.push(`${summary.skipped - pages.length} test(s) were skipped`);
     if (summary.todo > 0) problems.push(`${summary.todo} test(s) are marked todo`);
     if (!res.timedOut) {
       problems.push(...notes.problems, ...notes.unfinished.filter((file) => !overdue.some((test) => test.file === file))
@@ -380,7 +422,12 @@ export async function runTestCommand(projectDir, args, options = {}) {
     if (lost.length > 0 && problems.length === 0) {
       problems.push(`${lost.length} registered test(s) never ran to their end: ${lost.slice(0, 5).map((t) => t.name).join(', ')}`);
     }
-    for (const { file, name } of registry.skipped) atFault.push({ file: shown(file), problem: `"${name}" is skipped or marked todo` });
+    const open = [...pages];
+    for (const { file, name } of registry.skipped) {
+      const at = open.indexOf(name);
+      if (at === -1) atFault.push({ file: shown(file), problem: `"${name}" is skipped or marked todo` });
+      else open.splice(at, 1);
+    }
     for (const name of summary.names) {
       // A "test" named after its file means the file ran without defining tests, or crashed while loading.
       const file = relativeTo(realDir, path.resolve(realDir, name));
@@ -389,8 +436,15 @@ export async function runTestCommand(projectDir, args, options = {}) {
         atFault.push({ file, problem: 'it defines no tests' });
       }
     }
+    // A file whose tests were skipped for want of a browser had no chance to assert anything.
+    const silent = notes.silent.filter((name) => !(pages.length > 0 && usesDriver(realDir, name)) && !mayAssertUnseen(realDir, name));
+    const mustAssert = new Set((options.mustAssert ?? []).map((file) => path.posix.normalize(file.split(path.sep).join('/'))));
+    for (const file of silent.filter((name) => mustAssert.has(name))) {
+      problems.push(`${file}: no assertion was seen while its tests ran`);
+      atFault.push({ file, problem: 'no assertion was seen while its tests ran, so they check nothing' });
+    }
     const remarks = [
-      ...notes.silent.filter((name) => !mayAssertUnseen(realDir, name)).map((file) => `${file}: no assertion was seen while its tests ran.`),
+      ...silent.filter((name) => !mustAssert.has(name)).map((file) => `${file}: no assertion was seen while its tests ran.`),
       ...notes.hiding.filter((name) => !summary.failures.some((f) => f.file === name))
         .map((file) => `${file}: an assertion failed, but the test caught the error and passed.`),
     ];
@@ -408,6 +462,7 @@ export async function runTestCommand(projectDir, args, options = {}) {
       atFault,
       notes: remarks,
       longestMs: registry.longestMs,
+      pagesNotTried: pages.length,
     };
   } finally {
     await removeDir(work);
@@ -418,8 +473,7 @@ export async function runTestCommand(projectDir, args, options = {}) {
  * Run node:test files and apply the guards against passes that prove nothing.
  * @param {string} projectDir
  * @param {string[]} files project-relative test files (explicit list; never a directory)
- * @param {{ timeoutMs?: number, testTimeoutMs?: number, signal?: AbortSignal, env?: Record<string, string> }} [options]
- *   `testTimeoutMs`: for a single test (default 20 seconds); a file may take as long as the whole run
+ * @param {TestOptions} [options] `testTimeoutMs`: default 20 seconds; a file may take as long as the whole run
  * @returns {Promise<TestRun>}
  */
 export async function runNodeTests(projectDir, files, options = {}) {
@@ -427,7 +481,7 @@ export async function runNodeTests(projectDir, files, options = {}) {
     /** @type {TapSummary} */
     const summary = { tests: 0, pass: 0, fail: 0, cancelled: 0, skipped: 0, todo: 0, failures: [], names: [] };
     const problems = ['there are no test files to run'];
-    return { ok: false, summary, problems, output: '', exitCode: null, timedOut: false, spawnFailed: false, durationMs: 0, atFault: [], notes: [], longestMs: 0 };
+    return { ok: false, summary, problems, output: '', exitCode: null, timedOut: false, spawnFailed: false, durationMs: 0, atFault: [], notes: [], longestMs: 0, pagesNotTried: 0 };
   }
   for (const f of files) resolveInside(projectDir, f);
   const { finished, ...run } = await runTestCommand(

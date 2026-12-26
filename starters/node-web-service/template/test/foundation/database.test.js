@@ -119,7 +119,7 @@ test('each migration runs once, and new ones are added to existing data', (t) =>
 test('a migration that fails half-way leaves nothing and runs again after it was corrected', (t) => {
   const dir = tempDir(t);
   const broken = 'CREATE TABLE a (x INTEGER) STRICT; CREATE TABLE b (x WRONG) STRICT;';
-  assert.throws(() => openDatabase(dir, [NOTES, broken]), /Migration 2 failed, nothing of it was kept/);
+  assert.throws(() => openDatabase(dir, [NOTES, broken]), /Migration 2 of the project failed, nothing of it was kept/);
   const db = open(t, dir, [NOTES, broken.replace('WRONG', 'INTEGER')]);
   assert.deepEqual(db.all('SELECT * FROM a, b, notes'), []);
 });
@@ -190,7 +190,7 @@ test('a migration that breaks a reference is refused, names the table and change
   const dir = withReplies(t);
   /** @type {[string, RegExp][]} */
   const broken = [
-    ['DELETE FROM issues;', /Migration 2 failed, nothing of it was kept: Rows of the table "replies".*"issues"/],
+    ['DELETE FROM issues;', /Migration 2 of the project failed, nothing of it was kept: Rows of the table "replies".*"issues"/],
     ['DROP TABLE issues;', /The table "replies" would refer to a table that does not exist/],
     // Renaming the old table first takes the references along.
     [`ALTER TABLE issues RENAME TO old; CREATE TABLE issues (id INTEGER PRIMARY KEY) STRICT;
@@ -222,11 +222,11 @@ test('a row that referred to nothing before does not stop a migration; the owner
   };
   update('ALTER TABLE issues ADD COLUMN mood TEXT;');
   assert.equal(warnings.length, 1);
-  assert.match(warnings[0], /^Migration 2: 2 row\(s\) of the table "replies" refer to rows of "issues" that do not exist\./);
+  assert.match(warnings[0], /^Migration 2 of the project: 2 row\(s\) of the table "replies" refer to rows of "issues" that do not exist\./);
   assert.match(warnings[0], /was so before the migration; they were left as they are/);
 
   // New ones are refused all the same, also when the migration removes as many old ones.
-  const refused = /Migration 3 failed, nothing of it was kept: Rows of the table "replies" would refer to rows of "issues"/;
+  const refused = /Migration 3 of the project failed, nothing of it was kept: Rows of the table "replies" would refer to rows of "issues"/;
   for (const sql of ['DELETE FROM issues;', "DELETE FROM replies WHERE text LIKE 'old%'; DELETE FROM issues WHERE id = 1;",
     "INSERT INTO replies (text, issue_id) VALUES ('one more', 7);"]) {
     assert.throws(() => openDatabase(dir, [...list, sql], 0, warn), refused, sql);
@@ -257,8 +257,8 @@ test('an index or a trigger that disappears with a rebuilt table is named in a w
   };
   const lost = warningsOf('lost', rebuild);
   assert.equal(lost.length, 2, lost.join('\n'));
-  assert.match(lost[0], /^Migration 2: The index "one_per_slot" of the table "slots" is gone.*create it again in a new/);
-  assert.match(lost[1], /^Migration 2: The trigger "tidy" of the table "slots" is gone/);
+  assert.match(lost[0], /^Migration 2 of the project: The index "one_per_slot" of the table "slots" is gone.*create it again in a new/);
+  assert.match(lost[1], /^Migration 2 of the project: The trigger "tidy" of the table "slots" is gone/);
   const again = 'CREATE UNIQUE INDEX one_per_slot ON slots (slot); CREATE TRIGGER tidy AFTER INSERT ON slots BEGIN SELECT 1; END;';
   assert.deepEqual(warningsOf('again', `${rebuild} ${again}`), [], 'made again');
   assert.deepEqual(warningsOf('dropped', 'DROP INDEX one_per_slot; DROP TRIGGER IF EXISTS "tidy";'), [], 'on purpose');

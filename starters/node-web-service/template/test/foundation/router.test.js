@@ -337,7 +337,7 @@ test('a property that the service, its router or its database does not have is n
     message: 'router.handlers does not exist. A router has: get, post, put, patch, delete, admin.' });
   assert.throws(() => service.db.exec('x'), { message: 'db.exec does not exist. A db has: run, get, all, tx.' });
   assert.throws(() => { const { csvFile } = service; return csvFile; }, { message: 'service.csvFile does not exist. '
-    + "A service has: server, router, db, limiter, log, now. Everything else is imported from '../lib/service.js'." });
+    + "A service has: router, db, limiter, now, log, outside, server. Everything else is imported from '../../lib/service.js'." });
   for (const [name, one] of Object.entries({ service, router: service.router, db: service.db })) {
     for (const used of name === 'service' ? ['server', 'router', 'db', 'auth', 'log', 'now', 'limiter', 'close']
       : name === 'db' ? ['run', 'get', 'all', 'tx', 'close']

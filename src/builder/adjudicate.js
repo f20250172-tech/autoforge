@@ -8,7 +8,7 @@
  * get rid of all of them. That is checked here by name, and what was changed is noted for the report.
  */
 import { ForgeError, rethrowIfControl } from '../core/errors.js';
-import { dependencyContext, generateFile, readProjectFile, writeProjectFile } from './generate.js';
+import { dependencyContext, generateFile, isSubject, readProjectFile, writeProjectFile } from './generate.js';
 import { codeOnly, scanText } from './js-text.js';
 import { ADJUDICATE_SCHEMA, adjudicateMessages, testFileMessages } from './prompts.js';
 
@@ -147,7 +147,7 @@ export async function rewriteKeepingTests(env, test, why, write) {
  * @returns {Promise<GenerateResult>}
  */
 export function rewriteTest(env, file, { test, reason, tests = [] }, salt, decidedBy = 'an independent model') {
-  const subjects = env.plan.files.filter((f) => f.kind === 'source' && test.dependsOn.includes(f.path));
+  const subjects = env.plan.files.filter((f) => isSubject(f) && test.dependsOn.includes(f.path));
   const named = tests.length > 0 ? `\nOnly these tests are wrong: ${tests.map((name) => JSON.stringify(name)).join(', ')}.` : '';
   const verdict = `This test file was found at fault: ${reason}${named}\nWrite it again so that it only checks what the `
     + 'specification and the contract promise. Keep every other test under its name: a program compares the names. The module it '

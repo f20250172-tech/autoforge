@@ -14,9 +14,11 @@ import { bareSql, FOUNDATION, migrate } from './migrations.js';
 /** @typedef {import('node:sqlite').DatabaseSync} DatabaseSync */
 /** @typedef {import('node:sqlite').StatementSync} StatementSync */
 /** @typedef {Record<string, any>} Row */
+/** @typedef {{ number: string, file: string, migrations: readonly string[] }} FeatureMigrations */
 
 export const DATABASE_FILE = 'app.db';
 const MAX_STATEMENTS = 300;
+const OF_FOUNDATION = { owner: 'foundation', name: 'the foundation', migrations: FOUNDATION };
 
 /** Load `node:sqlite` without its notice about being experimental; every other warning stays. */
 function loadSqlite() {
@@ -229,24 +231,29 @@ function preparePrivateFolder(folder) {
  * @param {readonly string[]} [migrations] SQL texts in order; each runs once, completely or not at all
  * @param {number} [now]
  * @param {(message: string) => void} [warn] gets what a migration left behind that the owner should know
+ * @param {readonly FeatureMigrations[]} [modules] the migrations of the feature modules, which come after the others
  * @returns {Database}
  */
-export function openDatabase(folder, migrations = [], now = Date.now(), warn = () => {}) {
+export function openDatabase(folder, migrations = [], now = Date.now(), warn = () => {}, modules = []) {
   if (!Array.isArray(migrations) || migrations.some((sql) => typeof sql !== 'string' || sql.trim() === '')) {
     throw new TypeError('migrations must be a list of SQL texts, for example [`CREATE TABLE … STRICT;`]');
   }
   preparePrivateFolder(folder);
-  return openMigrated(folder, [['foundation', FOUNDATION], ['project', migrations]], now, warn);
+  return openMigrated(folder, [
+    OF_FOUNDATION,
+    { owner: 'project', name: 'the project', migrations },
+    ...modules.map(({ number, file, migrations: own }) => ({ owner: number, name: file, migrations: own })),
+  ], now, warn);
 }
 
 /** A database file is never renamed, moved or deleted here, whatever is wrong with it.
- * @param {string} folder @param {['foundation' | 'project', readonly string[]][]} lists @param {number} now
+ * @param {string} folder @param {import('./migrations.js').MigrationList[]} lists @param {number} now
  * @param {(message: string) => void} [warn] */
 function openMigrated(folder, lists, now, warn = () => {}) {
   const raw = openFile(path.join(folder, DATABASE_FILE));
   const db = new Database(raw);
   try {
-    for (const [owner, migrations] of lists) migrate(raw, db, owner, migrations, now, folder, warn);
+    for (const list of lists) migrate(raw, db, list, now, folder, warn);
     return db;
   } catch (err) {
     db.close();
@@ -259,5 +266,5 @@ function openMigrated(folder, lists, now, warn = () => {}) {
 export function openExisting(folder) {
   const file = path.join(folder, DATABASE_FILE);
   if (!fs.existsSync(file)) throw new Error(`There is no database in ${folder}. Start the service once first.`);
-  return openMigrated(folder, [['foundation', FOUNDATION]], Date.now());
+  return openMigrated(folder, [OF_FOUNDATION], Date.now());
 }

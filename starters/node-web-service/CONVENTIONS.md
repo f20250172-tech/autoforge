@@ -1,19 +1,20 @@
 The project starts with a finished, tested foundation. Use it; never rebuild it.
-ALREADY THERE - do not plan, write or change: server.js, package.json, .gitignore, .env.example, everything in lib/
-and public/lib/, test/foundation/, docs/FOUNDATION.md. They do: start and stop, request bodies, routing, public files,
-security headers, protection against other websites, limits, the database file, sign-in, reading of fields.
-YOU WRITE: src/app.js, one src/<feature>.js per feature (it exports its SQL and a function that adds its routes),
-public/index.html, public/main.js, public/style.css, further pages, test/<feature>.test.js. Never write to data/.
-SERVER - import only from '../lib/service.js' (in src/) and node: built-ins; there are no packages.
-- src/app.js exports createApp({ dataDir, env }): it calls createService, adds the routes, returns service.server and
-  does not listen. Pass env on unchanged. admin: true when anything may be seen or changed by the owner only.
-- createService({ dataDir, env, admin, migrations: [SQL, SQL] }) returns { server, router, db, limiter, log, now }.
+ALREADY THERE - do not plan, write or change: server.js, src/app.js, package.json, .gitignore, .env.example,
+everything in lib/ and public/lib/, test/foundation/, docs/FOUNDATION.md. They do: start and stop, routing, request
+bodies, public files, security headers, limits, database file, sign-in, navigation.
+YOU WRITE: one src/features/NN-name.js per feature (NN: its number with two digits), its pages in public/ with a
+script for each, test/NN-name.test.js (requests) and test/NN-name.page.test.js (pages in a browser). The first feature
+also writes public/index.html, public/main.js and public/style.css, which all pages use. Never write to data/.
+SERVER - import only from '../../lib/service.js', other files in src/ and node: built-ins; there are no packages.
+- A feature module exports feature = { migrations: [SQL], routes({ router, db, limiter, now, log, outside }, env) { },
+  pages: [{ address: '/orders.html', title: 'Order', owner: false }], widgets: ['/chat.js'] } and nothing else. pages:
+  links of the navigation, owner: true only for the signed-in owner. widgets: scripts of every page.
 - router.get, .post, .put, .patch, .delete(path, handler); a path may have parameters: '/api/notes/:id'.
   router.admin('GET', '/api/admin/notes', handler) is for the signed-in owner; the foundation checks the sign-in.
-- handler({ params, query, body, ip, headers, admin }) returns an object or list (sent as JSON), a text (plain text)
-  or reply(status, body, headers); nothing means 204. body is already read: JSON or form fields, at most 100 kB.
-- To refuse: throw new HttpError(404, 'message for the visitor') or validationError({ field: 'what is wrong' }).
-  The answer is { "error": { "message", "fields" } }. Other errors are logged and answered with 500: do not hide them.
+- handler({ params, query, body, ip, visitor, headers, admin }) returns an object or list (sent as JSON), a text
+  (plain text) or reply(status, body, headers); nothing means 204. body: JSON or form fields.
+- To refuse: throw new HttpError(404, 'message for the visitor') or validationError({ field: 'what is wrong' }). The
+  answer is { "error": { "message", "fields" } }. Other errors are logged and answered with 500: do not hide them.
 - readFields(body, { name: rule }) checks all input and returns clean values; use it for params and query as well.
   Rules: field.text({ max, min, multiline }), field.email(), field.phone({ country: env.DEFAULT_COUNTRY }),
   field.integer({ min, max }), field.oneOf(['a', 'b']), field.yesNo({ mustBeYes }), field.date({ min, max }) as
@@ -21,60 +22,72 @@ SERVER - import only from '../lib/service.js' (in src/) and node: built-ins; the
 - const limit = limiter('name', { max: 5, windowMs: 600_000 }); limit(ip) in a handler answers 429 when it is full.
 - db.run(sql, ...values) returns { changes, lastInsertRowid }; db.get() one row or undefined; db.all() all rows. Each
   takes ONE statement. db.tx(() => { }) keeps all changes or none, never async. isUniqueViolation(err): UNIQUE clash.
+- visitor: a random secret id of the browser, the same in all its requests (cart, chat). Never send it to a page.
+- await outside('https://…', { method, headers, body }) asks another service (never fetch) and returns { status, json,
+  text }; an object as body is sent as JSON. When the service is not reached it throws, and the visitor reads that.
 - csvFile('name.csv', rows) is a download; escapeHtml(text) for HTML made on the server; now() for the time.
 PAGES - code and styles never go inside the HTML (<script> with code, <style>, style="", onclick=""): the site blocks
-them and the page stays empty. One script file and one style file per page. No frameworks, nothing of other websites.
+them. No frameworks, nothing of other websites. Every page loads /lib/site.js and has <nav id="site-nav"></nav>.
 - public/index.html is '/', other files have their path. Scripts import from './lib/api.js' (with the leading dot).
   await api('POST', '/api/notes', { text }) returns the answer or throws an error with message, status and fields.
-- el('li', { class: 'note', onclick: fn }, note.text, el('b', 'x')) builds an element; text goes in as a child.
-  Every input has a label and the name of its field; showFieldErrors(form, error.fields) marks them.
-- Owner's page: public/admin.html. Call an admin route; on error.status 401 show a password form for
-  POST /api/admin/login { password }. Also there: POST /api/admin/logout, GET /api/admin/me and
-  POST /api/admin/password { currentPassword, newPassword }; offer that while login or me answers generated: true.
-TESTS - site.request(method, path, { body, ip, headers }) returns { status, headers, text, json }. Spread
-await site.signInAsAdmin() into the options for the owner. site.clock.advance(ms) moves the time.
-- Give each request of a test its own address ({ ip: '203.0.113.' + n }) unless the test is about the limit.
-- A stranger gets 401 on an owner's route before any field is checked. Test that each feature works and refuses.
-- Test YOUR routes only: sign-in, its limits, sessions, CSRF and the headers have their tests in test/foundation/.
+  Reading a field that the answer does not have is an error in the tests: send null for a value that is missing.
+- el('li', { class: 'note', onclick: fn }, note.text, el('b', 'x')) builds an element; text goes in as a child. Every
+  input has a label and the name of its field; showFieldErrors(form, error.fields) marks them.
+- Owner's page: import { ownerReady } from './lib/site.js'; await ownerReady() before the first admin route. It shows
+  the sign-in form until the owner is signed in. Write no password form and no sign-out button; nothing redirects.
+TESTS - each statement of the specification has one test whose name begins with its id: test('F1.1 a visitor …'). Such
+a file imports only node:test, node:assert/strict, node:crypto, ../lib/testing.js, ../lib/browser-testing.js and
+../src/app.js. Compare single fields of an answer, never a whole answer: a later feature may add a field to it.
+- site.request(method, path, { body, ip, headers }) returns { status, headers, text, json }. Spread await
+  site.signInAsAdmin() into the options for the owner. site.clock.advance(ms) moves the time. One visitor over several
+  requests: const cookieJar = new CookieJar() from ../lib/testing.js, given as { cookieJar } to each.
+- site.outside('https://api.x.example/', ({ method, url, body }) => ({ status: 200, json: { id: 1 } })) answers in
+  place of another service; without it the request fails. site.outsideCalls lists what was asked.
+- Give each request its own address ({ ip: '203.0.113.' + n }) unless the test is about the limit. A stranger gets 401
+  on an owner's route before any field is checked. Sign-in itself is tested already.
 - Test each page the way a person uses it (openBrowser in the example): do the action, then wait for what the person
-  must see. All are async: page.fill(selector, text), .select(selector, option), .check(selector), .click(selector)
-  or .click('button', 'its text'), .waitForText(selector, 'part of the text'), .waitForVisible(selector),
-  .waitForHidden(selector), .text(selector), .isVisible(selector), .open('/other.html'). Selectors are CSS.
-- await page.signInAsOwner() on the owner's page types the password into its form; the form must disappear. Then wait
-  for the owner's part. Each browser.open(site, address) is another visitor. page.errors lists errors of the scripts.
+  must see. All are async: page.fill(selector, text), .select(selector, option), .check(selector), .click(selector) or
+  .click('button', 'its text'), .waitForText(selector, 'part of the text'), .waitForVisible(selector),
+  .waitForHidden(selector), .text(selector), .isVisible(selector), .open('/other.html'). Selectors are CSS. await
+  page.signInAsOwner() signs in with the form of the owner's page. Each browser.open(site, address) is a new visitor.
 RULES THAT STAY YOUR JOB
-- Every public route that stores something calls a limit after readFields. Without one a network is stopped only after
-  100 changes in 10 minutes (in a test: only with ip). Messages say what the person can do.
+- Every public route that stores something calls a limit after readFields. Messages say what to do.
 - Contact details typed by a visitor are claims, not proof: store them with this request, never add them to another
   record, and never tell whether an address is known. Data about people is read through router.admin only.
 - A code or link opens only the one record it was made for; make it with randomBytes(16) from node:crypto.
-- Tables are made only in migrations. Never edit one that exists; append a new SQL text. Every table is STRICT and
-  has created_at INTEGER NOT NULL (ms). No name begins with lib_. SQL values only through ?. Lists: LIMIT and pages.
+- Tables are made only in migrations. Never edit one that exists; to change a table, add ALTER TABLE as a new text.
+  Every table is STRICT and has created_at INTEGER NOT NULL (ms), no name begins with lib_. SQL values only as ?.
 - A GET never changes anything. Never use innerHTML. Never log passwords, keys or personal data; keys come from env.
+- Prices, products, opening hours and contact details of the business are never in code: the owner enters them.
 - Money is a whole number of cents. Named exports only; nothing runs at import; no process.exit(). Files < 200 lines.
+A LATER FEATURE uses the tables of an earlier one and imports its functions. In src/features/02-likes.js, for example:
+const SQL = `CREATE TABLE likes (entry_id INTEGER NOT NULL REFERENCES entries (id) ON DELETE CASCADE,
+  visitor TEXT NOT NULL, created_at INTEGER NOT NULL) STRICT;`; … FROM entries e JOIN likes l ON l.entry_id = e.id
 COMPLETE EXAMPLE
 ```
-FILE src/app.js
-import { createService, field, readFields, reply } from '../lib/service.js';
+FILE src/features/01-entries.js
+import { field, readFields, reply } from '../../lib/service.js';
 const SQL = `CREATE TABLE entries (id INTEGER PRIMARY KEY, text TEXT NOT NULL, created_at INTEGER NOT NULL) STRICT;`;
-export function createApp({ dataDir, env }) {
-  const { server, router, db, limiter, now } = createService({ dataDir, env, admin: true, migrations: [SQL] });
-  const limit = limiter('entries', { max: 1, windowMs: 60_000 });
-  router.get('/api/entries', () => db.all('SELECT id, text FROM entries ORDER BY id DESC LIMIT 200'));
-  router.post('/api/entries', ({ body, ip }) => {
-    const { text } = readFields(body, { text: field.text({ max: 1000, multiline: true }) });
-    limit(ip);
-    db.run('INSERT INTO entries (text, created_at) VALUES (?, ?)', text, now());
-    return reply(201, { saved: true });
-  });
-  router.admin('DELETE', '/api/admin/entries/:id', ({ params }) => {
-    db.run('DELETE FROM entries WHERE id = ?', readFields(params, { id: field.integer({ min: 1 }) }).id);
-  });
-  return server;
-}
+export const feature = {
+  migrations: [SQL], pages: [{ address: '/', title: 'Guestbook' }],
+  routes({ router, db, limiter, now }) {
+    const limit = limiter('entries', { max: 1, windowMs: 60_000 });
+    router.get('/api/entries', () => db.all('SELECT id, text FROM entries ORDER BY id DESC LIMIT 200'));
+    router.post('/api/entries', ({ body, ip }) => {
+      const { text } = readFields(body, { text: field.text({ max: 1000, multiline: true }) });
+      limit(ip);
+      db.run('INSERT INTO entries (text, created_at) VALUES (?, ?)', text, now());
+      return reply(201, { saved: true });
+    });
+    router.admin('DELETE', '/api/admin/entries/:id', ({ params }) => {
+      db.run('DELETE FROM entries WHERE id = ?', readFields(params, { id: field.integer({ min: 1 }) }).id);
+    });
+  },
+};
 FILE public/index.html
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>Guestbook</title>
-<link rel="stylesheet" href="/style.css"><script type="module" src="/main.js"></script></head><body><h1>Guestbook</h1>
+<link rel="stylesheet" href="/style.css"><script type="module" src="/lib/site.js"></script>
+<script type="module" src="/main.js"></script></head><body><nav id="site-nav"></nav><h1>Guestbook</h1>
 <form id="form"><label for="text">Your entry</label><textarea id="text" name="text"></textarea>
 <button>Send</button></form><p id="message" role="status"></p><ul id="list"></ul></body></html>
 FILE public/style.css
@@ -94,13 +107,12 @@ form.addEventListener('submit', async (event) => {
   } catch (error) { tell(error.message, error.fields); }
 });
 show().catch((error) => tell(error.message));
-FILE test/guestbook.test.js
+FILE test/01-entries.test.js
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { openBrowser } from '../lib/browser-testing.js';
 import { startTestService } from '../lib/testing.js';
 import { createApp } from '../src/app.js';
-test('a visitor writes, everybody reads, only the owner deletes', async (t) => {
+test('F1.1 a visitor sends one entry a minute, and only the owner deletes it', async (t) => {
   const site = await startTestService(createApp);
   t.after(site.close);
   const send = (text, n) => site.request('POST', '/api/entries', { body: { text }, ip: '203.0.113.' + n });
@@ -108,9 +120,15 @@ test('a visitor writes, everybody reads, only the owner deletes', async (t) => {
   assert.deepEqual(answers.map((answer) => answer.status), [400, 201, 429, 201]);
   assert.equal((await site.request('DELETE', '/api/admin/entries/1')).status, 401);
   await site.request('DELETE', '/api/admin/entries/1', await site.signInAsAdmin());
-  assert.deepEqual((await site.request('GET', '/api/entries')).json, [{ id: 2, text: 'Ho' }]);
+  assert.equal((await site.request('GET', '/api/entries')).json.length, 1);
 });
-test('a visitor sends an entry on the page and sees it in the list', async (t) => {
+FILE test/01-entries.page.test.js
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { openBrowser } from '../lib/browser-testing.js';
+import { startTestService } from '../lib/testing.js';
+import { createApp } from '../src/app.js';
+test('F1.2 a visitor sends an entry on the page and sees it in the list', async (t) => {
   const site = await startTestService(createApp);
   t.after(site.close);
   const page = await (await openBrowser(t)).open(site, '/index.html');

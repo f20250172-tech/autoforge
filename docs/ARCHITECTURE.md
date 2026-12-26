@@ -366,6 +366,11 @@ Run kind `build`, input `BuildInput`, output `BuildOutput`. `pipeline.js` orches
    switched off?). Only what is certain fails a check; what rests on a guess is a note in the report (section 18). Files
    of a tested foundation are put back from the starter before every check. When a run of the check changes one again, the
    check `files` names the run and the test, and that test is repaired.
+   Tests of a starter may open pages in a browser. The builder looks once which one starts (`browser.js`, with the
+   project's own code, before a model has written a file) and hands the program to the tests; then a skipped test is a
+   problem as everywhere. When it finds none, tests skipped for exactly that reason are accepted and counted, and the
+   check `pages in a browser` is skipped. Such a project is never `verified`: it is shown as "checks passed, pages not
+   tried in a browser". The tests cannot claim this by themselves.
 8. **Repair with regression control** — while checks fail and budget remains: failures are mapped to files, the
    `code` role writes up to two of them again, and everything is verified again. When a test of the foundation names
    defects line by line (`public/page.html:12: …`), exactly those files are written again, up to six in a round, each with

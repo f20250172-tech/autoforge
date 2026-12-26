@@ -1,12 +1,12 @@
 // @ts-check
 /**
- * The foundation in one import. A project describes its data and its routes:
+ * The foundation in one import. A feature of the project, src/features/01-notes.js, takes `field`, `readFields` and the
+ * like from here and gets the service from src/app.js:
  *
- *   export function createApp({ dataDir, env }) {
- *     const service = createService({ dataDir, env, migrations: [NOTES_SQL], admin: true });
- *     service.router.get('/api/notes', () => service.db.all('SELECT * FROM notes'));
- *     return service.server;
- *   }
+ *   export const feature = {
+ *     migrations: [NOTES_SQL],
+ *     routes({ router, db }) { router.get('/api/notes', () => db.all('SELECT id, text FROM notes')); },
+ *   };
  */
 import http from 'node:http';
 import path from 'node:path';
@@ -14,6 +14,7 @@ import { createAuth } from './auth.js';
 import { openDatabase } from './database.js';
 import { namesWhatExists } from './errors.js';
 import { createLog } from './log.js';
+import { createOutside } from './outside.js';
 import { createRouter, LOGIN, LOGIN_LINK } from './router.js';
 import { createLimit, sha256 } from './security.js';
 import { readSettings } from './settings.js';
@@ -43,22 +44,28 @@ const services = new WeakMap();
  * @param {object} options
  * @param {string} options.dataDir                       folder of the database
  * @param {readonly string[]} [options.migrations]       SQL texts, only ever extended at the end
+ * @param {readonly import('./database.js').FeatureMigrations[]} [options.modules] those of the feature modules
  * @param {boolean} [options.admin]                      sign-in for the owner and `router.admin`
  * @param {string} [options.publicDir]                   default: public/ of the project
  * @param {import('./settings.js').Env} [options.env]    default: the environment
  */
-export function createService({ dataDir, migrations = [], admin = false, publicDir = PUBLIC_DIR, env = process.env }) {
+export function createService({
+  dataDir, migrations = [], modules = [], admin = false, publicDir = PUBLIC_DIR, env = process.env,
+}) {
   if (typeof dataDir !== 'string' || dataDir === '') throw new TypeError('createService needs { dataDir }');
   const settings = readSettings(env);
-  const hooks = TEST_HOOKS in env ? /** @type {import('./test-hooks.js').Hooks} */ (env[TEST_HOOKS]) : {};
+  const underTest = Object.hasOwn(env, TEST_HOOKS);
+  const hooks = underTest ? /** @type {import('./test-hooks.js').Hooks} */ (env[TEST_HOOKS]) : {};
   const now = hooks.now ?? Date.now;
   const log = createLog({ now, write: hooks.write });
-  const db = openDatabase(dataDir, migrations, now(), log.warn);
+  const db = openDatabase(dataDir, migrations, now(), log.warn, modules);
   const cookieSuffix = sha256(path.resolve(dataDir)).slice(0, 8);
   const auth = admin ? createAuth({ db, now, cookieSuffix, cost: hooks.passwordCost }) : null;
-  const { uncountedIp, onUnexpected } = hooks;
-  const router = createRouter({ log, now, settings, publicDir, auth, uncountedIp, onUnexpected });
-  if (TEST_HOOKS in env) hooks.routes = router.list;
+  const { uncountedIp, onUnexpected, onAnswer } = hooks;
+  const router = createRouter({
+    log, now, settings, publicDir, auth, cookieSuffix, uncountedIp, onUnexpected, onAnswer, underTest,
+  });
+  if (underTest) hooks.routes = router.list;
 
   /** @type {Map<string, { rule: string, limit: ReturnType<typeof createLimit> }>} */
   const limits = new Map();
@@ -102,6 +109,8 @@ export function createService({ dataDir, migrations = [], admin = false, publicD
     log,
     /** The time in milliseconds. Use it for `created_at`: tests can move it. */
     now,
+    /** Asks another service on the internet: see lib/outside.js. */
+    outside: createOutside({ standIn: hooks.outside }),
 
     /**
      * A limit with a name. Call the result with the address (or another key) before doing the work: it throws 429 when
@@ -123,8 +132,8 @@ export function createService({ dataDir, migrations = [], admin = false, publicD
       return closing;
     },
   };
-  Object.setPrototypeOf(service, namesWhatExists('service', ['server', 'router', 'db', 'limiter', 'log', 'now'],
-    " Everything else is imported from '../lib/service.js'."));
+  Object.setPrototypeOf(service, namesWhatExists('service', ['router', 'db', 'limiter', 'now', 'log', 'outside', 'server'],
+    " Everything else is imported from '../../lib/service.js'."));
   // A service must stay small when it is printed. A failed comparison prints both sides in full, and the server
   // leads through its timers to everything else that is running: on Node 24 one such comparison in a test used
   // gigabytes of memory. `service.server` works as before; it is only left out of what is listed and printed.
