@@ -29,7 +29,7 @@ status, not its data.
 | What | Number |
 |---|---|
 | statements of a step | 1 to 4 |
-| files of a step | at most 8: at most 6 new, at most 3 changed |
+| files of a step | at most 8: at most 7 new, at most 3 changed |
 | planned lines of a file | at most 180 |
 | attempts of a step | 2 |
 | repair rounds, review rounds | the existing settings (6, 2), per attempt |
@@ -39,6 +39,30 @@ status, not its data.
 
 No loop reads a counter from outside the durable steps (the ledger of model calls, the clock): a resumed run
 replays the loop and must come to the same decisions.
+
+## After the trial with the weakest free model (binding, it changes the above where it differs)
+
+220 calls of Gemini flash-lite on 15 hand-made features (`wave1/trial-report.json` in the working notes). With the
+builder's present form of the request only 5 of 9 features got page tests that check the right thing; with the final
+form 6 of 6, and 19 of 20 files. Step plans: 27 of 27 valid at the first try. What made the difference is decided:
+
+1. **7 new files, not 6** (8 in all stays). A feature with two pages is a module, two tests, two pages and two
+   scripts; with 6 every such plan was refused, whatever the wording.
+2. **The page test is written with the finished feature module in view**, in the trial's final form
+   (`prompts/FINAL-page-test.txt`), and with one more gate: it may use only members that `page`, `browser` and `site`
+   have, and only ids and classes that the step's HTML has.
+3. **The page-test helper** has `click(selector, text, { beside })`, `waitForTextGone(selector, text)` and
+   `options(selector)`, and `waitForHidden`, `waitForVisible` and `isVisible` refuse a second argument. (Done.)
+4. **Both statement tests of a step stand for every statement.** In all 27 plans both test files claimed the same
+   statements. So code, not the model, sets it: the request test has one test per statement, sent as requests; when
+   the step has a page test, it has one test per statement too, done on the page. `acceptance` then asks for both.
+5. **The plan names the routes**: `routes: [{ method, path, takes, answers, refuses }]`, because the request test and
+   the module are written in separate calls from the plan. Code adds a missing leading slash.
+6. **Code corrects what it can decide**: foundation files in `changes` are dropped (the module is found by
+   `src/app.js`, its link is shown by `/lib/site.js`), `dependsOn` is completed, `checks` on a file that is no test
+   are removed. Each correction is logged.
+7. Not every statement test can fail before the step ("is not on the page" also holds on a page without its script).
+   The rule stays as decided: at least one must fail there.
 
 ## What decides the path
 

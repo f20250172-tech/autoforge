@@ -34,6 +34,12 @@ const FILES = {
       const onclick = () => confirm('Sure?') && list.replaceChildren();
       list.append(el('li', 'one ', el('button', { onclick }, 'Delete')));
     });`,
+  'entries.html': `${head('entries.js')}<ul id="entries"><li>One <button>Delete</button></li>
+    <li>Two <button>Delete</button></li></ul><select id="date"><option value="">Choose</option>
+    <option value="1" disabled>First (full)</option><option value="2">Second</option></select>`,
+  'entries.js': `document.querySelector('#entries').addEventListener('click', (event) => {
+      if (event.target.localName === 'button') event.target.parentElement.remove();
+    });`,
   'broken.html': `${head('broken.js')}<script type="module" src="/none.js"></script><p onclick="x()">Hi</p>`,
   'broken.js': `import { api } from './lib/api.js';
     console.error('first', { a: 1 });
@@ -84,6 +90,25 @@ test('a test uses a page as a person does', async (t) => {
   await page.signInAsOwner();
   await page.waitForVisible('#area');
   await page.open('/index.html');
+  assert.deepEqual(page.errors, []);
+});
+
+test('one entry among several is chosen by the text beside it, and its going is waited for', async (t) => {
+  // From a trial with a weak model: it had no way to say "this entry is gone", so it waited for the whole list to
+  // vanish, clicked the first button it found, or passed a second argument that was ignored.
+  const { browser, site } = await open(t, 400);
+  const page = /** @type {any} */ (await browser.open(site, '/entries.html'));
+  assert.deepEqual(await page.options('#date'), ['Choose', 'Second']); // only what can be chosen now
+  await assert.rejects(page.options('#entries'), /is no <select>/);
+  await assert.rejects(page.waitForTextGone('#entries', 'One'), /still shows/);
+  await assert.rejects(page.click('#entries button', 'Delete', { beside: 'Nobody' }), /shows no "Nobody"/);
+  await assert.rejects(page.click('#entries button', undefined, { beside: 'Delete' }), /equally near/);
+  await page.click('#entries button', 'Delete', { beside: 'Two' });
+  await page.waitForTextGone('#entries', 'Two');
+  await page.waitForText('#entries', 'One'); // the other entry stayed
+  for (const action of ['waitForHidden', 'waitForVisible', 'isVisible']) {
+    await assert.rejects(page[action]('#entries', 'One'), /takes a selector and nothing else[^]*waitForTextGone/, action);
+  }
   assert.deepEqual(page.errors, []);
 });
 

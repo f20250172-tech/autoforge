@@ -6,9 +6,10 @@
 
 /**
  * @typedef {object} Job
- * @property {'look' | 'page' | 'point' | 'fill' | 'filled' | 'select' | 'password'} what
+ * @property {'look' | 'page' | 'point' | 'fill' | 'filled' | 'select' | 'options' | 'password'} what
  * @property {string | null} [selector]  null: the password field that the job `password` has found
  * @property {string} [text]             `point`: only an element that shows this text
+ * @property {string} [beside]           `point`: of several, the one that is nearest to this text, in the same entry
  * @property {string} [value]
  * @property {boolean} [submit]          `point`: the button that sends the form of the element
  * @property {boolean} [checked]         `point`: the element is a box to tick, wanted in this state
@@ -99,6 +100,17 @@ export function inPage(job) {
       + `They show: ${found.slice(0, 10).map((node) => quote(textOf(node))).join(', ')}` };
   }
   let node = wanted.find((one) => whyHidden(one) === '') ?? wanted[0];
+  if (job.beside !== undefined) {
+    // How far up one has to go from each until the text is there: the button of the entry itself has the shortest way.
+    const steps = wanted.filter((one) => whyHidden(one) === '').map((one) => {
+      let [at, up] = [one, 0];
+      while (at && !textOf(at).includes(tidy(job.beside))) [at, up] = [at.parentElement, up + 1];
+      return { one, up: at ? up : Infinity };
+    }).sort((a, b) => a.up - b.up);
+    if (steps.length === 0 || steps[0].up === Infinity) return { problem: `the page shows no ${quote(job.beside)} beside "${job.selector}"` };
+    if (steps[1]?.up === steps[0].up) return { problem: `several elements that match "${job.selector}" are equally near to ${quote(job.beside)}` };
+    node = steps[0].one;
+  }
 
   if (job.submit) {
     let around = node.form ?? node.parentElement;
@@ -141,6 +153,10 @@ export function inPage(job) {
     return { x, y };
   }
 
+  if (job.what === 'options') {
+    if (node.localName !== 'select') return { final: true, problem: `${name(node)} is no <select>` };
+    return { options: [...node.options].filter((one) => !one.disabled && !one.hidden).map((one) => tidy(one.label)) };
+  }
   if (job.what === 'select') {
     if (node.localName !== 'select') return { final: true, problem: `${name(node)} is no <select>. Use page.click` };
     const options = [...node.options];

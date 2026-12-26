@@ -8,7 +8,7 @@ Three engineers build the second wave in parallel. These shapes are fixed, so th
 ```js
 // src/builder/steps/index.js
 export const LIMITS = Object.freeze({
-  statements: 4, files: 8, newFiles: 6, changedFiles: 3, lines: 180, attempts: 2, planTries: 3, mapChars: 6000,
+  statements: 4, files: 8, newFiles: 7, changedFiles: 3, lines: 180, attempts: 2, planTries: 3, mapChars: 6000,
 });
 
 /**

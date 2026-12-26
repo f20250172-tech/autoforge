@@ -22,9 +22,20 @@ export const WAIT_MS = 4000;
 const QUIET_MS = 50;
 const LOGIN = '/api/admin/login';
 
+/**
+ * These three take a selector and nothing else. A second argument used to be ignored: a test that meant "this entry
+ * is gone" then waited for the whole list to vanish, or passed for another reason.
+ * @param {string} action @param {string} selector @param {unknown[]} more
+ */
+function onlySelector(action, selector, more) {
+  if (more.length === 0) return;
+  throw new TypeError(`page.${action}('${selector}') takes a selector and nothing else. For a text use `
+    + `page.waitForText(selector, text) or page.waitForTextGone(selector, text).`);
+}
+
 const PAGE_MEMBERS = ['click(selector, text)', 'fill(selector, value)', 'select(selector, option)',
   'check(selector, true or false)', 'text(selector)', 'isVisible(selector)', 'waitForText(selector, text)',
-  'waitForVisible(selector)', 'waitForHidden(selector)', 'signInAsOwner()', 'open(address)', 'errors'];
+  'waitForTextGone(selector, text)', 'options(selector)', 'waitForVisible(selector)', 'waitForHidden(selector)', 'signInAsOwner()', 'open(address)', 'errors'];
 
 /** @type {WeakMap<object, { asked: Asked[] }>} */
 const insides = new WeakMap();
@@ -202,10 +213,11 @@ export async function openPage(connection, site, address, waitMs) {
   const actions = {
     /**
      * Click the first visible element; with `text` the first that shows this text.
-     * @param {string} selector @param {string} [text]
+     * With `beside`: the one in the entry that shows this other text: `page.click('button', 'Delete', { beside: 'Ann' })`.
+     * @param {string} selector @param {string} [text] @param {{ beside?: string }} [options]
      */
-    async click(selector, text) {
-      await clickOn(`page.click('${selector}'${text === undefined ? '' : `, '${text}'`})`, { selector, text });
+    async click(selector, text, { beside } = {}) {
+      await clickOn(`page.click('${selector}'${text === undefined ? '' : `, '${text}'`})`, { selector, text, beside });
     },
     /** Type into a field, in place of what it contains. @param {string} selector @param {string | number} value */
     async fill(selector, value) {
@@ -239,8 +251,9 @@ export async function openPage(connection, site, address, waitMs) {
       }));
       return all.find((item) => item.why === '')?.text ?? '';
     },
-    /** Whether a person can see such an element now. @param {string} selector @returns {Promise<boolean>} */
-    async isVisible(selector) {
+    /** Whether a person can see such an element now. @param {string} selector @param {...unknown} more @returns {Promise<boolean>} */
+    async isVisible(selector, ...more) {
+      onlySelector('isVisible', selector, more);
       await settle();
       return (await look(selector)).some((item) => item.why === '');
     },
@@ -264,15 +277,35 @@ export async function openPage(connection, site, address, waitMs) {
             + visible.slice(0, 10).map((item) => JSON.stringify(item.text.slice(0, 300))).join(', ') };
         });
     },
-    /** @param {string} selector */
-    async waitForVisible(selector) {
+    /**
+     * Until no visible element that matches shows the text any more, for example an entry of a list that was deleted.
+     * @param {string} selector @param {string} text
+     */
+    async waitForTextGone(selector, text) {
+      const gone = String(text ?? '').replace(/\s+/g, ' ').trim();
+      if (gone === '') throw new TypeError(`page.waitForTextGone('${selector}', text) needs the text that must go`);
+      await settle();
+      await until(`page.waitForTextGone('${selector}', '${gone}')`, async () => {
+        const seen = (await look(selector)).find((item) => item.why === '' && item.text.includes(gone));
+        return seen ? { problem: `the element ${seen.name} still shows ${JSON.stringify(seen.text.slice(0, 300))}` } : {};
+      });
+    },
+    /** The texts of all options of a `<select>` that can be chosen now. @param {string} selector @returns {Promise<string[]>} */
+    async options(selector) {
+      await settle();
+      return (await until(`page.options('${selector}')`, () => ask({ what: 'options', selector }))).options;
+    },
+    /** @param {string} selector @param {...unknown} more */
+    async waitForVisible(selector, ...more) {
+      onlySelector('waitForVisible', selector, more);
       await until(`page.waitForVisible('${selector}')`, async () => {
         const items = await look(selector);
         return items.some((item) => item.why === '') ? {} : { problem: unseen(selector, items) };
       });
     },
-    /** Also when there is no such element (any more). @param {string} selector */
-    async waitForHidden(selector) {
+    /** Also when there is no such element (any more). @param {string} selector @param {...unknown} more */
+    async waitForHidden(selector, ...more) {
+      onlySelector('waitForHidden', selector, more);
       await settle();
       await until(`page.waitForHidden('${selector}')`, async () => {
         const seen = (await look(selector)).find((item) => item.why === '');

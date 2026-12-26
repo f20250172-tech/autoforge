@@ -46,10 +46,10 @@ a file imports only node:test, node:assert/strict, node:crypto, ../lib/testing.j
 - Give each request its own address ({ ip: '203.0.113.' + n }) unless the test is about the limit. A stranger gets 401
   on an owner's route before any field is checked. Sign-in itself is tested already.
 - Test each page the way a person uses it (openBrowser in the example): do the action, then wait for what the person
-  must see. All are async: page.fill(selector, text), .select(selector, option), .check(selector), .click(selector) or
-  .click('button', 'its text'), .waitForText(selector, 'part of the text'), .waitForVisible(selector),
-  .waitForHidden(selector), .text(selector), .isVisible(selector), .open('/other.html'). Selectors are CSS. await
-  page.signInAsOwner() signs in with the form of the owner's page. Each browser.open(site, address) is a new visitor.
+  must see. All async: page.fill(selector, text), .select(selector, option), .options(selector), .check(selector),
+  .click(selector), .click('button', 'Delete', { beside: 'Ann' }) for one entry of several, .waitForText(selector,
+  'part'), .waitForTextGone(selector, 'part'), .waitForVisible(selector), .waitForHidden(selector), .text(selector),
+  .isVisible(selector), .open('/other.html'), .signInAsOwner(). Selectors are CSS. Each browser.open is a new visitor.
 RULES THAT STAY YOUR JOB
 - Every public route that stores something calls a limit after readFields. Messages say what to do.
 - Contact details typed by a visitor are claims, not proof: store them with this request, never add them to another
