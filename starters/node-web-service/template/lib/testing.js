@@ -101,7 +101,7 @@ const PROJECT_URL = `${pathToFileURL(path.dirname(import.meta.dirname)).href}/`;
  * the foundation and Node.js say nothing a repair could use.
  * @param {string} logged
  */
-function serverErrorDigest(logged) {
+export function serverErrorDigest(logged) {
   if (logged === '') return '(nothing was logged)';
   const lines = logged.split('\n');
   const own = (/** @type {string} */ line) => /^\s+at /.test(line)

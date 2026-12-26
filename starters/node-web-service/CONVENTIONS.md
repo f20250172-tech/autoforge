@@ -36,6 +36,12 @@ await site.signInAsAdmin() into the options for the owner. site.clock.advance(ms
 - Give each request of a test its own address ({ ip: '203.0.113.' + n }) unless the test is about the limit.
 - A stranger gets 401 on an owner's route before any field is checked. Test that each feature works and refuses.
 - Test YOUR routes only: sign-in, its limits, sessions, CSRF and the headers have their tests in test/foundation/.
+- Test each page the way a person uses it (openBrowser in the example): do the action, then wait for what the person
+  must see. All are async: page.fill(selector, text), .select(selector, option), .check(selector), .click(selector)
+  or .click('button', 'its text'), .waitForText(selector, 'part of the text'), .waitForVisible(selector),
+  .waitForHidden(selector), .text(selector), .isVisible(selector), .open('/other.html'). Selectors are CSS.
+- await page.signInAsOwner() on the owner's page types the password into its form; the form must disappear. Then wait
+  for the owner's part. Each browser.open(site, address) is another visitor. page.errors lists errors of the scripts.
 RULES THAT STAY YOUR JOB
 - Every public route that stores something calls a limit after readFields. Without one a network is stopped only after
   100 changes in 10 minutes (in a test: only with ip). Messages say what the person can do.
@@ -91,6 +97,7 @@ show().catch((error) => tell(error.message));
 FILE test/guestbook.test.js
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { openBrowser } from '../lib/browser-testing.js';
 import { startTestService } from '../lib/testing.js';
 import { createApp } from '../src/app.js';
 test('a visitor writes, everybody reads, only the owner deletes', async (t) => {
@@ -102,5 +109,14 @@ test('a visitor writes, everybody reads, only the owner deletes', async (t) => {
   assert.equal((await site.request('DELETE', '/api/admin/entries/1')).status, 401);
   await site.request('DELETE', '/api/admin/entries/1', await site.signInAsAdmin());
   assert.deepEqual((await site.request('GET', '/api/entries')).json, [{ id: 2, text: 'Ho' }]);
+});
+test('a visitor sends an entry on the page and sees it in the list', async (t) => {
+  const site = await startTestService(createApp);
+  t.after(site.close);
+  const page = await (await openBrowser(t)).open(site, '/index.html');
+  await page.fill('#text', 'Hello');
+  await page.click('#form button');
+  await page.waitForText('#message', 'Thank you');
+  assert.equal(await page.text('#list'), 'Hello');
 });
 ```

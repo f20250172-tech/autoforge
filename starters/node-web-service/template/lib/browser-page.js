@@ -1,0 +1,333 @@
+// @ts-check
+/**
+ * For lib/browser-testing.js: one page in the browser, and what a test can do with it. Every action waits until it is
+ * possible, at most a few seconds, and every failure says what was expected and what the page showed instead.
+ */
+import { inPage } from './browser-in-page.js';
+import { pause } from './browser-program.js';
+import { createWatch } from './browser-watch.js';
+import { errorMessage, namesWhatExists } from './errors.js';
+import { serverErrorDigest } from './testing.js';
+
+/** @typedef {import('./browser-in-page.js').Job} Job */
+/** @typedef {import('./browser-watch.js').Send} Send */
+/** @typedef {import('./browser-watch.js').Asked} Asked */
+/** @typedef {Awaited<ReturnType<typeof import('./testing.js').startTestService>>} Site */
+/** @typedef {Awaited<ReturnType<typeof openPage>>} Page */
+/** @typedef {{ name: string, why: string, text: string, style: string }} Item `why`: nobody can see it, or '' */
+
+/** How long something may take to appear in the page. */
+export const WAIT_MS = 4000;
+/** So long nothing may be loading before the page counts as finished with what it was doing. */
+const QUIET_MS = 50;
+const LOGIN = '/api/admin/login';
+
+const PAGE_MEMBERS = ['click(selector, text)', 'fill(selector, value)', 'select(selector, option)',
+  'check(selector, true or false)', 'text(selector)', 'isVisible(selector)', 'waitForText(selector, text)',
+  'waitForVisible(selector)', 'waitForHidden(selector)', 'signInAsOwner()', 'open(address)', 'errors'];
+
+/** @type {WeakMap<object, { asked: Asked[] }>} */
+const insides = new WeakMap();
+/** For test/foundation/project-pages-browser.test.js: what a page has asked for. @param {Page} page */
+export const requestsOf = (page) => insides.get(page)?.asked ?? [];
+
+/**
+ * @param {import('./browser-watch.js').Connection} connection @param {Site} site @param {string} address
+ * @param {number} waitMs
+ */
+export async function openPage(connection, site, address, waitMs) {
+  if (typeof site?.url !== 'string' || typeof site.signInAsAdmin !== 'function') {
+    throw new TypeError("browser.open(site, '/index.html'): site must be what startTestService returned: "
+      + 'const site = await startTestService(createApp)');
+  }
+  const watch = createWatch(site.url, (method, path) => {
+    const line = site.logs.findLast((text) => text.includes(` ${method} ${path} failed: `));
+    return line === undefined ? '' : serverErrorDigest(line.trim());
+  });
+  const { browserContextId } = await connection.send('Target.createBrowserContext');
+  const { targetId } = await connection.send('Target.createTarget', { url: 'about:blank', browserContextId });
+  const { sessionId } = await connection.send('Target.attachToTarget', { targetId, flatten: true });
+  /** @type {Send} */
+  const send = (method, params) => connection.send(method, params, sessionId);
+  connection.listen(sessionId, (method, params) => {
+    watch.onEvent(method, params);
+    // alert() and confirm() stop the page until somebody answers: the person agrees.
+    if (method === 'Page.javascriptDialogOpening') {
+      void send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {});
+    }
+  });
+  await Promise.all(['Page', 'Runtime', 'Network', 'Log'].map((domain) => send(`${domain}.enable`)));
+  await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+
+  /** @param {Job} job @returns {Promise<any>} */
+  const run = async (job) => {
+    const { result, exceptionDetails } = await send('Runtime.evaluate', {
+      expression: `(${inPage})(${JSON.stringify(job)})`, returnByValue: true,
+    });
+    if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+    return result.value;
+  };
+  /** While a page is left for another one there is nothing to ask. @param {Job} job @returns {Promise<any>} */
+  const ask = async (job) => {
+    try {
+      return await run(job);
+    } catch (err) {
+      if (/context|navigated|frame/i.test(errorMessage(err))) return { problem: 'the page is still loading' };
+      throw err;
+    }
+  };
+
+  /** Wait until the page has finished what it was doing. One that never stops loading is looked at as it is. */
+  let patience = WAIT_MS;
+  const settle = async () => {
+    const deadline = Date.now() + patience;
+    await pause(QUIET_MS); // what a click starts is heard of a moment later
+    while (Date.now() < deadline) {
+      if (watch.quietFor() >= QUIET_MS && (await ask({ what: 'page' })).ready && watch.quietFor() >= QUIET_MS) return;
+      await pause(10);
+    }
+    patience = WAIT_MS / 10; // it did not finish once, and need not be waited for as long again
+  };
+
+  /** @param {string} what @returns {Promise<Error>} with everything that helps to find the cause */
+  const failure = async (what) => {
+    const { path = '', ids = [], text = '' } = await ask({ what: 'page' });
+    const lines = [`${what.replace(/\.$/, '')}.`,
+      `The page ${path} shows: ${text === '' ? '(nothing)' : JSON.stringify(text)}`];
+    if (what.includes('no element matches')) {
+      lines.push(`It has these ids: ${ids.map((/** @type {string} */ id) => `#${id}`).join(', ') || '(none)'}`);
+    }
+    const refused = watch.asked.filter((one) => one.status >= 400 && one.path !== '/favicon.ico').slice(-5)
+      .map((one) => `${one.method} ${one.path} → ${one.status}`);
+    if (refused.length > 0) lines.push(`Requests of the page that were refused: ${refused.join(', ')}`);
+    const errors = watch.errors();
+    if (errors.length > 0) lines.push('Errors in the page:', ...errors.slice(0, 5).map((error) => `- ${error}`));
+    return new Error(lines.join('\n'));
+  };
+
+  /**
+   * Try until it works or the time is over. @template T
+   * @param {string} what for the message @param {() => Promise<T | { problem: string, final?: boolean }>} attempt
+   * @returns {Promise<T>}
+   */
+  const until = async (what, attempt) => {
+    const deadline = Date.now() + waitMs;
+    for (;;) {
+      const result = /** @type {any} */ (await attempt());
+      if (!result?.problem) return result;
+      if (result.final || Date.now() > deadline) throw await failure(`${what}: ${result.problem}`);
+      await pause(25);
+    }
+  };
+
+  /** @param {string} what @param {Omit<Job, 'what'>} job */
+  const clickOn = async (what, job) => {
+    const at = await until(what, () => ask({ what: 'point', ...job }));
+    if (at.done) return;
+    const mouse = { x: at.x, y: at.y, button: 'left', clickCount: 1 };
+    for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+      await send('Input.dispatchMouseEvent', { ...mouse, type, ...(type === 'mouseMoved' ? { button: 'none' } : {}) });
+    }
+    await settle();
+  };
+  /** @param {string} what @param {string | null} selector @param {string} value */
+  const type = async (what, selector, value) => {
+    const { done } = await until(what, () => ask({ what: 'fill', selector, value }));
+    if (done) return;
+    if (value !== '') await send('Input.insertText', { text: value });
+    await until(what, () => ask({ what: 'filled', selector, value }));
+  };
+  /** @param {string} selector @returns {Promise<Item[]>} */
+  const look = async (selector) => {
+    const { items, problem, final } = await ask({ what: 'look', selector });
+    if (final) throw await failure(problem);
+    return items ?? [];
+  };
+  /** Why nobody can see it. @param {string} selector @param {Item[]} items */
+  const unseen = (selector, items) => (items.length === 0 ? `no element matches "${selector}"`
+    : `the element ${items[0].name} is not visible: ${items[0].why}`);
+
+  /** @param {string} target */
+  const go = async (target) => {
+    if (typeof target !== 'string' || !target.startsWith('/')) {
+      throw new TypeError(`An address of the site begins with "/", for example '/index.html', not `
+        + JSON.stringify(target));
+    }
+    patience = WAIT_MS;
+    const before = watch.asked.length;
+    const { errorText } = await send('Page.navigate', { url: site.url + target });
+    if (errorText && errorText !== 'net::ERR_ABORTED') throw new Error(`The page ${target} did not open: ${errorText}`);
+    await settle();
+    const answer = watch.asked.slice(before).find((one) => one.type === 'Document');
+    if (answer && answer.status >= 400) {
+      throw await failure(`The page ${target} did not open: the service answered ${answer.status}`);
+    }
+  };
+
+  /** Give this browser the session of an owner who has signed in elsewhere. */
+  const takeSession = async () => {
+    const { cookieJar } = await site.signInAsAdmin();
+    for (const cookie of cookieJar.header().split('; ')) {
+      const at = cookie.indexOf('=');
+      const [name, value] = [cookie.slice(0, at), cookie.slice(at + 1)];
+      await send('Network.setCookie', { url: site.url, name, value, httpOnly: true });
+    }
+    await send('Page.reload');
+    await settle();
+  };
+
+  const signInWithForm = async () => {
+    const what = 'page.signInAsOwner()';
+    await until(what, () => ask({ what: 'password' }));
+    await type(what, null, site.adminPassword);
+    const before = watch.asked.length;
+    await clickOn(what, { selector: null, submit: true });
+    const answer = /** @type {Asked} */ (await until(what, async () => (
+      watch.asked.slice(before).find((one) => one.path === LOGIN && one.method === 'POST')
+        ?? { problem: `after a click on the button of the sign-in form the page did not send POST ${LOGIN} `
+          + '{ password }' })));
+    if (answer.status !== 200) {
+      throw await failure(`${what}: the page sent POST ${LOGIN}, but the right password was answered with `
+        + `${answer.status}. The page must send { password } with what was typed`);
+    }
+    await until(what, async () => {
+      const { items } = await ask({ what: 'look', selector: null });
+      if (!items || items.length === 0 || items[0].why !== '') return {};
+      return { problem: `the sign-in worked (POST ${LOGIN} → 200), but the page still shows the sign-in form with `
+        + `${items[0].name}${stillShown(items[0])}. After the sign-in the page must hide the form and show the part `
+        + 'of the owner' };
+    });
+  };
+
+  const actions = {
+    /**
+     * Click the first visible element; with `text` the first that shows this text.
+     * @param {string} selector @param {string} [text]
+     */
+    async click(selector, text) {
+      await clickOn(`page.click('${selector}'${text === undefined ? '' : `, '${text}'`})`, { selector, text });
+    },
+    /** Type into a field, in place of what it contains. @param {string} selector @param {string | number} value */
+    async fill(selector, value) {
+      await type(`page.fill('${selector}', …)`, selector, String(value));
+    },
+    /**
+     * Choose in a `<select>`, by the value or the text of an option.
+     * @param {string} selector @param {string | number} option
+     */
+    async select(selector, option) {
+      const value = String(option);
+      await until(`page.select('${selector}', '${value}')`, () => ask({ what: 'select', selector, value }));
+      await settle();
+    },
+    /** Tick a checkbox or radio button. @param {string} selector @param {boolean} [checked] */
+    async check(selector, checked = true) {
+      const what = `page.check('${selector}', ${checked})`;
+      await clickOn(what, { selector, checked });
+      await until(what, async () => {
+        const state = await ask({ what: 'point', selector, checked });
+        if (state.done || state.missing) return {};
+        return { problem: state.problem ?? 'a click did not change it', final: true };
+      });
+    },
+    /** What a person reads in the element, or the value of a field; '' when it is hidden. @param {string} selector */
+    async text(selector) {
+      await settle();
+      const { all } = /** @type {{ all: Item[] }} */ (await until(`page.text('${selector}')`, async () => {
+        const all = await look(selector);
+        return all.length > 0 ? { all } : { problem: `no element matches "${selector}"` };
+      }));
+      return all.find((item) => item.why === '')?.text ?? '';
+    },
+    /** Whether a person can see such an element now. @param {string} selector @returns {Promise<boolean>} */
+    async isVisible(selector) {
+      await settle();
+      return (await look(selector)).some((item) => item.why === '');
+    },
+    /** @param {string} selector @param {string | RegExp} expected a part of the text is enough */
+    async waitForText(selector, expected) {
+      if (!(expected instanceof RegExp) && (typeof expected !== 'string' || expected.trim() === '')) {
+        throw new TypeError(`page.waitForText('${selector}', text) needs the text that is expected, not `
+          + JSON.stringify(expected));
+      }
+      const wanted = typeof expected === 'string' ? expected.replace(/\s+/g, ' ').trim() : expected;
+      const fits = (/** @type {string} */ text) => (
+        typeof wanted === 'string' ? text.includes(wanted) : text.search(wanted) >= 0);
+      const shown = typeof wanted === 'string' ? JSON.stringify(wanted) : wanted;
+      await until(`page.waitForText('${selector}', …) waited for ${shown}`,
+        async () => {
+          const items = await look(selector);
+          const visible = items.filter((item) => item.why === '');
+          if (visible.some((item) => fits(item.text))) return {};
+          if (visible.length === 0) return { problem: unseen(selector, items) };
+          return { problem: `the element ${visible[0].name} shows instead: `
+            + visible.slice(0, 10).map((item) => JSON.stringify(item.text.slice(0, 300))).join(', ') };
+        });
+    },
+    /** @param {string} selector */
+    async waitForVisible(selector) {
+      await until(`page.waitForVisible('${selector}')`, async () => {
+        const items = await look(selector);
+        return items.some((item) => item.why === '') ? {} : { problem: unseen(selector, items) };
+      });
+    },
+    /** Also when there is no such element (any more). @param {string} selector */
+    async waitForHidden(selector) {
+      await settle();
+      await until(`page.waitForHidden('${selector}')`, async () => {
+        const seen = (await look(selector)).find((item) => item.why === '');
+        return seen ? { problem: `the element ${seen.name} is still visible${stillShown(seen)}` } : {};
+      });
+    },
+    /**
+     * Sign in as the owner through the form that the page shows, as the owner does it, and make sure that the form is
+     * gone afterwards. `{ form: false }`: only give the browser a session and load the page again.
+     * @param {{ form?: boolean }} [options]
+     */
+    async signInAsOwner({ form = true } = {}) {
+      await settle();
+      await (form ? signInWithForm() : takeSession());
+      await settle();
+    },
+    /** Go to another address in the same browser window, with the same cookies. @param {string} target */
+    async open(target) {
+      await go(target);
+    },
+  };
+  // The message is about the page; the line that a reader needs is the one in the test.
+  for (const [name, action] of Object.entries(actions)) {
+    /** @type {any} */ (actions)[name] = async (/** @type {any[]} */ ...args) => {
+      const here = new Error();
+      try {
+        return await /** @type {any} */ (action)(...args);
+      } catch (err) {
+        throw atCaller(err, here, `page.${name}(${args.length === 0 ? '' : JSON.stringify(args[0])})`);
+      }
+    };
+  }
+  const page = /** @type {typeof actions & { readonly errors: string[] }} */ (actions);
+  Object.defineProperty(page, 'errors', { enumerable: true, get: () => watch.errors() });
+  Object.setPrototypeOf(page, namesWhatExists('page', PAGE_MEMBERS,
+    ' It is not the page object of Playwright or Puppeteer.'));
+  insides.set(page, watch);
+  await go(address);
+  return page;
+}
+
+/** @param {{ text: string, style: string }} item */
+const stillShown = ({ text, style }) => (text === '' ? '' : ` and shows ${JSON.stringify(text.slice(0, 200))}`)
+  + (style === '' ? '' : `. It has the attribute hidden, but the style display: ${style} shows it anyway: add `
+    + '[hidden] { display: none !important; } to the style sheet');
+
+/**
+ * @param {unknown} err @param {Error} here made when the test called @param {string} what the test called
+ * @returns {Error} with the lines of the test
+ */
+function atCaller(err, here, what) {
+  const error = err instanceof Error ? err : new Error(String(err));
+  if (!/page\.\w+\(|^The page |^An address /.test(error.message)) error.message = `${what}: ${error.message}`;
+  const frames = String(here.stack).split('\n')
+    .filter((line) => /^\s+at /.test(line) && !line.includes(import.meta.url));
+  error.stack = `${error.name}: ${error.message}\n${frames.join('\n')}`;
+  return error;
+}

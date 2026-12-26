@@ -12,12 +12,21 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { auditSource, checkSyntax, scanSecrets, smokeServer } from '../../src/builder/gates.js';
 import { isProjectFile } from '../../src/builder/projects.js';
 import { runCommand, startProcess } from '../../src/core/proc.js';
+import { findBrowsers } from '../../starters/node-web-service/template/lib/browser-program.js';
+import { NO_BROWSER_REASON } from '../../starters/node-web-service/template/lib/browser-testing.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const STARTER = path.join(ROOT, 'starters', 'node-web-service');
 const TEMPLATE = path.join(STARTER, 'template');
 const starter = JSON.parse(fs.readFileSync(path.join(STARTER, 'starter.json'), 'utf8'));
 const conventions = fs.readFileSync(path.join(STARTER, starter.conventions), 'utf8');
+
+/** The runner of the builder passes on few variables, so the browser that was found here is named to the projects. */
+const [BROWSER] = findBrowsers();
+const WITH_BROWSER = BROWSER === undefined ? {} : { AUTOFORGE_BROWSER: BROWSER };
+/** As on a computer without a browser. */
+const WITHOUT_BROWSER = { AUTOFORGE_BROWSER: path.join(ROOT, 'no-such-browser'), AUTOFORGE_BROWSER_SEARCH: 'off' };
+const needsBrowser = { timeout: 200_000, skip: BROWSER === undefined && NO_BROWSER_REASON };
 
 /** @param {string} dir @returns {string[]} files as POSIX paths relative to `dir` */
 const filesIn = (dir) => fs.readdirSync(dir, { recursive: true, withFileTypes: true })
@@ -46,12 +55,12 @@ function createProject(t, { summary = 'Appointments', from = path.join(STARTER, 
  * Run the test script of a project and count. The builder's own runner gives it a clean environment: with the variables
  * of this test run the inner `node --test` would skip every file and still exit with 0.
  */
-async function runTests(dir) {
+async function runTests(dir, env = WITH_BROWSER) {
   const { scripts } = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
   const args = [...scripts.test.matchAll(/"([^"]+)"|(\S+)/g)].map((m) => m[1] ?? m[2]);
   assert.deepEqual(args.slice(0, 2), ['node', '--test']);
   const { code, output } = await runCommand({
-    cmd: process.execPath, args: ['--test', '--test-reporter=tap', ...args.slice(2)], cwd: dir, timeoutMs: 180_000,
+    cmd: process.execPath, args: ['--test', '--test-reporter=tap', ...args.slice(2)], cwd: dir, env, timeoutMs: 180_000,
     maxOutputBytes: 5_000_000,
   });
   const count = (/** @type {string} */ what) => Number(new RegExp(`^# ${what} (\\d+)`, 'm').exec(output)?.[1] ?? -1);
@@ -68,12 +77,13 @@ const testsWritten = (dir) => filesIn(dir).filter((name) => name.endsWith('.test
 test('a project with the example passes its tests and those of the foundation', { timeout: 200_000 }, async (t) => {
   const result = await runTests(createProject(t));
   assert.deepEqual(result.failures, [], result.output.slice(-3000));
-  assert.deepEqual([result.code, result.failed, result.skipped], [0, 0, 0]);
+  assert.deepEqual([result.code, result.failed], [0, 0]);
+  if (BROWSER !== undefined) assert.equal(result.skipped, 0, result.output.slice(-3000));
   const foundation = testsWritten(path.join(TEMPLATE, 'test', 'foundation'));
   const example = testsWritten(path.join(STARTER, 'example', 'test'));
   assert.ok(foundation >= 100 && example >= 12, `${foundation} + ${example} tests are written`);
   const onWindows = process.platform === 'win32' ? 3 : 0; // file modes and links
-  assert.equal(result.passed, foundation + example - onWindows);
+  assert.equal(result.passed + result.skipped, foundation + example - onWindows);
 });
 
 /** @returns {Record<string, string>} the files of the example in the conventions */
@@ -86,12 +96,14 @@ function printedExample() {
   return files;
 }
 
-/** Only the check of the pages, without the other tests of the foundation. @param {string} dir */
-function keepPageCheckOnly(dir) {
+/** The check of the pages by their text, without the other tests of the foundation. */
+const PAGE_CHECK = ['project-pages.test.js', 'page-rules.js', 'page-scripts.js'];
+/** The check of the pages in a browser. */
+const BROWSER_CHECK = ['project-pages-browser.test.js'];
+/** @param {string} dir @param {string[]} kept */
+function keepOnly(dir, kept) {
   const folder = path.join(dir, 'test', 'foundation');
-  for (const name of filesIn(folder)) {
-    if (!['project-pages.test.js', 'page-rules.js', 'page-scripts.js'].includes(name)) fs.rmSync(path.join(folder, name));
-  }
+  for (const name of filesIn(folder)) if (!kept.includes(name)) fs.rmSync(path.join(folder, name));
 }
 
 test('the example in the conventions is complete and passes its test and the check of the pages',
@@ -100,9 +112,12 @@ test('the example in the conventions is complete and passes its test and the che
     assert.deepEqual(Object.keys(files),
       ['src/app.js', 'public/index.html', 'public/style.css', 'public/main.js', 'test/guestbook.test.js']);
     const dir = createProject(t, { from: '', files });
-    keepPageCheckOnly(dir);
+    keepOnly(dir, [...PAGE_CHECK, ...BROWSER_CHECK]);
     const result = await runTests(dir);
-    assert.deepEqual([result.code, result.passed, result.failed], [0, 4, 0], result.output.slice(-3000));
+    const inBrowser = 2; // its own test of the page, and the check of every page
+    assert.deepEqual([result.code, result.passed + result.skipped, result.failed], [0, 4 + inBrowser, 0],
+      result.output.slice(-3000));
+    assert.equal(result.skipped, BROWSER === undefined ? inBrowser : 0);
   });
 
 test('a page that would stay empty in a browser fails the tests of its project', { timeout: 200_000 }, async (t) => {
@@ -118,8 +133,8 @@ test('a page that would stay empty in a browser fails the tests of its project',
       + "list.append(String(await api('GET', '/api/entry')));",
   };
   const dir = createProject(t, { from: '', files });
-  keepPageCheckOnly(dir);
-  const result = await runTests(dir);
+  keepOnly(dir, PAGE_CHECK);
+  const result = await runTests(dir, WITHOUT_BROWSER);
   assert.deepEqual([result.code, result.passed, result.failed], [1, 1, 3], result.output.slice(-3000));
   for (const text of ['public/index.html:1: the styles inside this <style> are blocked',
     'public/index.html:3: the code inside this <script> is blocked', 'public/index.html:3: innerHTML is blocked',
@@ -134,8 +149,8 @@ test('a copy of the printed example whose page names an element differently fail
   const files = printedExample();
   files['public/index.html'] = files['public/index.html'].replace('id="list"', 'id="entries"');
   const dir = createProject(t, { from: '', files });
-  keepPageCheckOnly(dir);
-  const result = await runTests(dir);
+  keepOnly(dir, PAGE_CHECK);
+  const result = await runTests(dir, WITHOUT_BROWSER);
   assert.deepEqual([result.code, result.passed, result.failed], [1, 3, 1], result.output.slice(-3000));
   assert.match(result.output, /public\/main\.js:3: no element has the id "list"/);
   assert.match(result.output, /public\/index\.html has "form", "text", "message", "entries"/);
@@ -144,10 +159,7 @@ test('a copy of the printed example whose page names an element differently fail
 test('a route that fails on every call fails the tests of its project, with the cause', { timeout: 200_000 }, async (t) => {
   // From a real build: the project's own test called its functions and never a route, the owner's export crashed on
   // every call, and the project was called verified.
-  const keepRouteCheckOnly = (/** @type {string} */ dir) => {
-    const folder = path.join(dir, 'test', 'foundation');
-    for (const name of filesIn(folder)) if (name !== 'project-routes.test.js') fs.rmSync(path.join(folder, name));
-  };
+  const keepRouteCheckOnly = (/** @type {string} */ dir) => keepOnly(dir, ['project-routes.test.js']);
   const example = printedExample();
   const good = createProject(t, { from: '', files: example });
   keepRouteCheckOnly(good);
@@ -170,6 +182,85 @@ test('a route that fails on every call fails the tests of its project, with the 
     'defect in the project\'s code, not in the test', 'src/app.js:']) {
     assert.ok(result.output.includes(text), `${text}\n${result.output.slice(-2500)}`);
   }
+});
+
+/** The printed example with other files, and of all tests only the check in the browser and `ownTest`. */
+function browserProject(t, files, ownTest = '') {
+  const { 'test/guestbook.test.js': _, ...example } = printedExample();
+  const dir = createProject(t, { from: '', files: {
+    ...example, ...files, ...(ownTest === '' ? {} : { 'test/page.test.js': ownTest }),
+  } });
+  keepOnly(dir, BROWSER_CHECK);
+  return dir;
+}
+
+test('a page that throws while it loads fails in the browser, with the page and the message', needsBrowser, async (t) => {
+  const script = `${printedExample()['public/main.js']}\ndocument.querySelector('ul').firstChild.remove();\n`;
+  const result = await runTests(browserProject(t, { 'public/main.js': script }));
+  assert.deepEqual([result.code, result.passed, result.failed], [1, 0, 1], result.output.slice(-3000));
+  assert.match(result.output, /public\/index\.html: Uncaught error: TypeError: Cannot read properties of null \(reading 'remove'\) \(public\/main\.js:\d+:\d+\)/);
+});
+
+test('a page that asks a failing address while it loads fails in the browser, with the cause', needsBrowser, async (t) => {
+  const app = printedExample()['src/app.js'].replace('SELECT id, text FROM entries', 'SELECT id, text FROM guests');
+  assert.ok(app.includes('guests'), 'the printed example changed: adapt this test');
+  const result = await runTests(browserProject(t, { 'src/app.js': app }));
+  assert.deepEqual([result.code, result.passed, result.failed], [1, 0, 1], result.output.slice(-3000));
+  assert.match(result.output, /public\/index\.html: GET \/api\/entries was answered with 500.*no such table: guests/);
+});
+
+test('an owner\'s page that keeps its sign-in form after the sign-in fails in the browser', needsBrowser, async (t) => {
+  // From a real build that was called verified: the service had signed the owner in, and the page showed the form on.
+  const html = '<!doctype html><html lang="en"><title>Owner</title><script type="module" src="/admin.js"></script>\n'
+    + '<form id="login"><label for="password">Password</label><input id="password" name="password" type="password">\n'
+    + '<button>Sign in</button></form><section id="dashboard" hidden><h1>Entries</h1></section></html>';
+  const script = `import { api } from './lib/api.js';
+const [login, dashboard] = ['#login', '#dashboard'].map((one) => document.querySelector(one));
+const show = (signedIn) => { login.hidden = signedIn; dashboard.hidden = !signedIn; };
+login.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  await api('POST', '/api/admin/login', Object.fromEntries(new FormData(login)));
+  show(true);
+});
+api('GET', '/api/admin/me').then(() => show(true), () => show(false));
+`;
+  const ownTest = `import assert from 'node:assert/strict';
+import test from 'node:test';
+import { openBrowser } from '../lib/browser-testing.js';
+import { startTestService } from '../lib/testing.js';
+import { createApp } from '../src/app.js';
+test('the owner signs in and sees the entries', async (t) => {
+  const site = await startTestService(createApp);
+  t.after(site.close);
+  const page = await (await openBrowser(t)).open(site, '/admin.html');
+  await page.fill('#password', site.adminPassword);
+  await page.click('#login button');
+  await page.waitForVisible('#dashboard');
+  assert.equal(await page.isVisible('#login'), false);
+});
+`;
+  const good = await runTests(browserProject(t, { 'public/admin.html': html, 'public/admin.js': script }, ownTest));
+  assert.deepEqual([good.code, good.passed, good.failed], [0, 2, 0], good.output.slice(-3000));
+
+  const broken = script.replace('  show(true);\n});', '  show(false);\n});');
+  assert.notEqual(broken, script);
+  const result = await runTests(browserProject(t, { 'public/admin.html': html, 'public/admin.js': broken }, ownTest));
+  assert.deepEqual([result.code, result.passed, result.failed], [1, 0, 2], result.output.slice(-3000));
+  for (const text of [
+    // The check that every project has
+    'public/admin.html: page.signInAsOwner(): the sign-in worked (POST /api/admin/login → 200), but the page still shows',
+    // The test that the project wrote
+    'page.waitForVisible(\'#dashboard\'): the element <section id="dashboard"> is not visible: it has the attribute hidden',
+    'The page /admin.html shows: "Password Sign in"', 'test/page.test.js:12',
+  ]) assert.ok(result.output.includes(text), `${text}\n${result.output.slice(-4000)}`);
+});
+
+test('without a browser the checks of the pages are skipped, and the reason is printed', { timeout: 60_000 }, async (t) => {
+  const dir = createProject(t, { from: '', files: printedExample() });
+  keepOnly(dir, BROWSER_CHECK);
+  const result = await runTests(dir, WITHOUT_BROWSER);
+  assert.deepEqual([result.code, result.passed, result.failed, result.skipped], [0, 1, 0, 2], result.output);
+  assert.equal(result.output.split(`# SKIP ${NO_BROWSER_REASON}`).length - 1, 2, result.output);
 });
 
 test('the started service answers its probes', { timeout: 60_000 }, async (t) => {
@@ -309,7 +400,7 @@ test('starter.json is complete and names only things that exist', () => {
 
 test('the conventions fit into every prompt and name only files that exist', () => {
   const lines = conventions.trimEnd().split('\n');
-  assert.ok(lines.length <= 106, `${lines.length} lines`);
+  assert.ok(lines.length <= 122, `${lines.length} lines`);
   assert.deepEqual(lines.filter((line) => line.length > 118), []);
   const exists = conventions.slice(conventions.indexOf('ALREADY THERE'), conventions.indexOf('They do:'));
   const named = (exists.match(/[\w./-]*[\w/]/g) ?? [])

@@ -208,6 +208,9 @@ Everything below was run on 25 December 2026 on Linux with Node.js 22. The numbe
   that a written rule had not prevented and that a check now measures. The sixth ended "verified" and was then used
   in a browser: visitors could sign up, but the owner's export failed and the owner's page did not open after
   sign-in. The first of these is now caught by a check; the second is the limit named below.
+- *The business website written from scratch*, not from the blueprint, in one pass with the free models: honestly
+  "not verified" (195 tests passed, 6 failed). Software of that size is beyond what one pass can do today; building
+  it in short verified steps is being worked on.
 - *Independent review*: four rounds and a confirmation pass by reviewers who had not written the code, each on a
   frozen copy, each finding reproduced with a script: 203 findings in all, from 37 in the first round (many serious)
   to one serious finding in the fourth. Every finding was fixed or decided, with a test.

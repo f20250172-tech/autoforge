@@ -709,6 +709,13 @@ one more thing that a written rule had not prevented and that a check now measur
   it reports "GET /api/admin/export ... rows.map is not a function ... src/app.js:77". What stays open is said in the
   README: for software written from nothing, AutoForge checks what can be measured without a browser. Whether a page
   behaves rightly when a person uses it is not checked, and a weak model gets exactly that wrong.
+- **The business website written from scratch in one pass is not verified** (26 December, the baseline before staged
+  builds). The request of the demonstration, given to the from-scratch path on the web starter, with the free models
+  that answered (mostly Gemini flash-lite, 21 calls of a mid-size one): 59 model calls, about 20 minutes, 4 source
+  files and 4 pages. Result, reported honestly: "NOT verified", 195 tests passed, 6 failed (three of its own feature
+  tests, the page checks for missing files and unknown addresses). Six repair rounds did not raise the score. One plan
+  for everything and one repair loop over everything is too much for these models. Decided: larger software is built
+  in short steps, one feature at a time, each checked before the next.
 
 ## What this record shows
 
