@@ -189,6 +189,25 @@ test('without a browser features are kept, and nobody calls it verified', TIMEOU
   assert.match(read(project, 'README.md'), /Built and verified by AutoForge/);
 });
 
+test('a README that a person has changed is never written over, and the person is told; an untouched one is written anew', TIMEOUT, async (t) => {
+  // From the second confirmation: a check wrote its own text over what a person had put there, without a word.
+  const w = world(t);
+  const { project } = await w.build();
+  const file = path.join(project.dir, 'README.md');
+  // Untouched: the next check writes it anew.
+  const first = read(project, 'README.md');
+  await w.run({ check: { project: project.id } });
+  assert.match(read(project, 'README.md'), /Built and verified by AutoForge/);
+  // The person adds how the site is deployed.
+  const theirs = `${first}\n## How we deploy\n\nOn Fridays, by hand.\n`;
+  fs.writeFileSync(file, theirs);
+  const { status, output } = /** @type {any} */ (await w.run({ check: { project: project.id } }));
+  assert.equal(status, 'succeeded');
+  assert.equal(read(project, 'README.md'), theirs, 'not one character is changed');
+  assert.match(read(project, 'FORGE_REPORT.md'), /README\.md was changed by hand, so AutoForge left it as it is/);
+  assert.equal(output.status, 'verified', 'a README of their own takes nothing from the project');
+});
+
 test('without a browser and with a missing feature neither label hides the other', TIMEOUT, async (t) => {
   const untried = { verify: NO_BROWSER, pagesNotTried: true };
   const w = world(t, { verify: NO_BROWSER, results: { Products: untried, Orders: FAILS, 'Opening hours': untried } });

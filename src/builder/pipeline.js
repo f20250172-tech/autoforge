@@ -48,6 +48,7 @@ import {
 import { isProjectFile, isWrittenByForge, listProjectFiles } from './projects.js';
 import { INTAKE_SCHEMA, blueprintConfigMessages, intakeMessages } from './prompts.js';
 import { clearForNewPlan, currentPlan, withKeys } from './replan.js';
+import { README_LEFT, readmeIsOurs, signedReadme } from './readme-guard.js';
 import { PAGES_NOT_TRIED_LABEL, llmUsageForRun, mergeUsage, notReviewedLabel, renderReadme, renderReport } from './report.js';
 import { repairProject } from './repair.js';
 import { reviewProject } from './review.js';
@@ -999,10 +1000,16 @@ async function finish(input, options, prepared, built) {
   const todo = inWords.length === 0 ? [] : [
     `Your request contains a password or key (${inWords.join(', ')}). It does not belong into the project, because that is passed on. Put it into the settings file by hand (usually \`.env\`, or an environment variable).`,
   ];
+  // A README that a person has changed is theirs: it is never written over. Asked once, before anything is written.
+  const readmeOurs = readmeIsOurs(project.dir);
+  if (!readmeOurs) notes2.push(README_LEFT);
   /** The README names the outcome, so it is written only when the outcome is known. */
-  const writeReadme = () => writeProjectFile(
-    project.dir, 'README.md', redactSecrets(renderReadme({ spec, plan, stack, verified: status === 'verified', reason, notReviewed, reviewGap, growth, authors, pagesNotTried, partial }), { known }),
-  );
+  const writeReadme = () => {
+    if (!readmeOurs) return;
+    writeProjectFile(project.dir, 'README.md', signedReadme(redactSecrets(
+      renderReadme({ spec, plan, stack, verified: status === 'verified', reason, notReviewed, reviewGap, growth, authors, pagesNotTried, partial }), { known },
+    )));
+  };
   /** @type {BuildOutput['capability']} */
   let capability;
   if (isCapability && status !== 'verified' && input.install !== false) {

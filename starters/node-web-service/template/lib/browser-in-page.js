@@ -177,12 +177,25 @@ export function inPage(job, besideText) {
     return tidy(/^(?:input|textarea)$/.test(node.localName) ? node.value : node.innerText);
   };
   /**
-   * Whether a shown text holds a wanted one, as a person reads it: "No dates are open" is the message "no dates are
-   * open". A real build lost a finished step because a later step wrote a message with a capital letter and the
-   * earlier test waited for it without one.
+   * Whether a shown text holds a wanted one. The words must be there as written, with one exception: the first letter
+   * may be a capital or not where the words begin the text or a sentence, because "No dates are open." is the message
+   * "no dates are open" (a real build lost a finished step over that capital). Anywhere else another letter is another
+   * word: "Deleted" is not in "The note could not be deleted", and a test that waits for the one must not pass on the
+   * other.
    * @param {string} text @param {any} part
    */
-  const has = (text, part) => text.toLowerCase().includes(tidy(part).toLowerCase());
+  const has = (text, part) => {
+    const want = tidy(part);
+    if (text.includes(want)) return true;
+    const first = want.charAt(0);
+    const other = first === first.toLowerCase() ? first.toUpperCase() : first.toLowerCase();
+    if (other === first) return false;
+    const same = other + want.slice(1);
+    for (let at = text.indexOf(same); at >= 0; at = text.indexOf(same, at + 1)) {
+      if (at === 0 || /[.!?:] $/.test(text.slice(0, at))) return true;
+    }
+    return false;
+  };
   /** The texts as they are written, before the style changes their letters. @param {() => any} fn */
   const asWritten = (fn) => withStyle('text-transform: none', fn);
   /** @param {any} node @param {string} part @returns {boolean} whether it shows the text, as read or as written */

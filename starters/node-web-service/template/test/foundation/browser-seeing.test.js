@@ -42,8 +42,25 @@ test('a text is found as it is read and as it is written, whatever the style doe
   assert.equal(await page.text('#out'), 'b');
   assert.equal(await page.text('.badge'), 'open');
   for (const text of ['open', 'OPEN']) await assert.rejects(page.waitForTextGone('#list', text), /still shows "ANN OPEN/);
-  await page.waitForText('#list', 'Open'); // a person reads "Open", "open" and "OPEN" as the same word
-  await assert.rejects(page.waitForText('#list', 'Opened'), /shows instead: "ANN OPEN/, 'another word is another text');
+  await assert.rejects(page.waitForText('#list', 'Open'), /shows instead: "ANN OPEN/, 'neither read nor written');
+});
+
+test('the first letter of a text may be a capital or not where it begins the text or a sentence, and nowhere else', async (t) => {
+  // From a real build: a later step wrote "No dates are open." where the test of a kept step waited for "no dates are
+  // open", and the kept step was lost. And from the review of the first, too wide answer to it: "Deleted" must not be
+  // found in "The note could not be deleted.", or a test of a Delete that never works passes.
+  const page = await show(t, `<p id="none">No dates are open.</p><p id="two">Saved. no changes were needed.</p>
+    <p id="error">The note could not be deleted.</p><p id="ok">Deleted</p>`);
+  await page.waitForText('#none', 'no dates are open');
+  await page.waitForText('#none', 'No dates are open');
+  await page.waitForText('#two', 'No changes were needed'); // the beginning of a sentence
+  await page.waitForText('#ok', 'deleted');
+  await assert.rejects(page.waitForTextGone('#none', 'no dates are open'), /still shows/, 'and it is not gone either');
+  // The other side.
+  await assert.rejects(page.waitForText('#error', 'Deleted'), /shows instead: "The note could not be deleted\."/);
+  await assert.rejects(page.waitForText('#none', 'Dates are open'), /shows instead/, 'not in the middle of a sentence');
+  await assert.rejects(page.waitForText('#none', 'NO DATES ARE OPEN'), /shows instead/, 'only the first letter');
+  await page.waitForTextGone('#error', 'Deleted');
 });
 
 test('a text that is hidden is gone; one in a folded part is not shown, and still there', async (t) => {

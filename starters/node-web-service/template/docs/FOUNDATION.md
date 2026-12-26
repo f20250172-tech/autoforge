@@ -94,9 +94,10 @@ await page.waitForText('#message', 'Thank you');
 waits up to 4 seconds until it is possible: the element exists, is visible, enabled and not covered, and scrolls to it.
 Visible means that a person can see it, if need be after scrolling: not in a closed `<details>`, a hidden or folded parent
 (`max-height: 0`), cut off, under something with a background, or outside of the page; the message says which. A text is
-found as it is read and as it is written, and capital letters make no difference ("No dates are open" is the
-message "no dates are open"), so `text-transform` and a changed capital change nothing; `text` returns it as it is
-written.
+found as it is read and as it is written, so `text-transform` changes nothing; `text` returns it as it is written.
+The words must be there as written, except that the first letter may be a capital or not where the words begin the
+text or a sentence: "No dates are open." is the message "no dates are open", and "Deleted" is not in "could not be
+deleted".
 
 Gone is more than not visible. `waitForTextGone` and `waitForHidden` pass when the element or the text was removed, has
 `hidden`, `display: none` or `visibility: hidden`, is in a closed `<details>`, or is empty. What is only covered, folded, cut

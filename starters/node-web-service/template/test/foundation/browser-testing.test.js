@@ -101,12 +101,6 @@ test('one entry among several is chosen by the text beside it, and its going is 
   assert.deepEqual(await page.options('#date'), ['Choose', 'Second']); // only what can be chosen now
   await assert.rejects(page.options('#entries'), /is no <select>/);
   await assert.rejects(page.waitForTextGone('#entries', 'One'), /still shows/);
-  // A person reads "ONE" and "one" as the same entry: a wait finds it, and it is not gone while either is shown.
-  // A real build lost a finished step over one capital letter in a message.
-  await page.waitForText('#entries', 'oNE');
-  await assert.rejects(page.waitForTextGone('#entries', 'ONE'), /still shows/);
-  await assert.rejects(page.waitForText('#entries', 'Three'), /Three/); // the other side: another word is another text
-  assert.match(await page.text('#entries'), /^One /, 'what a test reads is the text as it stands');
   await assert.rejects(page.click('#entries button', 'Delete', { beside: 'Nobody' }), /shows no "Nobody"/);
   await assert.rejects(page.click('#entries button', undefined, { beside: 'Delete' }), /exactly one .* but there are 2/);
   await page.click('#entries button', 'Delete', { beside: 'Two' });

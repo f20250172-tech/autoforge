@@ -13,6 +13,7 @@ import { endOfFinding, isBlocking } from './findings.js';
 import { readProjectFile, writeProjectFile } from './generate.js';
 import { countsOf, findingText, keptOf, mergeReviews, openIn, planOf, whatIsMissing } from './growth.js';
 import { WRITTEN_BY_FORGE } from './projects.js';
+import { readmeIsOurs } from './readme-guard.js';
 import { PAGES_NOT_TRIED_LABEL, notReviewedLabel } from './report.js';
 
 /**
@@ -124,6 +125,7 @@ export function markOutdated(projectDir, title) {
   for (const file of WRITTEN_BY_FORGE.filter((name) => name.endsWith('.md'))) {
     const text = readProjectFile(projectDir, file);
     if (text === null) continue;
+    if (file === 'README.md' && !readmeIsOurs(projectDir)) continue; // a person's README is theirs
     const [first, ...rest] = text.split('\n');
     const note = `${NOT_UP_TO_DATE} ${title.replace(/\s+/g, ' ')} was added after this was written, so what stands here about the state of the project is older. A new check writes it anew.`;
     try {
