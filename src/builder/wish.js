@@ -10,6 +10,7 @@
 import { ConfigError, ForgeError, LlmContextError, LlmUnavailableError, errorMessage, rethrowIfControl } from '../core/errors.js';
 import { cleanStatement } from './growth.js';
 import { lessonText } from './prompts.js';
+import { readRequestSecrets, redactSecrets } from './secrets.js';
 import { LIMITS } from './steps/limits.js';
 
 /**
@@ -30,6 +31,41 @@ export const MAX_WISH_CHARS = 2_000;
 /** What a model said about the request. `why`: nobody has compared it, for this reason; `retryAt`: a model may answer then. @typedef {{ unmet: Growth['unmet'], why: string, retryAt?: number }} Coverage */
 
 const oneLine = (/** @type {string} */ text) => text.replace(/\s+/g, ' ').trim();
+
+/**
+ * Take passwords and keys out of what a person typed. Whoever receives a wish does this first, before it is stored
+ * or shown anywhere: nothing needs the value, because it does not belong into the project.
+ * @param {string} text @returns {string} each one in its masked form, "Qx7k•••• (16 characters)"
+ */
+export function withoutSecrets(text) {
+  return redactSecrets(text, { bareValues: true, known: readRequestSecrets(text).masked });
+}
+
+/**
+ * What a person answered to a question of a step, as it may be stored. Only the comment is text that they typed freely.
+ * Every other run gets its answers as they were given: a workflow may have asked for exactly that value.
+ * @param {Pick<import('../types.js').Run, 'kind' | 'input'>} run that has asked @param {unknown} answer @returns {unknown}
+ */
+export function answerWithoutSecrets({ kind, input }, answer) {
+  const isStep = kind === 'build' && Boolean(/** @type {Partial<import('../types.js').BuildInput>} */ (input)?.step);
+  if (!isStep || typeof answer !== 'object' || answer === null || !('comment' in answer) || typeof answer.comment !== 'string') return answer;
+  return { ...answer, comment: withoutSecrets(answer.comment) };
+}
+
+/** The masked values in texts that went through `withoutSecrets`. @param {string[]} texts @returns {string[]} */
+export function maskedIn(texts) {
+  return [...new Set(texts.flatMap((text) => text.match(/\S{0,4}•{4} \(\d+ characters\)/g) ?? []))];
+}
+
+/**
+ * Where a quotation stands in a text, whatever its spaces and capital letters.
+ * @param {string} text @param {string} quote @returns {string | undefined} the words of the text itself, on one line
+ */
+export function passageIn(text, quote) {
+  const words = oneLine(quote).split(' ').map((word) => word.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&'));
+  const found = new RegExp(words.join('\\s+'), 'iu').exec(text);
+  return found ? oneLine(found[0]) : undefined;
+}
 
 /* ─────────────────────────── is every wish in the specification? ─────────────────────────── */
 
@@ -78,7 +114,8 @@ export function coverageMessages(request, spec, stack) {
 }
 
 /**
- * Ask once which wishes of the request are in no feature. Only what is quoted literally counts.
+ * Ask once which wishes of the request are in no feature. Only what is quoted literally counts; spaces and capital
+ * letters may differ, and what is kept are the words of the request.
  * @param {RunContext} ctx
  * @param {{ request: string, spec: Spec, stack: Stack, salt: string }} input
  * @returns {Promise<Coverage>}
@@ -89,13 +126,13 @@ export async function specCoverage(ctx, { request, spec, stack, salt }) {
       role: 'review', messages: coverageMessages(request, spec, stack), schema: COVERAGE_SCHEMA, schemaName: 'missing wishes',
       purpose: 'build.coverage', runId: ctx.runId, signal: ctx.signal, cacheSalt: salt, maxRepairs: 1,
     });
-    const text = oneLine(request);
     /** @type {Growth['unmet']} */
     const unmet = [];
     for (const { quote: raw, why } of /** @type {{ missing: Growth['unmet'] }} */ (value).missing) {
       // Models like to put a quotation into marks of its own; those are not in the request.
       const written = oneLine(raw);
-      const quote = [written, written.replace(/^["'“”„«»‘’]+|["'“”„«»‘’]+$/g, '').trim()].find((q) => /[\p{L}\p{N}]/u.test(q) && text.includes(q));
+      const quote = [written, written.replace(/^["'“”„«»‘’]+|["'“”„«»‘’]+$/g, '').trim()].filter((q) => /[\p{L}\p{N}]/u.test(q))
+        .map((q) => passageIn(request, q)).find((passage) => passage !== undefined);
       if (quote === undefined) ctx.log('info', `a missing wish was not counted, because the request does not say it: "${written.slice(0, 200)}"`);
       else if (!unmet.some((other) => other.quote === quote)) unmet.push({ quote, why: oneLine(why) });
     }

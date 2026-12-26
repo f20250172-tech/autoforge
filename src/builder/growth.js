@@ -2,7 +2,7 @@
 /**
  * What a project that is built in steps consists of: which features are in it, which are missing and why, what was
  * tried, and the tests that are locked. Everything here is a small function without side effects; `pipeline.js` stores
- * the result in the database. The copy in `forge.spec.json` is only for people: code of the project can write into its
+ * the result in the database, always by one change to what is stored there now (`growth-store.js`). The copy in `forge.spec.json` is only for people: code of the project can write into its
  * own folder, and it must not decide its own result.
  */
 import { ConfigError, ForgeError } from '../core/errors.js';
@@ -13,6 +13,7 @@ import { LIMITS } from './steps/limits.js';
 /**
  * @typedef {import('../types.js').ProjectGrowth} Growth
  * @typedef {import('../types.js').GrowthFeature} GrowthFeature
+ * @typedef {import('../types.js').PendingStep} PendingStep
  * @typedef {import('../types.js').Spec} Spec
  * @typedef {import('../types.js').SpecFeature} SpecFeature
  * @typedef {import('../types.js').JsonSchema} JsonSchema
@@ -96,7 +97,7 @@ export function startGrowth(spec, { unmet, why } = { unmet: [], why: '' }) {
 
 /**
  * A step that is in the project. A feature that nobody had asked for before comes last.
- * @param {Growth} growth @param {StepRecord} record @param {{ needs?: string[] }} [more]
+ * @param {Growth} growth @param {StepRecord} record @param {{ needs?: string[], wish?: string }} [more]
  * @returns {Growth}
  */
 export function keepStep(growth, record, more = {}) {
@@ -110,6 +111,7 @@ export function keepStep(growth, record, more = {}) {
     id: record.id, number: record.number, title: record.title, description: record.description, statements: record.statements,
     needs: more.needs ?? before?.needs ?? [], state: 'kept', attempts: (before?.attempts ?? 0) + record.attempts,
     files: record.files, wrote: record.wrote,
+    ...(more.wish ? { wish: more.wish } : {}),
     ...(open.length > 0 ? { open } : {}),
     ...(files.length > 0 ? { notReviewed: { files, why: review?.reason || 'nobody has reviewed it' } } : {}),
   };
@@ -146,17 +148,18 @@ export function blockedBy(growth, { needs = [] }) {
 
 /**
  * Remember a step that was not kept.
- * @param {Growth} growth @param {StepRecord} record @param {{ at: number, wish: string }} about
- * @returns {Growth}
+ * @param {Growth} growth @param {StepRecord} record @param {{ at: number, wish: string, run?: string }} about
+ * @returns {Growth} unchanged when this run has stored it already
  */
-export function rememberTried(growth, record, { at, wish }) {
+export function rememberTried(growth, record, { at, wish, run }) {
+  if (run && growth.tried.some((one) => one.run === run && one.title === record.title)) return growth;
   // Each project has one folder for the last attempt that failed, so that of the attempts before is gone.
   const older = growth.tried.map(({ lastFailedDir: _gone, ...rest }) => rest);
   return {
     ...growth,
     tried: [...older, {
       at, wish, title: record.title, statements: record.statements.map(({ text }) => text), why: record.why || 'no attempt passed every check',
-      ...(record.lastFailedDir ? { lastFailedDir: record.lastFailedDir } : {}),
+      ...(record.lastFailedDir ? { lastFailedDir: record.lastFailedDir } : {}), ...(run ? { run } : {}),
     }].slice(-MAX_TRIED),
   };
 }
@@ -165,17 +168,88 @@ export function rememberTried(growth, record, { at, wish }) {
 const flat = (text) => text.replace(/\s+/g, ' ').trim().toLowerCase();
 
 /**
- * A wish of a person is in the project now: what it was about is no longer suggested or missing.
+ * A wish of a person is in the project now: what it was about is no longer suggested. A missing wish of the request goes
+ * away only when the step was started for it. One that is merely mentioned stays: "leave WhatsApp out" mentions it too.
  * @param {Growth} growth @param {string} wish @param {Growth['suggestions']} rest what the wish was too large for
+ * @param {string} [quote] the entry of `unmet` that the step was started for
  * @returns {Growth}
  */
-export function fulfilWish(growth, wish, rest) {
+export function fulfilWish(growth, wish, rest, quote) {
   const done = flat(wish);
   const suggestions = [...growth.suggestions.filter(({ title }) => !done.includes(flat(title))), ...rest];
   return {
     ...growth,
     suggestions: suggestions.filter(({ title }, i) => suggestions.findIndex((other) => flat(other.title) === flat(title)) === i),
-    unmet: growth.unmet.filter(({ quote }) => !done.includes(flat(quote))),
+    unmet: growth.unmet.filter((entry) => entry.quote !== quote),
+  };
+}
+
+/* ─────────────────────────── moving a step in ─────────────────────────── */
+
+/** @param {Growth} growth @returns {number} goes up with every change of what is in the project */
+export const versionOf = ({ version = 0 }) => version;
+
+/**
+ * What is about to be moved into the project. It is stored before the first file is moved, so that whoever comes next
+ * can finish or undo it.
+ * @param {Growth} growth @param {PendingStep} pending @returns {Growth}
+ */
+export function announceStep(growth, pending) {
+  return { ...growth, pending };
+}
+
+/** Nothing of it is in the project, and nothing has to be told. @param {Growth} growth @returns {Growth} */
+export function withdrawStep({ pending: _none, ...growth }) {
+  return growth;
+}
+
+/**
+ * A step is in the project: the feature with its locked tests, and what the wish behind it was about.
+ * @param {Growth} growth
+ * @param {{ run: string, record: StepRecord, wish?: string, quote?: string, later?: Growth['suggestions'] }} step
+ * @returns {Growth} unchanged when this run has stored it already
+ */
+export function settleStep(growth, { run, record, wish = '', quote, later = [] }) {
+  const there = growth.features.find(({ id }) => id === record.id);
+  if (there?.state === 'kept' && there.number === record.number && growth.versionBy === run) return growth;
+  const kept = keepStep(withdrawStep(growth), record, { wish });
+  return { ...(wish ? fulfilWish(kept, wish, later, quote) : kept), version: versionOf(growth) + 1, versionBy: run };
+}
+
+/**
+ * A step that was interrupted while it was moved in, and that had to be taken out again. The version goes up without a
+ * run it belongs to, so the interrupted run does not go on as if its step were there.
+ * @param {Growth} growth @param {PendingStep} pending @param {{ at: number, why: string }} about @returns {Growth}
+ */
+export function dropStep(growth, { record, wish }, { at, why }) {
+  const { versionBy: _nobody, ...rest } = rememberTried(withdrawStep(growth), { ...record, state: 'not kept', why, lastFailedDir: undefined }, { at, wish: wish || record.title });
+  return { ...rest, version: versionOf(growth) + 1 };
+}
+
+/* ─────────────────────────── what must not be shown ─────────────────────────── */
+
+/** @param {Growth} growth @returns {string[]} everything in it that a person or a model wrote */
+export function textsOf(growth) {
+  /** @type {string[]} */
+  const texts = [];
+  mapTexts(growth, (text) => { texts.push(text); return text; });
+  return texts;
+}
+
+/** @param {Growth} growth @param {(text: string) => string} change @returns {Growth} every such text changed; paths and digests stay */
+export function mapTexts(growth, change) {
+  const all = (/** @type {string[]} */ texts) => texts.map(change);
+  return {
+    ...growth,
+    features: growth.features.map((feature) => ({
+      ...feature, title: change(feature.title), description: change(feature.description),
+      statements: feature.statements.map((statement) => ({ ...statement, text: change(statement.text) })),
+      ...(feature.why === undefined ? {} : { why: change(feature.why) }), ...(feature.wish === undefined ? {} : { wish: change(feature.wish) }),
+      ...(feature.open ? { open: all(feature.open) } : {}),
+    })),
+    tried: growth.tried.map((one) => ({ ...one, wish: change(one.wish), title: change(one.title), statements: all(one.statements), why: change(one.why) })),
+    suggestions: growth.suggestions.map(({ title, description, statements }) => ({ title: change(title), description: change(description), statements: all(statements) })),
+    unmet: growth.unmet.map(({ quote, why }) => ({ quote: change(quote), why: change(why) })),
   };
 }
 
@@ -346,23 +420,29 @@ function growthSchema() {
         state: { type: 'string', enum: ['kept', 'missing', 'skipped'] }, attempts: { type: 'integer', minimum: 0 }, why: { type: 'string' },
         files: object({ added: texts, changed: texts }), open: texts,
         wrote: list(object({ path: text, lines: { type: 'integer', minimum: 0 }, model: { type: 'string' } })),
-        notReviewed: object({ files: texts, why: { type: 'string' } }),
-      }, ['number', 'needs', 'why', 'files', 'open', 'wrote', 'notReviewed'])),
+        notReviewed: object({ files: texts, why: { type: 'string' } }), wish: { type: 'string' },
+      }, ['number', 'needs', 'why', 'files', 'open', 'wrote', 'notReviewed', 'wish'])),
       minItems: 1,
     },
-    tried: { ...list(object({ at: { type: 'number' }, wish: { type: 'string' }, title: text, statements: texts, why: { type: 'string' }, lastFailedDir: text }, ['lastFailedDir'])), maxItems: MAX_TRIED },
+    tried: { ...list(object({ at: { type: 'number' }, wish: { type: 'string' }, title: text, statements: texts, why: { type: 'string' }, lastFailedDir: text, run: text }, ['lastFailedDir', 'run'])), maxItems: MAX_TRIED },
     suggestions: list(object({ title: text, description: { type: 'string' }, statements: texts })),
     unmet: list(object({ quote: text, why: { type: 'string' } })),
     locks: { type: 'object', additionalProperties: text },
     notCompared: text,
-  }, ['notCompared']);
+    version: { type: 'integer', minimum: 0 }, versionBy: text,
+    pending: object({
+      run: text, name: text, wish: { type: 'string' }, quote: text, later: list(object({ title: text, description: { type: 'string' }, statements: texts })),
+      record: object({ id: text, number: { type: 'integer', minimum: 1 }, title: text, statements: list(statement) }),
+      opened: { type: 'object', additionalProperties: text }, accepted: { type: 'object', additionalProperties: text }, judged: { type: 'object' },
+    }, ['quote']),
+  }, ['notCompared', 'version', 'versionBy', 'pending']);
 }
 
 /** Whether a stored path stays inside the project. @param {string} file */
 const isInside = (file) => !/^(?:[\\/]|[a-z]:)|\\|\0/i.test(file) && !file.split('/').some((part) => part === '..' || part === '.' || part === '');
 
 /** What the shape alone does not show. @param {Growth} growth @returns {string[]} */
-function contradictions({ features, locks }) {
+function contradictions({ features, locks, pending }) {
   /** @type {string[]} */
   const errors = [];
   const ids = features.map(({ id }) => id);
@@ -375,6 +455,7 @@ function contradictions({ features, locks }) {
     for (const file of [...files?.added ?? [], ...files?.changed ?? []]) if (!isInside(file)) errors.push(`${id} names a file outside the project: ${file}`);
   });
   if (new Set(numbers).size < numbers.length) errors.push('two features have the same number');
+  for (const file of Object.keys({ ...pending?.opened, ...pending?.accepted })) if (!isInside(file)) errors.push(`a step that is being moved in names a file outside the project: ${file}`);
   for (const file of Object.keys(locks)) if (!isInside(file) || !file.startsWith('test/')) errors.push(`a locked test is not in the folder test: ${file}`);
   return errors;
 }

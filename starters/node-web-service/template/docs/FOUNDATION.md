@@ -40,6 +40,10 @@ program printed is still in use, a form to choose another one stands under the h
 protect anything: what only the owner may see comes from `router.admin`. Nothing links to the owner's pages for a
 stranger; put a link into the footer of the first page, or keep the address as a bookmark.
 
+**Addresses.** Every route of a feature begins with `/api/`, those of the owner with `/api/admin/`; another one stops the
+start. Routes win over files, so `/:code` would hide every page and style sheet. Pages are files in `public/`. For a page
+about one thing write one file, `/show.html?id=5`, whose script reads `location.search` and asks `/api/…`.
+
 ## What each file does
 
 | File | Job |
@@ -54,7 +58,9 @@ stranger; put a link into the footer of the first page, or keep the address as a
 | `lib/auth.js` | The owner's password, sessions and the limits for guessing |
 | `lib/database.js`, `lib/migrations.js` | One SQLite file (`data/app.db`), migrations, transactions |
 | `lib/validate.js`, `lib/phone.js` | Rules for what people type |
-| `lib/outside.js` | `outside()`: asks another service, see below |
+| `lib/keep-data.js` | What a migration of a feature may do, see "Changing the data" |
+| `lib/visitor-id.js` | The id of a browser: gives it, and keeps it out of answers and the log |
+| `lib/outside.js`, `lib/internet.js` | `outside()`: asks another service, see below |
 | `lib/reply.js`, `lib/text.js` | Prepared answers, downloads, HTML and CSV text |
 | `lib/errors.js`, `lib/log.js`, `lib/settings.js` | Errors for visitors, log lines, environment and `.env` |
 | `lib/testing.js`, `lib/test-hooks.js` | Starts the real service for a test, with a movable clock. When an unexpected error of the service answers a test's request (status 500), the request fails with what the service logged, so that a failing test names the cause and not only the status; a test that causes such an error on purpose starts its service with `quiet: true`. A 500 that a route answers itself, with `reply` or `HttpError`, is an answer like any other |
@@ -65,6 +71,7 @@ stranger; put a link into the footer of the first page, or keep the address as a
 | `public/lib/site.js` | For the pages: navigation, widgets, `ownerReady()` |
 | `public/lib/sign-in.html`, `sign-in.js` | Uses the one-time link of `npm run reset-password`, then opens the first page of the owner that a feature names |
 | `test/foundation/project-pages.test.js` | Checks the pages of the project: nothing that the browser would block, also in scripts and style sheets, no file or address that does not exist, every element that a script looks up by its id is in a page that runs the script, and every address that a script calls with `api()` or `fetch()` is a route of the service with that method. Every page has what all pages share, and every page and widget of a feature is there. Only what is certain is reported. When a script of a page gives an element an id that is worked out while it runs, or a route makes a page with the same script, ids are left alone; of an address, a part that is worked out is compared only when it stands between two slashes or at the end |
+| `test/foundation/project-data.test.js` | For each feature a database is made with the features before it and one row in every table; then the migrations of the feature run. They must succeed, and no table may have fewer rows or have lost a column. A table whose rules refuse such a row is left out, with a note |
 | `test/foundation/project-routes.test.js` | Calls every route of the project once, as a visitor or, for the owner's routes, as the owner, with nothing or an empty body. Whatever the route answers is right, except an error of its own (status 500 that the code did not choose): then the test fails with what the service logged. Other services cannot be reached meanwhile. It exists because a project's own tests may check its functions and never call a route |
 | `test/foundation/project-pages-browser.test.js` | Opens every HTML page in `public/` in a browser and fails when one has an uncaught error, an error in the console, something that the security policy refused, a file of its own that did not load, or a request that was answered with 500 or more. The owner's pages are used after signing in as well |
 
@@ -79,11 +86,17 @@ await page.fill('#name', 'Ann');            // also dates ('2026-05-31') and num
 await page.select('#day', 'Monday');        // the value or the text of an option
 await page.check('#agree');                 // page.check('#agree', false) takes the tick away
 await page.click('#send');                  // page.click('button', 'Send'): the one that shows this text
+await page.click('button', 'Delete', { beside: 'Ann' });   // the only one in the entry that shows Ann
 await page.waitForText('#message', 'Thank you');
 ```
 
 `waitForVisible`, `waitForHidden`, `text`, `isVisible`, `open('/other.html')` and `errors` are there as well. An action
-waits up to 4 seconds until it is possible: the element exists, is visible, enabled and not covered. After a click it
+waits up to 4 seconds until it is possible: the element exists, is visible, enabled and not covered, and scrolls to it.
+Visible means that a person can see it, if need be after scrolling: not in a closed `<details>`, a hidden or folded parent
+(`max-height: 0`), cut off, under something with a background, or outside of the page; the message says which. A text is
+found as it is read and as it is written, so `text-transform` changes nothing; `text` returns it as it is written. With
+`beside` the smallest part of the page that shows both must hold exactly one such button, and not in the entry (`li`,
+`tr`, `article` or a repeated `div`) of something else; otherwise nothing is pressed. After a click it
 waits until the page has finished loading. A failure names the selector and what the page showed instead. When the page
 does not answer at all, for example in an endless loop, the action fails after 5 seconds. Questions of `confirm()` are
 answered with yes, links for a new window open in the same one, and downloads are refused. The browser reaches only
@@ -100,8 +113,9 @@ signed in through its form when it shows a password field, otherwise with a sess
 **Which browser.** The program that `AUTOFORGE_BROWSER` names, then `CHROME_PATH`, then the usual places: the program
 folders on Windows, `/Applications` on macOS, on Linux the `PATH`, `/snap/bin` and what Playwright has downloaded. One
 that does not exist or does not start is passed over. With `AUTOFORGE_BROWSER_SEARCH=off` only the two variables count.
-It runs without a window, in a temporary profile that is removed afterwards, and in its sandbox, except for root on
-Linux, where Chromium has none.
+It runs without a window, in a temporary profile `bt-…` that is removed afterwards, and in its sandbox, except for root on
+Linux, where Chromium has none. When a test was killed, the next start removes the profile it left. Chromium on Linux needs
+a short path: when `TMPDIR` is long, the profile is in `/tmp`.
 
 **Without a browser** these tests are skipped, never passed: the report says `# SKIP no Chrome, Edge or Chromium is
 installed` (`NO_BROWSER_REASON`), and `npm test` still succeeds. Then nobody has checked the pages in a browser. When one
@@ -122,8 +136,11 @@ never sends it, and there reading such a field gives `undefined`, as always.
 Every browser gets a random id in the cookie `visitor_…`, and each handler gets it as `visitor`: for a cart, a chat or
 "only once per person" without a sign-in. The cookie comes with the first page, or with the answer of a route whose
 handler reads `visitor`. It is HttpOnly, so no script can read it, SameSite=Lax, and Secure when the visitor uses https
-(`TRUST_PROXY` has to be set for that). It lasts a year. Whoever knows the id is this visitor: never send it to a page and
-never put it into an address. It says nothing about who a person is; clearing the cookies gives a new one, so it is no
+(`TRUST_PROXY` has to be set for that). It lasts a year. Whoever knows the id is this visitor: use it only to
+find the rows of this visitor, never send it to a page and never put it into an address. An answer that contains the id of
+the visitor who asks is not sent: status 500, and the log says what to do. The same is true for the id of another visitor
+that was given out since the start, except in the answers of `router.admin`. In a test the request fails with that cause.
+To mark a visitor's own rows, select `visitor = ? AS mine`. The log shows `[hidden]` in place of the id. It says nothing about who a person is; clearing the cookies gives a new one, so it is no
 limit against people who want to get around it. Say on the site that such a cookie is used. In a test, requests with the
 same `cookieJar: new CookieJar()` come from one browser.
 
@@ -141,7 +158,9 @@ Only `https`, at most 10 seconds and 1 MB of answer, no redirects. An object is 
 as it is; with a body the method is POST. A status such as 400 is an answer and no error, so check `status`; `json` is null
 when the answer is no JSON. When the service cannot be reached, `outside` throws an `HttpError` with status 502 and a
 sentence for the visitor; the log names the host and the cause, without path and query. Store first and ask then, so that
-nothing is lost, and never take the address from what a visitor typed.
+nothing is lost, and never take the address from what a visitor typed. This computer and private networks are not asked,
+whatever a name leads to or however a number is written: that is a 502 as well, and the log says why. A header with a line
+break, as in a key that was pasted badly, is refused before anything is sent, and its value is never logged.
 
 In a test nothing leaves the computer. A test says what the service answers:
 
@@ -158,17 +177,17 @@ real service accepts it: try that once with a real key.
 ## The map and the record
 
 `node lib/describe.js` starts the service on an empty temporary folder and prints one line of JSON: `routes`
-(`{ method, pattern, admin, answer }`, those of the foundation included), `tables` (`{ name, columns }`), `pages`
+(`{ method, pattern, admin, takes, answer }`, those of the foundation included), `tables` (`{ name, columns }`), `pages`
 (`{ address, title, owner, ids, fields, scripts }`) and `features` (`{ number, file, pages, widgets }`). What the project
 itself prints goes to the error output. When the project does not start, the exit code is 1 and the reason is there.
 
 With `TEST_RECORD=<folder>` the tests of the project (not those in `test/foundation/`) leave a file `*.jsonl` for each
-process, with one line for every answer of a route: `{ method, pattern, status, fields }`. `fields` is a text with the
+process, with one line for every answer of a route: `{ method, pattern, status, fields, takes }`. `fields` is a text with the
 names of the fields and never a value: `{ id, code }`, `[{ id, name }]`, `{ orders: [{ id }], total }`; `[]` is a list
 without entries or of texts and numbers, `{ … }` an object whose names are data. `page: true` is added when a page in a
-browser asked. `lib/testing.js` reads the variable when
-it is loaded and takes it out of the environment. Given such a folder, `describe.js` fills in `answer` with the fullest
-successful one.
+browser asked. `takes` names in the same way what was sent, in the body or the address, by a request that was answered
+with 200 to 399. `lib/testing.js` reads the variable when it is loaded and takes it out of the environment. Given such a
+folder, `describe.js` fills in `answer` and `takes` with the fullest successful one of each.
 
 ## Lessons that are built in
 
@@ -189,7 +208,7 @@ All public routes that change something share a general limit: 100 requests in 1
 a large IPv6 network, so at most 600 (1800) an hour. Reading is not limited, and the signed-in owner is not counted. It
 only keeps a forgotten route from being filled within minutes; a `limiter` of the project is stricter and comes on top.
 If many people send through one sender, such as a payment provider that calls a webhook, give that route a number of its
-own: `router.post('/hooks/pay', handler, { limit: 5000 })`. In tests, requests without `ip` are not counted.
+own: `router.post('/api/hooks/pay', handler, { limit: 5000 })`. In tests, requests without `ip` are not counted.
 
 ## Downloads for spreadsheets
 
@@ -257,19 +276,18 @@ not start and says which one it is.
 
 The foundation never renames, moves or deletes a database by itself.
 
-SQLite can add a column with `ALTER TABLE … ADD COLUMN …`. For other changes rebuild the table in one migration:
+**A migration of a feature only adds**, because the site may be in use: it can `CREATE` tables, indexes, views and triggers,
+`ALTER TABLE … ADD COLUMN`, `INSERT` and `UPDATE`. A new column is optional or has a `DEFAULT`, or there would be no value
+for the rows that are stored already. `DROP`, `DELETE`, `RENAME`, `INSERT OR REPLACE`, `PRAGMA`, `ATTACH` and `VACUUM` are
+refused, and so is a migration after which a table has fewer rows, for example because of a trigger. For what a new column
+cannot do, make a new table, copy with `INSERT INTO … SELECT`, and leave the old one:
 
 ```sql
-CREATE TABLE notes_new (id INTEGER PRIMARY KEY, text TEXT NOT NULL, mood TEXT, created_at INTEGER NOT NULL) STRICT;
-INSERT INTO notes_new SELECT id, text, NULL, created_at FROM notes;
-DROP TABLE notes;
-ALTER TABLE notes_new RENAME TO notes;
+ALTER TABLE notes ADD COLUMN mood TEXT NOT NULL DEFAULT 'calm';
+ALTER TABLE notes ADD COLUMN day TEXT;
+UPDATE notes SET day = date(created_at / 1000, 'unixepoch');
 ```
 
-Dropping a table drops its indexes and triggers too, also a UNIQUE index that keeps something from being booked twice.
-Create its indexes and triggers again at the end of the same migration. If one is missing afterwards, the log names it.
-
-Rows of other tables that refer to it stay. A migration that makes a row refer to nothing is undone, and the message
-names the table. Rows that referred to nothing before, for example after changes with an SQLite tool, stop no migration;
-the log says how many there are and in which table. Write no `BEGIN` or `COMMIT`: every migration is a transaction
-already.
+A migration that makes a row refer to nothing is undone, and the message names the table. Rows that referred to nothing
+before, for example after changes with an SQLite tool, stop no migration; the log says how many there are and in which
+table. Write no `BEGIN` or `COMMIT`: every migration is a transaction already.

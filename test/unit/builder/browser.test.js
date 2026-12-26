@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { NO_BROWSER_REASON, PAGES_CHECK, PAGES_NOT_TRIED, findProjectBrowser } from '../../../src/builder/browser.js';
+import { NO_BROWSER_REASON, PAGES_CHECK, PAGES_NOT_TRIED, findProjectBrowser, pathTooLong } from '../../../src/builder/browser.js';
 import { isWorse } from '../../../src/builder/repair.js';
 import { runNodeTests } from '../../../src/builder/test-run.js';
 import { isGreen, verifyProject } from '../../../src/builder/verify.js';
@@ -47,8 +47,8 @@ export const startBrowser = async (name) => { if (name.includes('stub')) throw n
 });
 
 test('a skipped page test is accepted only when the builder itself found no browser', async (t) => {
-  const dir = project(t, { 'test/a.test.js': `${HEAD}${PASSES}${skips()}` });
-  const run = (/** @type {string | null | undefined} */ browser) => runNodeTests(dir, ['test/a.test.js'], { browser });
+  const dir = project(t, { 'test/a.page.test.js': `${HEAD}${PASSES}${skips()}` });
+  const run = (/** @type {string | null | undefined} */ browser) => runNodeTests(dir, ['test/a.page.test.js'], { browser });
   const none = await run(null);
   assert.deepEqual([none.ok, none.problems, none.pagesNotTried, none.summary.pass], [true, [], 1, 1]);
   for (const browser of [undefined, '/usr/bin/browser']) {
@@ -66,12 +66,92 @@ test('without a browser every other skipped test is a problem, also one that onl
     'printed or in a name': `${plain}test('x # SKIP ${NO_BROWSER_REASON}', { skip: true }, () => { });\nconsole.log('ok 1 - s # SKIP ${NO_BROWSER_REASON}');`,
   };
   for (const [name, content] of Object.entries(cases)) {
-    const run = await runNodeTests(project(t, { 'test/a.test.js': `${HEAD}${PASSES}${content}` }), ['test/a.test.js'], { browser: null });
+    const run = await runNodeTests(project(t, { 'test/a.page.test.js': `${HEAD}${PASSES}${content}` }), ['test/a.page.test.js'], { browser: null });
     assert.deepEqual([run.ok, run.problems, run.pagesNotTried], [false, SKIPPED, 1], name);
-    assert.equal(run.atFault.some(({ problem }) => /"(own|page # 1)"/.test(problem)), false, name);
+    assert.equal(run.atFault.length, 1, `${name}: only the one that is not excused is named`);
+    if (name !== 'more than the reason') assert.doesNotMatch(run.atFault[0].problem, /"(own|page # 1)"/, name);
   }
-  const failing = await runNodeTests(project(t, { 'test/a.test.js': `${HEAD}${skips()}test('f', () => assert.equal(1, 2));` }), ['test/a.test.js'], { browser: null });
+  const failing = await runNodeTests(project(t, { 'test/a.page.test.js': `${HEAD}${skips()}test('f', () => assert.equal(1, 2));` }), ['test/a.page.test.js'], { browser: null });
   assert.deepEqual(failing.problems, ['no test passed', '1 test(s) failed']);
+});
+
+test('only a page test may lack a browser: the same words in a test of requests are a skipped test', async (t) => {
+  const skip = `${HEAD}${PASSES}${skips()}`;
+  const dir = project(t, { 'test/01-a.test.js': skip, 'test/01-a.page.test.js': skip, 'test/foundation/pages.test.js': skip });
+  const wrong = await runNodeTests(dir, ['test/01-a.test.js', 'test/01-a.page.test.js'], { browser: null });
+  assert.deepEqual([wrong.ok, wrong.problems, wrong.pagesNotTried], [false, SKIPPED, 1]);
+  assert.deepEqual(wrong.atFault, [{ file: 'test/01-a.test.js', problem: '"page # 1" is skipped or marked todo' }], 'and the file is named');
+  const right = await runNodeTests(dir, ['test/01-a.page.test.js', 'test/foundation/pages.test.js'], { browser: null });
+  assert.deepEqual([right.ok, right.problems, right.pagesNotTried], [true, [], 2], 'the tests of the foundation lack it as well');
+});
+
+/** The driver as it is, with a program that starts only from the n-th try on. @param {number} from */
+const flaky = (from) => ({
+  'lib/browser-testing.js': `import fs from 'node:fs';
+export const openBrowser = (t) => {
+  fs.appendFileSync('starts.txt', 'x');
+  if (fs.readFileSync('starts.txt', 'utf8').length >= ${from}) return {};
+  t.skip('${NO_BROWSER_REASON} that starts. The browser ended at once: no space left on device');
+  throw new Error('Skipped, not failed');
+};`,
+  'test/01-a.page.test.js': `${HEAD}import { openBrowser } from '../lib/browser-testing.js';\ntest('F1.1 page', async (t) => { assert.ok(await openBrowser(t)); });`,
+});
+
+test('a browser that was found and does not start in a test: the run is repeated once, and then it is said', async (t) => {
+  const run = (/** @type {number} */ from) => runNodeTests(project(t, flaky(from)), ['test/01-a.page.test.js'], { browser: '/usr/bin/browser' });
+  const once = await run(2);
+  assert.deepEqual([once.ok, once.problems, once.noBrowserStart, once.passed.map(({ name }) => name)], [true, [], null, ['F1.1 page']]);
+  const never = await run(9);
+  assert.deepEqual([never.ok, never.noBrowserStart, never.atFault], [false, 'The browser ended at once: no space left on device', []], 'no file is at fault');
+  assert.ok(never.problems.includes('the browser could not be started: The browser ended at once: no space left on device'));
+  // In a test of requests the same words are no reason, whatever they say.
+  const files = flaky(9);
+  const dir = project(t, { 'lib/browser-testing.js': files['lib/browser-testing.js'], 'test/01-a.test.js': files['test/01-a.page.test.js'] });
+  const claimed = await runNodeTests(dir, ['test/01-a.test.js'], { browser: '/usr/bin/browser' });
+  assert.deepEqual([claimed.ok, claimed.noBrowserStart, claimed.atFault.map(({ file }) => file)], [false, null, ['test/01-a.test.js']]);
+  assert.equal(fs.readFileSync(path.join(dir, 'starts.txt'), 'utf8').length, 1, 'and nothing is repeated');
+});
+
+const TOO_LONG = '/opt/chrome is installed, but it cannot start: the path of the temporary folder is too long for it (/a/b). Set TMPDIR to a folder with a short path, for example TMPDIR=/tmp';
+
+test('the words for a path that is too long are those of the starter; what a browser printed is no such reason', () => {
+  const program = fs.readFileSync(path.join(path.dirname(DRIVER), 'browser-program.js'), 'utf8').replace(/`\s*\+ `/g, '');
+  assert.ok(program.includes('is installed, but it cannot start: the path of the temporary folder is too long for it ('));
+  assert.equal(pathTooLong(TOO_LONG), 'the path of the temporary folder is too long for it (/a/b). Set TMPDIR to a folder with a short path, for example TMPDIR=/tmp');
+  for (const other of [NO_BROWSER_REASON, `${NO_BROWSER_REASON} that starts. /opt/chrome: it ended at once.`, 'not today', '']) assert.equal(pathTooLong(other), null, other);
+});
+
+test('a browser that only the path of the temporary folder keeps from starting: said at once, in words of its own, and no test is at fault', async (t) => {
+  const files = { 'test/01-a.page.test.js': `${HEAD}import fs from 'node:fs';\nfs.appendFileSync('runs.txt', 'x');\n${PASSES}${skips(TOO_LONG)}`, 'test/01-a.test.js': `${HEAD}${PASSES}${skips(TOO_LONG)}` };
+  const dir = project(t, files);
+  const run = await runNodeTests(dir, ['test/01-a.page.test.js'], { browser: '/opt/chrome' });
+  assert.deepEqual([run.ok, run.atFault, run.problems], [false, [], [`the browser could not be started: ${pathTooLong(TOO_LONG)}`]]);
+  assert.equal(fs.readFileSync(path.join(dir, 'runs.txt'), 'utf8'), 'x', 'the path is as long the second time');
+  const requests = await runNodeTests(dir, ['test/01-a.test.js'], { browser: '/opt/chrome' });
+  assert.deepEqual([requests.noBrowserStart, requests.atFault.map(({ file }) => file)], [null, ['test/01-a.test.js']], 'a test of requests needs no browser');
+  const verify = await verifyProject(/** @type {any} */ ({
+    projectDir: project(t, { 'test/01-a.page.test.js': files['test/01-a.page.test.js'] }), plan: { files: [] }, spec: {}, browser: '/opt/chrome', signal: new AbortController().signal, log() {},
+    stack: { requiredFiles: [], entryFiles: [], scaffolded: [], needsTests: false },
+  }));
+  assert.equal(verify.failures[0].check, PAGES_CHECK);
+  assert.match(verify.failures[0].detail, /is installed\. This is no defect of the code: only the place of the temporary files.*Set TMPDIR to a folder with a short path/);
+  assert.doesNotMatch(verify.failures[0].detail, /two times in a row|memory/, 'that is about a browser that printed something');
+});
+
+test('the look for a browser tells a path that is too long; every other program that does not start stays unsaid', async (t) => {
+  const look = async (/** @type {string} */ code, tells = "export const PATH_TOO_LONG = 'PATH_TOO_LONG';") => {
+    /** @type {string[]} */
+    const told = [];
+    const dir = project(t, {
+      'lib/browser-testing.js': 'export {};',
+      'lib/browser-program.js': `${tells}\nexport const START_MS = 12000;\nexport const findBrowsers = () => ['/opt/chrome'];
+export const startBrowser = async () => { throw Object.assign(new Error('too long'), { code: '${code}' }); };`,
+    });
+    return [await findProjectBrowser(dir, undefined, (sentence) => told.push(sentence)), told];
+  };
+  assert.deepEqual(await look('PATH_TOO_LONG'), [null, ['too long']]);
+  assert.deepEqual(await look('ENOENT'), [null, []]);
+  assert.deepEqual(await look('undefined', ''), [null, []], 'a project from before that code');
 });
 
 test('a file with nothing but page tests is neither a failure nor under suspicion without a browser', async (t) => {
@@ -95,14 +175,14 @@ test('the tests get exactly the browser that the builder found', async (t) => {
   t.after(() => { if (before === undefined) delete process.env.CHROME_PATH; else process.env.CHROME_PATH = before; });
   const seen = async (/** @type {string | null | undefined} */ browser) =>
     JSON.parse(/ENV (\[.*\])/.exec((await runNodeTests(dir, ['test/a.test.js'], { browser })).output)?.[1] ?? 'null');
-  assert.deepEqual((await seen('/bin/found')).slice(0, 2), ['/bin/found', 'off']);
+  assert.deepEqual(await seen('/bin/found'), ['/bin/found', 'off', ''], 'and no second program');
   assert.deepEqual(await seen(null), ['', 'off', ''], 'no test finds what the builder did not find');
   assert.deepEqual((await seen(undefined)).slice(2), ['/from/outside']);
 });
 
 test('page tests that could not run count neither for nor against the other tests, and alone they prove nothing', async (t) => {
   const verify = (/** @type {string} */ content) => verifyProject(/** @type {any} */ ({
-    projectDir: project(t, { 'test/a.test.js': `${HEAD}${content}` }), plan: { files: [] }, spec: {}, browser: null, signal: new AbortController().signal, log() {},
+    projectDir: project(t, { 'test/a.page.test.js': `${HEAD}${content}` }), plan: { files: [] }, spec: {}, browser: null, signal: new AbortController().signal, log() {},
     stack: { requiredFiles: [], entryFiles: [], scaffolded: [], needsTests: false },
   }));
   const half = await verify(`${PASSES}test('fails', () => assert.equal(1, 2));\n${skips()}`);

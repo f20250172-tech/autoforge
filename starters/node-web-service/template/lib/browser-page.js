@@ -14,7 +14,12 @@ import { serverErrorDigest } from './testing.js';
 /** @typedef {import('./browser-watch.js').Asked} Asked */
 /** @typedef {Awaited<ReturnType<typeof import('./testing.js').startTestService>>} Site */
 /** @typedef {Awaited<ReturnType<typeof openPage>>} Page */
-/** @typedef {{ name: string, why: string, text: string, style: string }} Item `why`: nobody can see it, or '' */
+/**
+ * `why`: nobody can see it, or ''; `text`: as a person reads it; `written`: before the style changes its letters;
+ * `shown`: the text that was asked for can be seen in it; `unseen`: it is there and cannot be seen
+ * @typedef {{ name: string, why: string, text: string, written: string, style: string, shown: boolean,
+ *   unseen: string }} Item
+ */
 
 /** How long something may take to appear in the page. */
 export const WAIT_MS = 4000;
@@ -148,9 +153,10 @@ export async function openPage(connection, site, address, waitMs) {
     if (value !== '') await send('Input.insertText', { text: value });
     await until(what, () => ask({ what: 'filled', selector, value }));
   };
-  /** @param {string} selector @returns {Promise<Item[]>} */
-  const look = async (selector) => {
-    const { items, problem, final } = await ask({ what: 'look', selector });
+  /** @param {string} selector @param {string | RegExp} [wanted] a text to look for @returns {Promise<Item[]>} */
+  const look = async (selector, wanted) => {
+    const { items, problem, final } = await ask({ what: 'look', selector,
+      ...(wanted instanceof RegExp ? { pattern: [wanted.source, wanted.flags] } : { text: wanted }) });
     if (final) throw await failure(problem);
     return items ?? [];
   };
@@ -213,10 +219,17 @@ export async function openPage(connection, site, address, waitMs) {
   const actions = {
     /**
      * Click the first visible element; with `text` the first that shows this text.
-     * With `beside`: the one in the entry that shows this other text: `page.click('button', 'Delete', { beside: 'Ann' })`.
+     * With `beside`: the only one in the entry that shows this other text:
+     * `page.click('button', 'Delete', { beside: 'Ann' })`.
      * @param {string} selector @param {string} [text] @param {{ beside?: string }} [options]
      */
-    async click(selector, text, { beside } = {}) {
+    async click(selector, text, options = {}) {
+      const { beside, ...others } = options;
+      const wrong = typeof text === 'object' ? JSON.stringify(text) : Object.keys(others)[0];
+      if (wrong !== undefined || (beside !== undefined && String(beside).trim() === '')) {
+        throw new TypeError(`page.click('${selector}', …) cannot use ${wrong ?? 'an empty text'}. Write `
+          + `page.click('${selector}', 'text of the button', { beside: 'text of the entry' })`);
+      }
       await clickOn(`page.click('${selector}'${text === undefined ? '' : `, '${text}'`})`, { selector, text, beside });
     },
     /** Type into a field, in place of what it contains. @param {string} selector @param {string | number} value */
@@ -242,14 +255,17 @@ export async function openPage(connection, site, address, waitMs) {
         return { problem: state.problem ?? 'a click did not change it', final: true };
       });
     },
-    /** What a person reads in the element, or the value of a field; '' when it is hidden. @param {string} selector */
+    /**
+     * What a person reads in the element, with the letters as they are written also when a style shows others
+     * (text-transform), or the value of a field; '' when it is hidden. @param {string} selector
+     */
     async text(selector) {
       await settle();
       const { all } = /** @type {{ all: Item[] }} */ (await until(`page.text('${selector}')`, async () => {
         const all = await look(selector);
         return all.length > 0 ? { all } : { problem: `no element matches "${selector}"` };
       }));
-      return all.find((item) => item.why === '')?.text ?? '';
+      return all.find((item) => item.why === '')?.written ?? '';
     },
     /** Whether a person can see such an element now. @param {string} selector @param {...unknown} more @returns {Promise<boolean>} */
     async isVisible(selector, ...more) {
@@ -264,14 +280,14 @@ export async function openPage(connection, site, address, waitMs) {
           + JSON.stringify(expected));
       }
       const wanted = typeof expected === 'string' ? expected.replace(/\s+/g, ' ').trim() : expected;
-      const fits = (/** @type {string} */ text) => (
-        typeof wanted === 'string' ? text.includes(wanted) : text.search(wanted) >= 0);
       const shown = typeof wanted === 'string' ? JSON.stringify(wanted) : wanted;
       await until(`page.waitForText('${selector}', …) waited for ${shown}`,
         async () => {
-          const items = await look(selector);
+          const items = await look(selector, wanted);
+          if (items.some((item) => item.shown)) return {};
           const visible = items.filter((item) => item.why === '');
-          if (visible.some((item) => fits(item.text))) return {};
+          const unseenText = visible.find((item) => item.unseen !== '')?.unseen;
+          if (unseenText) return { problem: `the text is there, but the element ${unseenText}` };
           if (visible.length === 0) return { problem: unseen(selector, items) };
           return { problem: `the element ${visible[0].name} shows instead: `
             + visible.slice(0, 10).map((item) => JSON.stringify(item.text.slice(0, 300))).join(', ') };
@@ -286,7 +302,7 @@ export async function openPage(connection, site, address, waitMs) {
       if (gone === '') throw new TypeError(`page.waitForTextGone('${selector}', text) needs the text that must go`);
       await settle();
       await until(`page.waitForTextGone('${selector}', '${gone}')`, async () => {
-        const seen = (await look(selector)).find((item) => item.why === '' && item.text.includes(gone));
+        const seen = (await look(selector, gone)).find((item) => item.shown);
         return seen ? { problem: `the element ${seen.name} still shows ${JSON.stringify(seen.text.slice(0, 300))}` } : {};
       });
     },

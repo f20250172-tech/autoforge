@@ -5,14 +5,14 @@
  * See docs/design/staged-builds/DECISIONS.md and INTERFACES.md.
  */
 import fs from 'node:fs';
+import path from 'node:path';
 import { ValidationError } from '../../core/errors.js';
-import { writeFileAtomic } from '../../core/fsx.js';
 import { isGreen, verifyProject } from '../verify.js';
 import { environment, keyOf, runAttempt } from './attempt.js';
 import { LIMITS } from './limits.js';
-import { storeLocks } from './locks.js';
 import { mapText, readMap } from './map.js';
-import { copyPlace, keepFailed, lastFailedDir, memoryPlace, openCopy, promote, removeCopy, removeOldCopies, replaceDir } from './workcopy.js';
+import { forgetBefore, keepBefore, putBack, remember } from './promotion.js';
+import { compareTrees, copyPlace, keepFailed, lastFailedDir, memoryPlace, openCopy, promote, removeCopy, replaceDir } from './workcopy.js';
 
 /** @typedef {import('../../types.js').RunContext} RunContext */
 
@@ -67,7 +67,14 @@ export { LIMITS } from './limits.js';
  * @property {boolean} [pagesNotTried]
  * @property {Array<{ path: string, lines: number, model: string }>} wrote every file a model wrote in the kept state
  *
- * @typedef {{ number: number, maxRepairRounds: number, maxReviewRounds: number, planGate?: boolean,
+ * @typedef {object} PromotionStore how the caller remembers a promotion; each call is one transaction of its database
+ * @property {(record: StepRecord) => boolean} isDone whether this run has stored the step as kept already
+ * @property {(step: Pick<import('../../types.js').PendingStep, 'name' | 'record' | 'opened' | 'accepted' | 'judged'>) => void} announce
+ *   before the first file is moved; may refuse by throwing
+ * @property {() => void} withdraw nothing of it is in the project any more
+ * @property {(record: StepRecord) => void} settle it is in the project, committed
+ *
+ * @typedef {{ number: number, maxRepairRounds: number, maxReviewRounds: number, planGate?: boolean, promotion?: PromotionStore,
  *   afterFailedAttempt?: (failed: StepRecord) => Promise<'again' | 'stop'> }} StepOptions
  */
 
@@ -91,7 +98,6 @@ export async function runStep(ctx, base, feature, options) {
   const { project } = base;
   const { number } = options;
   const lastFailed = lastFailedDir(paths, project.slug);
-  await ctx.step(`${keyOf(number, 1)}begin`, () => removeOldCopies(paths, ctx.runId, (id) => stateOfRun(ctx, id)));
   /** @type {StepRecord | undefined} */
   let record;
   for (let attempt = 1; ; attempt++) {
@@ -99,17 +105,11 @@ export async function runStep(ctx, base, feature, options) {
     const place = copyPlace(paths, ctx.runId, key.slice(0, -1));
     ctx.log('info', `${feature.id} ${feature.title}: attempt ${attempt} of at most ${LIMITS.attempts}`);
     const result = await runAttempt(ctx, base, feature, { ...options, attempt, failed: record?.why });
-    const moved = result.ok ? await ctx.step(`${key}promote`, () => moveIntoProject(ctx, base, feature, number, result, place)) : null;
+    const moved = result.ok ? await ctx.step(`${key}promote`, () => moveIntoProject(ctx, base, keptRecord(base, feature, number, attempt, result), result, place, options.promotion)) : null;
     if (moved && !moved.problem) {
       await ctx.step(`${key}close`, () => removeCopy(place));
       ctx.log('info', `${feature.id} ${feature.title} is kept: every check is green`);
-      const isLocked = (/** @type {string} */ file) => Object.hasOwn(base.locks, file);
-      const back = moved.changed.filter(isLocked);
-      if (back.length > 0) result.notes.push(`${back.join(', ')} had been changed by hand. Tests of finished steps are locked, so the locked version was put back.`);
-      return recordOf(feature, number, attempt, result, {
-        state: 'kept', files: { added: moved.added.filter((file) => !isLocked(file)), changed: moved.changed.filter((file) => !isLocked(file)) },
-        locks: moved.locks, ...(moved.commit ? { commit: moved.commit } : {}),
-      });
+      return { ...keptRecord(base, feature, number, attempt, result), ...(moved.commit ? { commit: moved.commit } : {}) };
     }
     // Durable, because a number that was not kept is given to the next feature: when the run is resumed later, a copy in
     // this place is the work of that one.
@@ -121,7 +121,7 @@ export async function runStep(ctx, base, feature, options) {
     record = recordOf(feature, number, attempt, result, {
       state: 'not kept', why, failures: moved?.problem ? [{ title: moved.problem, detail: '' }] : result.failures, lastFailedDir: lastFailed, files: { added: [], changed: [] },
     });
-    ctx.log('warn', `${feature.id} ${feature.title}: attempt ${attempt} is not kept. ${why.split('\n')[0]}`);
+    ctx.log('warn', `${feature.id} ${feature.title}: attempt ${attempt} is not kept. ${whyInLog(why, record.failures ?? [])}`);
     // Somebody is working in the project: what they do next is not known, so nothing is tried again by itself.
     if (moved || !result.mayTryAgain || attempt >= LIMITS.attempts) break;
     if ((await options.afterFailedAttempt?.(record) ?? 'again') === 'stop') break;
@@ -129,13 +129,11 @@ export async function runStep(ctx, base, feature, options) {
   return record;
 }
 
-/** @param {RunContext} ctx @param {string} id @returns {'over' | 'open'} */
-function stateOfRun(ctx, id) {
-  try {
-    return ['succeeded', 'cancelled'].includes(ctx.services.engine.getRun(id).status) ? 'over' : 'open'; // one that failed can be retried
-  } catch {
-    return 'over'; // it was deleted
-  }
+/** The reason on one line for the log, with the names of what failed. @param {string} why @param {{ title: string }[]} failures */
+function whyInLog(why, failures) {
+  const [first] = why.split('\n');
+  const names = failures.map(({ title }) => title).filter((title) => !first.includes(title));
+  return first.endsWith(':') && names.length > 0 ? `${first} ${names.join('; ')}`.slice(0, 1000) : first;
 }
 
 /**
@@ -152,21 +150,58 @@ function recordOf({ id, title, description }, number, attempts, result, end) {
 }
 
 /**
- * The step `…:promote`. It can run twice: what is in place already counts as done.
- * @param {RunContext} ctx @param {StepBase} base @param {StepFeature} feature @param {number} number
- * @param {import('./attempt.js').Attempt} result @param {{ dir: string, record: string }} place
- * @returns {Promise<import('./workcopy.js').Promotion & { locks: Record<string, string> }>}
+ * The record of an accepted attempt. It follows from the attempt alone, so it is known before anything is moved.
+ * @param {StepBase} base @param {StepFeature} feature @param {number} number @param {number} attempts @param {import('./attempt.js').Attempt} result
+ * @returns {StepRecord}
  */
-async function moveIntoProject(ctx, base, feature, number, { opened, accepted, judged }, place) {
-  const { dir } = base.project;
-  const moved = await promote({ projectDir: dir, copyDir: place.dir, opened, accepted, message: `${feature.id} ${feature.title}`, signal: ctx.signal });
-  if (moved.problem) return { ...moved, locks: {} };
-  const locks = Object.fromEntries(moved.added.filter((file) => file.startsWith('test/') && !Object.hasOwn(base.locks, file)).map((file) => [file, accepted[file]]));
-  const memory = memoryPlace(ctx.services.paths, base.project.slug);
-  storeLocks(memory.locks, dir, locks);
-  await replaceDir(place.record, memory.record);
-  await writeFileAtomic(memory.judged, `${JSON.stringify(judged)}\n`);
-  return { ...moved, locks };
+function keptRecord(base, feature, number, attempts, result) {
+  const { opened, accepted } = result;
+  const { added, changed } = compareTrees(opened, accepted);
+  const isOwn = (/** @type {string} */ file) => !Object.hasOwn(base.locks, file);
+  const back = changed.filter((file) => !isOwn(file));
+  const notes = back.length === 0 ? result.notes
+    : [...result.notes, `${back.join(', ')} had been changed by hand. Tests of finished steps are locked, so the locked version was put back.`];
+  return recordOf(feature, number, attempts, { ...result, notes }, {
+    state: 'kept', files: { added: added.filter(isOwn), changed: changed.filter(isOwn) },
+    locks: Object.fromEntries(added.filter((file) => file.startsWith('test/') && isOwn(file)).map((file) => [file, accepted[file]])),
+  });
+}
+
+/**
+ * The step `…:promote`. It can run twice, and it can be interrupted anywhere: see `promotion.js`. A cancel does not
+ * reach into it, because what has begun here is over in a moment and must not stay half done.
+ * @param {RunContext} ctx @param {StepBase} base @param {StepRecord} record
+ * @param {import('./attempt.js').Attempt} result @param {{ dir: string, record: string }} place @param {PromotionStore} [store]
+ * @returns {Promise<{ problem: string, commit: string | null }>}
+ */
+async function moveIntoProject(ctx, base, record, { opened, accepted, judged }, place, store) {
+  const { paths } = ctx.services;
+  const { project } = base;
+  if (store?.isDone(record)) return { problem: '', commit: null }; // interrupted after that, and nothing is left to do
+  await keepBefore(paths, project, { opened, accepted });
+  const { verify: _large, ...stored } = record;
+  store?.announce({ name: path.basename(place.dir), record: stored, opened, accepted, judged });
+  const undo = async () => {
+    await putBack(paths, project, { opened, accepted });
+    store?.withdraw();
+    await forgetBefore(paths, project.slug);
+  };
+  /** @type {import('./workcopy.js').Promotion} */
+  let moved;
+  try {
+    moved = await promote({ projectDir: project.dir, copyDir: place.dir, opened, accepted, message: `${record.id} ${record.title}` });
+    if (!moved.problem) await remember(paths, project, { record: place.record, locks: record.locks ?? {}, judged });
+  } catch (err) {
+    await undo(); // a file could not be written: the run fails with that, and a retry moves the step in again
+    throw err;
+  }
+  if (moved.problem) {
+    await undo();
+    return { problem: moved.problem, commit: null };
+  }
+  store?.settle({ ...record, ...(moved.commit ? { commit: moved.commit } : {}) });
+  await forgetBefore(paths, project.slug);
+  return { problem: '', commit: moved.commit };
 }
 
 /**

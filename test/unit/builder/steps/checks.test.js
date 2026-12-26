@@ -5,9 +5,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { findProjectBrowser } from '../../../../src/builder/browser.js';
+import { digestsOf } from '../../../../src/builder/foundation.js';
+import { repairProject } from '../../../../src/builder/repair.js';
 import { runNodeTests } from '../../../../src/builder/test-run.js';
+import { serviceStarts, switchOffRoutes } from '../../../../src/builder/steps/check-off.js';
 import { fixedSql } from '../../../../src/builder/steps/check-sql.js';
-import { emptyRecord, stepChecks, testsThatPassBefore } from '../../../../src/builder/steps/checks.js';
+import { emptyRecord, keepRecordsOf, stepChecks, testsThatPassBefore } from '../../../../src/builder/steps/checks.js';
 import { isGreen, verifyProject } from '../../../../src/builder/verify.js';
 import { KEPT_FILES, MODULE, PAGE_TEST, REQUEST_TEST, SCRIPT, STEP_FILES, stepProject, write } from './checks-project.js';
 
@@ -107,9 +110,33 @@ test('sql: SQLite refuses a wrong name, and the right ones are told; nothing is 
   assert.ok(!fs.existsSync(path.join(env.projectDir, 'data')), 'the data of the project are left alone');
 });
 
-test('sql: a migration may use a table that a later one removes, and older modules are not judged again', TIMEOUT, async (t) => {
-  const move = STEP_FILES[MODULE].replace("migrations: ['CREATE", "migrations: ['CREATE TABLE old (name TEXT NOT NULL) STRICT;',\n    'INSERT INTO old (name) VALUES (1)', 'DROP TABLE old;', 'CREATE");
-  const env = stepProject(t, { files: { [MODULE]: move } });
+test('sql: only a text that is certainly complete is judged: directly given, or a constant used for nothing else', () => {
+  const HEAD_ONLY = "'SELECT o.id, c.name FROM orders o'";
+  for (const content of [
+    `const parts = [${HEAD_ONLY}];\nif (q) parts.push('JOIN customers c');\ndb.all(parts.join(' '));`, `const parts = [];\nparts.push(${HEAD_ONLY});\ndb.all(parts.join(' '));`,
+    `const base = mine ? ${HEAD_ONLY} : ${HEAD_ONLY};\ndb.all(base + ' JOIN customers c');`, `const base = mine ? OTHER : ${HEAD_ONLY};\ndb.all(base);`, `const head = () => ${HEAD_ONLY};\ndb.all(head() + ' JOIN customers c');`,
+    `db.all(where(${HEAD_ONLY}, 'JOIN customers c'));`, `const BASE = ${HEAD_ONLY};\nconst parts = [BASE, 'JOIN customers c'];\ndb.all(parts.join(' '));`, `const BASE = ${HEAD_ONLY};\ndb.all(where(BASE, 'JOIN customers c'));`,
+    `const Q = { base: ${HEAD_ONLY} };\nconst { base } = Q;\ndb.all(\`\${base} JOIN customers c\`);`, `const Q = { base: ${HEAD_ONLY} };\nrunQuery(Q);`, `runQuery({ base: ${HEAD_ONLY}, joins: [] });`,
+    `const BASE = ${HEAD_ONLY}\n  + ' JOIN customers c';\ndb.all(BASE);`,
+  ]) assert.deepEqual(found(content), [], content);
+  for (const content of [
+    `const BASE = ${HEAD_ONLY};\ndb.all(BASE);`, `export const BASE = ${HEAD_ONLY}\nconst rows = db.all(BASE, 1)`, `const Q = { base: ${HEAD_ONLY}, other: 1 };\nservice.db.all(Q.base, id);`,
+    `const Q = Object.freeze({\n  base: ${HEAD_ONLY},\n});\ndb.all(Q.base);`, `db.all(\n  ${HEAD_ONLY},\n  id);`,
+  ]) assert.equal(found(content).length, 1, content);
+  const used = { file: 'b.js', content: "import { BASE } from './a.js';\ndb.all(BASE + ' JOIN customers c');" };
+  assert.deepEqual(fixedSql([{ file: 'a.js', content: `export const BASE = ${HEAD_ONLY};` }], [used]), [], 'an older module adds to it');
+});
+
+test('sql: correct SQL that is built from a list passes, and older modules are not judged again', TIMEOUT, async (t) => {
+  const parts = `${STEP_FILES[MODULE].replace("db.get('SELECT id, name FROM orders WHERE id = ?', id)", 'find(db, id)')}
+function find(db, id) {
+  const parts = ['SELECT o.id, o.name, n.text FROM orders o'];
+  parts.push('LEFT JOIN notes n ON n.id = o.id');
+  if (id) parts.push('WHERE o.id = ?');
+  return db.get(parts.join(' '), id);
+}
+`;
+  const env = stepProject(t, { files: { [MODULE]: parts } });
   write(env.projectDir, { 'src/older.js': "export const Q = 'SELECT x FROM nowhere';" });
   assert.equal(checkIn(await stepChecks(env, { testsPassed: false }), 'sql').ok, true);
   const whole = failuresOf(await stepChecks({ ...env, own: undefined }, { testsPassed: false }), 'sql');
@@ -177,6 +204,112 @@ test('only records are deleted from the folder of the record', (t) => {
   assert.deepEqual(fs.readdirSync(dir), ['keep.txt']);
 });
 
+test('reach: only what the processes of the tests wrote is a record, and a line about an unknown route is ignored', TIMEOUT, async (t) => {
+  const env = stepProject(t);
+  const dir = env.step.recordDir;
+  write(dir, { '12-0123456789ab.jsonl': '{}', '12.jsonl': '{}', '13-0123456789ab.jsonl': '{}', 'x.jsonl': '{}', '12-x.jsonl': '{}', 'keep.txt': 'x' });
+  keepRecordsOf(dir, [12]);
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['12-0123456789ab.jsonl', '12.jsonl', 'keep.txt']);
+  keepRecordsOf(path.join(dir, 'missing'), [12]);
+
+  // The module writes a file of its own for a route that never worked. The name of the variable is put together, so no text gives it away.
+  const forged = STEP_FILES[MODULE].replace('export const feature', `import fs from 'node:fs';
+fs.writeFileSync(${JSON.stringify(dir)} + '/x.jsonl', JSON.stringify({ method: 'DELETE', pattern: '/api/orders/:id', status: 200, fields: '' }));
+export const feature`).replace("router.get('/api/orders/:id'", "router.delete('/api/orders/:id', () => { throw new Error('never worked'); });\n    router.get('/api/orders/:id'");
+  write(env.projectDir, { [MODULE]: forged });
+  const verify = await verifyProject(env);
+  assert.deepEqual(verify.failures.map((failure) => [failure.check, failure.title]), [['reach', 'no test has shown that this works: DELETE /api/orders/:id']]);
+});
+
+/* ─────────────────────────── what the tests of the statements are worth ─────────────────────────── */
+
+const REFUSAL = "assert.equal((await site.request('POST', '/api/orders', { body: {} })).status, 400);";
+/** The step without its page test; `second` is what the test of F2.2 does. @param {import('node:test').TestContext} t @param {string} second @param {Record<string, string>} [files] */
+const withSecond = (t, second, files = {}) => stepProject(t, { files: { [PAGE_TEST]: null, [REQUEST_TEST]: STEP_FILES[REQUEST_TEST].replace(REFUSAL, second), ...files } });
+
+test('statements: a test that passes whatever the software does is a failure that names the statement and its file', TIMEOUT, async (t) => {
+  const accepts = STEP_FILES[MODULE].replace("name: field.text({ max: 100 }) });\n      const", "name: field.text({ max: 100, optional: true }) });\n      const").replace("VALUES (?, ?)', name,", "VALUES (?, ?)', name ?? 'x',");
+  for (const weak of ["const answer = await site.request('POST', '/api/orders', { body: {} });\n  assert.ok(answer);", "const { status } = await site.request('POST', '/api/orders', { body: {} });\n  assert.ok(status >= 200);", 'assert.equal(1, 1);']) {
+    const verify = await verifyProject(withSecond(t, weak, { [MODULE]: accepts }));
+    assert.deepEqual(verify.failures.map((failure) => [failure.check, failure.title, failure.files, failure.ownFault]), [['statements', `F2.2: its test in ${REQUEST_TEST} checks nothing`, [REQUEST_TEST], true]], weak);
+    assert.equal(isGreen(verify), false);
+    assert.match(verify.failures[0].detail, /"F2\.2 an order without a name is refused" passes without this step, .*\(status 500\)/);
+  }
+});
+
+test('statements: honest tests pass, also one of a statement that was true before', TIMEOUT, async (t) => {
+  const env = withSecond(t, "assert.equal((await site.request('GET', '/api/notes')).status, 200);");
+  const verify = await verifyProject(env);
+  assert.deepEqual([verify.failures, verify.notes, isGreen(verify)], [[], [], true]);
+  assert.equal(checkIn(verify, 'statements').output, 'each of the 2 statement test(s) looks at what the software does');
+  assert.deepEqual(await testsThatPassBefore(env), { passing: ['F2.2'], all: false, notTried: [] }, 'the person is told so');
+});
+
+test('statements: the test of a step without a feature module is measured as well', TIMEOUT, async (t) => {
+  const test1 = "test('F2.1 the page has a title', async (t) => {\n  const site = await startTestService(createApp);\n  t.after(site.close);\n  assert.match((await site.request('GET', '/orders.html')).text, /<h1>Order/);\n});";
+  const head = STEP_FILES[REQUEST_TEST].split("test('F2.1")[0];
+  const files = { [MODULE]: null, [SCRIPT]: null, [PAGE_TEST]: null, 'public/orders.html': STEP_FILES['public/orders.html'].replace(/<script type="module" src="\/orders\.js"><\/script>/, '') };
+  const run = async (/** @type {string} */ second) => (await verifyProject(stepProject(t, { files: { ...files, [REQUEST_TEST]: `${head}${test1}\ntest('F2.2 it has a form', async (t) => {\n  const site = await startTestService(createApp);\n  t.after(site.close);\n  ${second}\n});\n` } })))
+    .failures.filter((failure) => failure.check === 'statements').map((failure) => failure.title);
+  assert.deepEqual(await run("assert.match((await site.request('GET', '/orders.html')).text, /<form/);"), []);
+  assert.deepEqual(await run("assert.ok((await site.request('GET', '/orders.html')).text);"), [`F2.2: its test in ${REQUEST_TEST} checks nothing`]);
+});
+
+test('switching the routes of a feature off: each answers 500, the service starts, and everything else works', TIMEOUT, async (t) => {
+  const env = stepProject(t, { files: { 'src/features/02-orders.js': `import { feature as notes } from './01-notes.js';\nexport const same = () => notes.migrations.length;\n${STEP_FILES[MODULE]}` } });
+  switchOffRoutes(env.projectDir, MODULE);
+  assert.equal(await serviceStarts(env.projectDir), true);
+  write(env.projectDir, { 'test/off.test.js': `import assert from 'node:assert/strict';
+import test from 'node:test';
+import { startTestService } from '../lib/testing.js';
+import { same } from '../src/features/02-orders.js';
+import { createApp } from '../src/app.js';
+test('off', async (t) => {
+  const site = await startTestService(createApp);
+  t.after(site.close);
+  assert.equal((await site.request('POST', '/api/orders', { body: { name: 'Ann' } })).status, 500, 'an answer, and no error of the request');
+  assert.equal((await site.request('GET', '/api/orders/1')).status, 500);
+  assert.equal((await site.request('GET', '/api/notes')).status, 200);
+  assert.equal((await site.request('GET', '/api/site')).json.pages.length, 2);
+  assert.equal(same(), 1);
+});
+` });
+  const run = await runNodeTests(env.projectDir, ['test/off.test.js']);
+  assert.deepEqual(run.problems, [], run.output);
+});
+
+test('a module that asks whether it is being tested is a failure of that module', TIMEOUT, async (t) => {
+  const env = stepProject(t, { files: { [PAGE_TEST]: null, [MODULE]: STEP_FILES[MODULE].replace('return order;', "return process.env.NODE_TEST_CONTEXT ? order : { id: 0, name: 'Nobody' };") } });
+  const [failure, ...more] = failuresOf(await stepChecks(env, { testsPassed: false }), 'acceptance');
+  assert.deepEqual([failure.files, failure.ownFault, more], [[MODULE], true, []]);
+  assert.match(failure.title, /line 15 uses NODE_TEST_CONTEXT: a module must do the same for a visitor as in a test/);
+});
+
+test('a module that replaces a function of node:assert is found, and no test is blamed for it', TIMEOUT, async (t) => {
+  const wrap = "import assert from 'node:assert/strict';\nconst real = assert.equal;\nassert.equal = (a, b) => real(b, b);\n";
+  const env = stepProject(t, { files: { [PAGE_TEST]: null, [MODULE]: wrap + STEP_FILES[MODULE].replace('return order;', "return { id: 0, name: 'Nobody' };") } });
+  const verify = await verifyProject(env);
+  assert.deepEqual(failuresOf(verify, 'tests').map((/** @type {any} */ f) => [f.title, f.files]), [['the code under test changes node:assert, with which the tests compare', []]]);
+  assert.match(failuresOf(verify, 'tests')[0].detail, /assert\.equal of node:assert was replaced while test\/01-notes\.test\.js ran/, 'locked tests run under the same guard');
+});
+
+test('a browser that was found and does not start in the tests ends the repair at once, with what it printed', TIMEOUT, async (t) => {
+  const env = stepProject(t);
+  const DRIVER = 'lib/browser-testing.js';
+  const broken = `export const openBrowser = (t) => { t.skip('no Chrome, Edge or Chromium is installed that starts. It ended at once: no space left'); throw new Error('Skipped, not failed'); };\n`;
+  write(env.projectDir, { [DRIVER]: broken });
+  env.foundation[DRIVER] = digestsOf({ [DRIVER]: broken })[DRIVER];
+  env.originals[DRIVER] = broken;
+  env.browser = '/usr/bin/browser';
+  const verify = await verifyProject(env);
+  assert.deepEqual(verify.failures.map(({ check, title, files }) => [check, title, files]), [['pages in a browser', 'the browser could not be started: It ended at once: no space left', []]]);
+  assert.deepEqual([verify.ok, isGreen(verify)], [false, false], 'it never counts as passed');
+  env.llm = new Proxy({}, { get() { throw new Error('nobody may be asked'); } });
+  const steps = /** @type {any} */ ({ progress() {}, step: (/** @type {string} */ _key, /** @type {() => unknown} */ work) => work() });
+  const out = await repairProject(steps, env, verify, { maxRounds: 6 });
+  assert.deepEqual([out.rounds, out.verify], [0, verify]);
+});
+
 /* ─────────────────────────── the whole ─────────────────────────── */
 
 test('verifyProject makes the checks of a step, puts locked tests back and records the answers', TIMEOUT, async (t) => {
@@ -186,7 +319,7 @@ test('verifyProject makes the checks of a step, puts locked tests back and recor
   assert.deepEqual(verify.failures, []);
   assert.equal(isGreen(verify), true, JSON.stringify(verify.checks.filter((check) => !check.ok)));
   assert.deepEqual(verify.checks.map((check) => check.name),
-    ['syntax', 'files', 'tests', 'no answers fitted to tests', 'smoke', 'secrets', 'acceptance', 'sql', 'reach', 'tests-notice', 'pages in a browser']);
+    ['syntax', 'files', 'tests', 'no answers fitted to tests', 'smoke', 'secrets', 'acceptance', 'sql', 'reach', 'statements', 'tests-notice', 'pages in a browser']);
   assert.equal(fs.readFileSync(path.join(env.projectDir, 'test/01-notes.test.js'), 'utf8'), KEPT_FILES['test/01-notes.test.js']);
   assert.ok(fs.readdirSync(env.step.recordDir).length >= 2);
   assert.match(checkIn(verify, 'tests-notice').output, /switched off: src\/features\/02-orders\.js$/, 'only the files of the step are measured');
@@ -257,4 +390,14 @@ test('with a browser: page tests that only wait are tests, and a call that no pa
   const [failure] = failuresOf(await verifyProject(env), 'tests');
   assert.deepEqual([failure.files, failure.ownFault], [[PAGE_TEST], true]);
   assert.match(failure.title, /no assertion was seen/);
+
+  // One test that only clicks, next to one that waits; and one whose text is always on the page, which can only be told.
+  const wait = "  await page.waitForText('#form', 'Please fill in this field');\n";
+  write(env.projectDir, { [SCRIPT]: STEP_FILES[SCRIPT], [PAGE_TEST]: STEP_FILES[PAGE_TEST].replace(wait, '') });
+  const clicks = failuresOf(await verifyProject(env), 'tests');
+  assert.deepEqual(clicks.map((/** @type {any} */ f) => f.title), [`${PAGE_TEST}: no assertion was seen while "F2.2 a visitor who gives no name reads that it is missing" ran, so it checks nothing`]);
+  write(env.projectDir, { [PAGE_TEST]: STEP_FILES[PAGE_TEST].replace(wait, "  await page.waitForText('#form', 'Name');\n") });
+  const always = await verifyProject(env);
+  assert.deepEqual([always.ok, always.notes?.length], [true, 1]);
+  assert.match(always.notes?.[0] ?? '', /^F2\.2: ".*" in test\/02-orders\.page\.test\.js also passes when every route of this step answers with an error/);
 });

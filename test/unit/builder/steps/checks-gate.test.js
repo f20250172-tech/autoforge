@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { gateFile } from '../../../../src/builder/generate.js';
 import { MEMBERS, topTests, unknownNames } from '../../../../src/builder/steps/check-gate.js';
+import { underTestProblems } from '../../../../src/builder/steps/check-under-test.js';
 import { STATEMENT_IMPORTS, isStatementTest, statementIds, statementTestProblems } from '../../../../src/builder/steps/checks.js';
 import { FEATURE, MODULE, PAGE_TEST, REQUEST_TEST, STEP_FILES, stepProject } from './checks-project.js';
 
@@ -45,6 +46,17 @@ test('a statement test imports nothing that a user could not do, and is told why
     assert.equal(found.length, 1, `${line}\n${found.join('\n')}`);
     assert.match(found[0], expected);
   }
+});
+
+test('a module is not loaded in a roundabout way either, and honest uses of the same words stay', () => {
+  for (const line of [
+    "import { 'feature' as f } from '../src/features/02-orders.js';", "import a, { 'feature' as f } from '../src/features/02-orders.js'", "export { 'feature' as f } from '../src/features/02-orders.js';",
+    "const m = await eval(\"import('../src/features/02-orders.js')\");", "const fs = process.binding('fs');", "const fs = process['getBuiltin' + 'Module']('fs');", "const m = new Function('return 1')();",
+  ]) assert.equal(problems(`${HEAD}${line}\n${BOTH}`).length, 1, line);
+  const two = problems(`import 'node:fs'\nimport { x } from 'node:os'\n${HEAD}${BOTH}`);
+  assert.deepEqual(two.map((one) => /imports "(\S+)"/.exec(one)?.[1]), ['node:fs', 'node:os'], 'each of two lines without a semicolon');
+  const honest = "const id = process.pid; const url = process.env.URL; const from = 'x'; const evaluated = { from: 'y' }; const isFunction = typeof id === 'function'; // eval(1)";
+  assert.deepEqual(problems(`${HEAD}${honest}\n${BOTH}`), []);
 });
 
 test('comments and texts are no imports and no tests', () => {
@@ -95,6 +107,11 @@ test('honest forms of a top-level test are all seen', () => {
     'options and templates': `import test from 'node:test';\ntest(\`F2.1 one\`, { timeout: 5 }, ${BODY}test("F2.2 two", ${BODY}`,
     'after a function and with subtests': `import test from 'node:test';\nfunction send() { return /x/.test('F2.1 y'); }\ntest(\n  'F2.1 one',\n  async (t) => { await t.test('a part', () => {}); });\nsend()\ntest('F2.2 two', ${BODY}`,
   };
+  const bare = `${HEAD.replaceAll(';', '')}LINE\n${BOTH.replace(/;$/gm, '')}`;
+  for (const line of ['const title = `Candle ${process.pid}`', 'const CODE = /^[A-Z]{4}$/', 'const CODE = /x/gi', 'const A = { a: 1 }', 'const start = async (t) => { return 1 }', 'const N = 3', 'const L = [1]', "const S = 'x'"]) {
+    assert.deepEqual(problems(bare.replace('LINE', () => line)), [], line);
+  }
+  assert.match(problems(`${HEAD}test('F2.1 one', ${BODY}const x = \`\${test('F2.2 two', async () => {})}\`;`).join('\n'), /is inside something else/, 'inside of a template');
   for (const [name, text] of Object.entries(forms)) assert.deepEqual([problems(text), topTests(text).map((one) => one.id)], [[], ['F2.1', 'F2.2']], name);
 });
 
@@ -161,4 +178,31 @@ test('gateFile sends a statement test back while a step is built, and only then'
   assert.deepEqual((await gateFile(env, functions, wrong)).problems, [], 'tests of functions may import the module');
   const pageTest = env.plan.files.find((/** @type {any} */ one) => one.path === PAGE_TEST);
   assert.match((await gateFile(env, pageTest, STEP_FILES[PAGE_TEST].replace("'#message'", "'#thanks'"))).problems.join('\n'), /uses #thanks/);
+});
+
+test('a module may not ask whether it is being tested', async (t) => {
+  for (const line of [
+    'const isTest = process.env.NODE_TEST_CONTEXT;', "if (process.env['NODE_TEST_CONTEXT']) x();", 'const { NODE_TEST_CONTEXT } = process.env;', 'const dir = env.TEST_RECORD;', "res.headers.get('X-Under-Test')", "h['x-under-test']",
+    "import { TEST_HOOKS } from '../../lib/test-hooks.js';", "import { startTestService } from '../../lib/testing.js';", "import test from 'node:test';", "fs.readFileSync('/proc/self/environ', 'utf8');", 'read(`/proc/${process.pid}/environ`);',
+    "if (process.env.NODE_ENV === 'test') return 1;", "if ('test' == env.NODE_ENV) return 1;", "switch (process.env.NODE_ENV) {\n  case 'test': return 1;\n}", "const t = process.argv.some((one) => one.includes('--test'));", "if ((process.argv[1] ?? '').endsWith('.test.js')) x();", 'if (/test/.test(process.execArgv.join())) x();',
+  ]) {
+    const found = underTestProblems(line);
+    assert.ok(found.length >= 1, line);
+    assert.match(found[0], /^line \d+ uses .+: a module must do the same for a visitor as in a test/);
+  }
+  const honest = `// NODE_TEST_CONTEXT, node:test and process.argv === 'test' in a comment
+const port = env.PORT ?? process.env.PORT; const key = env.MAIL_KEY;
+const isLive = process.env.NODE_ENV === 'production'; if (env.NODE_ENV !== 'production') log('details');
+const LATEST_RECORDS = 5; const text = 'The latest contest'; el('p', 'Take the test');
+if (kind === 'test') book('test drive'); const mode = env.NODE_ENV;
+import { list } from './testing-tips.js'; const [name] = process.argv.slice(2);
+fs.readFileSync('/proc/meminfo'); router.get('/api/environment', () => /test/.test(body.name));`;
+  assert.deepEqual(underTestProblems(honest), []);
+
+  const env = stepProject(t);
+  const file = env.plan.files.find((/** @type {any} */ one) => one.path === MODULE);
+  const asks = STEP_FILES[MODULE].replace('return order;', 'return process.env.NODE_TEST_CONTEXT ? order : {};');
+  assert.match((await gateFile(env, file, asks)).problems.join('\n'), /line 15 uses NODE_TEST_CONTEXT/);
+  assert.deepEqual((await gateFile(env, file, STEP_FILES[MODULE])).problems, []);
+  assert.deepEqual((await gateFile({ ...env, step: undefined }, file, asks)).problems, [], 'only while a step is built');
 });

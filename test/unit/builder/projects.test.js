@@ -3,9 +3,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createProjectStore, describeProjectFiles, isProjectFile, listProjectFiles } from '../../../src/builder/projects.js';
 import { validatePlan } from '../../../src/builder/scratch.js';
 import { STACKS, getStack } from '../../../src/builder/stacks.js';
+import { loadStarters } from '../../../src/builder/starters.js';
+import { isLeftover } from '../../../src/builder/steps/workcopy.js';
+import { runCommand, which } from '../../../src/core/proc.js';
 import { systemClock } from '../../../src/core/clock.js';
 import { createTestDb } from '../../helpers/db.js';
 import { useTempDir } from '../../helpers/tmp.js';
@@ -94,6 +98,40 @@ test('a deleted project takes along what the steps remembered about it; one that
   store.archive(stays.id);
   // A new project named "Gone" must not find the tests and the record of the old one.
   assert.deepEqual([remembered('gone'), remembered('stays'), remembered('other')], [[false, false], [true, true], [true, true]]);
+});
+
+test('a deleted project takes along the working copies of its runs and what was put aside for them; those of others stay', (t) => {
+  const root = useTempDir(t);
+  const db = createTestDb();
+  t.after(() => db.close());
+  const home = path.join(root, 'home');
+  const store = createProjectStore({ db, clock: systemClock, paths: /** @type {any} */ ({ root, home, projectsDir: path.join(home, 'projects') }) });
+  const [gone, stays, other] = ['Gone', 'Stays', 'Other'].map((name) => store.create({ name, kind: 'app', request: 'x' }));
+  const places = (/** @type {string} */ run) => [path.join(home, 'work', run, 's1.1'), path.join(home, 'work', 'put-back', `${run}.s1.1`)];
+  const left = (/** @type {string} */ run) => places(run).map((dir) => fs.existsSync(path.join(dir, 'a.js')));
+  for (const [run, project] of /** @type {const} */ ([['run_1', gone], ['run_12', other], ['run_3', stays]])) {
+    db.run("INSERT INTO runs (id, kind, title, status, input, project_id, created_at, updated_at) VALUES (?, 'build', 'x', 'failed', '{}', ?, 1, 1)", [run, project.id]);
+    for (const dir of places(run)) writeFile(path.join(dir, 'a.js'), 'x');
+  }
+  store.archive(gone.id, { deleteFiles: true });
+  store.archive(stays.id);
+  assert.deepEqual([left('run_1'), left('run_12'), left('run_3')], [[false, false], [true, true], [true, true]]);
+});
+
+test('no project commits what an editor or an operating system drops into its folder', { skip: which('git') ? false : 'git is missing' }, async (t) => {
+  const starters = loadStarters(fileURLToPath(new URL('../../../starters/', import.meta.url)));
+  assert.ok(starters.length > 0);
+  for (const stack of [...STACKS, ...starters]) {
+    const dir = useTempDir(t);
+    writeFile(path.join(dir, '.gitignore'), stack.scaffold({ name: 'X', slug: 'x', spec: /** @type {any} */ ({ summary: 'x' }) })['.gitignore']);
+    const dropped = ['.DS_Store', 'Thumbs.db', 'src/thumbs.db', 'desktop.ini', 'public/Desktop.ini', 'src/.app.js.swp', '.x.swo', 'src/app.js~', 'src/.#app.js', 'src/#app.js#', '#a#'];
+    const own = ['src/app.js', 'src/swp.js', 'public/desktop.html', 'public/a#b.html', 'src/tilde~a.js', '.env.example', '.gitignore'];
+    assert.deepEqual(dropped.filter((file) => !isLeftover(file)), [], 'the steps do not count these either');
+    for (const file of [...dropped, ...own.slice(0, -1)]) writeFile(path.join(dir, file), 'x');
+    const git = async (/** @type {string[]} */ ...args) => (await runCommand({ cmd: 'git', args: ['-c', 'core.quotePath=false', ...args], cwd: dir })).stdout.trim().split('\n');
+    await git('init', '-q');
+    assert.deepEqual((await git('ls-files', '--others', '--exclude-standard')).sort(), [...own].sort(), stack.id);
+  }
 });
 
 test('deleting a project says what happened to its files', (t) => {

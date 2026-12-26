@@ -3,7 +3,8 @@
 import { h } from '../dom.js';
 import { formatDuration, formatUntil } from '../format.js';
 import { href } from '../router.js';
-import { isFinished, phaseLabel, runKind, runStatus } from '../status.js';
+import { outcomeLine, runOutcome } from '../run-outcome.js';
+import { isFinished, phaseLabel, runKind } from '../status.js';
 import { badge, progressBar, time } from './ui.js';
 
 /** @param {any} run @returns {string} the current step, or why it waits, in words */
@@ -23,7 +24,7 @@ export function runDetail(run) {
 
 /** @param {any} run */
 export function runRow(run) {
-  const detail = runDetail(run);
+  const detail = runDetail(run) || outcomeLine(run);
   const took = isFinished(run.status) && run.startedAt && run.finishedAt ? ` · took ${formatDuration(run.finishedAt - run.startedAt)}` : '';
   return h(
     'li',
@@ -36,6 +37,6 @@ export function runRow(run) {
       detail && run.status !== 'queued' ? h('span', { class: `row-detail${run.status === 'failed' ? ' is-bad' : ''}` }, detail) : null,
       run.status === 'running' ? progressBar(run.progress?.percent, `Progress of ${run.title}`) : null,
     ),
-    badge(runStatus(run.status)),
+    badge(runOutcome(run)),
   );
 }

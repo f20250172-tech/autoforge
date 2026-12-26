@@ -2,7 +2,7 @@
 /** What the command line says about a finished project. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { printProject } from '../../../src/cli/outcome.js';
+import { printOutcome, printProject } from '../../../src/cli/outcome.js';
 
 /** @param {Record<string, unknown>} summary @param {string} [status] @returns {{ text: string, colours: (string | undefined)[] }} */
 function printed(summary, status = 'verified') {
@@ -20,6 +20,39 @@ function printed(summary, status = 'verified') {
 }
 
 const verify = { ok: true, testsPassed: 12, testsFailed: 0, checks: [] };
+
+/** @param {any} run @param {any} [project] */
+function ended(run, project) {
+  /** @type {string[]} */
+  const lines = [];
+  const say = (/** @type {string} */ line = '') => { lines.push(line); };
+  const ctx = { out: { print: say, info: say }, cmd: (/** @type {string} */ text) => `forge ${text}`, interruptible: () => ({ aborted: false }) };
+  printOutcome(/** @type {any} */ (ctx), /** @type {any} */ ({}), { id: 'run_1', kind: 'build', status: 'failed', input: {}, ...run }, project);
+  return lines.join('\n');
+}
+
+test('what is advised after a run that did not work can help', () => {
+  const project = { slug: 'shop', dir: '/tmp/shop', summary: { growth: {} } };
+  const step = { step: { project: 'p', wish: 'track "orders"' } };
+  const changed = ended({ input: step, error: { code: 'E_PROJECT_CHANGED', message: 'changed.' } }, project);
+  assert.match(changed, /Start it again: forge step shop "track 'orders'"/);
+  assert.doesNotMatch(changed, /forge retry/);
+  assert.match(ended({ input: { check: {} }, error: { code: 'E_PROJECT_CHANGED', message: 'x' } }, project), /Start a new check: forge check shop/);
+  assert.match(ended({ input: { request: 'a shop' }, error: { code: 'E_PROJECT_CHANGED', message: 'x' } }, project), /Start it again: forge step shop --missing/);
+  assert.match(ended({ input: { step: { project: 'p', wish: 'q', unmet: 0 } }, error: { code: 'E_PROJECT_CHANGED', message: 'x' } }, project), /still open: forge steps shop$/);
+  assert.match(ended({ input: step, error: { code: 'E_NOT_GREEN', message: 'x' } }, project), /When that is in order, try again \(all checks run anew\): forge retry run_1 --wait/);
+  assert.doesNotMatch(ended({ input: step, error: { code: 'E_NOT_IN_STEPS', message: 'x' } }, project), /retry/);
+  // The other side: everything else is tried again as before.
+  assert.match(ended({ error: { code: 'E_FORGE', message: 'x' } }), /Try again from where it stopped: forge retry run_1 --wait/);
+  const cancelled = ended({ status: 'cancelled', input: step }, { ...project, summary: { growth: { versionBy: 'run_1' } } });
+  assert.match(cancelled, /finished before that is in the project\. To bring its report up to date: forge check shop[\s\S]*forge retry run_1/);
+});
+
+test('a refused release is said, whatever the checks say', () => {
+  const { text, colours } = printed({ verify, releaseRefused: { at: 1, comment: 'wrong colours' } }, 'unverified');
+  assert.match(text, /Status: {3}NOT verified - you did not approve the release \("wrong colours"\), 12 tests passed/);
+  assert.equal(colours.includes('green'), false);
+});
 
 test('a verified project is called verified, in green', () => {
   const { text, colours } = printed({ verify });

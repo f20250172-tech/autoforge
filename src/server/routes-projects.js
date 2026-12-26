@@ -10,7 +10,7 @@ import { pipeline } from 'node:stream/promises';
 import { StringDecoder } from 'node:string_decoder';
 import { BUILT_IN_ONE_PIECE } from '../builder/growth.js';
 import { describeProjectFiles, packProject } from '../builder/projects.js';
-import { MAX_WISH_CHARS } from '../builder/wish.js';
+import { MAX_WISH_CHARS, withoutSecrets } from '../builder/wish.js';
 import { ConflictError, NotFoundError, PolicyError, ValidationError } from '../core/errors.js';
 import { isProbablyBinary, removeDir, resolveInside } from '../core/fsx.js';
 import { RUN_STATUSES, TERMINAL_RUN_STATUSES } from '../core/schema.js';
@@ -23,7 +23,10 @@ import { titleFrom, toRunView } from './routes-runs.js';
 /** @typedef {import('../types.js').Project} Project */
 
 const INCORPORATE_SCHEMA = strictObject({ replace: { type: 'boolean' } });
-const STEP_SCHEMA = strictObject({ wish: { type: 'string' }, missing: { type: 'boolean' } });
+/** A wish of the request that was not built: its place in `growth.unmet`, and what the person saw there. */
+const UNMET = /** @type {const} */ ({ unmet: { type: 'integer', minimum: 0 }, quote: { type: 'string' } });
+const STEP_SCHEMA = strictObject({ wish: { type: 'string' }, missing: { type: 'boolean' }, ...UNMET });
+const STRIKE_SCHEMA = strictObject(UNMET, ['unmet']);
 const CHECK_SCHEMA = strictObject({});
 
 const LIVE = RUN_STATUSES.filter((s) => !(/** @type {readonly string[]} */ (TERMINAL_RUN_STATUSES).includes(s)));
@@ -41,6 +44,9 @@ export function registerProjectRoutes(router, { app }) {
     return project;
   }
 
+  /** @param {Project} project */
+  const liveRuns = (project) => engine.listRuns({ projectId: project.id, status: LIVE, limit: 1 });
+
   /**
    * Steps and their checks work on projects that were built in steps, one run at a time. Nothing may be awaited between
    * this and the creation of the run.
@@ -49,7 +55,7 @@ export function registerProjectRoutes(router, { app }) {
   function needGrowth(project) {
     if (project.status === 'archived') throw new ConflictError(`"${project.name}" was deleted from the list of projects.`);
     if (!fs.existsSync(project.dir)) throw filesAreGone(project);
-    const [live] = engine.listRuns({ projectId: project.id, status: LIVE, limit: 1 });
+    const [live] = liveRuns(project);
     if (live) {
       throw new ConflictError(
         `"${project.name}" is still being worked on. Wait until its run is finished, or cancel it first.`, { runId: live.id },
@@ -68,11 +74,14 @@ export function registerProjectRoutes(router, { app }) {
 
   router.add('GET', '/api/projects/:id', async ({ params }) => {
     const project = need(params.id);
+    const [live] = liveRuns(project);
     return {
       project,
       ...(await projectFiles(project.dir)), // `leftOut`: what a download does not contain
       process: processes.status(project.id),
       runs: engine.listRuns({ projectId: project.id }).map(toRunView),
+      // Of the run that works on it now: whoever says that a question will come must know which were asked already.
+      questions: live ? engine.listHumanTasks({ runId: live.id }).map(({ id, title, status }) => ({ id, title, status })) : [],
     };
   });
 
@@ -132,17 +141,32 @@ export function registerProjectRoutes(router, { app }) {
   });
 
   router.add('POST', '/api/projects/:id/steps', async ({ params, json }) => {
-    const { wish, missing } = checkStep(await json(STEP_SCHEMA, 'step'));
+    const { wish, missing, unmet, quote } = checkStep(await json(STEP_SCHEMA, 'step'));
     const project = need(params.id);
-    const { features } = needGrowth(project);
-    if (missing && features.every(({ state }) => state === 'kept')) {
+    const growth = needGrowth(project);
+    const wanted = unmet === undefined ? '' : needUnmet(project, growth, unmet, quote);
+    if (missing && growth.features.every(({ state }) => state === 'kept')) {
       throw new ConflictError(`Nothing is missing in "${project.name}": every feature that was asked for is in it.`);
     }
+    // The words go with the place, so that the builder notices as well when the list is another one.
+    const step = missing ? { missing } : unmet !== undefined ? { unmet, wish: withoutSecrets(wanted) } : { wish };
     const run = engine.createRun({
       kind: 'build',
-      title: `${project.name}: ${missing ? 'build what is missing' : titleFrom(wish)}`,
-      input: { step: { project: project.id, ...(missing ? { missing } : { wish }) } },
+      title: `${project.name}: ${missing ? 'build what is missing' : titleFrom(withoutSecrets(wanted) || wish)}`,
+      input: { step: { project: project.id, ...step } },
       projectId: project.id,
+    });
+    return { run: toRunView(run) };
+  });
+
+  router.add('POST', '/api/projects/:id/steps/strike', async ({ params, json }) => {
+    const { unmet, quote } = await json(STRIKE_SCHEMA, 'wish to strike');
+    const project = need(params.id);
+    const struck = needUnmet(project, needGrowth(project), unmet, quote);
+    // The words go with the place here as well: a run that is retried later must not strike another wish.
+    const words = withoutSecrets(struck);
+    const run = engine.createRun({
+      kind: 'build', title: `${project.name}: not needed: ${titleFrom(words)}`, input: { strike: { project: project.id, unmet, quote: words } }, projectId: project.id,
     });
     return { run: toRunView(run) };
   });
@@ -160,7 +184,7 @@ export function registerProjectRoutes(router, { app }) {
   router.add('DELETE', '/api/projects/:id', async ({ params, query }) => {
     const project = need(params.id);
     // A run that goes on would create the folder again.
-    const [live] = engine.listRuns({ projectId: project.id, status: LIVE, limit: 1 });
+    const [live] = liveRuns(project);
     if (live) throw new ConflictError(`"${project.name}" is still being worked on. Cancel its run first.`, { runId: live.id });
     await processes.stop(project.id); // Windows cannot delete the files of a running program
     // `message` says what happened to the files and where they are, so that nobody believes passwords to be gone.
@@ -170,21 +194,37 @@ export function registerProjectRoutes(router, { app }) {
 }
 
 /**
- * A step is either one wish or "everything that is missing".
- * @param {{ wish?: string, missing?: boolean }} body @returns {{ wish: string, missing: boolean }}
+ * A step is one wish, everything that is missing, or one wish of the request that was not built.
+ * @param {{ wish?: string, missing?: boolean, unmet?: number, quote?: string }} body
+ * @returns {{ wish: string, missing: boolean, unmet?: number, quote?: string }}
  */
-function checkStep({ wish, missing = false }) {
-  if (missing && wish !== undefined) {
-    throw new ValidationError('Send either a wish or "missing", not both.', [{ path: 'missing', message: 'must not be sent together with "wish"' }]);
+function checkStep({ wish, missing = false, unmet, quote }) {
+  const extra = missing && wish !== undefined ? 'missing' : unmet !== undefined && (missing || wish !== undefined) ? 'unmet' : '';
+  if (extra) {
+    throw new ValidationError('Send exactly one of "wish", "missing" and "unmet".', [{ path: extra, message: 'must not be sent together with another one' }]);
   }
-  if (missing) return { wish: '', missing };
+  if (quote !== undefined && unmet === undefined) {
+    throw new ValidationError('"quote" says which wish "unmet" means, so it needs "unmet".', [{ path: 'quote', message: 'needs "unmet"' }]);
+  }
+  if (missing || unmet !== undefined) return { wish: '', missing, unmet, quote };
   const text = requireText(wish, 'wish', 'Say what should be added.');
   if (text.length > MAX_WISH_CHARS) {
     throw new ValidationError(`The wish is too long: ${text.length} characters. Describe one step in at most ${MAX_WISH_CHARS}.`, [
       { path: 'wish', message: `must have at most ${MAX_WISH_CHARS} characters` },
     ]);
   }
-  return { wish: text, missing };
+  return { wish: withoutSecrets(text), missing }; // a run keeps its input and its title for good
+}
+
+/**
+ * @param {Project} project @param {import('../types.js').ProjectGrowth} growth
+ * @param {number} unmet a place in the list @param {string} [quote] what the person saw at that place
+ * @returns {string} the wish, in the words of the request
+ */
+function needUnmet(project, growth, unmet, quote) {
+  const entry = (growth.unmet ?? [])[unmet]; // projects from before that list have none
+  if (entry && (quote === undefined || quote === entry.quote)) return entry.quote;
+  throw new ConflictError(`The wishes of "${project.name}" that were not built have changed since. Look at the list again.`);
 }
 
 /** @param {Project} project */

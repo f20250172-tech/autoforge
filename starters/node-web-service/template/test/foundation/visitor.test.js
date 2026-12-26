@@ -5,13 +5,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { openBrowser } from '../../lib/browser-testing.js';
-import { createService, reply } from '../../lib/service.js';
+import { createLog } from '../../lib/log.js';
+import { sha256 } from '../../lib/security.js';
+import { createService, HttpError, reply } from '../../lib/service.js';
 import { CookieJar } from '../../lib/testing.js';
 import { start, tempDir } from './helper.js';
 
-/** @param {import('../../lib/service.js').Service} service */
+/** Tells the ids apart without sending them. @param {import('../../lib/service.js').Service} service */
 const who = ({ router }) => {
-  router.get('/api/who', ({ visitor }) => ({ visitor }));
+  router.get('/api/who', ({ visitor }) => ({ visitor: sha256(visitor) }));
   router.get('/api/other', () => ({}));
 };
 const cookies = (/** @type {{ headers: any }} */ { headers }) => headers['set-cookie'] ?? [];
@@ -22,7 +24,6 @@ test('all requests of one browser have the same id, and another browser has anot
   const ask = async (/** @type {CookieJar | undefined} */ cookieJar) => (
     (await site.request('GET', '/api/who', { cookieJar })).json.visitor);
   const id = await ask(ann);
-  assert.match(id, /^[\w-]{22}$/);
   assert.equal(await ask(ann), id);
   const others = [await ask(ben), await ask(undefined), await ask(undefined)];
   assert.equal(new Set([id, ...others]).size, 4);
@@ -41,11 +42,13 @@ test('an id that this service did not make is replaced, and one that it made is 
   const jar = new CookieJar();
   const { json } = await site.request('GET', '/api/who', { cookieJar: jar });
   assert.deepEqual(cookies(await site.request('GET', '/api/who', { cookieJar: jar })), []);
-  const name = jar.header().split('=')[0];
-  for (const wrong of ['admin', '', `${json.visitor}x`, "' OR 1=1"]) {
+  const [name, id] = jar.header().split('=');
+  assert.equal(json.visitor, sha256(id));
+  for (const wrong of ['admin', '', `${id}x`, "' OR 1=1"]) {
     const answer = await site.request('GET', '/api/who', { headers: { cookie: `${name}=${encodeURIComponent(wrong)}` } });
-    assert.match(answer.json.visitor, /^[\w-]{22}$/);
-    assert.notEqual(answer.json.visitor, wrong);
+    const [, made] = /=([\w-]{22});/.exec(cookies(answer)[0]) ?? [];
+    assert.notEqual(made, wrong);
+    assert.equal(answer.json.visitor, sha256(made));
   }
 });
 
@@ -99,4 +102,75 @@ test('only a service under test says so, and a handler cannot say it', async (t)
     const answer = await fetch(`http://127.0.0.1:${port}${address}`);
     assert.deepEqual([answer.status, answer.headers.get('x-under-test')], [200, null], address);
   }
+});
+
+/* ----------------------------------------------------------------------------------- the id is a secret */
+
+/** A chat that is careless in every way, and careful in others. @param {import('../../lib/service.js').Service} service */
+const chat = ({ router, db, log }) => {
+  router.post('/api/posts', ({ body, visitor }) => {
+    log.info(`new post of ${visitor}`, { visitor, by: `browser ${visitor}`, visitors: 12, others: [{ visitor_id: 'someone' }] });
+    db.run('INSERT INTO posts (visitor, text) VALUES (?, ?)', visitor, body.text);
+    return { saved: true };
+  });
+  router.get('/api/posts', () => db.all('SELECT * FROM posts'));
+  router.get('/api/posts/safe', ({ visitor }) => db.all('SELECT text, visitor = ? AS mine FROM posts', visitor));
+  router.get('/api/text', ({ visitor }) => `you are ${visitor}`);
+  router.get('/api/bytes', ({ visitor }) => Buffer.from(`<p>${visitor}</p>`));
+  router.get('/api/link', ({ visitor }) => reply(303, '', { Location: `/cart.html?of=${visitor}` }));
+  router.get('/api/refused', ({ visitor }) => { throw new HttpError(404, `There is no cart of ${visitor}.`); });
+  router.get('/api/echo', ({ query }) => query);
+  router.admin('GET', '/api/admin/posts', () => db.all('SELECT visitor, text FROM posts'));
+};
+const POSTS = { migrations: ['CREATE TABLE posts (id INTEGER PRIMARY KEY, visitor TEXT NOT NULL, text TEXT NOT NULL) STRICT;'] };
+
+test('an answer with the id of a visitor is not sent, neither to that visitor nor to a stranger', async (t) => {
+  const site = await start(t, chat, POSTS);
+  const [ann, ben] = [new CookieJar(), new CookieJar()];
+  await site.request('POST', '/api/posts', { body: { text: 'Hi' }, cookieJar: ann });
+  const id = ann.header().split('=')[1];
+  /** @type {[string, CookieJar | undefined, RegExp][]} */
+  const leaks = [
+    ['/api/posts', ann, /contains the secret id of this visitor in the field "visitor", so it was not sent\. Use visitor only to find/],
+    ['/api/posts', ben, /of another visitor in the field "visitor"/], ['/api/posts', undefined, /of another visitor/],
+    ['/api/text', ann, /of this visitor, so/], ['/api/text', undefined, /of this visitor, so/],
+    ['/api/bytes', ann, /of this visitor, so/], ['/api/link', ann, /of this visitor, so/], ['/api/refused', ann, /of this visitor/],
+  ];
+  for (const [address, cookieJar, message] of leaks) {
+    const answer = await site.request('GET', address, { cookieJar });
+    assert.equal(answer.status, 500, address);
+    assert.ok(!(answer.text + answer.headers.location).includes(id), address);
+    assert.match(String(site.logs.at(-1)), message, address);
+  }
+  assert.ok(!site.logs.join('').includes(id));
+
+  assert.deepEqual((await site.request('GET', '/api/posts/safe', { cookieJar: ann })).json, [{ text: 'Hi', mine: 1 }]);
+  assert.deepEqual((await site.request('GET', '/api/posts/safe', { cookieJar: ben })).json, [{ text: 'Hi', mine: 0 }]);
+  // The owner may tell the entries of one visitor from those of another.
+  assert.equal((await site.request('GET', '/api/admin/posts', await site.signInAsAdmin())).json[0].text, 'Hi');
+  // Any code of the same form is no id, also when somebody sends it as one.
+  const code = 'abcdefghijklmnopqrstuv';
+  const name = ann.header().split('=')[0];
+  await site.request('GET', '/api/who', { headers: { cookie: `${name}=${code}` } });
+  assert.deepEqual((await site.request('GET', `/api/echo?code=${code}`)).json, { code });
+});
+
+test('in a test such an answer fails the request with its cause', async (t) => {
+  const site = await start(t, chat, { ...POSTS, quiet: false });
+  t.mock.method(process.stderr, 'write', () => true);
+  await assert.rejects(site.request('GET', '/api/text'),
+    /GET \/api\/text: the service failed[^]*Use visitor only to find the visitor's own rows; never send it/);
+});
+
+test('the log hides the id by its name and by its value, and nothing that only sounds like it', async (t) => {
+  const site = await start(t, chat, POSTS);
+  const cookieJar = new CookieJar();
+  await site.request('POST', '/api/posts', { body: { text: 'Hi' }, cookieJar });
+  const line = String(site.logs.find((one) => one.includes('new post')));
+  assert.ok(line.endsWith('INFO  new post of [hidden] {"visitor":"[hidden]","by":"browser [hidden]","visitors":12,'
+    + '"others":[{"visitor_id":"[hidden]"}]}\n'), line);
+  /** @type {string[]} */
+  const lines = [];
+  createLog({ write: (one) => lines.push(one) }).info('outside of a request', { visitor: 'x' });
+  assert.match(lines[0], /outside of a request \{"visitor":"\[hidden\]"\}/);
 });

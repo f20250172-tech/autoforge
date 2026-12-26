@@ -235,7 +235,8 @@ test('the page calls only addresses that exist', () => {
   assert.equal(rounds, 2, 'one round that did not help does not end the repairs when nothing else is failing');
 });
 
-test('pages that the real starter refuses: exactly those files are repaired, each with the complete list of its defects', TIMEOUT, async (t) => {
+// The whole foundation runs several times here: 126 seconds were measured on a computer that was busy with other tests.
+test('pages that the real starter refuses: exactly those files are repaired, each with the complete list of its defects', { timeout: 420_000 }, async (t) => {
   const starter = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'starters', 'node-web-service');
   // Without the example's own test in a browser: it fails for the same defects, and this is about what the foundation says.
   const written = (await listFiles(path.join(starter, 'example'))).filter((name) => !name.endsWith('.page.test.js'));

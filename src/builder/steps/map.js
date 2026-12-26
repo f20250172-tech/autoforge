@@ -15,7 +15,8 @@ import { listProjectFiles } from '../projects.js';
 /**
  * @typedef {import('./index.js').KeptFeature} KeptFeature
  * @typedef {{ path: string, about: string, exports: string[] }} MapModule
- * @typedef {{ method: string, pattern: string, admin: boolean, answer: string }} MapRoute
+ * @typedef {{ method: string, pattern: string, admin: boolean, takes?: string, answer: string }} MapRoute `takes`: missing in
+ *   a project whose foundation is from before it was recorded
  * @typedef {{ address: string, title: string, owner: boolean, ids: string[], fields: string[], scripts: string[] }} MapPage
  * @typedef {object} ProjectMap
  * @property {MapModule[]} modules
@@ -79,7 +80,7 @@ async function describe(env, recordDir) {
 
 /**
  * The map as a model reads it. When it is too long, the ids of the pages go first, then their titles, then the list of
- * tests. Tables, routes with their answers and exports always stay, however long they are: without them the next step
+ * tests. Tables, routes with what they take and answer, and exports always stay, however long they are: without them the next step
  * is written against guesses.
  * @param {ProjectMap} map @param {number} maxChars @returns {string} '' when nothing exists yet
  */
@@ -94,7 +95,7 @@ export function mapText(map, maxChars) {
 
 /** @param {ProjectMap} map @param {Set<string>} without */
 function render(map, without) {
-  const route = (/** @type {MapRoute} */ { method, pattern, admin, answer }) => `${admin ? 'owner: ' : ''}${method} ${pattern}${answer ? ` → ${answer}` : ''}`;
+  const route = (/** @type {MapRoute} */ { method, pattern, admin, takes, answer }) => `${admin ? 'owner: ' : ''}${method} ${pattern}${takes ? ` takes ${takes}` : ''}${answer ? ` → ${answer}` : ''}`;
   const own = map.routes.filter(({ pattern }) => !FOUNDATION_ROUTE.test(pattern));
   const given = map.routes.filter(({ pattern }) => USEFUL_TO_PAGES.includes(pattern));
   const page = (/** @type {MapPage} */ { address, title, owner, ids, scripts }) => [
@@ -105,7 +106,7 @@ function render(map, without) {
   const parts = [
     ['MODULES', map.modules.map(({ path, about, exports }) => `${path}:${about ? ` ${about}` : ''} exports: ${exports.join(' ; ') || 'nothing'}`)],
     ['TABLES (SQLite; exactly these columns)', map.tables.map(({ name, columns }) => `${name}(${columns.join(', ')})`)],
-    ['ROUTES (with the names of the fields of their answers)', [...own.map(route), ...(given.length > 0 ? [`of the foundation: ${given.map(route).join(' ; ')}`] : [])]],
+    ['ROUTES (with the names of the fields that they take and answer)', [...own.map(route), ...(given.length > 0 ? [`of the foundation: ${given.map(route).join(' ; ')}`] : [])]],
     ['PAGES', map.pages.map(page)],
     ['OTHER FILES OF THE PAGES', map.others.filter((file) => !map.pages.some(({ scripts }) => scripts.includes(file.replace(/^public/, ''))))],
     ['TESTS (finished, never changed)', without.has('tests') || map.tests.length === 0 ? [] : [map.tests.join(', ')]],

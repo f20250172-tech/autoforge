@@ -1,7 +1,6 @@
 The project starts with a finished, tested foundation. Use it; never rebuild it.
-ALREADY THERE - do not plan, write or change: server.js, src/app.js, package.json, .gitignore, .env.example,
-everything in lib/ and public/lib/, test/foundation/, docs/FOUNDATION.md. They do: start and stop, routing, request
-bodies, public files, security headers, limits, database file, sign-in, navigation.
+ALREADY THERE - do not plan, write or change: server.js, src/app.js, package.json, .gitignore, .env.example, lib/,
+public/lib/, test/foundation/, docs/FOUNDATION.md. They do: routing, bodies, files, headers, limits, data, sign-in.
 YOU WRITE: one src/features/NN-name.js per feature (NN: its number with two digits), its pages in public/ with a
 script for each, test/NN-name.test.js (requests) and test/NN-name.page.test.js (pages in a browser). The first feature
 also writes public/index.html, public/main.js and public/style.css, which all pages use. Never write to data/.
@@ -9,7 +8,7 @@ SERVER - import only from '../../lib/service.js', other files in src/ and node: 
 - A feature module exports feature = { migrations: [SQL], routes({ router, db, limiter, now, log, outside }, env) { },
   pages: [{ address: '/orders.html', title: 'Order', owner: false }], widgets: ['/chat.js'] } and nothing else. pages:
   links of the navigation, owner: true only for the signed-in owner. widgets: scripts of every page.
-- router.get, .post, .put, .patch, .delete(path, handler); a path may have parameters: '/api/notes/:id'.
+- router.get, .post, .put, .patch, .delete('/api/notes/:id', handler). Every path begins with /api/; pages are files.
   router.admin('GET', '/api/admin/notes', handler) is for the signed-in owner; the foundation checks the sign-in.
 - handler({ params, query, body, ip, visitor, headers, admin }) returns an object or list (sent as JSON), a text
   (plain text) or reply(status, body, headers); nothing means 204. body: JSON or form fields.
@@ -22,7 +21,7 @@ SERVER - import only from '../../lib/service.js', other files in src/ and node: 
 - const limit = limiter('name', { max: 5, windowMs: 600_000 }); limit(ip) in a handler answers 429 when it is full.
 - db.run(sql, ...values) returns { changes, lastInsertRowid }; db.get() one row or undefined; db.all() all rows. Each
   takes ONE statement. db.tx(() => { }) keeps all changes or none, never async. isUniqueViolation(err): UNIQUE clash.
-- visitor: a random secret id of the browser, the same in all its requests (cart, chat). Never send it to a page.
+- visitor: a random secret id of the browser (cart, chat), only to find its own rows; an answer with it is refused.
 - await outside('https://…', { method, headers, body }) asks another service (never fetch) and returns { status, json,
   text }; an object as body is sent as JSON. When the service is not reached it throws, and the visitor reads that.
 - csvFile('name.csv', rows) is a download; escapeHtml(text) for HTML made on the server; now() for the time.
@@ -55,7 +54,8 @@ RULES THAT STAY YOUR JOB
 - Contact details typed by a visitor are claims, not proof: store them with this request, never add them to another
   record, and never tell whether an address is known. Data about people is read through router.admin only.
 - A code or link opens only the one record it was made for; make it with randomBytes(16) from node:crypto.
-- Tables are made only in migrations. Never edit one that exists; to change a table, add ALTER TABLE as a new text.
+- Tables are made only in migrations. Never edit one that exists; a new one only adds: ALTER TABLE t ADD COLUMN c TEXT
+  (with NOT NULL it needs a DEFAULT). DROP, DELETE, RENAME and PRAGMA are refused there: the site has stored data.
   Every table is STRICT and has created_at INTEGER NOT NULL (ms), no name begins with lib_. SQL values only as ?.
 - A GET never changes anything. Never use innerHTML. Never log passwords, keys or personal data; keys come from env.
 - Prices, products, opening hours and contact details of the business are never in code: the owner enters them.

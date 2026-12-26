@@ -15,9 +15,10 @@ import { checkReach } from './check-reach.js';
 import { checkOf } from './check-result.js';
 import { checkSql } from './check-sql.js';
 import { filesOfStep } from './check-target.js';
+import { isModule, underTestProblems } from './check-under-test.js';
 
 export { STATEMENT_IMPORTS, isStatementTest, statementGate, statementIds, statementTestProblems } from './check-gate.js';
-export { REACH_CHECK, emptyRecord } from './check-reach.js';
+export { REACH_CHECK, emptyRecord, keepRecordsOf, readAnswers } from './check-reach.js';
 export { SQL_CHECK } from './check-sql.js';
 export { failingCount, repairTarget } from './check-target.js';
 
@@ -30,7 +31,8 @@ export const ACCEPTANCE_CHECK = 'acceptance';
 
 /**
  * Every statement of every finished feature and of the running step has its test: one that sends requests, and one that
- * uses the page as well when the feature has a page test.
+ * uses the page as well when the feature has a page test. And no module of the step asks whether it is being tested:
+ * then its tests would show nothing.
  * @param {BuildEnv} env
  * @returns {Promise<{ check: CheckResult, failures: Failure[] }>}
  */
@@ -75,22 +77,27 @@ async function checkAcceptance(env) {
       const problems = statementTestProblems(content, { path: file, feature: step.feature, ids: [] });
       if (problems.length === 0) continue;
       failures.push({
-        check: ACCEPTANCE_CHECK, files: [file], ownFault: true, title: `${file} cannot stand for the statements: it ${problems[0]}`.slice(0, 400),
+        check: ACCEPTANCE_CHECK, files: [file], ownFault: true, title: `${file} cannot stand for the statements: ${/^(?:imports|opens) /.test(problems[0]) ? 'it ' : ''}${problems[0]}`.slice(0, 400),
         detail: `${problems.map((problem) => `- ${problem}`).join('\n')}${planned.includes(file) ? '' : `\n${file} is not in the plan.`}`,
       });
     }
+  }
+  for (const file of [...env.own ?? []].filter(isModule).sort()) {
+    const problems = underTestProblems(readProjectFile(env.projectDir, file) ?? '');
+    if (problems.length > 0) failures.push({ check: ACCEPTANCE_CHECK, files: [file], ownFault: true, title: `${file}: ${problems[0]}`.slice(0, 400), detail: problems.map((problem) => `- ${problem}`).join('\n') });
   }
   return { check: checkOf(ACCEPTANCE_CHECK, started, failures, `each of the ${count} statement(s) has its test`), failures };
 }
 
 /**
  * The checks of a step: acceptance, sql and reach.
- * @param {BuildEnv} env with `step` @param {{ testsPassed?: boolean }} [run] whether every test of the run that filled
- *   the record passed
+ * @param {BuildEnv} env with `step`
+ * @param {{ testsPassed?: boolean, answers?: import('./check-reach.js').Answer[] }} [run] whether every test of the run
+ *   that filled the record passed, and what it held then
  * @returns {Promise<{ checks: CheckResult[], failures: Failure[], notes: string[] }>}
  */
-export async function stepChecks(env, { testsPassed = true } = {}) {
-  const reach = await checkReach(env, { testsPassed });
+export async function stepChecks(env, { testsPassed = true, answers } = {}) {
+  const reach = await checkReach(env, { testsPassed, answers });
   const results = [await checkAcceptance(env), await checkSql(env), reach];
   return { checks: results.map((result) => result.check), failures: results.flatMap((result) => result.failures), notes: reach.notes };
 }

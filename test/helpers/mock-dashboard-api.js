@@ -250,6 +250,12 @@ export async function startMockDashboard({ configured = true } = {}) {
     if (state.runs.some((r) => r.projectId === id && !TERMINAL.includes(r.status))) throw new HttpError(409, 'E_CONFLICT', `"${project.name}" is still being worked on.`);
     return { run: addRun({ title: `${project.name}: ${title}`, projectId: id, input }) };
   };
+  /** Like the real server: the place in the list must still hold what the person saw. @param {string} id @param {number} unmet @param {string} [quote] */
+  const unmetOf = (id, unmet, quote) => {
+    const entry = find(state.projects, id, 'project').summary.growth.unmet[unmet];
+    if (!entry || (quote !== undefined && quote !== entry.quote)) throw new HttpError(409, 'E_CONFLICT', 'The wishes that were not built have changed since.');
+    return entry.quote;
+  };
   const childOf = (/** @type {string} */ id) => state.runs.filter((r) => r.parentRunId === id);
 
   /** Method, path pattern (`:x` = one segment), handler. @type {Array<[string, string, (p: string[], body: any, q: URLSearchParams) => any]>} */
@@ -311,7 +317,9 @@ export async function startMockDashboard({ configured = true } = {}) {
     ['GET', '/api/projects', () => ({ projects: state.projects.map(withRunning) })],
     ['GET', '/api/projects/:id', ([id]) => {
       const project = find(state.projects, id, 'project');
-      return { project, files: Object.keys(state.files[id] ?? {}).sort(), process: state.running[id] ? { running: true, ...state.running[id], recentOutput: 'Listening\n' } : { running: false }, runs: state.runs.filter((r) => r.projectId === id) };
+      const live = state.runs.find((r) => r.projectId === id && !TERMINAL.includes(r.status));
+      const questions = state.tasks.filter((t) => t.runId === live?.id).map((t) => ({ id: t.id, title: t.title, status: t.status }));
+      return { questions, project, files: Object.keys(state.files[id] ?? {}).sort(), process: state.running[id] ? { running: true, ...state.running[id], recentOutput: 'Listening\n' } : { running: false }, runs: state.runs.filter((r) => r.projectId === id) };
     }],
     ['GET', '/api/projects/:id/file', ([id], _b, q) => {
       const file = q.get('path') ?? '';
@@ -322,7 +330,11 @@ export async function startMockDashboard({ configured = true } = {}) {
     ['POST', '/api/projects/:id/start', ([id]) => (state.running[id] = { port: 5123, url: 'http://localhost:5123', pid: 1 })],
     ['POST', '/api/projects/:id/stop', ([id]) => ({ ok: delete state.running[id] })],
     ['POST', '/api/projects/:id/incorporate', () => ({ capability: { name: 'word-count', version: '1.0.0' } })],
-    ['POST', '/api/projects/:id/steps', ([id], body) => startWork(id, { step: { project: id, ...body } }, body.wish ?? 'build what is missing')],
+    ['POST', '/api/projects/:id/steps', ([id], { quote, ...body }) => {
+      const wish = body.unmet === undefined ? body.wish : unmetOf(id, body.unmet, quote);
+      return startWork(id, { step: { project: id, ...body, ...(wish === undefined ? {} : { wish }) } }, wish ?? 'build what is missing');
+    }],
+    ['POST', '/api/projects/:id/steps/strike', ([id], { unmet, quote }) => startWork(id, { strike: { project: id, unmet, quote: unmetOf(id, unmet, quote) } }, `not needed: ${unmetOf(id, unmet, quote)}`)],
     ['POST', '/api/projects/:id/check', ([id]) => startWork(id, { check: { project: id } }, 'check again')],
     ['DELETE', '/api/projects/:id', ([id], _b, q) => {
       const project = find(state.projects, id, 'project');
@@ -454,7 +466,7 @@ export async function startMockDashboard({ configured = true } = {}) {
     const failure = failures.get(`${method} ${url.pathname}`);
     if (failure) {
       failures.delete(`${method} ${url.pathname}`);
-      throw new HttpError(failure.status, failure.code ?? 'E_UNEXPECTED', failure.message);
+      throw new HttpError(failure.status, failure.code ?? 'E_UNEXPECTED', failure.message, failure.details);
     }
     if (method === 'GET' && /^\/api\/projects\/[^/]+\/download$/.test(url.pathname)) {
       res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="project.zip"' }).end('PK');

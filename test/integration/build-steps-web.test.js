@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findProjectBrowser } from '../../src/builder/browser.js';
+import { useTempDir } from '../helpers/tmp.js';
 import { answer, asksFor, growing, planned, target } from './steps-fixtures.js';
 
 const STARTER = fileURLToPath(new URL('../../starters/node-web-service/', import.meta.url));
@@ -144,4 +145,42 @@ test('on a computer without a browser the step is kept as well, and the record s
   const { records: [record] } = await world.grow({ feature: FEATURE, number: 1 });
   assert.equal(record.state, 'kept', record.why);
   assert.deepEqual([record.pagesNotTried, record.verify?.ok, record.verify?.failures], [true, false, []]);
+});
+
+/** The step with scripted answers that are all right, except for the files in `files`. @param {any} world @param {Record<string, string>} [files] */
+function scripted(world, files = {}) {
+  world.more.afterFailedAttempt = async () => 'stop';
+  world.llm.on({ purpose: 'build.step-plan' }, () => JSON.stringify(PLAN));
+  const right = (/** @type {string} */ name) => (name === REQUESTS ? REQUEST_TEST : name === PAGES ? PAGE_TEST : example(name));
+  for (const name of PLAN.files.map((file) => file.path)) world.llm.on({ match: asksFor(name) }, () => answer(name, files[name] ?? right(name)));
+  world.llm.on({ purpose: 'build.review' }, () => JSON.stringify({ verdict: 'approve', issues: [] }));
+}
+
+test('without a browser a test of requests may not be skipped with the reason of the pages', { timeout: 420_000 }, async (t) => {
+  const world = await growing(t, { stack: 'node-web-service', starter: STARTER, browser: null });
+  const skips = REQUEST_TEST.replace(/async \(t\) => \{\n(?=[^}]*\n {2}const refused)/, "async (t) => {\n  return t.skip('no Chrome, Edge or Chromium is installed');\n");
+  assert.notEqual(skips, REQUEST_TEST);
+  scripted(world, { [REQUESTS]: skips });
+  const { records: [record] } = await world.grow({ feature: FEATURE, number: 1 });
+  assert.equal(record.state, 'not kept');
+  assert.match(record.why ?? '', /test\/01-appointments\.test\.js: "F1\.2 .*" is skipped or marked todo/);
+});
+
+test('a browser that does not start any more: that is said first, no model is asked to repair anything, and nothing is tried again', { timeout: 420_000, skip: process.platform === 'win32' ? 'a program without an ending' : false }, async (t) => {
+  const program = path.join(useTempDir(t), 'browser');
+  fs.writeFileSync(program, `#!${process.execPath}\nconsole.error('no space left on device');\nprocess.exit(1);\n`, { mode: 0o755 });
+  // One that starts, named from outside: the tests must not take it in place of the one that the builder found.
+  const named = process.env.CHROME_PATH;
+  process.env.CHROME_PATH = BROWSER ?? '';
+  t.after(() => { if (named === undefined) delete process.env.CHROME_PATH; else process.env.CHROME_PATH = named; });
+  const world = await growing(t, { stack: 'node-web-service', starter: STARTER, browser: program });
+  scripted(world);
+  world.more.afterFailedAttempt = async () => 'again';
+  const { records: [record], keys } = await world.grow({ feature: FEATURE, number: 1 });
+  assert.deepEqual([record.state, record.attempts], ['not kept', 1], 'a second attempt starts no browser either');
+  assert.match(record.why ?? '', /^The browser could not be started in the tests, .* no defect of the step:\n- .*the browser could not be started: .*no space left on device/);
+  assert.deepEqual(keys.filter((key) => key.includes(':repair:')), []);
+  const asked = world.llm.calls.map((/** @type {any} */ call) => call.purpose);
+  assert.deepEqual(asked.filter((/** @type {string} */ purpose) => !['build.step-plan', 'build.test', 'build.source'].includes(purpose)), [], 'no repair, no rewrite, no verdict');
+  assert.equal(new Set(world.llm.calls.map(target)).size, world.llm.calls.length, 'every file is asked for once');
 });

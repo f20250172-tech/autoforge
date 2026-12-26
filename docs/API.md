@@ -111,34 +111,37 @@ part of this; they are changed together with the provider.
 | `POST /api/runs` | `{ kind: "build" \| "research", title?, input, priority?, ignoreWindow? }` → `{ run }`. `build`: `input` is a `BuildInput`. `research`: `{ question, depth?, collection?, urls? }`. A missing title is derived from the input. |
 | `GET /api/runs/:id` | → `{ run, steps: Array<{ key, status, attempt, startedAt, finishedAt }>, humanTasks: HumanTask[], children: Run[], project: Project \| null }` |
 | `GET /api/runs/:id/events?after=<eventId>&limit=` | → `{ events: RunEvent[] }` oldest first (default limit 500) |
-| `POST /api/runs/:id/cancel` \| `pause` \| `resume` \| `retry` | → `{ run }` |
+| `POST /api/runs/:id/cancel` \| `pause` \| `resume` \| `retry` | → `{ run }`. `409` when the state of the run does not allow it. `retry` also: `409` with `details.runId` while another run works on the same project |
 
 ### Human tasks (approvals, inputs, choices)
 
 | Method + path | Body → response |
 |---|---|
 | `GET /api/human-tasks?status=pending` | → `{ tasks: Array<HumanTask & { runTitle: string }> }` |
-| `POST /api/human-tasks/:id/answer` | `{ answer }` → `{ task }` — `approval`: `{ approved: boolean, comment? }`; `choice`: `{ value, comment? }`; `input`: an object matching the task's schema |
+| `POST /api/human-tasks/:id/answer` | `{ answer }` → `{ task }` — `approval`: `{ approved: boolean, comment? }`; `choice`: `{ value, comment? }`; `input`: an object matching the task's schema. Passwords and keys in the comment on a question of a step are stored masked |
 
 ### Projects
 
 | Method + path | Body → response |
 |---|---|
 | `GET /api/projects` | → `{ projects: Array<Project & { running: { port, url } \| null }> }` (archived projects are left out; they can still be read by id) |
-| `GET /api/projects/:id` | → `{ project, files: string[], process: { running, port?, url?, startedAt?, recentOutput? }, runs: Run[] }` (`files`: project-relative paths, at most 2 000; the same files are left out as in the download) |
+| `GET /api/projects/:id` | → `{ project, files: string[], process: { running, port?, url?, startedAt?, recentOutput? }, runs: Run[], questions: Array<{ id, title, status }> }` (`questions`: everything that the run which works on the project now has asked, answered or not; empty when none does; `files`: project-relative paths, at most 2 000; the same files are left out as in the download) |
 | `GET /api/projects/:id/file?path=` | → `{ path, content, truncated }` (text files, at most 400 kB; `400` for binary files and paths outside the project) |
 | `POST /api/projects/:id/start` | → `{ port, url, pid }` (`409` with the project's own message when it cannot start) |
 | `POST /api/projects/:id/stop` | → `{ ok: true }` |
 | `GET /api/projects/:id/download` | → `application/zip` attachment of the project directory without `node_modules`, `.git`, the top-level `data` folder, databases (`*.db`, `*.db3`, `*.sqlite`, `*.sqlite3` with their `-wal`, `-shm` and `-journal` files, and every file with the SQLite header) and settings files (every name that begins with `.env`, except templates such as `.env.example`, `.env.sample` and `.env.template`; `.npmrc`). The answer does not say what was left out; `404` when the files are gone |
 | `POST /api/projects/:id/incorporate` | `{ replace? }` → `{ capability: CapabilityRecord }` — installs a project that has a `capability.json` through the validation pipeline. `409` when a capability of that name came from another project, from a folder or with AutoForge; the message names both and says how to replace it; with `replace: true` it is replaced. Workflows of the capability that start by themselves are saved switched off (listed in `validation.checks`, name `automatic workflows`) |
-| `POST /api/projects/:id/steps` | `{ wish?: string, missing?: boolean }` → `{ run }` — adds to a project that was built in steps (`summary.growth` exists): exactly one of `wish` (what should be added, 1 to 2 000 characters after trimming) and `missing: true` (build the features that are missing or were skipped). The run has the kind `build` and the input `{ step: { project, wish?, missing? } }`; it asks its questions as human tasks. `400` names the field, `404` when the project or its files are gone, `409` when a run on the project is not finished (`details.runId`), when it was built in one piece, when nothing is missing, or when it was deleted |
+| `POST /api/projects/:id/steps` | `{ wish?: string, missing?: boolean, unmet?: number, quote?: string }` → `{ run }` — adds to a project that was built in steps (`summary.growth` exists): exactly one of `wish` (what should be added, 1 to 2 000 characters after trimming), `missing: true` (build the features that are missing or were skipped) and `unmet` (build a wish of the request that is in no feature: its place in `growth.unmet`, from 0). `quote` may stand next to `unmet`: the words that the person saw at that place; `409` when others are there now, or none. The run has the kind `build` and the input `{ step: { project, wish?, missing?, unmet? } }` (next to `unmet`, `wish` holds the words of that wish; passwords and keys are masked); it asks its questions as human tasks. `400` names the field, `404` when the project or its files are gone, `409` when a run on the project is not finished (`details.runId`), when it was built in one piece, when nothing is missing, or when it was deleted |
+| `POST /api/projects/:id/steps/strike` | `{ unmet: number, quote?: string }` → `{ run }` — takes a wish of the request off `growth.unmet`, because the person does not need it; `unmet` and `quote` as above. The run has the kind `build` and the input `{ strike: { project, unmet, quote } }`. It calls no model, runs all checks like `check` below, stores status, `summary` and known issues anew, and its output has `struck: { quote }`. `400`, `404` and `409` as above |
 | `POST /api/projects/:id/check` | no body → `{ run }` — runs all checks again on a project that was built in steps, and stores the result. The run has the kind `build` and the input `{ check: { project } }`. `404` and `409` as above |
-| `DELETE /api/projects/:id?files=1` | → `{ ok: true, filesDeleted, dir, message }` — stops the project and archives it. With `files=1` it also deletes the directory, unless that lies outside AutoForge's project folders. `filesDeleted` is true only when deletion was asked for and the directory is gone, `dir` is its path, and `message` says in a sentence what happened to the files |
+| `DELETE /api/projects/:id?files=1` | → `{ ok: true, filesDeleted, dir, message }` — stops the project and archives it. With `files=1` it also deletes the directory, unless that lies outside AutoForge's project folders. `filesDeleted` is true only when deletion was asked for and the directory is gone, `dir` is its path, and `message` says in a sentence what happened to the files. What the steps kept about the project and its runs goes with its files |
 
 `project.summary.growth` exists for projects that were built in steps: `features` (all that were asked for, in order, with
 `state` `kept`, `missing` or `skipped`, `why`, and `statements` with the `test` that stands for each), `tried` (steps that
 were not kept, newest last), `suggestions` (what a wish that was too large was cut into) and `unmet` (wishes of the request that were not built, with their `quote`). `project.summary.partial` is set when
 every check passed and only features or wishes are missing; it says which, and the dashboard shows "Verified in part".
+`project.summary.releaseRefused` (`{ at, comment }`) is set while a person's no to the release stands; the project is then
+`unverified`, whatever the checks say.
 
 ### Workflows
 

@@ -63,7 +63,7 @@ export function stepPlanMessages({ facts, spec, stack, kept, map, errors, failed
           `- "approxLines": target size, at most ${LIMITS.lines}.`,
           '"changes": existing files that must be changed, each with "what" to change. Mostly empty.'].join('\n'),
         ['"routes": the NEW routes of the feature module. The test and the module are written by two engineers who see only this, so name every field. For each:',
-          '- "method" and "path", such as "/api/gifts/:code"; a route for the owner begins with /api/admin/. A route in <what_exists> exists already: use it, never plan it again.',
+          '- "method" and "path", such as "/api/gifts/:code"; every path begins with /api/, a route for the owner with /api/admin/. A route in <what_exists> exists already: use it, never plan it again.',
           '- "takes": the names of the fields of the body or the query. - "answers": status and field names, such as "201 { code }" or "200 [{ id, name }]" or "204".',
           '- "refuses": each refusal with its status, its field and the exact text that a statement names, such as "400 email: Please enter your e-mail address." or "404 There is no such gift."'].join('\n'),
         ['Rules:',
@@ -134,6 +134,9 @@ const PAGE_RULES = (id) => [
   ONE_FOR_EACH(id),
   '- Each test does on the page what the statement says and then waits for what the person must see. It must fail when the statement is not true.',
   '- Every test starts its own service and needs nothing from the other tests. A browser has only open(); it closes by itself.',
+  '- The database of a test is empty, so the test first makes everything exist that it then clicks or reads, with site.request to the routes that exist, '
+    + 'with the fields that they take, and for a route marked "owner:" signed in as the owner: '
+    + "await site.request('PUT', '/api/admin/…', { ...(await site.signInAsAdmin()), body: { … } }).",
   '- Before a form is sent, fill every one of its fields with a valid value, except a field that the statement leaves empty. Read in the server module what is valid.',
   '- Wait with waitForText for every text and number that the statement names, written exactly as in the statement.',
   '- What the script will add (a message at a field, the entries of a list) is not in the HTML, so nobody knows its id or class: do not guess one. Look for its text in the nearest element that the HTML has: page.waitForText(\'#that-list\', \'Hello\').',
@@ -153,7 +156,9 @@ const REQUEST_RULES = (id) => [
   '- Each test sends the requests that the page of the statement will send, and compares what is answered: the status, and single fields of the answer. It must fail when the statement is not true.',
   '- When a statement is about something that a person sees on a page, test the data behind it: what the page asks for must be answered with what the person has to see.',
   '- Use the addresses, the names of the fields and the texts exactly as the routes above name them. For an answer that is refused, compare the status and the text that the statement names, nothing else.',
-  '- Every test starts its own service and needs nothing from the other tests; it makes the data that it needs with requests. Close the service with t.after(site.close).',
+  '- Every test starts its own service and needs nothing from the other tests. Close the service with t.after(site.close).',
+  '- The database of a test is empty, so the test first makes everything exist that the statement needs, with requests to the routes that exist, '
+    + 'with the fields that they take, and for a route marked "owner:" signed in as the owner: { ...(await site.signInAsAdmin()), body: { … } }.',
   '- "Sees none", "is not shown": first make the thing exist, otherwise the test proves nothing.',
   '- No skip, todo or only. No network.',
 ];
@@ -216,7 +221,7 @@ export function stepFileMessages(env, file, { dependencies, tests, feedback, les
         feedback ? `<previous_attempt_rejected>\n${feedback}\n</previous_attempt_rejected>` : '',
         `<file_to_write>\npath: ${file.path}\nwhat to change: ${file.change}\n</file_to_write>`,
         `Write the COMPLETE file ${file.path} with this change. Everything else in it is in use and stays exactly as it is: every export under its name, every id, every text. `
-          + `In a feature module the SQL texts in "migrations" are never edited; a new one is added at the end. No placeholders. Path line first, one fenced block, then ${END_SENTINEL}.`,
+          + `In a feature module the SQL texts in "migrations" are never edited; a new one is added at the end, and it only adds: a table, or a column with ALTER TABLE … ADD COLUMN. No placeholders. Path line first, one fenced block, then ${END_SENTINEL}.`,
       ].filter(Boolean).join('\n\n'),
     },
   ];

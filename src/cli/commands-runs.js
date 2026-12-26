@@ -1,5 +1,6 @@
 // @ts-check
 /** forge status, runs, logs, cancel, pause, resume, retry, inbox, approve, answer */
+import { answerWithoutSecrets } from '../builder/wish.js';
 import { ConflictError, NotFoundError } from '../core/errors.js';
 import { RUN_STATUSES } from '../core/schema.js';
 import { formatDuration, sleep } from '../core/util.js';
@@ -48,7 +49,7 @@ function requirePendingTask(ctx, app) {
 /** @param {CommandContext} ctx @param {App} app @param {HumanTask} task @param {unknown} answer */
 async function submitAnswer(ctx, app, task, answer) {
   const { engine } = app.services;
-  const answered = engine.answerHumanTask(task.id, answer, 'cli');
+  const answered = engine.answerHumanTask(task.id, answerWithoutSecrets(engine.getRun(task.runId), answer), 'cli');
   if (ctx.flags.wait) return handleRun(ctx, app, topOf(app, task.runId), true);
   if (ctx.out.json({ task: answered, run: engine.getRun(task.runId) })) return 0;
   ctx.out.print(`Saved: ${task.title}`);

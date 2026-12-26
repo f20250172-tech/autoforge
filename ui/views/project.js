@@ -4,7 +4,7 @@ import { path, query } from '../api.js';
 import { append, h, replace } from '../dom.js';
 import { renderMarkdown } from '../markdown.js';
 import { href } from '../router.js';
-import { inPartLabel, projectStatus } from '../status.js';
+import { claimsChecks, inPartLabel, projectRemarks, projectStatus } from '../status.js';
 import { askDialog } from '../components/dialog.js';
 import { fileBrowser } from '../components/file-browser.js';
 import { MAX_WISH_CHARS, ONE_PIECE, growthSections, liveRun, stepForm, workText } from '../components/growth.js';
@@ -34,6 +34,8 @@ export function projectView(ctx) {
   let reportShown = '';
   /** @type {any} */
   let previous = {};
+  /** The run that works on the project, and what it has asked. @type {{ run: any, questions: any[] }} */
+  let working = { run: undefined, questions: [] };
 
   append(ctx.root, [header, loading, content]);
   replace(header, pageHeader('Project', { back: { href: '#/projects', text: 'All projects' } }));
@@ -45,8 +47,11 @@ export function projectView(ctx) {
     update: draw,
   });
 
+  // The production hours can begin or end while nothing happens to the run.
+  ctx.watchStatus(showWork);
+
   /** @param {any} data */
-  function draw({ project, files, leftOut = [], process, runs }) {
+  function draw({ project, files, leftOut = [], process, runs, questions = [] }) {
     ctx.setTitle(project.name);
     content.hidden = false;
     /** @param {string} name @param {unknown} value */
@@ -63,7 +68,9 @@ export function projectView(ctx) {
       }));
     }
     if (changed('status', [project, process])) replace(status, running(process), warnings(project));
-    drawGrowth(project, files, runs, changed);
+    working = { run: liveRun(runs), questions };
+    showWork();
+    drawGrowth(project, files, changed);
     if (changed('files', files)) browser.setFiles(files);
     if (changed('leftOut', leftOut)) replace(leftOutNote, leftOut.length > 0 ? h('p', { class: 'hint' }, leftOutText(leftOut)) : null);
     if (changed('rest', [project, runs])) replace(rest, runsOf(runs), about(project));
@@ -74,25 +81,27 @@ export function projectView(ctx) {
     }
   }
 
-  /** @param {any} project @param {string[]} files @param {any[]} runs @param {(name: string, value: unknown) => boolean} changed */
-  function drawGrowth(project, files, runs, changed) {
+  /** @param {any} project @param {string[]} files @param {(name: string, value: unknown) => boolean} changed */
+  function drawGrowth(project, files, changed) {
     const steps = project.status === 'archived' ? undefined : project.summary?.growth;
-    const run = liveRun(runs);
-    if (changed('work', run)) showWork(run);
-    if (changed('growth', [steps, files, Boolean(run)])) {
-      replace(growth, steps ? growthSections(steps, { projectId: id, files, busy: Boolean(run), start: addStep }) : null);
+    const busy = Boolean(working.run);
+    if (changed('growth', [steps, files, busy])) {
+      replace(growth, steps ? growthSections(steps, { projectId: id, files, busy, start: addStep, strike }) : null);
     }
-    form.setBusy(Boolean(run));
+    form.setBusy(busy);
     form.element.hidden = !steps;
     // While it is being built, or when that failed, nobody knows yet that it is in one piece.
     onePiece.hidden = Boolean(steps) || !['verified', 'unverified'].includes(project.status);
   }
 
-  /** @param {any} run the one that works on the project, or undefined */
-  function showWork(run) {
-    const outsideHours = ctx.status()?.scheduler?.withinWindow === false;
-    replace(work, run ? notice('info', h('p', null, workText(run, outsideHours)),
-      h('p', null, h('a', { href: href(['runs', run.id]), dataset: { key: 'run' } }, 'Open the run'), ' · ', h('a', { href: '#/inbox', dataset: { key: 'inbox' } }, 'Open the inbox'))) : null);
+  function showWork() {
+    const { run, questions } = working;
+    const text = run ? workText(run, { scheduler: ctx.status()?.scheduler, questions }) : '';
+    if (work.dataset.shown === `${run?.id} ${text}`) return;
+    work.dataset.shown = `${run?.id} ${text}`;
+    replace(work, run ? notice(run.status === 'waiting_human' ? 'warn' : 'info', h('p', null, text),
+      h('p', null, h('a', { href: href(['runs', run.id]), dataset: { key: 'run' } }, 'Open the run'),
+        text.includes('in the inbox') ? [' · ', h('a', { href: '#/inbox', dataset: { key: 'inbox' } }, 'Open the inbox')] : null)) : null);
   }
 
   /** @param {string} url @param {unknown} body @param {string} done @returns {Promise<any>} the run, or undefined */
@@ -101,8 +110,8 @@ export function projectView(ctx) {
     if (answer) {
       ctx.toast(done);
       ctx.refreshStatus();
-      showWork(answer.run);
-      previous.work = 'shown'; // the next answer decides again, even when the run has already ended
+      working = { run: answer.run, questions: [] };
+      showWork();
       work.focus(); // the button that was pressed is about to be switched off
     }
     await live.refresh(); // also after a refusal: something else may work on the project
@@ -116,6 +125,15 @@ export function projectView(ctx) {
       return undefined;
     }
     return startWork(path`/api/projects/${id}/steps`, request, 'The work on the step was started.');
+  }
+
+  /** @param {{ unmet: number, quote: string }} entry */
+  async function strike(entry) {
+    const sure = await askDialog({
+      title: 'Take this wish off the list?', confirm: 'Not needed', cancel: 'Keep it',
+      body: [h('blockquote', { class: 'request' }, entry.quote), h('p', null, 'It no longer counts as missing. AutoForge then runs all checks of the project again, which can take some minutes, and brings its status up to date. Its code stays as it is.')],
+    });
+    if (sure) await startWork(path`/api/projects/${id}/steps/strike`, entry, 'The wish is being taken off the list.');
   }
 
   /** @param {any} project @param {string[]} files */
@@ -245,11 +263,14 @@ export function leftOutText(leftOut) {
     + (needsSettings ? ' The project needs its own settings file wherever you unpack it.' : '');
 }
 
-/** @param {any} project @returns {string} '' when all of the code was reviewed, or when the project is not verified anyway */
-export function notReviewedText(project) {
-  const why = project.status === 'verified' ? project.summary?.notReviewed : '';
+/**
+ * @param {any} project @returns {string} '' when all of the code was reviewed, or when the project does not claim that its checks passed
+ */
+export function notReviewedText({ status, summary }) {
+  const why = claimsChecks(status, summary) ? summary?.notReviewed : '';
   if (!why) return '';
-  return project.summary.reviewGap ? `Nobody has looked at a part of the code: ${why}.` : `Nobody has looked at the code: ${why}.`;
+  if (!summary.reviewGap) return `Nobody has looked at the code: ${why}.`;
+  return summary.reviewGap.files > 0 ? `Nobody has looked at a part of the code: ${why}.` : `Not everything could be judged: ${why}.`;
 }
 
 /**
@@ -259,26 +280,53 @@ export function notReviewedText(project) {
 export function notVerifiedText(project) {
   const { status, summary } = project;
   if (status !== 'unverified') return '';
-  const again = summary?.growth ? ' Install one, then press "Check again".' : '';
-  if (summary?.pagesNotTried) return `Every other check passed, but nobody has opened the pages: ${summary.pagesNotTried}.${again}`;
-  return inPartLabel(status, summary) ? `Every check of what is in the project passed, but ${summary.partial}.` : '';
+  if (!summary?.pagesNotTried) return inPartLabel(status, summary) ? `Every check of what is in the project passed, but ${summary.partial}.` : '';
+  const again = summary.growth ? ' Install one, then press "Check again".' : '';
+  // Features and wishes that are missing as well are in lists further down; here it counts that the label leaves them out.
+  const absent = projectRemarks(status, { pagesNotTried: summary.pagesNotTried, growth: summary.growth });
+  return `Every other check passed, but nobody has opened the pages: ${summary.pagesNotTried}.${again}${absent.length > 0 ? ` Also: ${absent.join(', ')}.` : ''}`;
+}
+
+/** @param {any} project @returns {string} '' when nobody said no to its release */
+export function refusedText({ status, summary }) {
+  const refused = status === 'unverified' ? summary?.releaseRefused : undefined;
+  if (!refused) return '';
+  return `A person did not approve the release${refused.comment ? `: "${refused.comment}"` : ''}. The next step that is kept asks again; a new check does not.`;
+}
+
+/**
+ * Everything that keeps a project whose checks passed from being simply verified, a sentence for each.
+ * @param {any} project @returns {string[]} [] when there is nothing, or when its checks did not pass and nobody refused its release
+ */
+export function openReasons(project) {
+  const unopened = project.status === 'verified' ? project.summary?.pagesNotTried : '';
+  return [refusedText(project), notVerifiedText(project), unopened ? `Nobody has opened the pages: ${unopened}.` : '', notReviewedText(project)].filter(Boolean);
+}
+
+/**
+ * The known problems that the page does not say in other words already. What is left out here is only what those words
+ * really say, so that nothing can get lost between the two.
+ * @param {any} project @returns {string[]}
+ */
+export function otherIssues({ status, summary }) {
+  const said = [
+    notReviewedText({ status, summary }) ? /^(?:Checks passed, .*not reviewed|The code was not reviewed|Not all of the code was reviewed): / : null,
+    claimsChecks(status, summary) && summary?.pagesNotTried ? /^Checks passed, pages not tried in a browser: / : null,
+    refusedText({ status, summary }) ? /^A person did not approve the release(?:: |$)/ : null,
+    summary?.growth ? /^(?:F\d+ .* is missing: |This wish of the request is in no feature: )/ : null,
+  ].filter((words) => words !== null);
+  return (summary?.knownIssues ?? []).filter((/** @type {string} */ issue) => !said.some((words) => words.test(issue)));
 }
 
 /** @param {any} project */
 function warnings(project) {
   const todo = project.summary?.todo ?? [];
-  // The same is said elsewhere on this page, as a notice or in the list of features.
-  const said = project.summary?.growth
-    ? /^(?:Checks passed, (?:.*not reviewed|pages not tried in a browser): |F\d+ .* is missing: |This wish of the request is in no feature: )/
-    : /^Checks passed, (?:.*not reviewed|pages not tried in a browser): /;
-  const issues = (project.summary?.knownIssues ?? []).filter((/** @type {string} */ issue) => !said.test(issue));
+  const issues = otherIssues(project);
   const list = (/** @type {string[]} */ items) => h('ul', null, items.map((t) => h('li', null, t)));
-  const notReviewed = notReviewedText(project);
-  const notVerified = notVerifiedText(project);
+  const reasons = openReasons(project);
   return [
-    notReviewed ? notice('warn', h('p', null, h('strong', null, `${projectStatus(project.status, project.summary).label}. `), notReviewed)) : null,
-    notVerified ? notice('warn', h('p', null, h('strong', null, `${projectStatus(project.status, project.summary).label}. `), notVerified)) : null,
-    project.status === 'unverified' && !notVerified ? notice('warn', h('p', null, h('strong', null, 'This project is not verified. '), 'Read the report before you rely on it.')) : null,
+    reasons.length > 0 ? notice('warn', h('p', null, h('strong', null, `${projectStatus(project.status, project.summary).label}. `), reasons[0]), reasons.slice(1).map((reason) => h('p', null, reason))) : null,
+    project.status === 'unverified' && reasons.length === 0 ? notice('warn', h('p', null, h('strong', null, 'This project is not verified. '), 'Read the report before you rely on it.')) : null,
     project.status === 'failed' ? notice('bad', h('p', null, h('strong', null, 'This build failed. '), 'Open its run below to see why, and to try again.')) : null,
     todo.length > 0 ? notice('info', h('p', null, h('strong', null, 'Left for you to do')), list(todo)) : null,
     issues.length > 0 ? notice('warn', h('p', null, h('strong', null, 'Known problems')), list(issues)) : null,

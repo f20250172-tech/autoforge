@@ -1,8 +1,8 @@
 // @ts-check
 /**
  * A reporter for `node --test` that writes one JSON object about what the readable report does not say: tests that
- * were registered but never reported (something ended the process first), the files of skipped tests, and how long the
- * run stood still. Used by `test-run.js` next to the TAP reporter.
+ * were registered but never reported (something ended the process first), the file of every test that passed or was
+ * skipped, with the reason, and how long the run stood still. Used by `test-run.js` next to the TAP reporter.
  *
  * It also enforces the limit for a single test. The option `--test-timeout` cannot do that: Node.js applies it to a whole
  * test file, so many short tests in one file would be cancelled. Here the clock starts again whenever a test starts or
@@ -14,7 +14,8 @@ import path from 'node:path';
 
 /** @typedef {{ name: string, file: string }} TestName */
 /**
- * @typedef {{ lost: TestName[], skipped: TestName[], overdue: TestName[], longestMs: number }} Registry
+ * @typedef {{ lost: TestName[], skipped: Array<TestName & { reason: string }>, passed: TestName[], overdue: TestName[], longestMs: number }} Registry
+ *   `skipped`: also those marked todo, whose reason is ''; `passed`: top-level tests that ran and passed;
  *   `overdue`: tests that were stopped at the limit; `longestMs`: the longest time without a test starting or ending
  */
 
@@ -51,8 +52,10 @@ export default async function* reportRegistry(source) {
   const limitMs = Number(options.get('limit') ?? 0);
   /** @type {Map<string, TestName & { open: number, running: boolean }>} */
   const registered = new Map();
-  /** @type {TestName[]} */
+  /** @type {Registry['skipped']} */
   const skipped = [];
+  /** @type {TestName[]} */
+  const passed = [];
   /** @type {TestName[]} */
   const overdue = [];
   let longestMs = 0;
@@ -80,11 +83,14 @@ export default async function* reportRegistry(source) {
         clearTimeout(timer);
         if (limitMs > 0) timer = setTimeout(stop, limitMs);
       }
-    } else if (type === 'test:pass' && (data.skip !== undefined || data.todo !== undefined)) {
-      skipped.push({ name: data.name, file: data.file ?? '' });
+    } else if (type === 'test:pass' || type === 'test:fail') {
+      const { name, file = '', skip, todo } = data;
+      // A test that ends itself with an error after t.skip() is reported as failed and counted as skipped.
+      if (skip !== undefined || (todo !== undefined && type === 'test:pass')) skipped.push({ name, file, reason: typeof skip === 'string' ? skip : '' });
+      else if (type === 'test:pass' && data.nesting === 0) passed.push({ name, file });
     }
   }
   clearTimeout(timer);
   const lost = [...registered.values()].filter((entry) => entry.open > 0).map(({ name, file }) => ({ name, file }));
-  yield JSON.stringify({ lost, skipped, overdue, longestMs });
+  yield JSON.stringify({ lost, skipped, passed, overdue, longestMs });
 }

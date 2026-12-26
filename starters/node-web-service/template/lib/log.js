@@ -4,10 +4,12 @@
  * second line, and logging never throws: it runs inside error handlers.
  */
 
+import { hideVisitor } from './visitor-id.js';
+
 /** @typedef {(message: string, details?: Record<string, unknown>) => void} LogMethod */
 /** @typedef {{ info: LogMethod, warn: LogMethod, error: LogMethod }} Log */
 
-const SECRET_NAME = /pass(?:word|wd|phrase)?$|password|secret|token|api[_-]?key|authori[sz]ation|cookie|csrf/i;
+const SECRET_NAME = /pass(?:word|wd|phrase)?$|password|secret|token|api[_-]?key|authori[sz]ation|cookie|csrf|^visitor(?:_?id)?$/i;
 
 /** @param {string} text */
 const oneLine = (text) => text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g,
@@ -39,7 +41,7 @@ export function createLog({ now = Date.now, write = (line) => process.stderr.wri
       const { err, ...rest } = details;
       const extra = Object.keys(rest).length > 0 ? ` ${oneLine(JSON.stringify(rest, printable))}` : '';
       const line = `${new Date(now()).toISOString()} ${level} ${oneLine(String(message))}${extra}`;
-      write(`${line}${err === undefined ? '' : describeError(err)}\n`);
+      write(hideVisitor(`${line}${err === undefined ? '' : describeError(err)}\n`));
     } catch {
       // A detail that cannot be printed, or stderr is gone: the program must go on.
     }

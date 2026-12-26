@@ -1,0 +1,94 @@
+// @ts-check
+/**
+ * A migration of a feature can add to the database and takes nothing away. The checks of a project start with an empty
+ * database, where dropping a table and making it anew looks fine; on the site in use everything stored would be gone.
+ * What a migration says is checked before it runs, what it did is measured afterwards.
+ */
+
+/** @typedef {import('./database.js').Database} Database */
+
+const INSTEAD = "To change a table, add a column: ALTER TABLE orders ADD COLUMN note TEXT. The stored data stays.";
+const MAY = 'A migration may CREATE tables, indexes, views and triggers, add a column, INSERT and UPDATE.';
+
+/** Texts and quoted names become one word each, comments a space. @param {string} sql */
+const plain = (sql) => (
+  sql.replace(/'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|\[[^\]]*\]|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g,
+    (found) => (/^(?:--|\/\*)/.test(found) ? ' ' : ' quoted ')));
+
+/** The statements of a text; those in the body of a trigger belong to it. @param {string} sql @returns {string[]} */
+function statementsOf(sql) {
+  /** @type {string[]} */
+  const statements = [];
+  let trigger = '';
+  for (const piece of plain(sql).split(';').map((one) => one.replace(/\s+/g, ' ').trim())) {
+    if (trigger !== '') {
+      trigger += `; ${piece}`;
+      if (!/^END$/i.test(piece)) continue;
+      statements.push(trigger);
+      trigger = '';
+    } else if (/^CREATE (?:TEMP |TEMPORARY )?TRIGGER\b/i.test(piece)) trigger = piece;
+    else if (piece !== '') statements.push(piece);
+  }
+  return trigger === '' ? statements : [...statements, trigger];
+}
+
+/** Without what stands in brackets. @param {string} text @returns {string} */
+const outside = (text) => {
+  const less = text.replace(/\([^()]*\)/g, ' ');
+  return less === text ? text : outside(less);
+};
+
+/** @param {string} statement @returns {string} why a feature may not do this, or '' */
+function refusal(statement) {
+  if (/^(?:BEGIN|COMMIT|ROLLBACK)\b/i.test(statement)) return ''; // refused by lib/migrations.js, with its own advice
+  const start = statement.split(' ').slice(0, 6).join(' ');
+  if (/^(?:CREATE|INSERT|UPDATE|WITH)\b/i.test(statement)) {
+    // REPLACE as a function is something else.
+    if (/^CREATE\b/i.test(statement) || !/\bDELETE FROM\b|\bOR REPLACE\b/i.test(statement)) return '';
+    return `"${start} …" deletes stored rows. Use INSERT … ON CONFLICT DO NOTHING or DO UPDATE, or UPDATE. ${MAY}`;
+  }
+  const column = /^ALTER TABLE [^ ]+(?: ?\. ?[^ ]+)? ADD (.*)/i.exec(statement)?.[1];
+  if (column === undefined) return `"${start} …" is not possible in a feature. ${MAY} ${INSTEAD}`;
+  const rule = outside(column);
+  const needsValue = /\bNOT NULL\b/i.test(rule) && !/\bAS\b/i.test(rule);
+  if (!needsValue || (/\bDEFAULT\b/i.test(rule) && !/\bDEFAULT NULL\b/i.test(rule))) return '';
+  return `"${start} …" adds a column that is NOT NULL and has no DEFAULT. The rows that are stored already would have no `
+    + "value for it. Leave NOT NULL out, or add a value for them: status TEXT NOT NULL DEFAULT 'new'";
+}
+
+/** @param {string} sql a migration of a feature @throws {Error} when it is not one that only adds */
+export function requireAdding(sql) {
+  for (const statement of statementsOf(sql)) {
+    const why = refusal(statement);
+    if (why !== '') throw new Error(why);
+  }
+}
+
+/** @param {string} name */
+const quoted = (name) => `"${name.replaceAll('"', '""')}"`;
+
+/**
+ * What is stored: how many rows and which columns each table has. The tables behind a full-text index are left out;
+ * SQLite moves rows between them as it likes.
+ * @param {Database} db @returns {Map<string, { rows: number, columns: string[] }>}
+ */
+export const measure = (db) => new Map(
+  db.all("SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'table' AND name NOT GLOB 'sqlite_*'")
+    .map(({ name }) => [name, {
+      rows: Number(db.get(`SELECT COUNT(*) AS n FROM ${quoted(name)}`)?.n),
+      columns: db.all('SELECT name FROM pragma_table_xinfo(?)', name).map((column) => column.name),
+    }]));
+
+/**
+ * @param {ReturnType<typeof measure>} before @param {ReturnType<typeof measure>} after
+ * @returns {string[]} what is gone
+ */
+export const losses = (before, after) => [...before].flatMap(([name, { rows, columns }]) => {
+  const now = after.get(name);
+  if (!now) return [`the table "${name}" is gone`];
+  const gone = columns.filter((column) => !now.columns.includes(column));
+  return [
+    ...(now.rows < rows ? [`the table "${name}" had ${rows} row(s) and has ${now.rows}`] : []),
+    ...(gone.length > 0 ? [`the table "${name}" has lost the column(s) ${gone.join(', ')}`] : []),
+  ];
+});

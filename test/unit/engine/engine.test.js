@@ -340,6 +340,37 @@ test('retrying a run also retries the child it failed on, but not one that succe
   assert.deepEqual(engine.listRuns({ parentRunId: waiting.id }).map((r) => r.status), ['waiting_human']);
 });
 
+test('a run is not retried while another one works on its project; its own child runs and other projects are not in the way', async (t) => {
+  const { engine } = setup(t);
+  engine.registerKind('ask', async (ctx) => ctx.human('q', { kind: 'approval', title: 'ok?' }));
+  engine.registerKind('parent', async (ctx) => ctx.child('c', { kind: 'ask', title: 'c' }));
+  const start = async (/** @type {string} */ kind, /** @type {string | undefined} */ projectId) => {
+    const { id } = engine.createRun({ kind, title: kind, projectId });
+    await engine.runToCompletion(id);
+    return id;
+  };
+  const old = await start('ask', 'prj_a');
+  engine.cancelRun(old);
+  const live = await start('ask', 'prj_a');
+  assert.throws(() => engine.retryRun(old), (/** @type {any} */ err) => err instanceof ConflictError && err.details.runId === live);
+  assert.equal(engine.getRun(old).status, 'cancelled', 'nothing was changed');
+  engine.cancelRun(live);
+  assert.equal(engine.retryRun(old).status, 'queued');
+
+  // The honest side: a parent and its child are one piece of work, on the same project.
+  const parent = await start('parent', 'prj_b');
+  const [child] = engine.listRuns({ parentRunId: parent });
+  assert.equal(child.projectId, 'prj_b');
+  engine.cancelRun(parent);
+  assert.equal(engine.retryRun(parent).status, 'queued');
+  await engine.runToCompletion(parent);
+  assert.equal(engine.getRun(child.id).status, 'waiting_human', 'the child was retried although its parent is live');
+  // Runs without a project never stand in each other's way.
+  const [one] = [await start('ask', undefined), await start('ask', undefined)];
+  engine.cancelRun(one);
+  assert.equal(engine.retryRun(one).status, 'queued');
+});
+
 test('a run started by a person, not by the scheduler, is not suspended by a closed window', async (t) => {
   const { engine } = setup(t);
   engine.registerKind('work', async (ctx) => ctx.step('a', () => 'done'));

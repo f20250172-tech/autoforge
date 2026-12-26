@@ -3,8 +3,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { BUILT_IN_ONE_PIECE, countsOf, readGrowth } from '../builder/growth.js';
+import { settlePending, strikeUnmet } from '../builder/growth-store.js';
 import { packProject } from '../builder/projects.js';
-import { MAX_WISH_CHARS } from '../builder/wish.js';
+import { MAX_WISH_CHARS, withoutSecrets } from '../builder/wish.js';
 import { ConfigError, ConflictError, NotFoundError } from '../core/errors.js';
 import { RUN_STATUSES, TERMINAL_RUN_STATUSES } from '../core/schema.js';
 import { sleep } from '../core/util.js';
@@ -110,7 +111,7 @@ function printGrowth(ctx, project, growth) {
     out.print();
     out.print('Wishes of the request that are in no feature:', 'bold');
     growth.unmet.forEach(({ quote, why }, i) => out.print(`  ${i + 1}. "${oneLine(quote)}": ${oneLine(why)}`));
-    out.print(`  Add one with ${ctx.cmd(`step ${project.slug} "..."`)}, or take it off the list with ${ctx.cmd(`steps ${project.slug} --strike 1`)}`);
+    out.print(`  Add one with ${ctx.cmd(`step ${project.slug} --wish 1`)}, or take it off the list with ${ctx.cmd(`steps ${project.slug} --strike 1`)}`);
   }
   if (growth.tried.length > 0) {
     out.print();
@@ -127,19 +128,34 @@ function printGrowth(ctx, project, growth) {
   }
 }
 
+/** @param {CommandContext} ctx @param {Project} project @param {import('../types.js').ProjectGrowth} growth @param {number} n as `forge steps` numbers them */
+function requireWish(ctx, project, growth, n) {
+  const wish = growth.unmet[n - 1];
+  if (!wish) throw new UsageError(growth.unmet.length === 0 ? 'There is no wish on the list.' : `There is no wish number ${n}. See: ${ctx.cmd(`steps ${project.slug}`)}`);
+  return wish;
+}
+
+/**
+ * What is stored about the features, after a step that was interrupted while it was moved in is finished or undone. While
+ * a run is live that is its own business.
+ * @param {CommandContext} ctx @param {App} app @param {Project} project
+ */
+async function settledGrowth(ctx, app, project) {
+  const growth = requireGrowth(project);
+  const isLive = app.services.engine.listRuns({ projectId: project.id, status: LIVE, limit: 1 }).length > 0;
+  if (!growth.pending || isLive || !fs.existsSync(project.dir)) return growth;
+  return settlePending(app.services, project.id, (_level, message) => ctx.out.info(`${message[0].toUpperCase()}${message.slice(1)}.`));
+}
+
 /**
  * Only a person can say that a wish of the request does not matter any more. The checks have to run again before the
  * project can be called verified.
  * @param {CommandContext} ctx @param {App} app @param {Project} project @param {import('../types.js').ProjectGrowth} growth
  */
 function strikeWish(ctx, app, project, growth) {
-  const struck = growth.unmet[ctx.flags.strike - 1];
-  if (!struck) {
-    throw new UsageError(growth.unmet.length === 0 ? 'There is no wish on the list.' : `There is no wish number ${ctx.flags.strike}. See: ${ctx.cmd(`steps ${project.slug}`)}`);
-  }
+  const struck = requireWish(ctx, project, growth, ctx.flags.strike);
   requireIdle(ctx, app, project);
-  const next = { ...growth, unmet: growth.unmet.filter((wish) => wish !== struck) };
-  app.services.projects.update(project.id, { summary: { ...project.summary, growth: next } });
+  const next = strikeUnmet(app.services, project.id, struck.quote);
   if (ctx.out.json({ struck, growth: next })) return 0;
   ctx.out.print(`Taken off the list: "${oneLine(struck.quote)}"`);
   ctx.out.print(`To bring the state of the project up to date: ${ctx.cmd(`check ${project.slug}`)}`);
@@ -205,36 +221,45 @@ export const projectCommands = [
     summary: 'Add one thing to a project that was built in steps',
     details: 'AutoForge first runs all checks, shows you in plain sentences what will be true afterwards, and asks whether that is right. '
       + 'Then it builds the step in a copy. Only when every check passes is it moved into the project; otherwise the project stays exactly as it was.\n'
-      + 'With --missing it builds the features that an earlier build could not finish.',
+      + 'With --missing it builds the features that an earlier build could not finish. With --wish it adds a wish of your first request that is in no feature; only then, or with "steps --strike", does that wish leave the list.',
     positionals: [{ name: 'project', required: true }, { name: 'wish', required: false, rest: true }],
     flags: {
       missing: { type: 'boolean', help: 'build what was asked for before and is still missing' },
+      wish: { type: 'integer', value: 'n', help: 'add wish number n of the first request that is in no feature; "steps" lists them' },
       yes: { type: 'boolean', short: 'y', help: 'do not ask anything, and try again by itself when the first attempt fails' },
       ...WORK_FLAGS,
     },
     examples: [
       'step candle-shop "Customers can look up their order with its code"',
       'step candle-shop --missing',
+      'step candle-shop --wish 1',
       'step candle-shop "The owner can download all orders as a CSV file" --yes',
     ],
     async run(ctx) {
-      const { missing = false, yes = false } = ctx.flags;
+      const { missing = false, yes = false, wish: place } = ctx.flags;
       let wish = (ctx.args.wish ?? '').trim();
+      if (place !== undefined && (missing || wish !== '')) throw new UsageError('--wish takes the words of the list. Use it without --missing and without a text of your own.');
       if (missing && wish !== '') throw new UsageError('Say what to add, or use --missing, but not both.');
-      if (!missing && wish === '') {
+      if (!missing && place === undefined && wish === '') {
         if (!ctx.canPrompt) throw new UsageError('Missing <wish>: say what to add, or use --missing.');
         wish = (await ctx.prompter().ask('What should be added?')).trim();
       }
-      if (!missing && wish === '') throw new UsageError('Say in a sentence what to add.');
+      if (!missing && place === undefined && wish === '') throw new UsageError('Say in a sentence what to add.');
       if (wish.length > MAX_WISH_CHARS) throw new UsageError(`The wish is too long (${wish.length} characters, at most ${MAX_WISH_CHARS}). Describe one step.`);
+      const masked = withoutSecrets(wish);
+      if (masked !== wish) {
+        ctx.out.warn('Your wish contains a password or key. It was taken out and is stored nowhere: put it into the settings file of the project by hand (usually .env).');
+        wish = masked;
+      }
       return workOn(ctx, (_app, project) => {
         const growth = requireGrowth(project);
         if (missing && growth.features.every(({ state }) => state === 'kept')) {
           throw new ConfigError(`Nothing is missing in "${project.name}": every feature that was asked for is in it.`);
         }
+        const listed = place === undefined ? undefined : requireWish(ctx, project, growth, place).quote;
         return {
-          title: `Step for ${project.name}: ${missing ? 'what is missing' : oneLine(wish).slice(0, 80)}`,
-          input: { step: { project: project.id, ...(missing ? { missing: true } : { wish }), ...(yes ? { yes: true } : {}) } },
+          title: `Step for ${project.name}: ${missing ? 'what is missing' : oneLine(listed ?? wish).slice(0, 80)}`,
+          input: { step: { project: project.id, ...(missing ? { missing: true } : { wish: listed ?? wish }), ...(listed ? { unmet: place - 1 } : {}), ...(yes ? { yes: true } : {}) } },
         };
       });
     },
@@ -250,7 +275,7 @@ export const projectCommands = [
     async run(ctx) {
       const app = await ctx.openApp();
       const project = requireProject(ctx, app);
-      const growth = requireGrowth(project);
+      const growth = await settledGrowth(ctx, app, project);
       const { out } = ctx;
       if (ctx.flags.strike !== undefined) return strikeWish(ctx, app, project, growth);
       if (out.json({ project: { id: project.id, slug: project.slug, name: project.name, status: project.status }, growth })) return 0;

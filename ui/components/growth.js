@@ -4,7 +4,7 @@
  * and quotes were written by models and people: they only ever become text nodes.
  */
 import { h } from '../dom.js';
-import { plural } from '../format.js';
+import { formatUntil, plural } from '../format.js';
 import { href } from '../router.js';
 import { featureState, isFinished } from '../status.js';
 import { badge, button, field, section, textarea, time } from './ui.js';
@@ -13,7 +13,10 @@ import { badge, button, field, section, textarea, time } from './ui.js';
 export const MAX_WISH_CHARS = 2_000;
 export const ONE_PIECE = 'Steps work on projects that were built in steps. This project was built in one piece, so nothing can be added to it this way.';
 
-/** @typedef {{ wish: string } | { missing: true }} StepRequest */
+/**
+ * `quote`: the wish that the page showed at this place. The server refuses when the list has changed since.
+ * @typedef {{ wish: string } | { missing: true } | { unmet: number, quote: string }} StepRequest
+ */
 
 /** @param {any[]} runs of the project, newest first @returns {any} the run that is working on it, or undefined */
 export const liveRun = (runs) => runs.find((run) => !isFinished(run.status));
@@ -24,28 +27,53 @@ export function suggestionWish({ title, statements = [] }) {
 }
 
 /**
- * What is being done with the project right now, and where its questions appear.
- * @param {any} run @param {boolean} outsideHours @returns {string}
+ * What is happening with the project right now, and which question waits for the person. Only what is known is said: the
+ * first question is announced until it was asked, and a run that stands still is not called working.
+ * @param {any} run the one that is not finished
+ * @param {{ scheduler?: any, questions?: any[], now?: number }} [about] `scheduler` of GET /api/status; `questions`: all
+ *   that this run has asked, answered or not
+ * @returns {string}
  */
-export function workText(run, outsideHours) {
-  const { step, check } = run.input ?? {};
-  const what = check ? 'AutoForge runs all checks of this project again.'
-    : step?.missing ? 'AutoForge builds what is missing.'
-      : step ? 'AutoForge works on the step that you asked for.' : 'AutoForge is working on this project.';
-  const waits = run.status === 'queued' && outsideHours && !run.ignoreWindow ? ' It starts when the production hours begin.' : '';
-  const asks = run.status === 'waiting_human' ? ' A question is waiting for you in the inbox.'
-    : step?.wish ? ' It first shows you what it understood. That question appears in the inbox.'
-      : step ? ' If it has a question, the question appears in the inbox.' : '';
-  return what + waits + asks;
+export function workText(run, { scheduler, questions = [], now = Date.now() } = {}) {
+  const { step, check, strike } = run.input ?? {};
+  const [doing, work] = check ? ['AutoForge runs all checks of this project again.', 'The new check of this project']
+    : strike ? ['AutoForge takes a wish off the list.', 'Taking a wish off the list']
+      : step?.missing ? ['AutoForge builds what is missing.', 'The work on what is missing']
+        : step ? ['AutoForge works on the step that you asked for.', 'The step that you asked for']
+          : ['AutoForge is working on this project.', 'The work on this project'];
+  if (run.cancelRequested) return `${work} is being cancelled.`;
+  const open = questions.find((q) => q.status === 'pending');
+  if (run.status === 'waiting_human') {
+    const title = open?.title ?? run.waitReason;
+    return `${work} waits for your answer. ${title ? `The question "${title}" is in the inbox.` : 'The question is in the inbox.'}`;
+  }
+  if (run.status === 'paused') return `${work} is paused. Open the run and press Resume to go on.`;
+  const asks = !step ? ''
+    : questions.length > 0 ? ' If it has another question, that appears in the inbox.'
+      : step.missing ? ' If it has a question, the question appears in the inbox.'
+        : ' It first shows you what it understood. That question appears in the inbox.';
+  if (run.status === 'waiting_quota') {
+    return `${work} waits for free model capacity. AutoForge asks again ${run.wakeAt > now ? `at about ${formatUntil(run.wakeAt, now)}` : 'by itself'}.${asks}`;
+  }
+  const hours = (/** @type {unknown} */ at) => (typeof at === 'number' && at > now ? ` (${formatUntil(at, now)})` : '');
+  if (run.status === 'queued' || run.status === 'sleeping') {
+    const closed = run.status === 'queued' ? scheduler?.withinWindow === false && !run.ignoreWindow : /production hours/.test(run.waitReason ?? '');
+    const verb = run.startedAt ? 'goes on' : 'starts';
+    if (closed) return `${work} ${verb} when the production hours begin${hours(run.status === 'queued' ? scheduler.nextWindowStart : run.wakeAt)}.${asks}`;
+    if (run.status === 'queued') return `${work} waits for its turn and ${verb} by itself.${asks}`;
+    return `${work} waits${run.wakeAt > now ? ` and goes on at ${formatUntil(run.wakeAt, now)}` : ' and goes on by itself'}.${asks}`;
+  }
+  return `${doing}${run.pauseRequested ? ' It pauses after the current step.' : ''}${asks}`;
 }
 
 /**
  * @param {any} growth `summary.growth`
- * @param {{ projectId: string, files: string[], busy: boolean, start: (request: StepRequest) => unknown }} options
- *   `busy`: a run is working on the project, so nothing else can start
+ * @param {{ projectId: string, files: string[], busy: boolean, start: (request: StepRequest) => unknown,
+ *   strike: (entry: { unmet: number, quote: string }) => unknown }} options
+ *   `busy`: a run is working on the project, so nothing else can start; `strike`: the person does not need this wish any more
  * @returns {import('../dom.js').Child}
  */
-export function growthSections(growth, { projectId, files, busy, start }) {
+export function growthSections(growth, { projectId, files, busy, start, strike }) {
   const { features = [], tried = [], suggestions = [], unmet = [], notCompared } = growth;
   const open = features.some((/** @type {any} */ f) => f.state === 'missing' || f.state === 'skipped');
   /** @param {string} test */
@@ -86,14 +114,20 @@ export function growthSections(growth, { projectId, files, busy, start }) {
       onClick: () => start({ wish: suggestionWish(suggestion) }),
     })));
 
+  /** Only a step that was started for it, or the person, takes a wish off this list. @param {any} entry @param {number} unmet */
+  const unmetItem = ({ quote, why }, unmet) => h('li', { class: 'growth-item' },
+    h('blockquote', { class: 'request' }, quote), why ? h('p', { class: 'growth-why' }, why) : null,
+    h('div', { class: 'actions' },
+      button('Build this', { icon: 'plus', small: true, key: `unmet-${unmet}`, label: `Build this: ${quote}`, disabled: busy, onClick: () => start({ unmet, quote }) }),
+      button('Not needed', { icon: 'close', small: true, key: `strike-${unmet}`, label: `Not needed: ${quote}`, disabled: busy, onClick: () => strike({ unmet, quote }) })));
+
   return [
     section('Features', {
       actions: open ? button('Build what is missing', { icon: 'plus', key: 'missing', disabled: busy, onClick: () => start({ missing: true }) }) : null,
     }, features.length > 0 ? h('ol', { class: 'rows' }, features.map(featureItem)) : h('p', { class: 'hint' }, 'No features yet.'),
       notCompared ? h('p', { class: 'hint' }, `Nobody could compare these features with your request: ${notCompared}`) : null),
-    unmet.length > 0 ? section('Wishes that were not built', { intro: 'These words of your request are not covered by any feature.' },
-      h('ul', { class: 'rows' }, unmet.map((/** @type {any} */ u) => h('li', { class: 'growth-item' },
-        h('blockquote', { class: 'request' }, u.quote), u.why ? h('p', { class: 'growth-why' }, u.why) : null)))) : null,
+    unmet.length > 0 ? section('Wishes that were not built', { intro: 'These words of your request are not covered by any feature. Each stays here until it is built or you say that it is not needed.' },
+      h('ul', { class: 'rows' }, unmet.map(unmetItem))) : null,
     suggestions.length > 0 ? section('Suggestions', { intro: 'Parts of a larger wish that were left for later. Each is one step.' },
       h('ul', { class: 'rows' }, suggestions.map(suggestionItem))) : null,
     tried.length > 0 ? section('Tried, not added', { intro: 'These steps did not pass every check. They changed nothing in the project.' },

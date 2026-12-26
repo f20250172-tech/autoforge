@@ -4,6 +4,7 @@
  * downloaded. The browser runs without a window, in a profile folder of its own that is removed afterwards.
  */
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -82,6 +83,89 @@ const argumentsFor = (profile) => [
   'about:blank',
 ];
 
+/**
+ * On Linux Chromium makes a socket in its temporary folder, `<folder>/org.chromium.Chromium.XXXXXX/SingletonSocket`, and
+ * the address of a socket has at most 107 characters.
+ */
+const MAX_FOLDER = 62;
+/** The code of an error of `startBrowser`: the browser is there, only the path is too long for it. */
+export const PATH_TOO_LONG = 'PATH_TOO_LONG';
+
+/** Computers can share a temporary folder, and the number of a process means something only on its own one. */
+const profilePrefix = () => `bt-${createHash('sha256').update(os.hostname()).digest('hex').slice(0, 4)}-`;
+
+/** @param {number} pid */
+const isRunning = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return /** @type {NodeJS.ErrnoException} */ (err).code !== 'ESRCH'; // it belongs to somebody else
+  }
+};
+
+/**
+ * Remove the profiles whose driver is gone: a test that is killed at its time limit cannot clean up. Such a browser may
+ * still be running; it is ended when its command line proves that it is the one of this folder.
+ * @param {string} folder @returns {Promise<void>}
+ */
+async function removeLeftProfiles(folder) {
+  const prefix = profilePrefix();
+  let names;
+  try {
+    names = fs.readdirSync(folder).filter((name) => name.startsWith(prefix));
+  } catch {
+    return; // making the new profile will say what is wrong with the folder
+  }
+  for (const name of names) {
+    const pid = Number(/^(\d+)-/.exec(name.slice(prefix.length))?.[1] ?? 0);
+    if (pid === 0 || isRunning(pid)) continue;
+    const profile = path.join(folder, name);
+    try {
+      const browser = Number(/-(\d+)$/.exec(fs.readlinkSync(path.join(profile, 'SingletonLock')))?.[1] ?? 0);
+      const command = fs.readFileSync(`/proc/${browser}/cmdline`, 'utf8').split('\0');
+      if (browser > 0 && command.includes(`--user-data-dir=${profile}`)) process.kill(browser, 'SIGKILL');
+    } catch { /* it has ended, or this system does not tell */ }
+    await removeProfile(profile);
+  }
+}
+
+/**
+ * Remove a profile for good: the helpers of a browser end a moment after it, and write the folder again until then.
+ * A folder left among the temporary files must not fail a test; the next start tries again.
+ * @param {string} profile @returns {Promise<void>}
+ */
+async function removeProfile(profile) {
+  for (let quiet = 0, tries = 0; quiet < 3 && tries < 40; tries++) {
+    quiet = fs.existsSync(profile) ? 0 : quiet + 1;
+    // Windows keeps files locked for a moment. Elsewhere Node.js would stand still for seconds while a helper writes.
+    tryToRemove(profile, process.platform === 'win32' && tries === 0 ? 10 : 0);
+    await pause(25);
+  }
+}
+
+/** @param {string} profile @param {number} [maxRetries] */
+function tryToRemove(profile, maxRetries = 0) {
+  try {
+    fs.rmSync(profile, { recursive: true, force: true, maxRetries, retryDelay: 50 });
+  } catch { /* in use, or it belongs to somebody else */ }
+}
+
+/** @returns {Promise<string>} a new folder with a short path, where that is possible */
+async function makeProfile() {
+  const name = `${profilePrefix()}${process.pid}-`;
+  const usual = os.tmpdir();
+  const tooLong = process.platform === 'linux' && usual.length + name.length + 7 > MAX_FOLDER; // "/" and six more
+  const folders = tooLong ? ['/tmp', usual] : [usual];
+  for (const folder of folders) await removeLeftProfiles(folder);
+  try {
+    return fs.mkdtempSync(path.join(folders[0], name));
+  } catch (err) {
+    if (folders.length === 1) throw err;
+    return fs.mkdtempSync(path.join(usual, name)); // there is no /tmp for this account
+  }
+}
+
 /** What has to be ended when this process is interrupted. @type {Set<() => void>} */
 const running = new Set();
 const endAll = () => {
@@ -109,20 +193,14 @@ function watch(on) {
  * @throws {Error} when the program does not start, with what it printed
  */
 export async function startBrowser(program) {
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'browser-test-'));
-  // Windows keeps files locked for a moment, and the helpers of a killed browser write for a moment.
-  const removeProfile = (maxRetries = 10) => {
-    try {
-      fs.rmSync(profile, { recursive: true, force: true, maxRetries, retryDelay: 50 });
-    } catch { /* a folder left among the temporary files must not fail a test */ }
-  };
+  const profile = await makeProfile();
   // Not detached: whoever ends the whole group of this process, as Ctrl+C does, ends the browser too.
   const child = spawn(program, argumentsFor(profile), {
     stdio: ['ignore', 'ignore', 'pipe'],
     windowsHide: true,
-    // On Linux it makes a second folder for a socket, which would stay behind when it is killed. The address of a
-    // socket cannot be long.
-    env: process.platform === 'linux' && profile.length < 50 ? { ...process.env, TMPDIR: profile } : process.env,
+    // On Linux it makes a second folder for a socket, which would stay behind when it is killed.
+    env: process.platform === 'linux' && profile.length <= MAX_FOLDER ? { ...process.env, TMPDIR: profile }
+      : process.env,
   });
   let printed = '';
   let gone = false;
@@ -142,10 +220,10 @@ export async function startBrowser(program) {
   const endNow = () => {
     kill();
     const cell = new Int32Array(new SharedArrayBuffer(4));
-    // The helpers of the browser end a moment after it, and write the folder again until then.
+    // As in removeProfile.
     for (let quiet = 0, tries = 0; quiet < 3 && tries < 40; tries++) {
       quiet = fs.existsSync(profile) ? 0 : quiet + 1;
-      removeProfile(0);
+      tryToRemove(profile);
       Atomics.wait(cell, 0, 0, 25);
     }
   };
@@ -158,13 +236,7 @@ export async function startBrowser(program) {
     await atMost(END_MS, exited);
     child.stderr.destroy();
     child.unref();
-    // As in endNow: the helpers end a moment later.
-    removeProfile();
-    for (let quiet = 0, tries = 0; quiet < 3 && tries < 40; tries++) {
-      await pause(25);
-      quiet = fs.existsSync(profile) ? 0 : quiet + 1;
-      removeProfile(0);
-    }
+    await removeProfile(profile);
     if (running.delete(endNow) && running.size === 0) watch(false);
   };
 
@@ -187,6 +259,11 @@ export async function startBrowser(program) {
   const why = gone ? 'it ended at once' : `it was not ready after ${START_MS / 1000} seconds`;
   kill();
   await end();
+  if (gone && process.platform !== 'win32' && Math.min(profile.length, os.tmpdir().length) > MAX_FOLDER) {
+    throw Object.assign(new Error(`${program} is installed, but it cannot start: the path of the temporary folder is too `
+      + `long for it (${os.tmpdir()}). Set TMPDIR to a folder with a short path, for example TMPDIR=/tmp`),
+    { code: PATH_TOO_LONG });
+  }
   throw new Error(`${program}: ${why}. ${printed.trim().split('\n').slice(-3).join(' ').slice(0, 400)}`.trim());
 }
 

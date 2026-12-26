@@ -41,6 +41,9 @@ export async function handleRun(ctx, app, run, wait) {
   return final.status === 'succeeded' && !steps.some((step) => step.state !== 'kept') ? 0 : 1;
 }
 
+/** Trying such a run again can only end the same way; what helps is in the message, or below. */
+const FINAL_ERRORS = ['E_PROJECT_CHANGED', 'E_NOT_IN_STEPS', 'E_VALIDATION'];
+
 const lowerFirst = (/** @type {string} */ text) => `${text[0].toLowerCase()}${text.slice(1)}`;
 
 /** @param {CommandContext} ctx @param {App} app @param {Run} run @param {Project} [project] */
@@ -57,7 +60,11 @@ export function printOutcome(ctx, app, run, project) {
     if (project) out.print(`What exists so far is in ${project.dir}`);
     if (run.error?.code === 'E_CONFIG') out.info(`Check your model providers with: ${ctx.cmd('doctor')}`);
     out.info(`See what happened: ${ctx.cmd(`logs ${run.id}`)}`);
-    out.info(`Try again from where it stopped: ${ctx.cmd(`retry ${run.id} --wait`)}`);
+    if (project && project.summary.growth?.versionBy === run.id && (run.status === 'cancelled' || run.error?.code !== 'E_PROJECT_CHANGED')) {
+      out.info(`What it had finished before that is in the project. To bring its report up to date: ${ctx.cmd(`check ${project.slug}`)}`);
+    }
+    const again = nextTry(ctx, run, project);
+    if (again) out.info(again);
     return;
   }
   const output = /** @type {any} */ (run.output) ?? {};
@@ -67,6 +74,21 @@ export function printOutcome(ctx, app, run, project) {
     out.print('Finished. Result:', 'green');
     out.print(typeof output === 'string' ? output : JSON.stringify(output, null, 2));
   }
+}
+
+/** @param {CommandContext} ctx @param {Run} run @param {Project} [project] @returns {string} what a person can do now; '' when nothing helps */
+function nextTry(ctx, run, project) {
+  const code = run.error?.code ?? '';
+  if (run.status === 'failed' && FINAL_ERRORS.includes(code) && run.kind === 'build') {
+    if (code !== 'E_PROJECT_CHANGED' || !project) return '';
+    const { step } = /** @type {Partial<import('../types.js').BuildInput>} */ (run.input);
+    const { check, strike } = /** @type {Partial<import('../types.js').BuildInput>} */ (run.input);
+    if (check || strike) return `Start a new check: ${ctx.cmd(`check ${project.slug}`)}`;
+    if (step?.unmet !== undefined) return `See which wishes are still open: ${ctx.cmd(`steps ${project.slug}`)}`; // the numbers may be others now
+    return `Start it again: ${ctx.cmd(`step ${project.slug} ${step?.wish ? `"${oneLine(step.wish).replaceAll('"', "'")}"` : '--missing'}`)}`;
+  }
+  const retry = ctx.cmd(`retry ${run.id} --wait`);
+  return code === 'E_NOT_GREEN' ? `When that is in order, try again (all checks run anew): ${retry}` : `Try again from where it stopped: ${retry}`;
 }
 
 /**
@@ -120,7 +142,7 @@ export function printStatements(ctx, statements) {
 /** Details of a project, as after a build. @param {CommandContext} ctx @param {Project} project */
 export function printProject(ctx, project) {
   const { out } = ctx;
-  const { verify, run, todo = [], knownIssues = [], reportFile, notReviewed, reviewGap, pagesNotTried, growth, partial } = project.summary;
+  const { verify, run, todo = [], knownIssues = [], reportFile, notReviewed, reviewGap, pagesNotTried, growth, partial, releaseRefused } = project.summary;
   const tests = verify?.testsPassed == null
     ? ''
     : `, ${verify.testsPassed} tests passed${verify.testsFailed ? `, ${verify.testsFailed} failed` : ''}`;
@@ -132,7 +154,9 @@ export function printProject(ctx, project) {
         ? `checks passed, ${reviewGap.files > 0 ? `${reviewGap.files} of ${reviewGap.of} source files ` : ''}not reviewed - every check ran and passed${tests}; ${notReviewed}`
         : `checks passed, not reviewed - every check ran and passed${tests}; no second model read the code (${notReviewed})`
       : `verified - every check ran and passed${tests}`,
-    unverified: pagesNotTried
+    unverified: releaseRefused
+      ? `NOT verified - you did not approve the release${releaseRefused.comment ? ` ("${oneLine(releaseRefused.comment)}")` : ''}${tests}`
+      : pagesNotTried
       ? `checks passed, pages not tried in a browser - every other check ran and passed${tests}; ${pagesNotTried}`
       : growth && partial
       ? `${lowerFirst(partialLabel(countsOf(growth)))} - every check ran and passed${tests}; ${partial}`

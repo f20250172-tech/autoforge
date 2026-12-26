@@ -7,7 +7,7 @@ import { runCommand, which } from '../../../../src/core/proc.js';
 import { checkpoint } from '../../../../src/builder/checkpoints.js';
 import { digestOf, restoreLocks, storeLocks } from '../../../../src/builder/steps/locks.js';
 import {
-  copyPlace, digestTree, keepFailed, lastFailedDir, openCopy, promote, removeCopy, removeOldCopies,
+  KEEP_COPIES_MS, copyPlace, digestTree, isLeftover, keepFailed, lastFailedDir, openCopy, promote, removeCopy, removeOldCopies,
 } from '../../../../src/builder/steps/workcopy.js';
 import { useTempDir } from '../../../helpers/tmp.js';
 
@@ -142,11 +142,46 @@ test('removing one copy leaves the other copies of the run', async (t) => {
   assert.deepEqual([fs.existsSync(place.dir), fs.existsSync(other.dir)], [false, true]);
 });
 
-test('copies of runs that are over are removed; those of open runs, and what is kept, stay', async (t) => {
+test('a copy goes when its run no longer exists, or ended more than 7 days ago; every other copy stays', async (t) => {
   const root = useTempDir(t);
-  for (const name of ['mine', 'open', 'over', 'kept', 'last-failed']) fs.mkdirSync(path.join(root, 'work', name, 'x'), { recursive: true });
-  await removeOldCopies({ home: root }, 'mine', (id) => (id === 'open' ? 'open' : 'over'));
-  assert.deepEqual(fs.readdirSync(path.join(root, 'work')).sort(), ['kept', 'last-failed', 'mine', 'open']);
+  const now = Date.parse('2027-01-13T10:00:00Z');
+  const week = 7 * 24 * 60 * 60 * 1000;
+  assert.equal(KEEP_COPIES_MS, week);
+  /** @type {Record<string, any>} */
+  const ends = { less: now - week + 1, more: now - week - 1, gone: 'gone', waiting: 'open', unknown: 'over', mine: now - 9 * week, kept: 'gone', 'last-failed': 'gone', 'put-back': 'gone' };
+  for (const name of Object.keys(ends)) fs.mkdirSync(path.join(root, 'work', name, 'x'), { recursive: true });
+  for (const [name, age] of /** @type {const} */ ([['less', week - 5_000], ['more', week + 5_000]])) {
+    const dir = path.join(root, 'work', 'put-back', name);
+    fs.mkdirSync(dir);
+    fs.utimesSync(dir, (now - age) / 1000, (now - age) / 1000);
+  }
+  await removeOldCopies({ home: root }, 'mine', (id) => ends[id], now);
+  assert.deepEqual(fs.readdirSync(path.join(root, 'work')).sort(), ['kept', 'last-failed', 'less', 'mine', 'put-back', 'unknown', 'waiting']);
+  assert.deepEqual(fs.readdirSync(path.join(root, 'work', 'put-back')), ['less']);
+});
+
+const LEFT = ['.DS_Store', 'src/.DS_Store', 'Thumbs.db', 'public/desktop.ini', 'src/.a.js.swp', 'src/.a.js.swo', 'src/a.js~', 'src/.#a.js', 'src/#a.js#', 'server.log', '.env'];
+
+test('what a system or an editor leaves in the project while a step is built stops nothing, is not copied and stays', async (t) => {
+  const { project, copy, move } = await world(t);
+  write(copy, { 'src/a.js': 'a2' });
+  write(project, Object.fromEntries(LEFT.map((name) => [name, `left ${name}`])));
+  assert.deepEqual(await move(), { added: [], changed: ['src/a.js'], removed: [], commit: null, problem: '' });
+  assert.deepEqual(LEFT.map((name) => read(project, name)), LEFT.map((name) => `left ${name}`));
+
+  const other = path.join(path.dirname(copy), 's3.1');
+  assert.deepEqual(Object.keys(await openCopy(project, other)).sort(), ['src/a.js', 'src/b.js', 'src/data/prices.js']);
+  assert.deepEqual(LEFT.filter((name) => fs.existsSync(path.join(other, name))), []);
+  // A run that was begun when leftovers still counted must not delete them now.
+  const opened = { ...await digestTree(project), '.DS_Store': digestOf('left .DS_Store') };
+  assert.deepEqual((await move({ opened, accepted: await digestTree(project) })).removed, []);
+  assert.equal(read(project, '.DS_Store'), 'left .DS_Store');
+});
+
+test('names that only look like leftovers belong to the project', () => {
+  for (const name of ['src/log.js', 'public/desktop.html', 'src/swp.js', 'public/a#b.html', 'docs/changelog', '.gitignore', 'src/tilde~a.js']) {
+    assert.equal(isLeftover(name), false, name);
+  }
 });
 
 test('locked tests are put back from the project or, when that has another text, from what AutoForge kept', async (t) => {

@@ -1,14 +1,14 @@
 // @ts-check
 /**
- * What the tests saw the routes answer: one line of JSON for each answer, with the names of its fields and never their
- * values. lib/testing.js writes it when AutoForge asks for it, lib/describe.js reads it.
+ * What the tests saw the routes take and answer: one line of JSON for each answer, with the names of the fields and never
+ * their values. lib/testing.js writes it when AutoForge asks for it, lib/describe.js reads it.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 
 /**
- * @typedef {{ method: string, pattern: string, status: number, fields: string, page?: true }} RecordLine
- *   `page`: a page in a browser asked, and not the test itself
+ * @typedef {{ method: string, pattern: string, status: number, fields: string, takes?: string, page?: true }} RecordLine
+ *   `takes`: the fields that were sent, of a request that was not refused; `page`: a page in a browser asked, and not the test itself
  */
 
 /** A name that somebody wrote in the code. Others can be data, such as the counts by e-mail address of `{ … }`. */
@@ -42,6 +42,16 @@ function describe(value, depth) {
 export function fieldsOf(body) {
   if (typeof body !== 'object' || body === null || body instanceof Uint8Array) return '';
   return describe(JSON.parse(JSON.stringify(body)), 1);
+}
+
+/**
+ * The names of the fields that a request brought. One that was refused does not tell what the route takes.
+ * @param {number} status of its answer @param {unknown} sent
+ * @returns {{ takes?: string }} nothing when it brought none
+ */
+export function takenBy(status, sent) {
+  const takes = status >= 200 && status < 400 ? fieldsOf(sent) : '';
+  return takes === '' || takes === '{}' ? {} : { takes };
 }
 
 /** @param {string} file @param {RecordLine} line */

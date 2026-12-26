@@ -68,6 +68,7 @@ export const LIMITS = Object.freeze({
  * @param {StepBase} base
  * @param {StepFeature} feature
  * @param {{ number: number, maxRepairRounds: number, maxReviewRounds: number, planGate?: boolean,
+ *   promotion?: PromotionStore,
  *   afterFailedAttempt?: (failed: StepRecord) => Promise<'again' | 'stop'> }} options
  * @returns {Promise<StepRecord>}
  */
@@ -83,8 +84,8 @@ export async function checkProject(ctx, base) {}
 export function nextNumber(kept) {}
 ```
 
-Durable step keys of one step: `s<number>.1:begin`, `s<number>.<attempt>:stage` (outer, contains the inner ones),
-`s<number>.<attempt>:promote` and `s<number>.<attempt>:close`. `checkProject` uses the key `check:<n>` given by its
+Durable step keys of one step: `s<number>.<attempt>:stage` (outer, contains the inner ones; its first, `open`, clears
+working copies that are older than 7 days), `s<number>.<attempt>:promote` and `s<number>.<attempt>:close`. `checkProject` uses the key `check:<n>` given by its
 caller's context.
 
 `describeProject(ctx, base)` returns what the project has as the text a model is shown (at most
@@ -93,7 +94,33 @@ caller's context.
 What the engine remembers about a project between steps is in `<data>/work/kept/<slug>/`: the texts of the locked
 tests (`tests/`, also given to the checks as `env.step.lockStore`), the record of what every route answered at the
 last green check (`record/`), and special cases that were judged (`judged.json`). The last attempt that failed is
-in `<data>/work/last-failed/<slug>/`. Both go when the project's files are deleted.
+in `<data>/work/last-failed/<slug>/`. Beside a working copy `<run>/s<n>.<a>/` lie `….record`, `….tmp` (the temporary folder of
+everything that runs in the attempt) and `….outside.json` (what was written outside the copy, `steps/outside.js`). Files of
+the project that were put back are kept as they were found in `<data>/work/put-back/<run>.s<n>.<a>/`. All of this goes when
+the project's files are deleted.
+
+**The record and the map.** With `TEST_RECORD=<folder>` the starter's `lib/testing.js` writes one line for each answer of a route:
+`{ method, pattern, status, fields, takes?, page? }`. `fields` and `takes` are texts of names, such as `{ dates: [{ dateLabel }] }`;
+`takes` is there only for a request that was answered with 200 to 399 and brought fields, in its body or its address.
+`lib/describe.js <folder>` prints for each route `{ method, pattern, admin, takes, answer }`, the fullest of each, and `map.js`
+shows `owner: PUT /api/admin/dates takes { dates: [{ dateLabel, capacity }] } → { saved }`. A project whose foundation is older has
+no `takes`; its routes are shown without. When the map is too long, ids, titles and the list of tests go, never this.
+
+**Promotion** (`steps/promotion.js`). `options.promotion` is how the caller remembers it; each call is one transaction:
+
+```js
+{
+  isDone(record) {},     // this run has stored the step as kept already: nothing is moved again
+  announce({ name, record, opened, accepted, judged }) {},   // before the first file is moved → growth.pending; may refuse by throwing
+  withdraw() {},         // a file could not be written or the promotion was refused, and everything was put back
+  settle(record) {},     // moved and committed → the feature is kept with its locks, growth.pending is gone
+}
+```
+
+Until it is settled, the previous content of every file that changes is in `<data>/work/kept/<slug>/before/`. A promotion
+that was interrupted is ended by `finishPromotion(paths, project, pending)`: completed when the files are in place or the
+working copy is still what was accepted, otherwise undone. A file that a person has changed since is never touched. The
+signal of a cancel is not passed into a promotion. Without `options.promotion` (tests) it works as before, without a record.
 
 Part A does not touch `pipeline.js`, `report.js`, `projects.js`, the command line, the API or the dashboard.
 
@@ -131,8 +158,9 @@ export function statementIds(feature) {}                       // ['F3.1', 'F3.2
 export function isStatementTest(path) {}                       // test/NN-name.test.js or test/NN-name.page.test.js
 /** Gate for a statement test that a model wrote: imports, one top-level test per statement id. Sentences for the model. */
 export function statementTestProblems(text, { path, feature }) {}   // → string[]
-/** acceptance, sql and reach. @returns {Promise<{ checks: CheckResult[], failures: Failure[] }>} */
-export async function stepChecks(env) {}
+/** acceptance, sql and reach. `answers`: the record of this run, read before anything else could write into it.
+ *  @returns {Promise<{ checks: CheckResult[], failures: Failure[], notes: string[] }>} */
+export async function stepChecks(env, { testsPassed, answers }) {}
 /** Runs the step's statement tests on the state before the step. @returns {Promise<{ passing: string[], all: boolean }>} */
 export async function testsThatPassBefore(env) {}
 /** The one file to rewrite for this failure: the feature module for a failed request or a server error, the page
@@ -141,6 +169,18 @@ export function repairTarget(env, failure) {}
 /** For comparing two rounds: the number of failing tests and failed checks. */
 export function failingCount(verify) {}
 ```
+
+```js
+// src/builder/steps/check-statements.js: the check `statements`, made by verifyProject at the end, when all else is green
+export async function checkStatements(env, all) {}             // → { check, failures, notes }
+// src/builder/verify.js: the browser that the builder had found did not start in the tests, two times in a row
+export const lacksBrowserStart = (verify) => {};               // a failure of the check "pages in a browser" with no files
+```
+
+`runNodeTests` returns `noBrowserStart: string | null` (what the browser printed, or that the path of the temporary folder is
+too long). It is recognised by the reason with which the starter's `openBrowser` skips the test: `NO_BROWSER_REASON` followed by
+` that starts. …`, or `<program> is installed, but it cannot start: the path of the temporary folder is too long for it …`. A
+change of these words has to be made on both sides; `test/unit/builder/browser.test.js` compares them.
 
 A1 calls `statementTestProblems` when a statement test is written (through the existing gates), `testsThatPassBefore`
 after the files are written, and reads the checks through `verifyProject`. A2's repair loop uses `env.own`
@@ -155,9 +195,16 @@ functions are **injected**: `buildInSteps(ctx, prepared, options, engine = { run
 Run input (kind `build`, beside today's input):
 
 ```js
-{ step: { project: '<project id>', wish?: string, missing?: boolean, yes?: boolean } }   // forge step
+{ step: { project: '<project id>', wish?: string, missing?: boolean, unmet?: number, yes?: boolean } }   // forge step
 { check: { project: '<project id>' } }                                                   // forge check
+{ strike: { project: '<project id>', unmet: number, quote?: string } }                   // "I do not need this wish", then a check
 ```
+
+`unmet` is a place in `growth.unmet`, from 0 (the command line counts from 1). The step is then started for that wish and
+its quote is the wish; when `wish` is given as well it must be that quote, so that a list that has changed is noticed. The
+same holds for `quote` of `strike`. Both are compared with passwords masked, because the input of a run holds them masked.
+Whoever creates a run from what a person typed calls `withoutSecrets(text)` (`wish.js`) first: the input and the title of a
+run are stored for good. Whoever stores a person's answer to a question of a step calls `answerWithoutSecrets(run, answer)`.
 
 Stored, in `projects.summary` and as a readable copy in `forge.spec.json` under `growth`:
 
@@ -169,23 +216,38 @@ growth: {
   suggestions: [{ title, description, statements: [text] }],                         // what a too large wish was cut into, not built
   unmet: [{ quote, why }],                                                           // wishes of the request that the specification dropped
   locks: { '<path>': '<digest>' },
+  version?: number, versionBy?: '<run id>',                                          // see below; absent means 0
+  pending?: { run, name, record, opened, accepted, judged, wish, quote?, later },    // a step that is being moved in
 }
 ```
 
-Output of a build (`BuildOutput`) gains `growth?: { kept: number, of: number }` and keeps `status`.
+Growth is written only by `changeGrowth(services, id, change, { since, known, addToSpec })` of `growth-store.js`: it reads what is
+stored now, applies one change and stores it, in one transaction. `version` goes up with every change of what is in the
+project (a kept step, a settled promotion). A run notes the version when it begins (`step:project`; a whole build begins
+with 0). On every entry and before every write `assertUnchanged` compares: when another run has made a newer version, the
+run ends with `E_PROJECT_CHANGED` and changes nothing. `versionBy` is what lets a run go on after its own kept steps.
+`settlePending(services, id)` ends an interrupted promotion; call it only when no other run on the project is live.
+
+`summary.releaseRefused: { at, comment }`: a person said no to the release. A check keeps it; a step without `yes` asks again.
+
+Output of a build (`BuildOutput`) gains `growth?: { kept: number, of: number }`, `reviewGap`, `releaseRefused`, `struck?: { quote }`
+and `steps[].declined` (the person said no to the statements), and keeps `status`.
 Label (one function beside `notReviewedLabel`): `Verified in part (6 of 8 features)`.
 
 People are asked through `ctx.human` (kinds `approval` and `choice` exist):
 
 - `step:statements` approval: title "Add this to <project>?", body the feature with its numbered statements in plain
   words; a comment is a correction and is applied once, then asked again as `step:statements:2`.
+- `gate:release` approval: as in every build, and after a kept step also when a person had refused the release before.
 - `step:after-failure` choice: "Try again", "Stop"; body: the statement that failed, what was expected, what came,
   and where the attempt can be read.
 
 ## Part C: API, dashboard, documents
 
-- `POST /api/projects/:id/steps` body `{ wish?: string, missing?: boolean }` → creates the run above (`yes` is never
-  set by the dashboard: the person answers in the inbox). 409 when a run on that project is live.
+- `POST /api/projects/:id/steps` body `{ wish } | { missing: true } | { unmet, quote? }` → creates the run above (`yes` is
+  never set by the dashboard: the person answers in the inbox). 409 when a run on that project is live. The same holds for
+  `POST /api/runs/:id/retry`; there the engine itself refuses (`E_CONFLICT` with `details.runId`).
+- `POST /api/projects/:id/steps/strike` body `{ unmet, quote? }` → creates the run `{ strike: { project, unmet, quote } }`.
 - `POST /api/projects/:id/check` → creates the check run.
 - `GET /api/projects/:id` already returns `summary`; the project page shows `summary.growth`: a table of features
   (state, statements with their tests), "Tried, not added", suggestions with a button that starts each as a step, a

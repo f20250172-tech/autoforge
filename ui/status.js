@@ -58,29 +58,66 @@ export const runStatus = (status) => lookup(RUN, status);
 export const featureState = (state) => lookup(FEATURE, state);
 
 /**
+ * How many features are in the project.
+ * @param {any} growth `summary.growth`, or the counts in the output of a run
+ * @returns {{ kept: number, of: number } | null} null when no features are known
+ */
+function featureCounts(growth) {
+  const features = growth?.features;
+  if (Array.isArray(features)) return { kept: features.filter((f) => f?.state === 'kept').length, of: features.length };
+  return typeof growth?.kept === 'number' && typeof growth?.of === 'number' ? { kept: growth.kept, of: growth.of } : null;
+}
+
+/**
  * How much of a project that is built in steps is there. The builder sets `partial` only when every check passed and
  * nothing but features or wishes is missing; without it nothing is claimed.
  * @param {unknown} status @param {any} [summary] @returns {string} '' when that is not the case
  */
 export function inPartLabel(status, summary) {
-  const features = summary?.growth?.features;
-  if (status !== 'unverified' || !summary?.partial || !Array.isArray(features)) return '';
-  const kept = features.filter((f) => f?.state === 'kept').length;
-  return `Verified in part (${kept} of ${plural(features.length, 'feature')})`;
+  const counts = featureCounts(summary?.growth);
+  if (status !== 'unverified' || !summary?.partial || !counts) return '';
+  return `Verified in part (${counts.kept} of ${plural(counts.of, 'feature')})`;
 }
+
+/** @param {any} summary @returns {string} how much of the code nobody has reviewed: "not reviewed", "8 of 21 source files not reviewed" */
+const unreviewed = ({ reviewGap }) => `${reviewGap?.files > 0 ? `${reviewGap.files} of ${reviewGap.of} source files ` : ''}not reviewed`;
 
 /**
  * @param {unknown} status @param {any} [summary] the project's summary: a project whose checks passed but which no
  *   second model could read, or not all of it, is not called "Verified" without saying so; and one that is only not
- *   verified because there was no browser for its pages does not look like a failed one
+ *   verified because there was no browser for its pages does not look like a failed one. A label has room for one of
+ *   these; the others are in `projectRemarks`.
  */
 export const projectStatus = (status, summary) => (status === 'unverified' && summary?.pagesNotTried
   ? { label: 'Checks passed, pages not tried in a browser', tone: /** @type {const} */ ('warn') }
   : inPartLabel(status, summary)
   ? { label: inPartLabel(status, summary), tone: /** @type {const} */ ('warn') }
   : status === 'verified' && summary?.notReviewed
-  ? { label: `Checks passed, ${summary.reviewGap?.files > 0 ? `${summary.reviewGap.files} of ${summary.reviewGap.of} source files ` : ''}not reviewed`, tone: /** @type {const} */ ('warn') }
+  ? { label: `Checks passed, ${unreviewed(summary)}`, tone: /** @type {const} */ ('warn') }
   : lookup(PROJECT, status));
+
+/** Whether the label of a project claims that its checks passed. Only then can it hide something. @param {unknown} status @param {any} [summary] */
+export const claimsChecks = (status, summary) => status === 'verified'
+  || (status === 'unverified' && Boolean(summary?.pagesNotTried || inPartLabel(status, summary)));
+
+/**
+ * What the label of `projectStatus` leaves out, in a few words each. It stands wherever the label stands.
+ * @param {unknown} status @param {any} [summary] @returns {string[]}
+ */
+export function projectRemarks(status, summary) {
+  if (!claimsChecks(status, summary)) return [];
+  const byPages = status === 'unverified' && Boolean(summary?.pagesNotTried);
+  const counts = featureCounts(summary?.growth);
+  const absent = counts ? counts.of - counts.kept : 0;
+  const unmet = Array.isArray(summary?.growth?.unmet) ? summary.growth.unmet.length : 0;
+  return [
+    counts && absent > 0 && (byPages || status === 'verified') ? `${absent} of ${plural(counts.of, 'feature')} missing` : '',
+    unmet > 0 ? `${plural(unmet, 'wish', 'wishes')} not built` : '',
+    summary?.pagesNotTried && !byPages ? 'pages not tried in a browser' : '',
+    summary?.notReviewed && status !== 'verified' ? (summary.reviewGap && !(summary.reviewGap.files > 0) ? 'not everything could be judged' : unreviewed(summary)) : '',
+  ].filter(Boolean);
+}
+
 /** @param {unknown} status */
 export const capabilityStatus = (status) => lookup(CAPABILITY, status);
 /** @param {unknown} status */
@@ -155,37 +192,63 @@ const SCRATCH_PHASES = [
   ['implement', 'Write the code'], ['verify', 'Run every check'], ['repair', 'Repair what failed'],
   ['review', 'Independent review'], ['package', 'Write the report'],
 ];
+/** A build in steps goes through its features one after the other; all that is done for one of them is one phase. */
+const STEPS_PHASES = [
+  ['intake', 'Understand the request'], ['specify', 'Write the specification'], ['plan', 'Lay the foundation'],
+  ['features', 'Build the features'], ['package', 'Write the report'],
+];
+const IN_A_FEATURE = ['generate', 'step', 'implement', 'verify', 'repair', 'review'];
 const BLUEPRINT_PHASES = [
   ['intake', 'Understand the request'], ['copy', 'Copy the tested blueprint'], ['customise', 'Adapt it to your request'],
   ['verify', 'Run every check'], ['package', 'Write the report'],
 ];
 
 /**
+ * Which feature a build in steps is working on.
+ * @param {any} run @param {any} growth `summary.growth` of its project, which is stored again after every feature
+ * @returns {{ n: number, of: number, title: string } | null} null when that is not known
+ */
+function currentFeature(run, growth) {
+  const features = Array.isArray(growth?.features) ? growth.features : [];
+  // Not every message names the feature. Those that were not tried yet have no attempts; the first of them is next.
+  const named = /^(F\d+)\b/.exec(run.progress?.detail ?? '')?.[1];
+  const i = features.findIndex((/** @type {any} */ f) => (named ? f?.id === named : f?.state === 'missing' && !(f.attempts > 0)));
+  return i < 0 ? null : { n: i + 1, of: features.length, title: String(features[i].title ?? '') };
+}
+
+/**
  * The phases of a build with their state, derived from the run's current phase.
- * @param {any} run @param {Array<{ key: string }>} [steps]
+ * @param {any} run @param {Array<{ key: string }>} [steps] @param {any} [growth] `summary.growth` of its project
  * @returns {Array<{ id: string, label: string, state: 'done' | 'current' | 'stopped' | 'todo' }>} empty for runs without known phases
  */
-export function buildPhases(run, steps = []) {
+export function buildPhases(run, steps = [], growth = undefined) {
   // A single step and a check of a finished project do not go through the phases of a whole build.
-  if (run?.kind !== 'build' || run?.input?.kind === 'workflow' || run?.input?.step || run?.input?.check) return [];
+  if (run?.kind !== 'build' || run?.input?.kind === 'workflow' || run?.input?.step || run?.input?.check || run?.input?.strike) return [];
   const phase = run.progress?.phase ?? '';
   const keys = new Set(steps.map((s) => s.key));
   const isBlueprint = run.output?.mode === 'blueprint' || phase === 'copy' || phase === 'customise' || keys.has('copy') || keys.has('config');
   const wantsBlueprint = run.input?.mode === 'blueprint' || Boolean(run.input?.blueprint);
+  const inSteps = !isBlueprint && (Boolean(growth) || phase === 'generate' || phase === 'step');
   const repaired = phase === 'repair' || [...keys].some((k) => k.startsWith('repair:'));
-  const phases = (isBlueprint || (wantsBlueprint && !keys.has('spec')) ? BLUEPRINT_PHASES : SCRATCH_PHASES).filter(([id]) => id !== 'repair' || repaired);
+  const phases = (inSteps ? STEPS_PHASES : isBlueprint || (wantsBlueprint && !keys.has('spec')) ? BLUEPRINT_PHASES : SCRATCH_PHASES).filter(([id]) => id !== 'repair' || repaired);
   const finished = run.status === 'succeeded';
-  const index = phase === 'done' ? phases.length : phases.findIndex(([id]) => id === phase);
+  const now = inSteps && IN_A_FEATURE.includes(phase) ? 'features' : phase;
+  const index = phase === 'done' ? phases.length : phases.findIndex(([id]) => id === now);
   return phases.map(([id, label], i) => {
     if (finished || i < index) return { id, label, state: 'done' };
     if (i !== index) return { id, label, state: 'todo' };
-    return { id, label, state: run.status === 'failed' || run.status === 'cancelled' ? 'stopped' : 'current' };
+    const feature = id === 'features' ? currentFeature(run, growth) : null;
+    return {
+      id, label: feature ? `${label}: ${feature.n} of ${feature.of}, ${feature.title}` : label,
+      state: run.status === 'failed' || run.status === 'cancelled' ? 'stopped' : 'current',
+    };
   });
 }
 
 /** @param {string} phase a `run.progress.phase` @returns {string} */
 export function phaseLabel(phase) {
   if (phase === 'done') return 'Finished';
+  if (phase === 'generate' || phase === 'step') return 'Build a feature';
   const known = [...SCRATCH_PHASES, ...BLUEPRINT_PHASES].find(([id]) => id === phase);
   return known ? known[1] : phase ? phase[0].toUpperCase() + phase.slice(1) : '';
 }

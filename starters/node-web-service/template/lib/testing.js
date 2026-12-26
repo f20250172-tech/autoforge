@@ -15,7 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { notReached, parseJson } from './outside.js';
-import { appendRecord, fieldsOf } from './record.js';
+import { appendRecord, fieldsOf, takenBy } from './record.js';
 import { closeServer } from './service.js';
 import { TEST_HOOKS } from './test-hooks.js';
 
@@ -26,7 +26,7 @@ import { TEST_HOOKS } from './test-hooks.js';
 const DEFAULT_IP = '127.0.0.1';
 
 /**
- * AutoForge names a folder here to learn which routes the tests of a project reached and which fields they answered.
+ * AutoForge names a folder here to learn which routes the tests of a project reached and which fields they took and answered.
  * The variable is taken away at once: code of the project must not find the folder and write its own results there.
  */
 const RECORD_FOLDER = process.env.TEST_RECORD ?? '';
@@ -197,10 +197,12 @@ export async function startTestService(createApp, { env = {}, quiet = false, dat
   const standIns = createStandIns((message) => { if (!quiet) unanswered.push(message); });
   const hooks = {
     outside: standIns.standIn,
-    /** @param {{ method: string, pattern: string, status: number, body: unknown, page: boolean }} answer */
-    onAnswer({ method, pattern, status, body, page }) {
+    /** @param {{ method: string, pattern: string, status: number, body: unknown, page: boolean, sent?: unknown }} answer */
+    onAnswer({ method, pattern, status, body, page, sent }) {
       if (RECORD_FILE === '') return;
-      appendRecord(RECORD_FILE, { method, pattern, status, fields: fieldsOf(body), ...(page ? { page } : {}) });
+      appendRecord(RECORD_FILE, {
+        method, pattern, status, fields: fieldsOf(body), ...takenBy(status, sent), ...(page ? { page } : {}),
+      });
     },
     now: () => Date.now() + ahead,
     requestMs,

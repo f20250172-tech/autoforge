@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { findBrowsers } from '../../lib/browser-program.js';
+import { findBrowsers, startBrowser } from '../../lib/browser-program.js';
 import { NO_BROWSER_REASON, openBrowser } from '../../lib/browser-testing.js';
 import { start, tempDir } from './helper.js';
 
@@ -102,7 +102,7 @@ test('one entry among several is chosen by the text beside it, and its going is 
   await assert.rejects(page.options('#entries'), /is no <select>/);
   await assert.rejects(page.waitForTextGone('#entries', 'One'), /still shows/);
   await assert.rejects(page.click('#entries button', 'Delete', { beside: 'Nobody' }), /shows no "Nobody"/);
-  await assert.rejects(page.click('#entries button', undefined, { beside: 'Delete' }), /equally near/);
+  await assert.rejects(page.click('#entries button', undefined, { beside: 'Delete' }), /exactly one .* but there are 2/);
   await page.click('#entries button', 'Delete', { beside: 'Two' });
   await page.waitForTextGone('#entries', 'Two');
   await page.waitForText('#entries', 'One'); // the other entry stayed
@@ -168,7 +168,7 @@ test('a page that still shows the sign-in form after a successful sign-in fails'
 });
 
 test('without a browser the test is skipped with a fixed reason', async (t) => {
-  const before = { ...process.env };
+  const before = process.env; // the real one: with a copy in its place os.tmpdir() would not hear of a change
   t.after(() => { process.env = before; });
   process.env = { ...before, AUTOFORGE_BROWSER: '/none', CHROME_PATH: '', AUTOFORGE_BROWSER_SEARCH: 'off' };
   const skip = t.mock.fn();
@@ -190,10 +190,27 @@ test('browsers are found in the usual places of each system', () => {
   assert.deepEqual(find('linux', named), ['/my/chrome']);
 });
 
+/**
+ * A browser that starts here, or the reason of the driver why these tests are skipped.
+ * @param {import('node:test').TestContext} t @returns {Promise<string | undefined>}
+ */
+async function browserThatStarts(t) {
+  let why = '';
+  for (const program of findBrowsers()) {
+    try {
+      await (await startBrowser(program)).end();
+      return program;
+    } catch (err) {
+      why ||= ` that starts. ${/** @type {Error} */ (err).message}`;
+    }
+  }
+  t.skip(NO_BROWSER_REASON + why);
+}
+
 test('neither the end of a test nor an interruption leaves the browser or its folder', async (t) => {
-  const [program] = findBrowsers();
   if (process.platform === 'win32') return; // there is no polite signal to send
-  if (program === undefined) return t.skip(NO_BROWSER_REASON);
+  const program = await browserThatStarts(t);
+  if (program === undefined) return;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'end-'));
   const script = path.join(dir, 'start.mjs');
   const driver = JSON.stringify(path.join(LIB, 'browser-program.js'));
@@ -211,8 +228,71 @@ test('neither the end of a test nor an interruption leaves the browser or its fo
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   });
   await Promise.race([new Promise((resolve) => { child.stdout.once('data', resolve); }), ended]);
-  assert.equal(fs.readdirSync(dir).filter((name) => name.startsWith('browser-test-')).length, 1, 'only the second one');
+  assert.equal(fs.readdirSync(dir).filter((name) => name.startsWith('bt-')).length, 1, 'only the second one');
   child.kill('SIGTERM');
   assert.equal(await ended, 'SIGTERM');
   assert.deepEqual(fs.readdirSync(dir), ['start.mjs']);
+});
+
+test('what a killed test left behind is removed by the next start, and nothing else is', async (t) => {
+  if (process.platform === 'win32') return; // its processes do not end at once, and its paths are no sockets
+  const program = await browserThatStarts(t);
+  if (program === undefined) return;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'left-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
+  const script = path.join(dir, 'start.mjs');
+  fs.writeFileSync(script, `import { startBrowser } from ${JSON.stringify(path.join(LIB, 'browser-program.js'))};
+    const { end } = await startBrowser(${JSON.stringify(program)});
+    if (process.argv[2] === 'end') await end();
+    else { console.log('started'); setInterval(() => {}, 1000); }`);
+  const env = { ...process.env, TMPDIR: dir };
+  /** @param {string} how */
+  const run = (how) => {
+    const child = spawn(process.execPath, [script, how], { env, stdio: ['ignore', 'pipe', 'inherit'] });
+    const ended = new Promise((resolve) => { child.once('exit', resolve); });
+    return { child, ended, started: Promise.race([new Promise((resolve) => { child.stdout.once('data', resolve); }), ended]) };
+  };
+  const profiles = () => fs.readdirSync(dir).filter((name) => name !== 'start.mjs').sort();
+  const [killed, living] = [run('stay'), run('stay')];
+  t.after(async () => { living.child.kill(); await living.ended; });
+  await Promise.all([killed.started, living.started]);
+  killed.child.kill('SIGKILL');
+  await killed.ended;
+  assert.equal(profiles().length, 2, 'nobody could clean up');
+  fs.mkdirSync(path.join(dir, 'bt-other-1-abc')); // of another computer, or of somebody else
+  assert.equal(await run('end').ended, 0);
+  const left = profiles();
+  assert.equal(left.length, 2, left.join());
+  assert.ok(left.includes('bt-other-1-abc') && left.some((name) => name.includes(`-${living.child.pid}-`)), left.join());
+});
+
+test('a long temporary folder does not stop the browser, and the profile is removed from the short one', async (t) => {
+  if (process.platform !== 'linux') return; // only there the path of the socket follows TMPDIR
+  const program = await browserThatStarts(t);
+  if (program === undefined) return;
+  const long = path.join(tempDir(t), 'a-folder-with-a-long-name'.repeat(4));
+  fs.mkdirSync(long);
+  const before = process.env.TMPDIR;
+  process.env.TMPDIR = long;
+  t.after(() => {
+    if (before === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = before;
+  });
+  const mine = () => [...fs.readdirSync('/tmp'), ...fs.readdirSync(long)].filter((name) => name.includes(`-${process.pid}-`));
+  const { end } = await startBrowser(program);
+  assert.equal(mine().length, 1);
+  await end();
+  assert.deepEqual([mine(), fs.readdirSync(long)], [[], []]);
+
+  // As where /tmp cannot be used: then the reason is the path, and not that there is no browser.
+  const make = fs.mkdtempSync;
+  t.mock.method(fs, 'mkdtempSync', (/** @type {string} */ prefix) => {
+    if (prefix.startsWith('/tmp/bt-')) throw new Error('EACCES');
+    return make(prefix);
+  });
+  await assert.rejects(startBrowser(program), /is installed, but it cannot start: the path of the temporary folder is too long.*TMPDIR=\/tmp/);
+  const skip = t.mock.fn();
+  await assert.rejects(openBrowser(/** @type {any} */ ({ after: t.after.bind(t), skip })), /Skipped, not failed/);
+  const reason = String(skip.mock.calls[0].arguments[0]);
+  assert.ok(reason.includes('too long') && !reason.includes(NO_BROWSER_REASON), reason);
 });

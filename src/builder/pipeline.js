@@ -17,7 +17,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  ConfigError, ConflictError, ForgeError, LlmInvalidOutputError, NotFoundError, ValidationError, rethrowIfControl,
+  ConfigError, ConflictError, ForgeError, LlmInvalidOutputError, ValidationError, rethrowIfControl,
 } from '../core/errors.js';
 import { copyDir, resolveInside } from '../core/fsx.js';
 import { runCommand } from '../core/proc.js';
@@ -35,9 +35,12 @@ import { maskedSecrets, readRequestSecrets, redactSecrets, runTestCommand } from
 import { digestsOf } from './foundation.js';
 import { writeProjectFile } from './generate.js';
 import {
-  blockedBy, countsOf, findingText, fulfilWish, keepStep, keptFeatures, mergeReviews, missStep, nextFeatureId, openIn, partialLabel,
-  planOf, readGrowth, rememberTried, skipFeature, specFeature, startGrowth, stepFeature, whatIsMissing, whoWrote,
+  blockedBy, countsOf, findingText, keptFeatures, keptOf, mergeReviews, missStep, nextFeatureId, openIn, partialLabel,
+  planOf, rememberTried, settleStep, skipFeature, specFeature, startGrowth, stepFeature, versionOf, whatIsMissing, whoWrote,
 } from './growth.js';
+import {
+  assertUnchanged, changeGrowth, cleanGrowth, cleanSpec, openProject, promotionStore, readStored, secretsOf, settlePending, strikeUnmet, writeCopy,
+} from './growth-store.js';
 import { collectEvidence, learnFromBuild } from './learn.js';
 import {
   chooseLessons, kindOfStack, lessonsGiven, nameLessons, namesIn, readLessons, recommendStack, specLessons, specTopicText,
@@ -52,9 +55,10 @@ import { withRunCache } from './run-cache.js';
 import { applicationStacks, buildUnits, requireStack, starterSource, writePlan, writeSpec } from './scratch.js';
 import { listStacks } from './stacks.js';
 import { checkProject, describeProject, nextNumber, runStep } from './steps/index.js';
+import { copyPlace, removeCopy } from './steps/workcopy.js';
 import { newNoticeMemory } from './tests-notice.js';
 import { checkSecrets, isGreen, verifyProject } from './verify.js';
-import { MAX_WISH_CHARS, coverageFeedback, coverageStep, failureBody, statementsBody, wishToFeatures } from './wish.js';
+import { MAX_WISH_CHARS, coverageFeedback, coverageStep, failureBody, maskedIn, statementsBody, wishToFeatures, withoutSecrets } from './wish.js';
 
 /**
  * @typedef {import('../types.js').RunContext<BuildInput>} Ctx
@@ -70,6 +74,7 @@ import { MAX_WISH_CHARS, coverageFeedback, coverageStep, failureBody, statements
  * @typedef {import('../types.js').StepOutcome} StepOutcome
  * @typedef {import('./steps/index.js').StepRecord} StepRecord
  * @typedef {import('./steps/index.js').StepBase} StepBase
+ * @typedef {import('./growth-store.js').Since} Since
  */
 /**
  * What builds and checks a single step. Tests bring one of their own.
@@ -105,7 +110,7 @@ export function nameFromRequest(request) {
  */
 export async function buildHandler(runCtx, input, steps = STEPS) {
   const ctx = withRunCache(runCtx);
-  if (input?.step || input?.check) return stepProject(ctx, input, optionsOf(ctx, input), steps);
+  if (input?.step || input?.check || input?.strike) return stepProject(ctx, input, optionsOf(ctx, input), steps);
   if (!input || typeof input.request !== 'string' || input.request.trim().length < 5) {
     throw new ValidationError('A build needs a "request" that describes what to build.');
   }
@@ -216,6 +221,7 @@ function specMarkdown(spec, unmet = []) {
 
 /* ─────────────────────────────────── from scratch ─────────────────────────────────── */
 
+const REFUSED = 'a person did not approve the release';
 const lowerFirst = (/** @type {string} */ text) => `${text[0].toLowerCase()}${text.slice(1)}`;
 
 /** @typedef {{ gates: Required<import('../types.js').BuildGates>, maxRepairRounds: number, maxReviewRounds: number, maxFiles: number, research: string }} Options */
@@ -328,6 +334,15 @@ async function prepare(ctx, input, name, options, kind) {
     const chosen = requireStack(of.stack, starterSource(services));
     return chosen.staged ? coverageStep(ctx, key, { request, spec: of, stack: chosen }) : { unmet: [], why: '' };
   };
+  /**
+   * A new version of the specification is compared again. What was found before stays unless that comparison was
+   * answered: no answer does not say that a wish is covered now.
+   * @param {string} key @param {Spec} of @returns {Promise<Prepared['coverage']>}
+   */
+  const compareAgain = async (key, of) => {
+    const now = await compare(key, of);
+    return now.why ? { unmet: coverage.unmet, why: now.why } : now;
+  };
   coverage = await compare('spec:coverage', spec);
   if (coverage.unmet.length > 0) {
     ctx.log('info', `the specification leaves out ${coverage.unmet.map(({ quote }) => `"${quote}"`).join(', ')}; it is written once more`);
@@ -343,7 +358,7 @@ async function prepare(ctx, input, name, options, kind) {
     });
     if (better) {
       const { given: _too, ...second } = better;
-      const now = await compare('spec:coverage:2', second);
+      const now = await compareAgain('spec:coverage:2', second);
       if (now.unmet.length <= coverage.unmet.length) [spec, coverage] = [second, now];
     }
   }
@@ -352,7 +367,7 @@ async function prepare(ctx, input, name, options, kind) {
     if (!gate.approved && gate.comment.trim()) {
       const comment = gate.comment;
       ({ given: _given, ...spec } = await ctx.step('spec:revised', () => specify({ feedback: comment, salt: 'revised' })));
-      coverage = await compare('spec:coverage:3', spec);
+      coverage = await compareAgain('spec:coverage:3', spec);
       gate = await approvalGate(ctx, 'gate:spec:2', `Approve the revised specification for "${spec.title}"?`, specMarkdown(spec, coverage.unmet));
     }
     if (!gate.approved) throw new ForgeError('The specification was not approved, so the build was stopped.', { code: 'E_REJECTED' });
@@ -463,23 +478,29 @@ function stepBase({ project, spec, stack, lessons, credentials, doubtful }, grow
 }
 
 /**
- * Store what the project consists of now: in the database, and for people in `forge.spec.json`.
- * @param {Ctx} ctx @param {Prepared} prepared @param {Growth} growth @returns {Growth}
+ * Store what a step came to: in the database, and for people in `forge.spec.json`.
+ * @param {Ctx} ctx @param {Prepared} prepared @param {Since} since @param {(growth: Growth) => Growth} change
+ * @returns {Growth} as it is stored now
  */
-function storeGrowth(ctx, { project, spec, known }, growth) {
-  writeProjectFile(project.dir, 'forge.spec.json', redactSecrets(`${JSON.stringify({ spec, growth }, null, 2)}\n`, { known }));
-  const { projects } = ctx.services;
-  const summary = projects.get(project.id)?.summary ?? {};
-  projects.update(project.id, { summary: { ...summary, description: spec.summary, mode: 'scratch', growth, spec } });
+function storeGrowth(ctx, { project, known }, since, change) {
+  const growth = changeGrowth(ctx.services, project.id, change, { since, known, addToSpec: true });
+  writeCopy(ctx.services, project.id, known);
   return growth;
 }
 
 /**
  * All checks on the project as it is.
- * @param {Ctx} ctx @param {string} key @param {StepEngine} engine @param {StepBase} base @returns {Promise<VerifyResult>}
+ * @param {Ctx} ctx @param {string} key @param {StepEngine} engine @param {StepBase} base
+ * @param {(verify: VerifyResult) => ForgeError} [refusal] what to say when they are not green. Only a green result is stored
+ *   then: whoever repairs the project and tries the run again gets a new check, not the old answer
+ * @returns {Promise<VerifyResult>}
  */
-function checkStep(ctx, key, engine, base) {
-  return ctx.step(key, () => engine.checkProject(withKeys(ctx, `${key}:`), base));
+function checkStep(ctx, key, engine, base, refusal) {
+  return ctx.step(key, async () => {
+    const verify = await engine.checkProject(withKeys(ctx, `${key}:`), base);
+    if (refusal && !isGreen(verify)) throw refusal(verify);
+    return verify;
+  });
 }
 
 /**
@@ -533,21 +554,27 @@ function builtInSteps(ctx, { project, spec, stack, lessons, credentials, doubtfu
  * @returns {Promise<Built>}
  */
 export async function buildInSteps(ctx, prepared, options, engine = STEPS) {
-  const { spec, stack, project, coverage } = prepared;
-  let growth = startGrowth(spec, coverage);
+  const { spec, stack, project, coverage, known } = prepared;
+  const { services } = ctx;
+  let growth = cleanGrowth(startGrowth(spec, coverage), known);
+  /** @type {Since} */
+  const since = { run: ctx.runId, version: 0 };
+  // Not the first entry: somebody may have added to the project since, for example with "forge step --missing".
+  if (openProject(services, project.id).summary.growth) assertUnchanged(await settlePending(services, project.id, (level, message) => ctx.log(level, message)), since);
   ctx.progress({ phase: 'plan', percent: 10, detail: 'laying the foundation' });
   await ctx.step('scaffold', async () => {
     for (const [rel, content] of Object.entries(stack.scaffold({ name: project.name, slug: project.slug, spec }))) writeProjectFile(project.dir, rel, content);
-    storeGrowth(ctx, prepared, growth);
+    const { summary } = openProject(services, project.id);
+    if (!summary.growth) services.projects.update(project.id, { summary: { ...summary, description: cleanSpec(spec, known).summary, mode: 'scratch', growth, spec: cleanSpec(spec, known) } });
+    writeCopy(services, project.id, known);
     await checkpoint(project.dir, 'scaffold', ctx.signal);
     return true;
   });
   // Before a model writes the first file: afterwards the project could answer whatever a model wants.
   const look = await ctx.step('browser', () => lookForBrowser(ctx, project.dir));
-  let checked = await checkStep(ctx, 'check:0', engine, stepBase(prepared, growth, look));
-  if (!isGreen(checked)) {
-    throw new ForgeError(`The tested foundation of this project does not pass its own checks on this computer, so nothing was built on it: ${whatFails(checked)}.`, { code: 'E_FOUNDATION' });
-  }
+  let checked = await checkStep(ctx, 'check:0', engine, stepBase(prepared, growth, look), (verify) => new ForgeError(
+    `The tested foundation of this project does not pass its own checks on this computer, so nothing was built on it: ${whatFails(verify)}.`, { code: 'E_FOUNDATION' },
+  ));
 
   const keysFor = keysForSteps(ctx);
   /** @type {StepRecord[]} */
@@ -556,7 +583,7 @@ export async function buildInSteps(ctx, prepared, options, engine = STEPS) {
     const why = blockedBy(growth, feature);
     if (why) {
       ctx.log('warn', `${feature.id} ${feature.title} is not tried: ${why}`);
-      growth = await ctx.step(`growth:${feature.id}`, () => storeGrowth(ctx, prepared, skipFeature(growth, feature.id, why)));
+      growth = await ctx.step(`growth:${feature.id}`, () => storeGrowth(ctx, prepared, since, (now) => skipFeature(now, feature.id, why)));
       continue;
     }
     ctx.progress({ phase: 'generate', percent: Math.round(12 + (78 * i) / growth.features.length), detail: `${feature.id} of ${growth.features.length} features: ${feature.title}` });
@@ -564,28 +591,27 @@ export async function buildInSteps(ctx, prepared, options, engine = STEPS) {
     const number = nextNumber(base.kept);
     const record = await engine.runStep(keysFor(number, feature.id), base, stepFeature(feature), {
       number, maxRepairRounds: options.maxRepairRounds, maxReviewRounds: options.maxReviewRounds, planGate: options.gates.plan,
+      promotion: promotionStore(services, project.id, { since, known, wish: '' }),
     });
     records.push(record);
     ctx.log(record.state === 'kept' ? 'info' : 'warn', record.state === 'kept' ? `kept: ${feature.id} ${feature.title}` : `not kept: ${feature.id} ${feature.title}, because ${record.why ?? 'no attempt passed every check'}`);
     // The time belongs to the stored result: a resumed run must come to the same state.
-    growth = await ctx.step(`growth:${feature.id}`, () => storeGrowth(ctx, prepared, record.state === 'kept' ? keepStep(growth, record)
-      : rememberTried(missStep(growth, record), record, { at: ctx.services.clock.now(), wish: feature.title })));
+    growth = await ctx.step(`growth:${feature.id}`, () => storeGrowth(ctx, prepared, since, (now) => (record.state === 'kept' ? settleStep(now, { run: ctx.runId, record })
+      : rememberTried(missStep(now, record), record, { at: services.clock.now(), wish: feature.title, run: ctx.runId }))));
   }
   const last = records.findLast((record) => record.state === 'kept');
   if (last) checked = last.verify ?? await checkStep(ctx, 'check:final', engine, stepBase(prepared, growth, look));
-  return builtInSteps(ctx, prepared, records, { growth, checked });
+  return builtInSteps(ctx, prepared, records, { growth: readStored(services, project.id).growth, checked });
 }
 
 /**
- * The project that a step or a check is for, and what is stored about it. Refuses everything that cannot be worked on,
- * before anything is changed. Without an await, so that of two runs only one can get through.
- * @param {Ctx} ctx @param {string} id
- * @returns {{ growth: Growth, spec: Spec, summary: import('../types.js').ProjectSummary }}
+ * Take the project that a step or a check is for. Refuses everything that cannot be worked on, before anything is
+ * changed. Without an await, so that of two runs only one can get through.
+ * @param {Ctx} ctx @param {string} id @returns {true}
  */
-function openForStep(ctx, id) {
-  const { projects, engine } = ctx.services;
-  const project = projects.get(id);
-  if (!project || project.status === 'archived') throw new NotFoundError(`project ${id}. It may have been removed from the list`);
+function claimProject(ctx, id) {
+  const { engine } = ctx.services;
+  const project = openProject(ctx.services, id);
   ctx.setProject(project.id);
   const own = engine.getRun(ctx.runId);
   // The run that came first goes on. One that came later and has begun all the same did not know of this one.
@@ -595,51 +621,92 @@ function openForStep(ctx, id) {
   if (other) {
     throw new ConflictError(`"${project.name}" is still being worked on. Wait until that run is finished, or cancel it first.`, { runId: other.id });
   }
-  const growth = readGrowth(project.summary.growth, project.name);
-  if (!fs.existsSync(project.dir)) throw new ConfigError(`The folder of "${project.name}" does not exist any more: ${project.dir}`);
-  const { spec } = project.summary;
-  if (!isPlainObject(spec) || !Array.isArray(spec.features) || typeof spec.summary !== 'string') {
-    throw new ConfigError(`The specification of "${project.name}" is not stored any more, so nothing was changed. Restore the data folder of AutoForge from a copy, or build the project again.`);
-  }
-  return { growth, spec, summary: project.summary };
+  readStored(ctx.services, id);
+  return true;
+}
+
+/**
+ * The wish of the request that a person picked from the list.
+ * @param {Project} project @param {Growth} growth @param {number} place from 0 @param {string} [words] what the person saw there
+ * @returns {string} its quote as it is stored
+ */
+function pickUnmet(project, growth, place, words = '') {
+  const quote = growth.unmet[place]?.quote;
+  const plain = (/** @type {string} */ text) => withoutSecrets(text).trim(); // whoever creates a run masks and trims
+  if (quote !== undefined && (words === '' || plain(words) === plain(quote))) return quote;
+  throw new ValidationError(`The list of wishes that are in no feature of "${project.name}" has changed: this one is not in its place any more. Look at the list, then start again.`);
+}
+
+/**
+ * What the project is when the work on it begins. The run goes by this until it ends, however often it is resumed.
+ * @param {Ctx} ctx @param {string} id @param {BuildInput['step']} step @param {string} wish as it was typed
+ * @returns {{ version: number, growth: Growth, spec: Spec, summary: import('../types.js').ProjectSummary, quote?: string }}
+ */
+function noteProject(ctx, id, step, wish) {
+  const { project, growth: stored, spec } = readStored(ctx.services, id);
+  const { masked } = secretsOf(project, stored, wish);
+  const growth = cleanGrowth(stored, masked);
+  const { growth: _stored, spec: _spec, ...summary } = project.summary;
+  const noted = { version: versionOf(stored), growth, spec: cleanSpec(spec, masked), summary };
+  if (step?.unmet === undefined) return noted;
+  pickUnmet(project, stored, step.unmet, wish);
+  return { ...noted, quote: growth.unmet[step.unmet].quote }; // as it is stored from the first change on, without passwords
 }
 
 /**
  * `input.step`: add what a person wishes, or what is still missing, to a project that was built in steps.
  * `input.check`: run every check on it again and store the result, for example on a computer that has a browser now.
+ * `input.strike`: the same, after a wish of the request that nobody needs any more was taken off the list.
  * @param {Ctx} ctx @param {BuildInput} input @param {Options} options @param {StepEngine} [engine]
  * @returns {Promise<BuildOutput>}
  */
 export async function stepProject(ctx, input, options, engine = STEPS) {
   const { services } = ctx;
-  const id = (input.step ?? input.check)?.project ?? '';
-  const wish = input.step?.wish?.trim() ?? '';
-  if (input.step && !input.step.missing && wish === '') throw new ValidationError('A step needs a "wish" that says what to add, or "missing".');
-  if (wish.length > MAX_WISH_CHARS) throw new ValidationError(`The wish is too long: ${wish.length} characters. Describe one step in at most ${MAX_WISH_CHARS}.`);
+  const id = (input.step ?? input.check ?? input.strike)?.project ?? '';
+  const typed = input.step?.wish?.trim() ?? '';
+  if (input.step && !input.step.missing && input.step.unmet === undefined && typed === '') throw new ValidationError('A step needs a "wish" that says what to add, or "missing".');
+  // Whoever creates the run has masked passwords already, and a mask can be longer than what it hides.
+  const { length } = maskedIn([typed]).reduce((text, mask) => text.replaceAll(mask, ''), typed);
+  if (length > MAX_WISH_CHARS) throw new ValidationError(`The wish is too long: ${length} characters. Describe one step in at most ${MAX_WISH_CHARS}.`);
 
   ctx.progress({ phase: 'intake', percent: 2, detail: 'reading what the project has' });
-  const begun = await ctx.step('step:start', () => openForStep(ctx, id));
-  const project = /** @type {Project} */ (services.projects.get(id));
+  await ctx.step('step:start', () => claimProject(ctx, id));
+  // On every entry: this run, or one before it, may have been interrupted while it moved a step in.
+  const stored = await settlePending(services, id, (level, message) => ctx.log(level, message));
+  const begun = await ctx.step('step:project', () => noteProject(ctx, id, input.step, typed));
+  /** @type {Since} */
+  const since = { run: ctx.runId, version: begun.version, what: input.step ? 'step' : 'check' };
+  assertUnchanged(stored, since);
+  const { strike } = input;
+  // By its words from here on: after an interruption another wish may stand in that place.
+  const struck = strike && await ctx.step('strike', () => ({ quote: pickUnmet(openProject(services, id), stored, strike.unmet, strike.quote) }));
+  if (struck) strikeUnmet(services, id, struck.quote);
+  const wish = begun.quote ?? withoutSecrets(typed);
+  const project = openProject(services, id);
   ctx.setProject(project.id);
   let { growth } = begun;
   const stack = requireStack(project.stack ?? begun.spec.stack, starterSource(services));
-  const { secrets: credentials, doubtful, masked: known } = readRequestSecrets(`${project.request}\n${wish}`);
+  const { secrets: credentials, doubtful, masked: known } = secretsOf(project, stored, typed);
   const kindOfSoftware = kindOfStack(stack);
-  const lessons = input.check ? [] : readLessons(ctx, await chooseLessons(ctx, 'lessons:step', {
+  const lessons = !input.step ? [] : readLessons(ctx, await chooseLessons(ctx, 'lessons:step', {
     text: `${wish}\n${specTopicText(begun.spec)}`, kind: kindOfSoftware, without: stack.implementsLessons,
   }));
   /** @type {Prepared} */
   let prepared = {
     isCapability: false, credentials, doubtful, known, spec: begun.spec, stack, kindOfSoftware, lessons, project, coverage: { unmet: growth.unmet, why: '' },
   };
-  const look = await ctx.step('browser', () => lookForBrowser(ctx, project.dir));
+  const look = await ctx.step('browser', () => lookWithDelivered(ctx, project, stack, begun.spec));
 
   ctx.progress({ phase: 'verify', percent: 8, detail: 'checking the project as it is' });
-  let checked = await checkStep(ctx, 'check:0', engine, stepBase(prepared, growth, look));
+  let checked = await checkStep(ctx, 'check:0', engine, stepBase(prepared, growth, look), !input.step ? undefined : (verify) => new ForgeError(
+    `Nothing was added to "${project.name}", because its checks fail as it is now: ${whatFails(verify)}. Put that in order first.`, { code: 'E_NOT_GREEN' },
+  ));
   const whole = { ...input, request: project.request };
-  if (input.check) return finish(whole, options, prepared, builtInSteps(ctx, prepared, [], { growth, checked, before: begun.summary, onlyChecks: true }));
-  if (!isGreen(checked)) {
-    throw new ForgeError(`Nothing was added to "${project.name}", because its checks fail as it is now: ${whatFails(checked)}. Put that in order first.`, { code: 'E_NOT_GREEN' });
+  /** As it is stored now: people may have changed what is theirs, such as the list of open wishes. */
+  const growthNow = () => cleanGrowth(readStored(services, project.id).growth, known);
+  if (!input.step) {
+    const output = await finish(whole, options, prepared, builtInSteps(ctx, prepared, [], { growth: growthNow(), checked, before: begun.summary, onlyChecks: true }));
+    return struck ? { ...output, struck } : output;
   }
 
   /** @param {StepOutcome[]} steps @returns {BuildOutput} for a run that changed nothing */
@@ -662,16 +729,19 @@ export async function stepProject(ctx, input, options, engine = STEPS) {
     const described = engine.describe;
     const map = described ? await ctx.step('step:map', () => described(ctx, stepBase(prepared, growth, look))) : '';
     const about = { wish, spec: begun.spec, growth, stack, map };
-    let features = await ctx.step('step:features', () => wishToFeatures(ctx, about));
+    const hide = (/** @type {string} */ text) => redactSecrets(text, { known });
+    /** @param {Parameters<typeof wishToFeatures>[1]} what */
+    const understand = async (what) => (await wishToFeatures(ctx, what)).map(({ title, description, statements }) => ({ title: hide(title), description: hide(description), statements: statements.map(hide) }));
+    let features = await ctx.step('step:features', () => understand(about));
     if (!input.step?.yes) {
       const ask = (/** @type {string} */ key, again = false) => approvalGate(ctx, key, `Add this to ${project.name}?`, statementsBody(features, { again }));
       let gate = await ask('step:statements');
       if (gate.comment.trim() !== '') {
-        const correction = { first: features, comment: gate.comment };
-        features = await ctx.step('step:features:2', () => wishToFeatures(ctx, { ...about, correction }));
+        const correction = { first: features, comment: withoutSecrets(gate.comment) };
+        features = await ctx.step('step:features:2', () => understand({ ...about, correction }));
         gate = await ask('step:statements:2', true);
       }
-      if (!gate.approved) return unchanged([{ title: features[0].title, state: 'not kept', statements: [], why: 'not added, you said no' }]);
+      if (!gate.approved) return unchanged([{ title: features[0].title, state: 'not kept', statements: [], why: 'not added, you said no', declined: true }]);
     }
     const newId = nextFeatureId(growth);
     const [first, ...others] = features;
@@ -696,6 +766,7 @@ export async function stepProject(ctx, input, options, engine = STEPS) {
     const number = nextNumber(base.kept);
     const record = await engine.runStep(keysFor(number, feature.id), base, stepFeature(feature), {
       number, maxRepairRounds: options.maxRepairRounds, maxReviewRounds: options.maxReviewRounds, planGate: options.gates.plan,
+      promotion: promotionStore(services, project.id, { since, known, wish, quote: begun.quote, later }),
       afterFailedAttempt: async (failed) => {
         if (input.step?.yes) return 'again';
         const answer = /** @type {{ value: string }} */ (await ctx.human(input.step?.missing ? `step:after-failure:${feature.id}` : 'step:after-failure', {
@@ -712,21 +783,16 @@ export async function stepProject(ctx, input, options, engine = STEPS) {
       ...(isKept ? {} : { why: record.why ?? 'no attempt passed every check', ...(record.lastFailedDir ? { lastFailedDir: record.lastFailedDir } : {}) }),
     });
     growth = await ctx.step(`growth:${feature.id}`, () => {
-      if (isKept) {
-        const next = keepStep(growth, record);
-        return storeGrowth(ctx, prepared, wish ? fulfilWish(next, wish, later) : next);
-      }
+      if (isKept) return storeGrowth(ctx, prepared, since, (now) => settleStep(now, { run: ctx.runId, record, wish, quote: begun.quote, later }));
       // Only this is remembered. The folder of the project, its status and everything else stay as they are.
-      const next = rememberTried(growth, record, { at: services.clock.now(), wish: wish || feature.title });
-      const { summary } = /** @type {Project} */ (services.projects.get(project.id));
-      services.projects.update(project.id, { summary: { ...summary, growth: next } });
-      return next;
+      const about = { at: services.clock.now(), wish: wish || feature.title, run: ctx.runId };
+      return changeGrowth(services, project.id, (now) => rememberTried(now, record, about), { since, known });
     });
   }
   const last = records.findLast((record) => record.state === 'kept');
   if (!last) return unchanged(steps);
   checked = last.verify ?? await checkStep(ctx, 'check:final', engine, stepBase(prepared, growth, look));
-  return finish(whole, options, prepared, builtInSteps(ctx, prepared, records, { growth, checked, steps, before: begun.summary }));
+  return finish(whole, options, prepared, builtInSteps(ctx, prepared, records, { growth: growthNow(), checked, steps, before: begun.summary }));
 }
 
 /**
@@ -736,7 +802,7 @@ export async function stepProject(ctx, input, options, engine = STEPS) {
  */
 async function lookForBrowser(ctx, projectDir) {
   try {
-    const browser = await findProjectBrowser(projectDir, ctx.signal);
+    const browser = await findProjectBrowser(projectDir, ctx.signal, (sentence) => ctx.log('warn', sentence));
     if (browser === undefined) return { looked: false, browser: null };
     ctx.log(browser ? 'info' : 'warn', browser ? `the tests open pages in ${browser}` : `the pages of this project are not tried in a browser: ${PAGES_NOT_TRIED}`);
     return { looked: true, browser };
@@ -745,6 +811,26 @@ async function lookForBrowser(ctx, projectDir) {
     if (!(err instanceof ForgeError)) throw err;
     ctx.log('warn', err.message);
     return { looked: false, browser: null };
+  }
+}
+
+/** With it a project has tests that open its pages (see `browser.js`). */
+const PAGE_TEST_DRIVER = 'lib/browser-testing.js';
+
+/**
+ * The same for a project that models have worked on already. The question is answered by the files that were delivered
+ * and not by what stands in their place in the project, because the project must not decide what is tried. They are put
+ * into a folder of their own: a check changes nothing in the project.
+ * @param {Ctx} ctx @param {Project} project @param {Prepared['stack']} stack @param {Spec} spec
+ */
+async function lookWithDelivered(ctx, project, stack, spec) {
+  if (!fs.existsSync(path.join(project.dir, PAGE_TEST_DRIVER))) return { looked: false, browser: null };
+  const place = copyPlace(ctx.services.paths, ctx.runId, 'browser');
+  try {
+    for (const [file, text] of Object.entries(stack.scaffold({ name: project.name, slug: project.slug, spec }))) writeProjectFile(place.dir, file, text);
+    return await lookForBrowser(ctx, place.dir);
+  } finally {
+    await removeCopy(place);
   }
 }
 
@@ -777,7 +863,7 @@ async function finish(input, options, prepared, built) {
   /** Why nobody knows whether the pages work, when that is all that is wrong. */
   const pagesNotTried = !final.ok && isGreen(final) && nothingWrong && hasFeatures ? PAGES_NOT_TRIED : '';
   /** What is missing, when that is all that is wrong. */
-  const partial = final.ok && nothingWrong && hasFeatures ? incomplete : '';
+  let partial = final.ok && nothingWrong && hasFeatures ? incomplete : '';
   /** Why a project that passed every check is not verified; '' when there is no such reason. */
   let reason = [
     openFindings.length === 0 ? '' : `the independent review found ${openFindings.length === 1 ? 'a serious defect that was' : `${openFindings.length} serious defects that were`} not resolved: ${openFindings.slice(0, 3).join('; ')}`,
@@ -804,8 +890,10 @@ async function finish(input, options, prepared, built) {
   const notes2 = undoProblems.map((problem) => `A rejected change is still in the project. ${problem}`);
   notes2.push(...built.notes, ...(final.notes ?? []));
   const authors = growth ? whoWrote(growth, stack.scaffold({ name: project.name, slug: project.slug, spec })) : undefined;
-  const todo = credentials.length === 0 ? [] : [
-    `Your request contains a password or key (${maskedSecrets(credentials)}). It does not belong into the project, because that is passed on. Put it into the settings file by hand (usually \`.env\`, or an environment variable).`,
+  // Wishes were masked when they arrived, so the masks in them are all that is known. They count as long as the feature is there.
+  const inWords = [...new Set([...credentials.map((value) => maskedSecrets([value])), ...maskedIn(growth ? keptOf(growth).map((f) => f.wish ?? '') : [])])];
+  const todo = inWords.length === 0 ? [] : [
+    `Your request contains a password or key (${inWords.join(', ')}). It does not belong into the project, because that is passed on. Put it into the settings file by hand (usually \`.env\`, or an environment variable).`,
   ];
   /** The README names the outcome, so it is written only when the outcome is known. */
   const writeReadme = () => writeProjectFile(
@@ -845,13 +933,18 @@ async function finish(input, options, prepared, built) {
       notes2.push(`The capability could not be installed: ${installed.problem}`);
     }
   }
-  if (status === 'verified' && options.gates.release && !inSteps?.onlyChecks) {
+  /** What a person has said stays until a person says otherwise: a check asks nobody, and a step asks again. */
+  let releaseRefused = inSteps?.before?.releaseRefused;
+  const mayAskAgain = releaseRefused !== undefined && input.step?.yes !== true;
+  if (status === 'verified' && (options.gates.release || mayAskAgain) && !inSteps?.onlyChecks) {
     const gate = await approvalGate(ctx, 'gate:release', `Release "${spec.title}"?`, `Every check passed${notReviewed ? `, but ${reviewGap ? 'not all of the code was reviewed' : 'the code was not reviewed'} (${notReviewed})` : ''}. The project is in \`${project.dir}\`.`);
-    if (!gate.approved) {
-      status = 'unverified';
-      reason = 'a person did not approve the release';
-      notes2.push(`Release was not approved by a person${gate.comment ? `: ${gate.comment}` : ''}.`);
-    }
+    releaseRefused = gate.approved ? undefined : { at: services.clock.now(), comment: withoutSecrets(gate.comment.trim()) };
+  }
+  if (releaseRefused) {
+    status = 'unverified';
+    reason = [reason, REFUSED].filter(Boolean).join('; ');
+    partial = '';
+    notes2.push(`Release was not approved by a person${releaseRefused.comment ? `: ${releaseRefused.comment}` : ''}.`);
   }
 
   const given = lessonsGiven(ctx);
@@ -874,6 +967,7 @@ async function finish(input, options, prepared, built) {
     writeReadme();
     const usage = mergeUsage(llmUsageForRun(services.db, ctx.runId), inSteps?.before);
     const knownIssues = [
+      ...(releaseRefused ? [`A person did not approve the release${releaseRefused.comment ? `: ${releaseRefused.comment}` : ''}`] : []),
       ...(pagesNotTried ? [`${PAGES_NOT_TRIED_LABEL}: ${pagesNotTried}`] : []),
       ...(pagesNotTried && lacksReview ? [`${reviewGap ? 'Not all of the code' : 'The code'} was ${reviewGap ? '' : 'not '}reviewed: ${notReviewed}`] : []),
       ...((status === 'verified' || partial) && lacksReview ? [`${label}: ${notReviewed}`] : []),
@@ -944,8 +1038,10 @@ async function finish(input, options, prepared, built) {
         run: stack.run ? { ...stack.run } : null,
         ...(notReviewed ? { notReviewed, ...(reviewGap ? { reviewGap } : {}) } : {}),
         ...(pagesNotTried ? { pagesNotTried } : {}),
-        ...(growth ? { growth, spec } : {}),
+        // Not what this run remembers: what is stored now.
+        ...(growth ? { growth: cleanGrowth(readStored(services, project.id).growth, known), spec: cleanSpec(spec, known) } : {}),
         ...(partial ? { partial } : {}),
+        ...(releaseRefused ? { releaseRefused } : {}),
         todo,
         knownIssues,
         models: usage.models,
@@ -957,9 +1053,11 @@ async function finish(input, options, prepared, built) {
     /** @type {BuildOutput} */
     const output = { projectId: project.id, projectDir: project.dir, status, mode: 'scratch', verify: final, reportFile: path.join(project.dir, reportFile) };
     if (notReviewed) output.notReviewed = notReviewed;
+    if (notReviewed && reviewGap) output.reviewGap = reviewGap;
     if (pagesNotTried) output.pagesNotTried = pagesNotTried;
     if (growth) output.growth = countsOf(growth);
     if (partial) output.partial = partial;
+    if (releaseRefused) output.releaseRefused = releaseRefused;
     if (inSteps?.steps) output.steps = inSteps.steps;
     if (capability) output.capability = capability;
     return output;

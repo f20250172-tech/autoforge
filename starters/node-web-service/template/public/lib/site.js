@@ -13,8 +13,23 @@ import { api, el, showFieldErrors } from './api.js';
 /** `/` and `/index.html` are one page. @param {string} address */
 const pageOf = (address) => address.replace(/\/index\.html$/, '/');
 
-const signOut = async () => {
-  await api('POST', '/api/admin/logout');
+/**
+ * Whoever clicks this leaves the computer to others: what the owner saw must go from the screen, also when the session
+ * has ended by itself. When the server is not reached the owner is still signed in, and has to know it.
+ * @param {Event} event
+ */
+const signOut = async (event) => {
+  try {
+    await api('POST', '/api/admin/logout');
+  } catch (error) {
+    const { status, message } = /** @type {import('./api.js').ApiError} */ (error);
+    if (status !== 401) {
+      document.querySelector('#site-sign-out-failed')?.remove();
+      /** @type {HTMLElement} */ (event.target).after(el('p', { id: 'site-sign-out-failed', role: 'alert' },
+        `You are still signed in. ${message}`));
+      return;
+    }
+  }
   location.reload();
 };
 

@@ -5,6 +5,7 @@
  * All events come from the database, so the output is the same whoever executes the run, and it may change hands in
  * between (somebody starts the daemon while a build waits for model quota).
  */
+import { answerWithoutSecrets } from '../builder/wish.js';
 import { CancelledError, isCancelled } from '../core/errors.js';
 import { TERMINAL_RUN_STATUSES } from '../core/schema.js';
 import { sleep } from '../core/util.js';
@@ -280,7 +281,7 @@ async function answerHere(ctx, app, task, interrupt) {
   try {
     const answer = await promptForAnswer(ctx, task, elsewhere.signal);
     clearInterval(timer);
-    if (engine.getHumanTask(task.id).status === 'pending') engine.answerHumanTask(task.id, answer, 'cli');
+    if (engine.getHumanTask(task.id).status === 'pending') engine.answerHumanTask(task.id, answerWithoutSecrets(engine.getRun(task.runId), answer), 'cli');
     else ctx.out.info('This was answered somewhere else in the meantime.');
   } catch (err) {
     if (!(err instanceof CancelledError) || !(elsewhere.signal.aborted || interrupt.aborted)) throw err;

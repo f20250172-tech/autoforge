@@ -195,6 +195,30 @@ test('a route that fails on every call fails the tests of its project, with the 
   }
 });
 
+test('a second feature that would harm a site in use fails the tests of its project; one that only adds passes', { timeout: 200_000 }, async (t) => {
+  // Every other test starts with an empty database, where the first two work.
+  const second = (/** @type {string} */ sql) => {
+    const dir = createProject(t, { from: '', files: { ...printedExample(),
+      'src/features/02-status.js': `export const feature = { migrations: [${JSON.stringify(sql)}] };\n` } });
+    keepOnly(dir, ['project-data.test.js', 'stored-data.js']);
+    removeOwnTests(dir);
+    return runTests(dir);
+  };
+  for (const [sql, message] of [
+    ['DROP TABLE entries; CREATE TABLE entries (id INTEGER PRIMARY KEY, text TEXT, created_at INTEGER) STRICT;',
+      'To change a table, add a column'],
+    ['ALTER TABLE entries ADD COLUMN status TEXT NOT NULL;', 'has no DEFAULT'],
+    ['ALTER TABLE entries ADD COLUMN at TEXT DEFAULT CURRENT_TIMESTAMP;', 'Each table had one row'],
+  ]) {
+    const { code, passed, failed, output } = await second(sql);
+    assert.deepEqual([code, passed, failed], [1, 0, 1], output.slice(-3000));
+    assert.ok(output.includes('src/features/02-status.js: the site in use would not start any more'), output.slice(-3000));
+    assert.ok(output.includes(message), output.slice(-3000));
+  }
+  const good = await second("ALTER TABLE entries ADD COLUMN status TEXT NOT NULL DEFAULT 'new'; UPDATE entries SET status = 'old';");
+  assert.deepEqual([good.code, good.passed, good.failed], [0, 1, 0], good.output.slice(-3000));
+});
+
 /** The printed example with other files, and of all tests only the check in the browser and `ownTest`. */
 function browserProject(t, files, ownTest = '') {
   const { 'test/01-entries.test.js': _, 'test/01-entries.page.test.js': __, ...example } = printedExample();

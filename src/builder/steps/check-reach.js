@@ -33,6 +33,19 @@ export function emptyRecord(folder) {
   for (const name of fs.readdirSync(folder)) if (name.endsWith('.jsonl')) fs.rmSync(path.join(folder, name), { force: true });
 }
 
+/**
+ * Take only what the test helper of this run has written: it names its file after its own process. Whatever else lies in
+ * the folder was put there by somebody else.
+ * @param {string} folder @param {number[]} pids the processes that ran the test files
+ */
+export function keepRecordsOf(folder, pids) {
+  if (!fs.existsSync(folder)) return;
+  const own = new Set(pids.map(String));
+  for (const name of fs.readdirSync(folder)) {
+    if (name.endsWith('.jsonl') && !own.has(/^(\d+)(?:-[0-9a-f]{12})?\.jsonl$/.exec(name)?.[1] ?? '')) fs.rmSync(path.join(folder, name), { force: true });
+  }
+}
+
 /** @param {string} folder @returns {Answer[]} */
 export function readAnswers(folder) {
   if (!fs.existsSync(folder)) return [];
@@ -40,7 +53,7 @@ export function readAnswers(folder) {
     .flatMap((name) => fs.readFileSync(path.join(folder, name), 'utf8').split('\n'))
     .flatMap((line) => {
       const answer = safeJsonParse(line, /** @type {any} */ (null)); // a line of a process that was stopped may be cut off
-      return typeof answer?.method === 'string' && typeof answer.pattern === 'string' ? [answer] : [];
+      return typeof answer?.method === 'string' && typeof answer.pattern === 'string' && Number.isInteger(answer.status) ? [answer] : [];
     });
 }
 
@@ -67,10 +80,12 @@ const textsIn = (env, file) => scanText(readProjectFile(env.projectDir, file) ??
   .filter(({ type }) => type === 'string' || type === 'template').map(textOf);
 
 /**
- * @param {BuildEnv} env @param {{ testsPassed: boolean }} run whether every test of the last run passed
+ * @param {BuildEnv} env
+ * @param {{ testsPassed: boolean, answers?: Answer[] }} run whether every test of the last run passed, and what the record
+ *   held when that run had ended: the modules are loaded again after it, and could add to the folder then
  * @returns {Promise<{ check: CheckResult, failures: Failure[], notes: string[] }>}
  */
-export async function checkReach(env, { testsPassed }) {
+export async function checkReach(env, { testsPassed, answers: recorded }) {
   const started = Date.now();
   const folder = env.step?.recordDir;
   if (!folder) return { check: notChecked(REACH_CHECK, 'what the service answered in the tests was not recorded'), failures: [], notes: [] };
@@ -83,7 +98,9 @@ export async function checkReach(env, { testsPassed }) {
     const failures = [{ check: REACH_CHECK, title: 'the routes of the project cannot be listed', detail: found.problem, files: module ? [module] : [] }];
     return { check: checkOf(REACH_CHECK, started, failures), failures, notes: [] };
   }
-  const answers = readAnswers(folder);
+  // A line about a route that the project does not have is none of the service.
+  const known = new Set(found.routes.map(keyOf));
+  const answers = (recorded ?? readAnswers(folder)).filter((answer) => known.has(keyOf(answer)));
   const reached = new Set(answers.filter(isSuccess).map(keyOf));
   const missing = found.routes.filter((route) => !reached.has(keyOf(route)));
 

@@ -365,6 +365,8 @@ describe('dashboard with the mock API', { skip: browser ? false : reason }, () =
     await page.getByRole('button', { name: 'Check again' }).click();
     await until(() => posts().length === 4, 'the check is asked for');
     assert.deepEqual(posts()[3], ['/check', {}]);
+    await page.getByText('The new check of this project waits for its turn').waitFor();
+    mock.updateRun(mock.state.runs[0].id, { status: 'running', startedAt: Date.now() });
     await page.getByText('AutoForge runs all checks of this project again.').waitFor();
     await finish();
 
@@ -434,6 +436,189 @@ describe('dashboard with the mock API', { skip: browser ? false : reason }, () =
     await page.goto(`${mock.origin}/#/projects/prj_new`);
     await page.getByRole('heading', { level: 1, name: 'Just begun' }).waitFor();
     assert.equal(await page.getByText(/built in one piece/).isVisible(), false, 'nobody knows that yet');
+    await close();
+  });
+
+  test('what a label leaves out stands next to it: in the list, on the project page and on the page of a run', async (t) => {
+    const mock = await startMockDashboard();
+    t.after(() => mock.close());
+    const why = 'the reviewing model gave no usable answer';
+    mock.state.projects.push(makeGrownProject({}, { summary: { notReviewed: why, knownIssues: [`Checks passed, not reviewed: ${why}`, 'Another problem.'] } }));
+    mock.addRun({ id: 'run_part', title: 'Bakery', status: 'succeeded', projectId: 'prj_bakery', output: { status: 'unverified' } });
+    const { page, close } = await openPage(mock.signInUrl);
+    const remark = page.getByText('Also: 1 wish not built, not reviewed');
+    for (const place of ['#/projects', '#/', '#/runs/run_part']) {
+      await page.goto(`${mock.origin}/${place}`);
+      await remark.waitFor();
+      await page.getByText('Verified in part (1 of 3 features)').waitFor();
+      assert.equal(await page.locator('.project-remarks').count(), 1, 'a project with nothing to add says nothing');
+    }
+    await page.goto(`${mock.origin}/#/projects/prj_bakery`);
+    const notice = page.locator('.notice', { hasText: 'Verified in part (1 of 3 features).' });
+    await notice.getByText(`Nobody has looked at the code: ${why}.`).waitFor();
+    assert.deepEqual(await page.locator('.notice li').allTextContents(), ['Another problem.']);
+    await close();
+  });
+
+  test('the notice on a project follows its run: working, asking, answered, paused, waiting', async (t) => {
+    const mock = await startMockDashboard();
+    t.after(() => mock.close());
+    mock.state.projects.push(makeGrownProject());
+    const run = mock.addRun({ title: 'Bakery: cancel', status: 'running', startedAt: Date.now(), projectId: 'prj_bakery', input: { step: { project: 'prj_bakery', wish: 'cancel' } } });
+    const { page, close } = await openPage(mock.signInUrl);
+    await page.goto(`${mock.origin}/#/projects/prj_bakery`);
+    const work = page.locator('[role=status] .notice');
+    await work.getByText('It first shows you what it understood.').waitFor();
+    const task = mock.ask(run.id, { kind: 'approval', stepKey: 'step:statements', title: 'Add this to Bakery orders?', body: 'x' });
+    await work.getByText('The question "Add this to Bakery orders?" is in the inbox.').waitFor();
+    Object.assign(task, { status: 'answered', answer: { approved: true } });
+    mock.updateRun(run.id, { status: 'running' });
+    await work.getByText('AutoForge works on the step that you asked for. If it has another question, that appears in the inbox.').waitFor();
+    assert.equal(await work.getByText(/Add this to|first shows/).count(), 0);
+    mock.updateRun(run.id, { status: 'paused' });
+    await work.getByText('The step that you asked for is paused.').waitFor();
+    mock.updateRun(run.id, { status: 'waiting_quota', wakeAt: Date.now() + 3_600_000 });
+    await work.getByText(/waits for free model capacity\. AutoForge asks again at about .*\d\d:\d\d\./).waitFor();
+    mock.updateRun(run.id, { status: 'sleeping', waitReason: 'outside the production hours', wakeAt: Date.now() + 3_600_000 });
+    await work.getByText(/goes on when the production hours begin \(.*\d\d:\d\d\)/).waitFor();
+    mock.updateRun(run.id, { status: 'succeeded', finishedAt: Date.now() });
+    await until(async () => await page.getByText('The step that you asked for').count() === 0, 'the notice is gone');
+    await close();
+  });
+
+  test('the page of a run says what came of a step and of a check', async (t) => {
+    const mock = await startMockDashboard();
+    t.after(() => mock.close());
+    mock.state.projects.push(makeGrownProject());
+    const all = `${XSS.script} ${XSS.image}`;
+    /** @param {string} id @param {any} input @param {any} output */
+    const add = (id, input, output) => mock.addRun({ id, title: `Bakery ${id}`, status: 'succeeded', finishedAt: Date.now(), projectId: 'prj_bakery', input, output });
+    const step = { step: { project: 'prj_bakery', wish: 'x' } };
+    const lost = { title: `News ${all}`, state: 'not kept', statements: [], why: `The address was not stored. ${all}`, lastFailedDir: '/data/work/last-failed/bakery' };
+    add('run_lost', step, { status: 'verified', steps: [lost] });
+    add('run_kept', step, { status: 'verified', steps: [{ id: 'F2', title: 'Orders', state: 'kept', statements: [{ id: 'F2.1', text: 'A visitor orders.', test: 'test/02-orders.test.js' }] }] });
+    add('run_no', step, { status: 'verified', steps: [{ title: 'News', state: 'not kept', statements: [], why: 'not added, you said no' }] });
+    add('run_check', { check: { project: 'prj_bakery' } }, { status: 'unverified', verify: { ok: false, failures: [{ check: 'tests', title: 'F1.2 fails' }] } });
+    add('run_strike', { strike: { project: 'prj_bakery', unmet: 0 } }, { status: 'verified', struck: { quote: 'WhatsApp' } });
+    const { page, close } = await openPage(mock.signInUrl);
+    const title = page.locator('.page-title .badge');
+    /** @param {string} id @param {string} label @param {string} section */
+    const open = async (id, label, section) => {
+      await page.goto(`${mock.origin}/#/runs/${id}`);
+      await page.getByRole('heading', { level: 1, name: `Bakery ${id}` }).waitFor();
+      assert.equal(await title.textContent(), label);
+      return page.getByRole('region', { name: section });
+    };
+    const notKept = await open('run_lost', 'Not kept', 'What came of it');
+    await notKept.getByText(`Not kept: News ${all}`, { exact: true }).waitFor();
+    await notKept.getByText(`The address was not stored. ${all}`).waitFor();
+    await notKept.getByText('/data/work/last-failed/bakery').waitFor();
+    const kept = await open('run_kept', 'Done', 'What came of it');
+    await kept.getByRole('heading', { name: 'Kept: Orders' }).waitFor();
+    assert.deepEqual(await kept.locator('.statements p').allTextContents(), ['A visitor orders.', 'Checked by test/02-orders.test.js']);
+    await (await open('run_no', 'Not added', 'What came of it')).getByText('You said no to this step.').waitFor();
+    await (await open('run_check', 'Problems found', 'What the checks found')).getByText('F1.2 fails').waitFor();
+    await (await open('run_strike', 'Done', 'What came of it')).getByText('WhatsApp').waitFor();
+    // The lists say the same.
+    await page.goto(`${mock.origin}/#/runs`);
+    const row = page.locator('.row', { hasText: 'Bakery run_lost' });
+    await row.getByText('Not kept', { exact: true }).waitFor();
+    assert.equal(await page.locator('#app img, #app script').count(), 0);
+    // A later attempt took the place of this one.
+    mock.state.projects[2].summary.growth.tried.push({ at: Date.now() + 1_000, wish: 'y', title: 'y', statements: [], why: 'y', lastFailedDir: '/data/work/last-failed/bakery' });
+    await open('run_lost', 'Not kept', 'What came of it');
+    assert.equal(await page.getByText('The attempt can be read in').count(), 0);
+    await close();
+  });
+
+  test('a build in steps shows which feature it is at', async (t) => {
+    const mock = await startMockDashboard();
+    t.after(() => mock.close());
+    mock.state.projects.push(makeGrownProject({}, { status: 'building' }));
+    const run = mock.addRun({ title: 'Bakery', status: 'running', projectId: 'prj_bakery', input: { request: 'x' }, progress: { phase: 'plan', percent: 10, detail: 'laying the foundation' } });
+    const { page, close } = await openPage(mock.signInUrl);
+    await page.goto(`${mock.origin}/#/runs/${run.id}`);
+    const now = page.locator('.timeline [aria-current=step]');
+    await now.getByText('Lay the foundation').waitFor();
+    mock.updateRun(run.id, { progress: { phase: 'step', percent: 40, detail: 'F2 Opening hours: writing the page' } });
+    await now.getByText('Build the features: 2 of 3, Opening hours').waitFor();
+    assert.equal(await page.locator('.phase.is-done').count(), 3);
+    await page.getByText('Build a feature: F2 Opening hours: writing the page').waitFor();
+    await close();
+  });
+
+  test('a wish of the request that was not built is built or struck', async (t) => {
+    const mock = await startMockDashboard();
+    t.after(() => mock.close());
+    mock.state.projects.push(makeGrownProject({ unmet: [{ quote: 'a message on WhatsApp', why: 'x' }, { quote: `print ${XSS.image}`, why: 'y' }] }));
+    const { page, close } = await openPage(mock.signInUrl);
+    const posts = () => mock.requests.filter((r) => r.method === 'POST').map(({ path: target, body }) => [target.replace('/api/projects/prj_bakery', ''), body]);
+    await page.goto(`${mock.origin}/#/projects/prj_bakery`);
+    const wishes = page.getByRole('region', { name: 'Wishes that were not built' });
+    await wishes.getByRole('button', { name: 'Build this: a message on WhatsApp' }).click();
+    await page.getByText('It first shows you what it understood.').waitFor();
+    assert.deepEqual(posts(), [['/steps', { unmet: 0, quote: 'a message on WhatsApp' }]]);
+    const strike = wishes.getByRole('button', { name: 'Not needed: print' });
+    await until(() => strike.isDisabled(), 'one thing at a time');
+    mock.updateRun(mock.state.runs[0].id, { status: 'succeeded', finishedAt: Date.now() });
+    await until(() => strike.isEnabled(), 'the run has ended');
+    // Thinking again changes nothing.
+    await strike.click();
+    await page.getByRole('dialog').getByText('AutoForge then runs all checks of the project again, which can take some minutes').waitFor();
+    await page.getByRole('dialog').getByRole('button', { name: 'Keep it' }).click();
+    assert.equal(posts().length, 1);
+    await strike.click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Not needed' }).click();
+    await until(() => posts().length === 2, 'the wish is struck');
+    assert.deepEqual(posts()[1], ['/steps/strike', { unmet: 1, quote: `print ${XSS.image}` }]);
+    assert.deepEqual(mock.state.runs[0].input.strike, { project: 'prj_bakery', unmet: 1, quote: `print ${XSS.image}` });
+    await page.getByText('Taking a wish off the list waits for its turn').waitFor();
+    // The list changed on the server while this page was open: nothing is started for another wish.
+    mock.updateRun(mock.state.runs[0].id, { status: 'succeeded', finishedAt: Date.now() });
+    await until(() => strike.isEnabled(), 'the run has ended');
+    mock.state.projects[2].summary.growth.unmet.shift();
+    const runs = mock.state.runs.length;
+    await wishes.getByRole('button', { name: 'Build this: a message on WhatsApp' }).click();
+    await page.getByText('The wishes that were not built have changed since.').waitFor();
+    assert.equal(mock.state.runs.length, runs);
+    await close();
+  });
+
+  test('a run that may not go on says why and offers the same step as a new one', async (t) => {
+    const mock = await startMockDashboard();
+    t.after(() => mock.close());
+    mock.state.projects.push(makeGrownProject());
+    const step = { step: { project: 'prj_bakery', wish: 'Orders' } };
+    const old = mock.addRun({ title: 'Bakery: Orders', status: 'cancelled', finishedAt: Date.now(), projectId: 'prj_bakery', input: step });
+    const { page, close } = await openPage(mock.signInUrl);
+    await page.goto(`${mock.origin}/#/runs/${old.id}`);
+    const fresh = page.getByRole('button', { name: 'Start the step again as a new one' });
+    const retry = page.getByRole('button', { name: 'Try again' });
+    await retry.waitFor();
+    assert.equal(await fresh.count(), 0, 'nothing is refused yet');
+    const other = mock.addRun({ title: 'Bakery: other', status: 'running', projectId: 'prj_bakery', input: step });
+    mock.failures.set(`POST /api/runs/${old.id}/retry`, { status: 409, code: 'E_CONFLICT', message: '"Bakery" is still being worked on.', details: { runId: other.id } });
+    await retry.click();
+    await page.getByText('This run cannot go on. "Bakery" is still being worked on.').waitFor();
+    assert.equal(await page.getByRole('link', { name: 'Open the other run' }).getAttribute('href'), `#/runs/${other.id}`);
+    // Still busy: the new one is refused with its reason, and the offer stays.
+    await fresh.click();
+    await page.getByText('"Bakery orders" is still being worked on.').waitFor();
+    mock.updateRun(other.id, { status: 'succeeded', finishedAt: Date.now() });
+    await fresh.click();
+    await page.getByRole('heading', { level: 1, name: 'Bakery orders: Orders' }).waitFor();
+    assert.deepEqual(mock.state.runs[0].input, step);
+
+    // The builder refused it after it was started again.
+    mock.updateRun(old.id, { status: 'failed', error: { code: 'E_CONFLICT', message: 'The project has changed since.' } });
+    await page.goto(`${mock.origin}/#/runs/${old.id}`);
+    await page.getByText('This run cannot go on. The project has changed since.').waitFor();
+    assert.equal(await page.getByText('The project has changed since.').count(), 1, 'said once');
+    await fresh.waitFor();
+    // Every other failure keeps its words and is not called a refusal.
+    mock.updateRun(old.id, { status: 'failed', error: { code: 'E_NOT_GREEN', message: 'Its checks fail.' } });
+    await page.getByText('Finished steps are kept, so "Try again" continues from there.').waitFor();
+    assert.equal(await fresh.count(), 0);
     await close();
   });
 

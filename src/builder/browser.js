@@ -20,6 +20,26 @@ export const PAGES_CHECK = 'pages in a browser';
 /** Why it is skipped. A program that is there but does not start is no browser either. */
 export const PAGES_NOT_TRIED = 'no Chrome, Edge or Chromium that starts was found on this computer';
 
+/**
+ * How the web starter says that a program is there and cannot start, because the path of the temporary folder is too long
+ * for the address of its socket (`PATH_TOO_LONG` in its lib/browser-program.js). What follows is the reason for a person.
+ */
+const CANNOT_START = ' is installed, but it cannot start: ';
+/** How the reason begins then. Starting the browser once more changes nothing, and memory has nothing to do with it. */
+const PATH_TOO_LONG = 'the path of the temporary folder is too long for it';
+
+/**
+ * @param {string} text the reason of a skipped test, or the message of an error of the driver
+ * @returns {string | null} why the browser that is there cannot start, for a person; null when the text says something else
+ */
+export function pathTooLong(text) {
+  const at = text.indexOf(CANNOT_START + PATH_TOO_LONG);
+  return at < 0 ? null : text.slice(at + CANNOT_START.length).trim();
+}
+
+/** @param {string} why what `pathTooLong` returned, or what a browser printed */
+export const isPathTooLong = (why) => why.startsWith(PATH_TOO_LONG);
+
 const DRIVER = 'lib/browser-testing.js';
 /** The driver gives up on the first program after 12 seconds and then tries no other. */
 const LOOK_MS = 40_000;
@@ -27,8 +47,10 @@ const LOOK_MS = 40_000;
 // Started like the driver does it, because what is installed under such a name may be no more than a hint how to
 // install the browser.
 const LOOK = `
-import { START_MS, findBrowsers, startBrowser } from './lib/browser-program.js';
+import * as driver from './lib/browser-program.js';
+const { START_MS, findBrowsers, startBrowser } = driver;
 let found = null;
+let problem = '';
 const started = Date.now();
 for (const program of findBrowsers()) {
   if (Date.now() - started > START_MS / 2) break;
@@ -37,30 +59,34 @@ for (const program of findBrowsers()) {
     await end();
     found = program;
     break;
-  } catch {}
+  } catch (err) {
+    if (driver.PATH_TOO_LONG && err.code === driver.PATH_TOO_LONG) problem ||= err.message; // older projects do not tell
+  }
 }
-console.log('@@BROWSER@@' + JSON.stringify({ found }));
+console.log('@@BROWSER@@' + JSON.stringify({ found, problem }));
 `;
 
 /**
  * Ask the project which browser its page tests would use.
  * @param {string} projectDir @param {AbortSignal} [signal]
+ * @param {(sentence: string) => void} [tell] is told when a browser is there and only this computer's settings keep it from starting
  * @returns {Promise<string | null | undefined>} the program; null when there is none that starts; undefined when the
  *   project has no tests that open pages
  * @throws {ForgeError} when the project's own code cannot answer
  */
-export async function findProjectBrowser(projectDir, signal) {
+export async function findProjectBrowser(projectDir, signal, tell) {
   if (!fs.existsSync(resolveInside(projectDir, DRIVER))) return undefined;
   const res = await runCommand({
     cmd: process.execPath, args: ['--disable-warning=ExperimentalWarning', '--input-type=module', '-e', LOOK],
     cwd: projectDir, timeoutMs: LOOK_MS, signal,
   });
-  const answer = /** @type {{ found?: unknown }} */ (safeJsonParse(/@@BROWSER@@(.*)/.exec(res.stdout)?.[1] ?? '', {}));
+  const answer = /** @type {{ found?: unknown, problem?: unknown }} */ (safeJsonParse(/@@BROWSER@@(.*)/.exec(res.stdout)?.[1] ?? '', {}));
   const { found } = answer;
   if (res.code !== 0 || (found !== null && typeof found !== 'string')) {
     const why = res.timedOut ? 'it did not answer in time' : trimLog(res.stderr || res.output, 500);
     throw new ForgeError(`The project could not say which browser its page tests use: ${why}`, { code: 'E_BROWSER' });
   }
+  if (found === null && typeof answer.problem === 'string' && answer.problem !== '') tell?.(answer.problem);
   return found;
 }
 
@@ -71,7 +97,8 @@ export async function findProjectBrowser(projectDir, signal) {
  */
 export function browserEnv(browser) {
   if (browser === undefined) return {};
-  if (browser !== null) return { AUTOFORGE_BROWSER: browser, AUTOFORGE_BROWSER_SEARCH: 'off' };
+  // A CHROME_PATH from outside would be a second program: the tests use the one that the builder has seen start, or none.
+  if (browser !== null) return { AUTOFORGE_BROWSER: browser, CHROME_PATH: '', AUTOFORGE_BROWSER_SEARCH: 'off' };
   // Otherwise each test would try again to start what does not start, and skip with another reason.
   return { AUTOFORGE_BROWSER: '', CHROME_PATH: '', AUTOFORGE_BROWSER_SEARCH: 'off' };
 }

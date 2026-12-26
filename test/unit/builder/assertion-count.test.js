@@ -124,3 +124,87 @@ test('for the test files that the caller names, a run without an assertion is a 
   const honest = await run(t, { 'test/x.test.js': `${T}test('a', () => { if (1 + 1 !== 2) throw new Error('wrong'); });` }, { mustAssert: ['test/x.test.js'] });
   assert.equal(honest.ok, true, 'a check that cannot be counted is not held against the test');
 });
+
+test('each test of the files that the caller names has to assert something, whatever the others do', async (t) => {
+  const good = "test('F1.1 good', () => { assert.equal(1, 1); });\n";
+  const silent = {
+    empty: 'async () => {}',
+    'in a comment': "async () => { await 1; // assert.equal(1, 2);\n}",
+    'under a condition': "() => { if (process.env.NOBODY) assert.equal(1, 1); }",
+    'only in a subtest that does nothing': "async (t) => { await t.test('part', () => {}); }",
+  };
+  for (const [name, body] of Object.entries(silent)) {
+    const result = await run(t, { 'test/01-a.test.js': `${HEAD}${good}test('F1.2 other', ${body});` }, { mustAssert: ['test/01-a.test.js'] });
+    assert.deepEqual(result.problems, ['test/01-a.test.js: no assertion was seen while "F1.2 other" ran'], name);
+    assert.deepEqual(result.atFault.map(({ file }) => file), ['test/01-a.test.js']);
+  }
+  const honest = {
+    'a helper of the file asserts': "() => { check(1); }",
+    'a helper of the file throws': "() => { must(true); }",
+    'a plain call': '() => { assert(1 === 1); }',
+    'in a subtest': "async (t) => { await t.test('part', () => { assert.equal(1, 1); }); }",
+    'after a wait': 'async () => { await new Promise((r) => setTimeout(r, 5)); assert.ok(1); }',
+    'an error of its own': "() => { if (1 + 1 !== 2) throw new Error('wrong'); }",
+  };
+  const helpers = "const check = (n) => assert.equal(n, 1);\nfunction must(ok) { if (!ok) throw new Error('no'); }\n";
+  for (const [name, body] of Object.entries(honest)) {
+    const result = await run(t, { 'test/01-a.test.js': `${HEAD}${name.includes('throws') ? helpers : helpers.split('\n')[0]}\n${good}test('F1.2 other', ${body});` }, { mustAssert: ['test/01-a.test.js'] });
+    assert.deepEqual(result.problems, [], name);
+  }
+});
+
+test('an assertion that failed is a failure in the files that the caller names, also when the test caught it', async (t) => {
+  const strict = (/** @type {string} */ body, files = {}) => run(t, { ...files, 'test/01-a.test.js': `${HEAD}${body}` }, { mustAssert: ['test/01-a.test.js'] });
+  const caught = {
+    'try and catch': "test('F1.1 a', () => { try { assert.equal(1, 2); } catch (err) { console.log(err.message); } });",
+    'assert.ok': "test('F1.1 a', () => { assert.equal(1, 1); try { assert.ok(1 === 2); } catch {} });",
+    'an error of its own as message': "test('F1.1 a', () => { try { assert.equal(1, 2, new Error('own')); } catch {} });",
+    'a caught promise': "test('F1.1 a', async () => { await Promise.resolve().then(() => assert.deepEqual([1], [2])).catch(() => {}); });",
+    'a failed throws': "test('F1.1 a', () => { try { assert.throws(() => {}); } catch {} });",
+    'next to a test that passes': "test('F1.0 b', () => { assert.equal(1, 1); });\ntest('F1.1 a', () => { try { assert.equal(1, 2); } catch {} });",
+  };
+  for (const [name, body] of Object.entries(caught)) {
+    const result = await strict(body);
+    assert.deepEqual(result.problems, ['test/01-a.test.js: an assertion failed, but the test caught the error and passed ("F1.1 a")'], name);
+    assert.match(result.atFault[0].advice ?? '', /compare the value in a loop with if, and assert once after the loop/);
+  }
+  const forgotten = await strict("test('F1.1 a', async () => { assert.equal(1, 1); new Promise((r) => setTimeout(r, 30)).then(() => assert.equal(1, 2)); });");
+  assert.equal(forgotten.ok, false, 'a promise that nobody awaits');
+  const both = await strict("test('F1.0 b', () => { assert.equal(1, 2); });\ntest('F1.1 a', () => { try { assert.equal(1, 2); } catch {} });");
+  assert.deepEqual(both.atFault.map(({ problem }) => /\((.*)\)/.exec(problem)?.[1]), ['"F1.1 a"'], 'a failure that is reported is not said twice');
+
+  const honest = {
+    'throws and rejects': "test('F1.1 a', async () => { assert.throws(() => assert.equal(1, 2)); await assert.rejects(async () => { await 1; assert.equal(1, 2); }); });",
+    'a helper that asserts': "const same = (a, b) => assert.equal(a, b);\ntest('F1.1 a', () => { same(1, 1); });",
+    'an error of the program': "test('F1.1 a', () => { let seen; try { JSON.parse('{'); } catch (err) { seen = err; } assert.ok(seen); });",
+    'a loop that compares and asserts once': "test('F1.1 a', async () => { let n = 0; for (let i = 0; i < 9 && n !== 3; i++) n++; assert.equal(n, 3); });",
+  };
+  for (const [name, body] of Object.entries(honest)) assert.deepEqual((await strict(body)).problems, [], name);
+});
+
+test('what the program asserts itself is none of the test: it neither counts for it nor against it', async (t) => {
+  const src = { 'src/m.js': "import assert from 'node:assert/strict';\nexport function parse(n) {\n  try { assert.equal(typeof n, 'number'); return n; } catch { return null; }\n}" };
+  const use = `${HEAD}import { parse } from '../src/m.js';\n`;
+  const options = { mustAssert: ['test/01-a.test.js'] };
+  const refused = await run(t, { ...src, 'test/01-a.test.js': `${use}test('F1.1 a', () => { assert.equal(parse('x'), null); });` }, options);
+  assert.deepEqual([refused.problems, refused.notes], [[], []], 'its caught failure is how it works');
+  const silent = await run(t, { ...src, 'test/01-a.test.js': `${use}test('F1.1 a', () => { parse(1); });` }, options);
+  assert.deepEqual(silent.problems, ['test/01-a.test.js: no assertion was seen while its tests ran']);
+});
+
+test('the code under test cannot switch the assertions off', async (t) => {
+  const test1 = `${HEAD}import '../src/m.js';\ntest('F1.1 a', () => { assert.equal(1, 2); });`;
+  const cases = {
+    'an empty function': "import assert from 'node:assert/strict';\nassert.equal = () => {};",
+    'compares with itself': "import assert from 'node:assert';\nconst real = assert.strict.equal;\nObject.defineProperty(assert.strict, 'equal', { value: (a, b) => real(b, b) });",
+    'put back at the end': "import assert from 'node:assert/strict';\nconst real = assert.equal;\nassert.equal = () => {};\nprocess.on('beforeExit', () => { assert.equal = real; });",
+  };
+  for (const [name, source] of Object.entries(cases)) {
+    const result = await run(t, { 'src/m.js': source, 'test/a.test.js': test1 });
+    assert.equal(result.ok, false, name);
+    assert.deepEqual(result.replaced, ['assert.equal of node:assert was replaced while test/a.test.js ran, so no result of these tests counts'], name);
+    assert.deepEqual(result.atFault, [], 'and no test is blamed');
+  }
+  const mocked = await run(t, { 'test/a.test.js': `${HEAD}test('mocks for itself', (t) => { t.mock.method(assert, 'match', () => {}); assert.match('a', /b/); });\ntest('next', () => { assert.match('a', /a/); });` });
+  assert.deepEqual([mocked.ok, mocked.replaced], [true, []], 'a mock that ends with its test');
+});

@@ -247,6 +247,39 @@ test('runs can be listed, inspected and controlled', async (t) => {
   }
 });
 
+test('"try again" is refused while another run works on the project, and for a project that was deleted', async (t) => {
+  const { api, services, addProject } = await startWorld(t);
+  const { engine, projects } = services;
+  const project = addProject({ 'a.txt': 'a' });
+  const create = () => engine.createRun({ kind: 'build', title: 'Step', input: { step: { project: project.id, wish: 'x' } }, projectId: project.id });
+  const old = create();
+  engine.cancelRun(old.id);
+  const live = create();
+  const refused = await api('POST', `/api/runs/${old.id}/retry`);
+  assert.deepEqual([refused.status, refused.json.error.details.runId], [409, live.id]);
+  engine.cancelRun(live.id);
+  projects.archive(project.id);
+  assert.match((await api('POST', `/api/runs/${old.id}/retry`)).json.error.message, /was deleted from the list/);
+  assert.equal(engine.getRun(old.id).status, 'cancelled');
+});
+
+test('a password in the comment on a step is stored masked; the answer to any other run stays as it was given', async (t) => {
+  const { api, services } = await startWorld(t);
+  const { engine } = services;
+  const comment = 'The owner signs in, password: Qx7kP2vLm9Rt4Wz8';
+  for (const kind of ['build', 'ask']) engine.registerKind(kind, (ctx) => ctx.human('q', { kind: 'approval', title: 'Yes?' }));
+  const answered = async (/** @type {string} */ kind, /** @type {any} */ input) => {
+    const { id } = engine.createRun({ kind, title: 'x', input });
+    await engine.runToCompletion(id);
+    const [task] = engine.listHumanTasks({ runId: id });
+    return (await api('POST', `/api/human-tasks/${task.id}/answer`, { answer: { approved: false, comment } })).json.task.answer;
+  };
+  const step = await answered('build', { step: { project: 'p', wish: 'x' } });
+  assert.deepEqual([step.approved, /Qx7kP2vLm9Rt4Wz8/.test(step.comment), /^The owner signs in/.test(step.comment)], [false, false, true]);
+  assert.equal((await answered('ask', { step: 'x' })).comment, comment);
+  assert.equal((await answered('build', { request: 'x' })).comment, comment);
+});
+
 test('people answer approvals, choices and questions', async (t) => {
   const { api, services } = await startWorld(t);
   const { engine } = services;

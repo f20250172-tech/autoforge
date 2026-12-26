@@ -25,7 +25,7 @@ import { failingCount, failureKey } from './steps/check-target.js';
 import { createStepRounds } from './steps/check-rounds.js';
 import { stepTestMessages } from './steps/prompts.js';
 import { NOTICE_CHECK } from './tests-notice.js';
-import { FITTED_CHECK, isGreen, verifyProject } from './verify.js';
+import { FITTED_CHECK, isGreen, lacksBrowserStart, verifyProject } from './verify.js';
 
 export { isBlocking, quotesRealCode } from './findings.js';
 
@@ -270,6 +270,7 @@ export async function repairProject(ctx, env, initial, options) {
       best = await ctx.step(`fitted:verify:${env.opinions?.calls}`, () => verifyProject(env));
     }
     if (isGreen(best) || problems.length > 0) break;
+    if (lacksBrowserStart(best)) break; // not a defect of any file, and what else failed may come from it
     if (best.failures.every((f) => f.check === NOTICE_CHECK)) {
       if (options.maxRounds === 0 || notes) break;
       const covered = await coverUntestedFiles(ctx, env, best.failures.flatMap((f) => f.files));

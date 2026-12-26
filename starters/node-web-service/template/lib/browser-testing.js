@@ -14,7 +14,7 @@
  * failure says what was expected and what the page showed instead. docs/FOUNDATION.md tells more.
  */
 import { openPage, WAIT_MS } from './browser-page.js';
-import { findBrowsers, START_MS, startBrowser } from './browser-program.js';
+import { findBrowsers, PATH_TOO_LONG, START_MS, startBrowser } from './browser-program.js';
 import { connect } from './browser-watch.js';
 import { errorMessage, namesWhatExists } from './errors.js';
 
@@ -48,6 +48,7 @@ export async function openBrowser(t, { waitMs = WAIT_MS } = {}) {
       running = await startBrowser(program);
       break;
     } catch (err) {
+      if (/** @type {any} */ (err).code === PATH_TOO_LONG) skip(errorMessage(err));
       why ||= errorMessage(err); // of the preferred one; others may be no more than a hint how to install them
     }
   }

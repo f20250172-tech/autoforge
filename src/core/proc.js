@@ -9,6 +9,7 @@
  *    running is killed when AutoForge itself exits (detached children do not receive the terminal's Ctrl+C).
  *  - Children get an allowlisted environment, so AutoForge's own secrets cannot leak into generated code.
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -103,6 +104,25 @@ export function sanitizedEnv(extra = {}, options = {}) {
     if (value !== undefined) out.set(fold(name), [name, String(value)]);
   }
   return Object.fromEntries(out.values());
+}
+
+/**
+ * @typedef {object} ChildScope what holds for every child that is started while a function runs
+ * @property {Record<string, string>} [env] extra variables; those of the command itself win
+ * @property {(child: { cmd: string, args: string[] }) => void} [onStart] just before it starts; when it throws, nothing is started
+ * @property {(child: { cmd: string, args: string[] }) => void} [onEnd] once its whole tree is gone; must not throw
+ */
+
+/** @type {AsyncLocalStorage<ChildScope>} */
+const childScope = new AsyncLocalStorage();
+
+/**
+ * Run `fn` so that the scope holds for every child process started by it, however deep in the calls.
+ * @template T
+ * @param {ChildScope} scope @param {() => Promise<T>} fn @returns {Promise<T>}
+ */
+export function withChildScope(scope, fn) {
+  return childScope.run(scope, fn);
 }
 
 /** @param {EnvLike} env @param {string} name @param {boolean} isWindows */
@@ -441,13 +461,20 @@ function spawnFailureText(cmd, err) {
 function launch(options, onText) {
   checkCommandOptions(options);
   const { cmd, args = [], cwd } = options;
-  const env = sanitizedEnv(options.env);
+  const scope = childScope.getStore();
+  const env = sanitizedEnv({ ...scope?.env, ...options.env });
+  const about = { cmd, args };
+  const resolved = resolveSpawn(cmd, args, { env, cwd });
+  scope?.onStart?.(about);
 
   /** @type {(info: ExitInfo & { failure: string | null }) => void} */
   let resolveDone = () => {};
   /** @type {Promise<ExitInfo & { failure: string | null }>} */
   const done = new Promise((resolve) => {
-    resolveDone = resolve;
+    resolveDone = (info) => {
+      scope?.onEnd?.(about);
+      resolve(info);
+    };
   });
   /** @type {ExitInfo | null} */
   let exit = null;
@@ -458,7 +485,6 @@ function launch(options, onText) {
   /** @type {any} */
   let spawnError = null;
 
-  const resolved = resolveSpawn(cmd, args, { env, cwd });
   if (resolved) {
     try {
       child = spawn(resolved.file, resolved.args, {

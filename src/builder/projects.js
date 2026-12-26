@@ -37,7 +37,9 @@ export const PROJECT_GITIGNORE = [
   ...['db', 'db3', 'sqlite', 'sqlite3'].flatMap((ending) => [`*.${ending}`, `*.${ending}-wal`, `*.${ending}-shm`, `*.${ending}-journal`]),
   '.env', '.env.*', '.env_*', '.env-*', '.env~*', '*.env', '.envrc', '!.env.example', '!.env.sample', '!.env.template',
   '!.env.*.example', '!.env.*.sample', '!.env.*.template', '!example.env', '!sample.env', '!template.env', '!.env*.md',
-  '.npmrc', '.DS_Store', '',
+  '.npmrc',
+  // What operating systems and editors drop into a folder (`isLeftover` in steps/workcopy.js): a commit takes everything else.
+  '.DS_Store', '[Tt]humbs.db', '[Dd]esktop.ini', '*.sw[po]', '*~', '.#*', '\\#*#', '',
 ].join('\n');
 
 /**
@@ -191,6 +193,20 @@ export function createProjectStore({ db, clock, paths }) {
     return path.dirname(dir) === formerDefault && path.basename(dir) === project.slug;
   }
 
+  /**
+   * Remove what the steps of a project's runs have left: their working copies, and the files of the project that were put
+   * aside when its own version was put back.
+   * @param {string} work @param {string} id
+   */
+  function removeWorkOfRuns(work, id) {
+    const runs = new Set(db.all('SELECT id FROM runs WHERE project_id = ?', [id]).map((row) => String(row.id)));
+    const aside = path.join(work, 'put-back');
+    const names = fs.existsSync(aside) ? fs.readdirSync(aside).filter((name) => runs.has(name.split('.')[0])) : [];
+    for (const dir of [...[...runs].map((run) => path.join(work, run)), ...names.map((name) => path.join(aside, name))]) {
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
+  }
+
   return {
     create(input) {
       const slug = uniqueSlug(input.name);
@@ -254,6 +270,7 @@ export function createProjectStore({ db, clock, paths }) {
         for (const kind of ['kept', 'last-failed']) {
           fs.rmSync(path.join(paths.home, 'work', kind, current.slug), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
         }
+        removeWorkOfRuns(path.join(paths.home, 'work'), id);
       }
       db.run("UPDATE projects SET status = 'archived', updated_at = ? WHERE id = ?", [clock.now(), id]);
       const filesDeleted = options.deleteFiles === true && linkedTo === null && !fs.existsSync(dir);

@@ -654,11 +654,28 @@ export function createEngine(deps) {
     return getRun(id);
   }
 
+  /**
+   * One run at a time works on a project. A run and its child runs are one piece of work and do not count as two.
+   * @param {Run} run @returns {Run | undefined} another run that is not over
+   */
+  function otherOnProject(run) {
+    if (!run.projectId) return undefined;
+    /** @param {Run} from @param {string} above */
+    const isBelow = (from, above) => {
+      for (let parent = from.parentRunId; parent; parent = findRun(parent)?.parentRunId ?? null) if (parent === above) return true;
+      return false;
+    };
+    return db.all('SELECT * FROM runs WHERE project_id = ? AND id != ? ORDER BY created_at', [run.projectId, run.id]).map(toRun)
+      .find((other) => !TERMINAL.has(other.status) && !isBelow(run, other.id) && !isBelow(other, run.id));
+  }
+
   /** @type {Engine['retryRun']} */
   function retryRun(id) {
     const run = getRun(id);
     if (run.status !== 'failed' && run.status !== 'cancelled') throw new ConflictError(`Only failed or cancelled runs can be retried (run is ${run.status})`);
     db.tx(() => {
+      const other = otherOnProject(run);
+      if (other) throw new ConflictError('Another run is working on this project. Wait until it is finished, or cancel it first.', { runId: other.id });
       db.run("DELETE FROM run_steps WHERE run_id = ? AND status != 'done'", [id]);
       db.run("DELETE FROM human_tasks WHERE run_id = ? AND status != 'answered'", [id]);
       db.run(

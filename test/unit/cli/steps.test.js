@@ -118,6 +118,46 @@ test('forge step and check refuse before anything is queued', TIMEOUT, async (t)
   assert.equal((await cli.forgeJson(['runs'])).json.runs.length, 0);
 });
 
+test('forge step --wish adds a wish of the request by its number; only then it leaves the list', TIMEOUT, async (t) => {
+  const growth = growthOf({ unmet: [{ quote: 'gift cards', why: 'x' }, { quote: 'a newsletter', why: 'y' }] });
+  const cli = await useSteps(t, { growth, status: 'unverified' });
+  assert.match((await cli.forge(['step', 'candle-shop', '--wish', '3'])).err, /no wish number 3/);
+  for (const more of [['--missing'], ['a', 'text']]) assert.equal((await cli.forge(['step', 'candle-shop', '--wish', '1', ...more])).code, 2);
+  assert.equal((await cli.forge(['step', 'candle-shop', 'a newsletter for customers', '--yes'])).code, 0);
+  assert.equal((await cli.stored()).summary.growth.unmet.length, 2);
+  const { code, out, err } = await cli.forge(['step', 'candle-shop', '--wish', '2', '--yes']);
+  assert.equal(code, 0, out + err);
+  assert.deepEqual((await cli.stored()).summary.growth.unmet, [growth.unmet[0]]);
+  const { json } = await cli.forgeJson(['runs']);
+  assert.deepEqual(json.runs[0].input.step, { project: cli.project.id, wish: 'a newsletter', unmet: 1, yes: true });
+});
+
+test('a password in a wish never reaches the stored run', TIMEOUT, async (t) => {
+  const key = 'Qx7kP2vLm9Rt4Wz8';
+  const cli = await useSteps(t);
+  const { err } = await cli.forge(['step', 'candle-shop', `Send mails. password: ${key}`, '--yes']);
+  assert.match(err, /contains a password or key\. It was taken out/);
+  const { json } = await cli.forgeJson(['runs']);
+  assert.equal(JSON.stringify([json, await cli.stored()]).includes(key), false);
+  assert.match(json.runs[0].title, /password: Qx7k••••/);
+});
+
+test('forge steps ends a promotion that was interrupted, but not one of a run that is still live', TIMEOUT, async (t) => {
+  const record = { id: 'F2', number: 2, title: 'Tracking', description: 'd', statements: [{ id: 'F2.1', text: 'x', test: null }], state: 'kept', attempts: 1, files: { added: [], changed: [] }, incidents: [], notes: [], problems: [], wrote: [] };
+  const cli = await useSteps(t);
+  const pending = await cli.withApp(({ services }) => {
+    const run = services.engine.createRun({ kind: 'build', title: 'x', projectId: cli.project.id, input: {} });
+    const now = { run: run.id, name: 's2.1', record, opened: {}, accepted: {}, judged: {}, wish: 'w', later: [] };
+    services.projects.update(cli.project.id, { summary: { ...cli.project.summary, growth: { ...growthOf(), pending: now } } });
+    return now;
+  });
+  await cli.forge(['steps', 'candle-shop']);
+  assert.equal((await cli.stored()).summary.growth.pending.run, pending.run, 'the run may be at it right now');
+  await cli.withApp(({ services }) => services.engine.cancelRun(pending.run));
+  assert.match((await cli.forge(['steps', 'candle-shop'])).out, /Candle shop: 2 of 2 features are in the project/);
+  assert.deepEqual([(await cli.stored()).summary.growth.pending, (await cli.stored()).summary.growth.version], [undefined, 1]);
+});
+
 test('forge step says which run is in the way', TIMEOUT, async (t) => {
   const cli = await useSteps(t);
   assert.equal((await cli.forge(['step', 'candle-shop', 'x'.repeat(2000), '--no-wait'])).code, 0);

@@ -116,16 +116,16 @@ test('an import of a file that does not exist, a package or another website is f
 
 test('addresses of the site are asked from the running service', async (t) => {
   const html = `<link rel="stylesheet" href="style.css"><script type="module" src="/main.js"></script>
-    <img src="/qr.png"><a href="/shop">1</a><a href="/api/admin/list.csv">2</a><a href="/entry/5?a=1&amp;b=2">3</a>
+    <img src="/api/qr.png"><a href="/api/shop">1</a><a href="/api/admin/list.csv">2</a><a href="/api/entry/5?a=1&amp;b=2">3</a>
     <a href="/files">4</a><form action="/api/send" method="post"></form>
     <a href="/admin/login">bad</a><a href="help.html#x">bad</a><img src="/pic%20ture.png">`;
   const publicDir = pages(t, { 'deep/index.html': html, 'deep/style.css': '', 'main.js': '', 'files/index.html': '' });
   /** @type {string[]} */
   const seen = [];
   const site = await start(t, ({ router }) => {
-    router.get('/qr.png', () => Buffer.from('x'));
-    router.get('/shop', () => 'shop');
-    router.get('/entry/:id', ({ query }) => {
+    router.get('/api/qr.png', () => Buffer.from('x'));
+    router.get('/api/shop', () => 'shop');
+    router.get('/api/entry/:id', ({ query }) => {
       seen.push(query.b);
       throw new HttpError(404, 'This entry does not exist.'); // the database of a test is empty
     });

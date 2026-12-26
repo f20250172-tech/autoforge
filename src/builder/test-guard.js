@@ -7,20 +7,23 @@
  * error, and a file counts as finished only when its process has ended by itself, which Node.js does when nothing is
  * left to run. The runner compares both kinds of note files: every process that started must also have finished.
  *
- * It also counts the assertions that were executed, and those that failed, so that the report can name a file whose
- * tests check nothing or hide a failure. Both are lower bounds: `assert(x)` as a plain call cannot be seen (see
- * `mayAssertUnseen` in `test-run.js`), and neither can the failure of `assert.ok(x)`.
+ * It also counts, for each test, the assertions that were executed and those that failed, so that the report can name a
+ * test that checks nothing or hides a failure. Both are lower bounds: `assert(x)` as a plain call cannot be seen (see
+ * `mayAssertUnseen` in `test-asserts.js`). Assertions that the program itself makes (src/, lib/) are none of the test.
+ *
+ * The program runs in the same process and could replace the functions of node:assert. Everything that is needed of them
+ * is therefore taken before any code of the project is loaded, and they are compared when a test starts and at the end.
  *
  * This module has to act when it is imported: that is what a preload is for.
  */
 // Loaded before anything is changed: Node.js reads the assertion functions while it sets these up, and that would count.
 import 'node:assert';
 import 'node:assert/strict';
-import 'node:test';
+import { beforeEach } from 'node:test';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isMainThread } from 'node:worker_threads';
 
 const NOTES_DIR = new URL(import.meta.url).searchParams.get('notes');
@@ -59,13 +62,15 @@ function guard(dir) {
   };
   process.exit = /** @type {typeof process.exit} */ (refuse('process.exit', realExit));
   /** @type {any} */ (process).reallyExit = refuse('process.reallyExit', realReallyExit);
-  const assertions = countAssertions(); // also updates `import { exit } from 'node:process'`
+  const toJson = JSON.stringify;
+  const counts = countAssertions(); // also updates `import { exit } from 'node:process'`
+  beforeEach((/** @type {any} */ t) => counts.begin(String(t.fullName ?? t.name)));
 
   process.on('beforeExit', () => {
     ranDry = true;
   });
   process.on('exit', () => {
-    if (ranDry && exitCalls.length === 0) write(`${file}.finished`, JSON.stringify(assertions()));
+    if (ranDry && exitCalls.length === 0) write(`${file}.finished`, toJson(counts.end()));
   });
 }
 
@@ -73,73 +78,126 @@ function guard(dir) {
 const EXPECTS_FAILURE = new Set(['throws', 'rejects', 'doesNotThrow', 'doesNotReject']);
 
 /**
+ * @typedef {object} Counts
+ * @property {number} assertions
+ * @property {number} failed how many of them threw outside of `assert.throws`
+ * @property {Array<{ name: string, assertions: number, failed: number }>} tests the same for each test and subtest, by
+ *   its full name; '' stands for what ran before the first one
+ * @property {string[]} replaced functions of node:assert that somebody has put another one in the place of
+ */
+
+/**
  * Count the calls of node:assert functions, also through `assert.strict` and `t.assert`.
- * @returns {() => { assertions: number, failed: number }} `failed`: how many of them threw outside of `assert.throws`
+ * @returns {{ begin: (name: string) => void, end: () => Counts }}
  */
 function countAssertions() {
-  let assertions = 0;
-  let failed = 0;
   let expecting = 0;
+  let current = { name: '', assertions: 0, failed: 0 };
+  const tests = [current];
   const assert = createRequire(import.meta.url)('node:assert');
-  /** @param {any} err @param {Function} below frames above this function are left out of the stack */
-  const note = (err, below) => {
-    if (!(err instanceof assert.AssertionError)) return;
-    if (expecting === 0) failed++;
-    Error.captureStackTrace(err, below); // starts at the test again
+  const { AssertionError, strict } = assert;
+  const capture = Error.captureStackTrace;
+  const read = fs.readFileSync;
+  const root = process.cwd();
+  const program = [`${pathToFileURL(root).href}/`, `${root}/`, `${root}\\`].flatMap((base) => [`${base}src`, `${base}lib`]);
+
+  /** The place that called a function. @param {Function} below */
+  const callerOf = (below) => {
+    const at = { stack: '' };
+    const limit = Error.stackTraceLimit;
+    Error.stackTraceLimit = 1;
+    capture(at, below);
+    const stack = String(at.stack);
+    Error.stackTraceLimit = limit;
+    return stack.slice(stack.indexOf('\n') + 1).trim();
   };
+  const isOfProgram = (/** @type {string} */ caller) => program.some((base) => caller.includes(`${base}/`) || caller.includes(`${base}\\`));
+
   /** @param {string} name @param {Function} call */
   const count = (name, call) => Object.defineProperty(/** @this {unknown} @param {unknown[]} args */ function counted(...args) {
-    assertions++;
+    const caller = callerOf(counted);
+    const test = isOfProgram(caller) ? { assertions: 0, failed: 0 } : current;
+    test.assertions++;
     const expects = EXPECTS_FAILURE.has(name);
-    let isPending = false;
-    if (expects) expecting++;
-    const done = () => {
-      if (expects) expecting--;
+    const fails = (/** @type {any} */ err) => {
+      if (expecting === 0) test.failed++;
+      if (err instanceof AssertionError) capture(err, counted); // starts at the test again
+      return err;
     };
+    // Node.js would quote the calling line, which is one of this file now.
+    const quotes = name === 'ok' && args.length > 0 && !args[0] && (args[1] === undefined || args[1] === null);
+    if (quotes) args[1] = quoteCall(caller, read);
+    if (expects) expecting++;
+    let result;
     try {
-      const result = Reflect.apply(call, this, args);
-      if (!expects || typeof result?.then !== 'function') return result;
-      isPending = true;
-      // A new promise is handed out: a handler on the first one would hide that nobody waits for it.
-      return result.then((/** @type {unknown} */ value) => {
-        done();
-        return value;
-      }, (/** @type {unknown} */ err) => {
-        done();
-        if (err instanceof assert.AssertionError && expecting === 0) failed++;
-        throw err;
-      });
+      result = Reflect.apply(call, this, args);
     } catch (err) {
       if (expects) expecting--;
-      note(err, counted);
-      if (expects) expecting++;
-      throw err;
-    } finally {
-      if (!isPending) done();
+      if (quotes) err.generatedMessage = true;
+      throw fails(err);
     }
+    if (!expects) return result;
+    if (typeof result?.then !== 'function') {
+      expecting--;
+      return result;
+    }
+    // A new promise is handed out: a handler on the first one would hide that nobody waits for it.
+    return result.then((/** @type {unknown} */ value) => {
+      expecting--;
+      return value;
+    }, (/** @type {unknown} */ err) => {
+      expecting--;
+      if (expecting === 0) test.failed++;
+      throw err;
+    });
   }, 'name', { value: name });
 
-  const original = [...new Set([assert, assert.strict])].flatMap((target) => Object.keys(target)
+  const wrapped = [...new Set([assert, strict])].flatMap((target) => Object.keys(target)
     .filter((name) => typeof target[name] === 'function' && name !== 'strict' && !/^[A-Z]/.test(name))
-    .map((name) => ({ target, name, call: target[name] })));
-  // `ok` is left alone: the message of a failed `ok(x === 1)` quotes the calling line, which would then be a line of
-  // this file. That somebody asks for it is counted instead.
-  const wrapped = original.map(({ target, name, call }) => ({ target, name, call: name === 'ok' ? call : count(name, call) }));
+    .map((name) => ({ target, name, call: count(name, target[name]) })));
   // Imports by name (`import { equal } from …`) are bound to the value of this moment.
   for (const { target, name, call } of wrapped) target[name] = call;
   syncBuiltinESMExports();
-  for (const { target, name, call } of wrapped.filter((entry) => entry.name === 'ok')) {
-    Object.defineProperty(target, name, {
-      configurable: true,
-      enumerable: true,
-      get() {
-        assertions++;
-        return call;
-      },
-      set(value) {
-        Object.defineProperty(target, name, { configurable: true, enumerable: true, writable: true, value });
-      },
-    });
+
+  /** @type {Set<string>} */
+  const replaced = new Set();
+  // Mocks of a single test are gone when the next one starts.
+  const compare = () => {
+    for (const { target, name, call } of wrapped) if (target[name] !== call) replaced.add(`assert.${name}`);
+    if (assert.strict !== strict) replaced.add('assert.strict');
+  };
+  return {
+    begin(name) {
+      compare();
+      current = { name, assertions: 0, failed: 0 };
+      tests.push(current);
+    },
+    end() {
+      compare();
+      const sum = (/** @type {'assertions' | 'failed'} */ what) => tests.reduce((all, test) => all + test[what], 0);
+      return { assertions: sum('assertions'), failed: sum('failed'), tests, replaced: [...replaced] };
+    },
+  };
+}
+
+/**
+ * What `assert.ok(x === 1)` says when it fails, with the call as it is written.
+ * @param {string} caller line of a stack @param {typeof fs.readFileSync} read @returns {string}
+ */
+function quoteCall(caller, read) {
+  const says = 'The expression evaluated to a falsy value';
+  const [, place = '', line = '0', column = '0'] = /([^\s(]+):(\d+):(\d+)\)?$/.exec(caller) ?? [];
+  let text = '';
+  try {
+    text = String(read(place.startsWith('file:') ? fileURLToPath(place) : place, 'utf8')).split('\n').slice(Number(line) - 1).join('\n');
+  } catch {
+    return says; // no file, such as a call from a program that was given as a text
   }
-  return () => ({ assertions, failed });
+  const start = Number(column) - 1 - (/[\w$.]*$/.exec(text.slice(0, Number(column) - 1))?.[0].length ?? 0);
+  let depth = 0;
+  for (let i = start; i < Math.min(text.length, start + 1_000); i++) {
+    if (text[i] === '(') depth++;
+    else if (text[i] === ')' && --depth === 0) return `${says}:\n\n  ${text.slice(start, i + 1)}\n`;
+  }
+  return says;
 }

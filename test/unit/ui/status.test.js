@@ -1,10 +1,10 @@
 // @ts-check
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildPhases, featureState, goneText, overallStatus, projectStatus, runStatus } from '../../../ui/status.js';
+import { buildPhases, featureState, goneText, overallStatus, phaseLabel, projectRemarks, projectStatus, runStatus } from '../../../ui/status.js';
 import { partialLabel } from '../../../src/builder/growth.js';
 import { RUN_STATUSES } from '../../../src/core/schema.js';
-import { notReviewedText, notVerifiedText } from '../../../ui/views/project.js';
+import { notReviewedText, notVerifiedText, openReasons, otherIssues } from '../../../ui/views/project.js';
 
 const NOW = new Date(2026, 2, 11, 14, 5).getTime();
 /** @param {object} scheduler @param {object} [rest] */
@@ -135,4 +135,94 @@ test('the states of a feature have words, and a single step does not show the ph
   assert.deepEqual(buildPhases({ ...run, input: { step: { project: 'p' } } }), []);
   assert.deepEqual(buildPhases({ ...run, input: { check: { project: 'p' } } }), []);
   assert.ok(buildPhases({ ...run, input: { request: 'x' } }).length > 0);
+});
+
+test('no combination of what is open hides a part of it: label, remarks and notice together say all', () => {
+  const REVIEW = 'the reviewing model gave no usable answer';
+  const PAGES = 'no browser was found';
+  const PARTIAL = 'a wish of the request is in no feature: "WhatsApp"';
+  /** What the builder stores as known issues, with one that nothing else on the page says. @param {any} s @param {string} label */
+  const issues = (s, label) => [
+    ...(s.pagesNotTried ? [`Checks passed, pages not tried in a browser: ${PAGES}`] : []),
+    ...(s.notReviewed ? [s.pagesNotTried ? `${s.reviewGap ? 'Not all of the code was' : 'The code was not'} reviewed: ${REVIEW}` : `Checks passed, ${label}: ${REVIEW}`] : []),
+    'Review (medium) in a.js: slow',
+  ];
+  let seen = 0;
+  for (const partial of ['', PARTIAL]) for (const pagesNotTried of ['', PAGES]) for (const notReviewed of ['', REVIEW]) for (const reviewGap of notReviewed ? [undefined, { files: 2, of: 5 }, { files: 0, of: 5 }] : [undefined]) {
+    if (partial && pagesNotTried) continue; // the builder sets "partial" only when no check was left out
+    const status = partial || pagesNotTried ? 'unverified' : 'verified';
+    const gap = reviewGap?.files ? '2 of 5 source files not reviewed' : 'not reviewed';
+    /** @type {any} */
+    const summary = { growth: { features: [{ state: 'kept' }], unmet: partial ? [{ quote: 'WhatsApp' }] : [] }, partial, pagesNotTried, notReviewed, reviewGap };
+    summary.knownIssues = issues(summary, gap);
+    const where = JSON.stringify({ partial, pagesNotTried, notReviewed, reviewGap });
+    const short = [projectStatus(status, summary).label, ...projectRemarks(status, summary)].join(' | ');
+    const long = openReasons({ status, summary }).join(' ');
+    assert.equal(/review|judged/.test(short), Boolean(notReviewed), `${where}: ${short}`);
+    assert.equal(/pages not tried/.test(short), Boolean(pagesNotTried), `${where}: ${short}`);
+    assert.equal(/1 wish not built/.test(short), Boolean(partial), `${where}: ${short}`);
+    for (const [open, words] of [[notReviewed, REVIEW], [pagesNotTried, PAGES], [partial, PARTIAL]]) assert.equal(long.split(words).length - 1, open ? 1 : 0, `${where}: ${long}`);
+    assert.deepEqual(otherIssues({ status, summary }), ['Review (medium) in a.js: slow'], `${where}: known problems`);
+    if (!partial && !pagesNotTried && !notReviewed) assert.equal(short, 'Verified', 'nothing is open, so nothing is added');
+    seen += 1;
+  }
+  assert.equal(seen, 12);
+});
+
+test('a release that a person refused is the reason that is said, once; without a refusal nothing is said about it', () => {
+  const issue = 'A person did not approve the release: the colours';
+  const summary = { verify: { ok: true }, growth: { features: [{ state: 'kept' }], unmet: [] }, releaseRefused: { at: 1, comment: 'the colours' }, knownIssues: [issue, 'Review (medium) in a.js: slow'] };
+  assert.deepEqual(openReasons({ status: 'unverified', summary }), ['A person did not approve the release: "the colours". The next step that is kept asks again; a new check does not.']);
+  assert.deepEqual(otherIssues({ status: 'unverified', summary }), ['Review (medium) in a.js: slow']);
+  assert.match(openReasons({ status: 'unverified', summary: { releaseRefused: { at: 1, comment: '' } } })[0], /^A person did not approve the release\. /);
+  // Approved since, or a project of an older version that has only the issue.
+  assert.deepEqual(openReasons({ status: 'verified', summary }), []);
+  assert.deepEqual(otherIssues({ status: 'unverified', summary: { ...summary, releaseRefused: undefined } }), summary.knownIssues);
+});
+
+test('features that are missing next to pages that nobody opened are said too', () => {
+  const growth = { features: [{ state: 'kept' }, { state: 'missing' }, { state: 'skipped' }], unmet: [{ quote: 'a' }, { quote: 'b' }] };
+  assert.deepEqual(projectRemarks('unverified', { pagesNotTried: 'x', growth }), ['2 of 3 features missing', '2 wishes not built']);
+  assert.match(notVerifiedText({ status: 'unverified', summary: { pagesNotTried: 'x', growth } }), /Also: 2 of 3 features missing, 2 wishes not built\.$/);
+  assert.deepEqual(projectRemarks('unverified', { ...grown('x', 'kept', 'missing'), growth }), ['2 wishes not built'], 'the label counts the features itself');
+});
+
+test('a project that does not claim that its checks passed keeps its plain label and its known problems', () => {
+  const summary = { notReviewed: 'x', knownIssues: ['The code was not reviewed: x', '[tests] 2 fail'], growth: { features: [{ state: 'missing' }], unmet: [{ quote: 'a' }] } };
+  for (const status of ['unverified', 'failed', 'building', 'archived']) {
+    assert.deepEqual([projectRemarks(status, summary), openReasons({ status, summary })], [[], []], status);
+    assert.deepEqual(otherIssues({ status, summary }), summary.knownIssues, 'nothing else on the page says it');
+  }
+});
+
+test('summaries of older projects have nothing to add and break nothing', () => {
+  for (const summary of [undefined, null, {}, { growth: null }, { growth: {} }, { growth: { features: null, unmet: null } }, { growth: { features: [null, {}] }, partial: 'x', pagesNotTried: 'y' }]) {
+    for (const status of ['verified', 'unverified', 'failed', undefined]) {
+      assert.ok(Array.isArray(projectRemarks(status, summary)) && Array.isArray(openReasons({ status, summary })) && Array.isArray(otherIssues({ status, summary })));
+      assert.ok(projectStatus(status, summary).label);
+    }
+  }
+  assert.deepEqual(projectRemarks('verified', {}), []);
+});
+
+test('a build in steps shows which feature of how many it is at, whatever it does for it', () => {
+  const growth = { features: [{ id: 'F1', title: 'Order', state: 'kept', attempts: 1 }, { id: 'F2', title: 'Hours', state: 'missing', attempts: 2 }, { id: 'F3', title: 'News', state: 'missing', attempts: 0 }] };
+  const run = { kind: 'build', status: 'running', input: { mode: 'scratch' } };
+  /** @param {any} progress @param {any} [patch] */
+  const phases = (progress, patch = {}) => buildPhases({ ...run, progress, ...patch }, [{ key: 'spec' }], growth);
+  for (const progress of [
+    { phase: 'generate', detail: 'F3 of 3 features: News' }, { phase: 'step', detail: 'F3 News: writing the tests' },
+    { phase: 'repair', detail: 'round 1: 2 failed' }, // names no feature: F2 was tried, so F3 is at work
+  ]) {
+    assert.deepEqual(phases(progress).map((p) => p.state), ['done', 'done', 'done', 'current', 'todo'], progress.phase);
+    assert.equal(phases(progress)[3].label, 'Build the features: 3 of 3, News', progress.phase);
+  }
+  assert.equal(phases({ phase: 'step', detail: 'F1 Order: checking' }, { status: 'failed' })[3].state, 'stopped');
+  assert.deepEqual(phases({ phase: 'package' }).map((p) => p.state), ['done', 'done', 'done', 'done', 'current']);
+  // Without the list of features the place in the build is still right.
+  assert.equal(buildPhases({ ...run, progress: { phase: 'step', detail: 'F1 x' } })[3].label, 'Build the features');
+  assert.deepEqual(['generate', 'step', 'implement'].map(phaseLabel), ['Build a feature', 'Build a feature', 'Write the code']);
+  // A build in one piece never names features.
+  assert.ok(buildPhases({ ...run, progress: { phase: 'repair', detail: 'round 1' } }).some((p) => p.id === 'implement' && p.state === 'done'));
+  assert.deepEqual(buildPhases({ ...run, input: { strike: { project: 'p', unmet: 0 } }, progress: { phase: 'done' } }), []);
 });

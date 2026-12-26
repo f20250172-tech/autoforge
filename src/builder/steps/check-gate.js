@@ -7,6 +7,7 @@
 import { readStructure } from '../js-structure.js';
 import { lineAt } from '../js-text.js';
 import { listPublicFiles } from './check-pages.js';
+import { isModule, underTestProblems } from './check-under-test.js';
 
 /** @typedef {import('./index.js').StepFeature} StepFeature */
 /** @typedef {import('../js-structure.js').Structure} Structure */
@@ -35,15 +36,22 @@ const idOf = (name) => /^(F\d+\.\d+)\s/.exec(name)?.[1] ?? null;
 
 /* ─────────────────────────── reading a test file ─────────────────────────── */
 
+/** What gives a module without an import line. `process.pid` and `process.env.X` are neither. */
+const LOADS = /(?<![\w$.])import\s*\(|getBuiltinModule|(?<![\w$])eval(?![\w$])|(?<![\w$.])Function\s*\(|(?<![\w$])process\s*(?:\?\.\s*)?\[|(?<![\w$])process\s*\??\.\s*(?:_linkedB|b)inding(?![\w$])/g;
+
 /**
  * @param {Structure} source
  * @returns {{ specifiers: Array<{ spec: string, clause: string, at: number }>, dynamic: number[] }}
  */
 function readImports({ code, tokens }) {
   const textAt = (/** @type {number} */ at) => tokens.find((token) => token.start === at)?.value ?? '';
-  const specifiers = [...code.matchAll(/(?<![\w$.])(?:import\s*((?:[^;§()]*?(?<![\w$])from)?)|export\s*(?:\*[^;§]*?|\{[^}]*\}\s*)from)\s*(?=§)/g)]
-    .map((match) => ({ spec: textAt(match.index + match[0].length), clause: match[1] ?? '', at: match.index }));
-  return { specifiers, dynamic: [...code.matchAll(/(?<![\w$.])import\s*\(|getBuiltinModule/g)].map((match) => match.index) };
+  // Every text directly behind `from` or `import`, whatever stands before it: a name in the braces may be a text as well.
+  const specifiers = [...code.matchAll(/(?<![\w$.])(?:import|from)\s*(?=§)/g)].map((match) => {
+    const before = code.slice(0, match.index + match[0].length);
+    const keyword = [...before.matchAll(/(?<![\w$.])(import|export)(?![\w$])/g)].at(-1);
+    return { spec: textAt(before.length), clause: keyword?.[1] === 'import' ? before.slice(keyword.index + 'import'.length) : '', at: keyword?.index ?? match.index };
+  });
+  return { specifiers, dynamic: [...code.matchAll(LOADS)].map((match) => match.index) };
 }
 
 /** The names under which a file has the functions of node:test. @param {ReturnType<typeof readImports>['specifiers']} imports */
@@ -65,9 +73,12 @@ function testFunctions(imports) {
 const anyOf = (/** @type {Set<string>} */ names) => [...names].map((name) => name.replaceAll('$', '\\$')).join('|');
 
 /** Whether a statement can begin here, so that the call runs always and once. @param {Structure} source @param {number} at */
-function beginsStatement({ code, pair }, at) {
+function beginsStatement({ code, pair, tokens }, at) {
   const before = code.slice(0, at).replace(/(?<![\w$.])(?:await|void)\s*$/, '').trimEnd();
-  if (before === '' || /[;}§]$/.test(before)) return true;
+  // Without a semicolon the line before may end with a text, a regular expression (®) or a template.
+  if (before === '' || /[;}§®]$/.test(before)) return true;
+  // A piece of a template that goes on after it ends with "${": then this is inside of it.
+  if (before.endsWith('¤')) return tokens.some(({ end, value }) => end === before.length && value.endsWith('`'));
   if (before.endsWith(')')) {
     const open = pair.get(before.length - 1) ?? -1;
     return open !== -1 && !/(?<![\w$.])(?:if|for|while|with|await)\s*$/.test(code.slice(0, open));
@@ -165,12 +176,14 @@ export function statementTestProblems(text, { path, feature, ids = statementIds(
 
 /**
  * The gate as `gateFile` uses it. A page test is also compared with the pages of the project: nobody can know a name
- * that no page has.
+ * that no page has. A module of the step must not ask whether it is being tested.
  * @param {{ projectDir: string, step?: { feature: StepFeature } }} env @param {string} path @param {string} content
  * @returns {string[]} always empty when no step is running
  */
 export function statementGate(env, path, content) {
-  if (!env.step || !isStatementTest(path)) return [];
+  if (!env.step) return [];
+  if (isModule(path)) return underTestProblems(content);
+  if (!isStatementTest(path)) return [];
   const problems = statementTestProblems(content, { path, feature: env.step.feature });
   return isPageTest(path) ? [...problems, ...unknownNames(content, listPublicFiles(env.projectDir))] : problems;
 }

@@ -7,6 +7,7 @@
  * In a test nothing leaves the computer: `site.outside(address, answer)` of lib/testing.js answers instead.
  */
 import { HttpError } from './errors.js';
+import { createInternetFetch } from './internet.js';
 
 /** @typedef {{ status: number, json: any, text: string }} OutsideAnswer `json`: null when the answer is no JSON */
 /**
@@ -52,11 +53,35 @@ async function readText(response) {
 }
 
 /**
- * @param {{ standIn?: StandIn, fetchImpl?: typeof fetch, timeoutMs?: number }} [deps] all of them for tests
+ * Headers that can be sent. A key that was pasted with a line break is refused here, without a word of it: the message
+ * of Node.js would bring it into the log.
+ * @param {Record<string, string>} given @returns {Headers}
  */
-export function createOutside({ standIn, fetchImpl = fetch, timeoutMs = TIMEOUT_MS } = {}) {
+function readHeaders(given) {
+  const list = typeof (/** @type {any} */ (given)?.entries) === 'function' ? [.../** @type {any} */ (given).entries()]
+    : Object.entries(given);
+  const sent = new Headers();
+  for (const [i, [name, value]] of list.entries()) {
+    if (!/^[\w!#$%&'*+.^`|~-]+$/.test(name)) {
+      throw new TypeError(`outside(): the name of header number ${i + 1} has a sign that no name of a header can have.`);
+    }
+    if (/[^\t\x20-\x7e\x80-\xff]/.test(String(value))) {
+      throw new TypeError(`outside(): the value of the header "${name}" has a line break or another sign that cannot be `
+        + 'sent. Look at the key in .env; it must be one line without spaces around it.');
+    }
+    sent.append(name, String(value));
+  }
+  return sent;
+}
+
+/**
+ * @param {{ standIn?: StandIn, fetchImpl?: ReturnType<typeof createInternetFetch>, timeoutMs?: number }} [deps] all of
+ *   them for tests
+ */
+export function createOutside({ standIn, fetchImpl = createInternetFetch(), timeoutMs = TIMEOUT_MS } = {}) {
   /**
    * Ask another service. Redirects are not followed: they are an answer like others, also one with an error status.
+   * This computer and private networks are not asked: see lib/internet.js.
    * @param {string} url begins with https:// @param {OutsideOptions} [options] @returns {Promise<OutsideAnswer>}
    * @throws {HttpError} 502 when the service cannot be reached within 10 seconds or sends more than 1 MB
    */
@@ -73,21 +98,22 @@ export function createOutside({ standIn, fetchImpl = fetch, timeoutMs = TIMEOUT_
     }
     const method = (said ?? (body === undefined ? 'GET' : 'POST')).toUpperCase();
     if (method === 'GET' && body !== undefined) throw new TypeError('outside(): a GET has no body. Use method: \'POST\'.');
+    const sent = readHeaders(headers);
     if (standIn) return standIn({ method, url: target.href, headers, body });
 
-    const sent = new Headers(headers);
     const raw = typeof body === 'string' || body instanceof URLSearchParams || body instanceof Uint8Array;
     if (body !== undefined && !raw && !sent.has('content-type')) sent.set('content-type', 'application/json');
+    const signal = AbortSignal.timeout(timeoutMs);
     try {
       const response = await fetchImpl(target, {
-        method, headers: sent, redirect: 'manual', signal: AbortSignal.timeout(timeoutMs),
+        method, headers: sent, signal,
         body: raw || body === undefined ? /** @type {any} */ (body) : JSON.stringify(body),
       });
       const text = await readText(response);
       return { status: response.status, json: parseJson(text), text };
     } catch (err) {
       // Without the path and the query, which can hold a key.
-      throw notReached(target.host, /** @type {any} */ (err)?.cause ?? err);
+      throw notReached(target.host, signal.aborted ? signal.reason : /** @type {any} */ (err)?.cause ?? err);
     }
   };
 }

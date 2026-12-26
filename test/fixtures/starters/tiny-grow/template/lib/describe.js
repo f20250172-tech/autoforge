@@ -10,6 +10,7 @@ const folder = process.argv[2];
 const lines = folder && fs.existsSync(folder)
   ? fs.readdirSync(folder).flatMap((name) => fs.readFileSync(path.join(folder, name), 'utf8').split('\n')).filter(Boolean).map((line) => JSON.parse(line))
   : [];
+const takesOf = ({ method, pattern }) => lines.find((line) => line.method === method && line.pattern === pattern && line.takes)?.takes ?? '';
 const answerOf = ({ method, pattern }) => lines.filter((line) => line.method === method && line.pattern === pattern && line.status < 300)
   .reduce((best, { fields }) => (fields.length > best.length ? fields : best), '');
 
@@ -20,7 +21,7 @@ try {
   const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'lib\\_%' ESCAPE '\\' ORDER BY rowid").all()
     .map(({ name }) => ({ name, columns: db.prepare('SELECT name FROM pragma_table_info(?) ORDER BY cid').all(name).map((column) => column.name) }));
   db.close();
-  const routes = site.routes().map((route) => ({ ...route, answer: answerOf(route) }));
+  const routes = site.routes().map((route) => ({ ...route, takes: takesOf(route), answer: answerOf(route) }));
   await site.close();
   console.log(JSON.stringify({
     routes, tables, pages: [],

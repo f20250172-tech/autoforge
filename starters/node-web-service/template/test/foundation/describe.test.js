@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { fieldsOf } from '../../lib/record.js';
+import { fieldsOf, takenBy } from '../../lib/record.js';
 import { tempDir } from './helper.js';
 
 const ROOT = path.join(import.meta.dirname, '..', '..');
@@ -93,9 +93,9 @@ test('the map holds what the started service has, in one line, whatever the proj
   assert.deepEqual(Object.keys(map), ['routes', 'tables', 'pages', 'features']);
   const own = map.routes.filter((/** @type {any} */ one) => one.pattern.includes('notes'));
   assert.deepEqual(own, [
-    { method: 'GET', pattern: '/api/notes', admin: false, answer: '' },
-    { method: 'POST', pattern: '/api/notes', admin: false, answer: '' },
-    { method: 'GET', pattern: '/api/admin/notes/:id', admin: true, answer: '' },
+    { method: 'GET', pattern: '/api/notes', admin: false, takes: '', answer: '' },
+    { method: 'POST', pattern: '/api/notes', admin: false, takes: '', answer: '' },
+    { method: 'GET', pattern: '/api/admin/notes/:id', admin: true, takes: '', answer: '' },
   ]);
   assert.deepEqual(map.tables, [{ name: 'notes', columns: ['id', 'text', 'created_at'] }]);
   assert.deepEqual(map.pages, [
@@ -133,11 +133,11 @@ test('the tests of a project leave a record without values, and its code does no
   const failed = '{ error: { message } }';
   assert.deepEqual(seen, [
     ['GET', '/api/notes', 200, '[]'],
-    ['POST', '/api/notes', 200, '{ saved, folder, names }'],
+    ['POST', '/api/notes', 200, '{ saved, folder, names }', 'takes', '{ text }'],
     ['POST', '/api/notes', 500, failed],
-    ['GET', '/api/notes', 200, '[{ id, text }]'],
+    ['GET', '/api/notes', 200, '[{ id, text }]', 'takes', '{ q }'],
     ['GET', '/api/admin/notes/:id', 401, failed],
-    ['POST', '/api/admin/login', 200, seen[5][3]],
+    ['POST', '/api/admin/login', 200, seen[5][3], 'takes', '{ password }'],
     ['GET', '/api/admin/notes/:id', 200, '{ id, tags: [], by: { name } }'],
     ['GET', '/api/notes', 200, '[{ id, text }]', 'page', true], // a browser says how it asks, a test does not
   ]);
@@ -149,6 +149,8 @@ test('the tests of a project leave a record without values, and its code does no
   assert.equal(answers['POST /api/notes'], '{ saved, folder, names }', 'a refusal is no answer');
   assert.equal(answers['GET /api/admin/notes/:id'], '{ id, tags: [], by: { name } }');
   assert.equal(answers['GET /healthz'], '', 'not asked');
+  const takes = Object.fromEntries(routes.map((/** @type {any} */ one) => [`${one.method} ${one.pattern}`, one.takes]));
+  assert.deepEqual([takes['POST /api/notes'], takes['GET /api/notes'], takes['GET /api/admin/notes/:id']], ['{ text }', '{ q }', '']);
 });
 
 test('without TEST_RECORD nothing is written', async (t) => {
@@ -156,6 +158,14 @@ test('without TEST_RECORD nothing is written', async (t) => {
   const before = fs.readdirSync(dir).sort();
   assert.equal((await node(dir, ['--test', 'test/01-notes.test.js'])).code, 0);
   assert.deepEqual(fs.readdirSync(dir).sort(), before);
+});
+
+test('what a route takes is told by requests that were not refused, by names alone', () => {
+  const dates = { dates: [{ dateLabel: 'Oct 1', capacity: 8 }] };
+  for (const status of [200, 204, 399]) assert.deepEqual(takenBy(status, dates), { takes: '{ dates: [{ dateLabel, capacity }] }' });
+  for (const status of [199, 400, 401, 500]) assert.deepEqual(takenBy(status, dates), {});
+  for (const nothing of [undefined, {}, 'a text', Buffer.from('x')]) assert.deepEqual(takenBy(200, nothing), {});
+  assert.deepEqual(takenBy(200, { 'ann@example.com': 1 }), { takes: '{ … }' });
 });
 
 test('the names of fields are told, and names that are data are not', () => {

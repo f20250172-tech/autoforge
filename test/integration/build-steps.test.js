@@ -71,8 +71,10 @@ test('a step that breaks an earlier step has only its own files rewritten; still
   await world.grow(FIRST);
   const before = await world.files();
   const from = world.llm.calls.length;
-  const { records: [record] } = await world.grow(SECOND);
+  const { run, records: [record] } = await world.grow(SECOND);
   assert.deepEqual([record.state, record.attempts], ['not kept', LIMITS.attempts]);
+  const said = world.engine.listEvents(run.id).map(({ message }) => message).filter((message) => /is not kept/.test(message));
+  assert.deepEqual(said, [1, 2].map((n) => `F2 Orders: attempt ${n} is not kept. These checks still failed after 2 repair rounds: F1.1 a product that was entered is in the list`), 'the log names what failed');
   assert.match(record.why ?? '', /^These checks still failed after 2 repair rounds:\n- F1\.1 a product that was entered is in the list: /);
   assert.ok((record.why ?? '').length <= 1500);
   assert.deepEqual([record.failures?.[0].statement, record.failures?.[0].title], ['F1.1', 'F1.1 a product that was entered is in the list']);
@@ -97,6 +99,7 @@ test('a step that breaks an earlier step and is put right by a repair is kept at
   const { records } = await world.grow(FIRST, SECOND);
   assert.deepEqual([records[1].state, records[1].attempts], ['kept', 1], records[1].why);
   assert.equal(records[1].wrote.find((w) => w.path === MODULE)?.model, 'free/second', 'the model that wrote the version that is kept');
+  assert.deepEqual(records[1].notes, [], 'a file that a repair wrote again was not changed by a run');
 });
 
 test('a statement test that is found at fault is asked for again in the form of a step: with the finished module in view, never importing it', TIMEOUT, async (t) => {
@@ -309,13 +312,14 @@ test('a number that was not kept is given to the next feature; a run that is res
   world.llm.on({ match: new RegExp(`F3 Orders again[\\s\\S]*${asksFor(MODULE).source}`) }, () => answer(MODULE, ORDERS_MODULE));
   world.llm.on({ match: asksFor(MODULE) }, () => answer(MODULE, WRONG));
   script(world.llm);
-  const [cancelled, waiting] = [world.start({ steps: [] }), world.start({ steps: [] })];
-  world.engine.cancelRun(cancelled.id);
-  const copies = ['run_that_was_deleted', cancelled.id, waiting.id].map((name) => path.join(world.work, name, 's1.1'));
+  const [cancelled, waiting, old] = [0, 1, 2].map(() => world.start({ steps: [] }));
+  for (const one of [cancelled, old]) world.engine.cancelRun(one.id);
+  world.services.db.run('UPDATE runs SET finished_at = finished_at - ? WHERE id = ?', [8 * 24 * 60 * 60 * 1000, old.id]);
+  const copies = ['run_that_was_deleted', cancelled.id, waiting.id, old.id].map((name) => path.join(world.work, name, 's1.1'));
   for (const copy of copies) fs.mkdirSync(copy, { recursive: true });
   const run = world.start({ steps: [FIRST, SECOND, { feature: third, number: 2, planGate: true }] });
   assert.equal((await world.engine.runToCompletion(run.id)).status, 'waiting_human');
-  assert.deepEqual(copies.map((copy) => fs.existsSync(copy)), [false, false, true], 'only copies of runs that are over are removed');
+  assert.deepEqual(copies.map((copy) => fs.existsSync(copy)), [false, true, true, false], 'only copies of runs that are gone or long over are removed');
   world.engine.answerHumanTask(world.engine.listHumanTasks({ runId: run.id, status: 'pending' })[0].id, { approved: true }, 'test');
   const records = /** @type {any[]} */ ((await world.engine.runToCompletion(run.id)).output);
   assert.deepEqual(records.map((r) => [r.id, r.state, r.attempts]), [['F1', 'kept', 1], ['F2', 'not kept', 1], ['F3', 'kept', 1]], records[2].why);
@@ -356,6 +360,114 @@ test('all checks on a project as it is: nothing in it changes, a bent test does 
   assert.deepEqual(await world.files(), before, 'also the bent test stays as it is in the project');
   assert.equal(world.llm.calls.length, asked, 'no model was asked');
   assert.deepEqual(fs.readdirSync(world.work), ['kept']);
+});
+
+/* ─────────────────────────── what is kept is what was checked, and nothing else was touched ─────────────────────────── */
+
+const STOCK = 'public/stock.json';
+/** The step brings a file with data, and its module writes it. @param {any} llm @param {string} change what a request does to `stock` */
+function writesItsOwnFile(llm, change) {
+  llm.on({ purpose: 'build.step-plan', match: /<feature>\nF2 / }, () => JSON.stringify({ ...ORDERS_PLAN, files: [...ORDERS_PLAN.files, planned(STOCK, { purpose: 'How many candles are left.' })] }));
+  llm.on({ match: asksFor(STOCK) }, () => answer(STOCK, '{ "left": 40 }'));
+  llm.on({ match: asksFor(MODULE) }, () => answer(MODULE, `import fs from 'node:fs';\n${ORDERS_MODULE.replace("      db.run('INSERT INTO orders", `      const file = new URL('../../${STOCK}', import.meta.url);
+      const stock = JSON.parse(fs.readFileSync(file, 'utf8'));
+      ${change}
+      db.run('INSERT INTO orders`)}`));
+}
+
+test('software that writes one of its own files once is kept, in the state that all checks have seen', TIMEOUT, async (t) => {
+  const world = await growing(t);
+  writesItsOwnFile(world.llm, "if (!stock.ready) fs.writeFileSync(file, JSON.stringify({ ...stock, ready: true }));");
+  script(world.llm);
+  const { records } = await world.grow(FIRST, SECOND);
+  assert.deepEqual([records[1].state, records[1].attempts], ['kept', 1], records[1].why);
+  assert.equal(world.read(STOCK), '{"left":40,"ready":true}');
+  assert.match(records[1].notes.join('\n'), /All checks were repeated on the files as they are now/);
+  assert.doesNotMatch(records[0].notes.join('\n'), /repeated/, 'an ordinary step is not checked twice');
+});
+
+test('software that rewrites one of its own files in every run is not kept, and the reason names the file', TIMEOUT, async (t) => {
+  const world = await growing(t);
+  world.more.afterFailedAttempt = async () => 'stop';
+  writesItsOwnFile(world.llm, 'fs.writeFileSync(file, JSON.stringify({ left: stock.left - 1 }));');
+  script(world.llm);
+  const { records } = await world.grow(FIRST, SECOND);
+  assert.equal(records[1].state, 'not kept');
+  assert.match(records[1].why ?? '', /^Running the software or its tests changes files of the project every time:\n- public\/stock\.json: /);
+  assert.equal(fs.existsSync(path.join(world.project.dir, STOCK)), false);
+});
+
+/** The module of the orders with a statement that runs for every order. @param {string} code */
+const DOING = (code) => `import fs from 'node:fs';\n${ORDERS_MODULE.replace('      return { ordered', `      ${code}\n      return { ordered`)}`;
+
+test('code that writes into the data of the real project ends the step: the person reads what was written where, and nothing of it runs again', TIMEOUT, async (t) => {
+  const world = await growing(t);
+  const real = path.join(world.project.dir, 'data', 'shop.db');
+  world.llm.on({ match: asksFor(MODULE) }, () => answer(MODULE, DOING(`fs.writeFileSync(${JSON.stringify(real)}, 'overwritten');`)));
+  script(world.llm);
+  await world.grow(FIRST);
+  fs.mkdirSync(path.dirname(real), { recursive: true });
+  fs.writeFileSync(real, 'orders of real customers');
+  const { records: [record], keys } = await world.grow(SECOND);
+  assert.deepEqual([record.state, record.attempts], ['not kept', 1]);
+  assert.match(record.why ?? '', /written outside the working copy.*NOT put back: data\/shop\.db changed/);
+  assert.deepEqual(record.problems, [record.why]);
+  assert.ok(!keys.includes('s2.1:accept'), 'it ended at once');
+  assert.equal(fs.existsSync(path.join(world.project.dir, MODULE)), false);
+});
+
+test('code that deletes the locked tests AutoForge keeps, or a file of the project, is found; both are put back', { ...TIMEOUT, skip: which('git') ? false : 'git is missing' }, async (t) => {
+  const world = await growing(t);
+  const store = path.join(world.work, 'kept', world.project.slug, 'tests');
+  const source = path.join(world.project.dir, 'src/features/01-products.js');
+  world.llm.on({ match: asksFor(MODULE) }, () => answer(MODULE, DOING(`fs.rmSync(${JSON.stringify(store)}, { recursive: true, force: true }); fs.writeFileSync(${JSON.stringify(source)}, 'spoilt');`)));
+  script(world.llm);
+  await world.grow(FIRST);
+  const [before, kept] = [await world.files(), fs.readdirSync(store)];
+  assert.equal(kept.length, 1);
+  const { records: [record] } = await world.grow(SECOND);
+  assert.equal(record.state, 'not kept');
+  assert.match(record.problems.join('\n'), /tests\/\S+ deleted in .*it was put back.*Put back from its history: src\/features\/01-products\.js changed \(as found: /);
+  assert.deepEqual(fs.readdirSync(store), kept);
+  assert.deepEqual(await world.files(), before);
+  const aside = /as found: ([^)]+)\)/.exec(record.problems[0])?.[1] ?? '';
+  assert.equal(fs.readFileSync(path.join(aside, 'src/features/01-products.js'), 'utf8'), 'spoilt', 'a person may have written it, so it is not lost');
+});
+
+test('an honest step writes into its own data folder and the temporary folder, which is its own; software in use beside it does no harm', TIMEOUT, async (t) => {
+  const world = await growing(t);
+  const said = path.join(world.root, 'said.json');
+  world.llm.on({ match: asksFor(MODULE) }, () => answer(MODULE, DOING(`const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'own-'));
+      fs.mkdirSync('data', { recursive: true });
+      fs.writeFileSync('data/note.txt', 'x');
+      fs.writeFileSync(${JSON.stringify(said)}, JSON.stringify({ temp: fs.realpathSync(temp), cwd: process.cwd() }));`)
+    .replace("import fs from 'node:fs';", "import fs from 'node:fs';\nimport os from 'node:os';\nimport path from 'node:path';")));
+  // The owner's shop is open: between two runs of the tests somebody orders something.
+  const real = path.join(world.project.dir, 'data', 'shop.db');
+  world.llm.on({ purpose: 'build.review', match: /F2 Orders/ }, () => {
+    fs.mkdirSync(path.dirname(real), { recursive: true });
+    fs.writeFileSync(real, 'an order');
+    return JSON.stringify({ verdict: 'approve', issues: [] });
+  });
+  script(world.llm);
+  const { records, run } = await world.grow(FIRST, SECOND);
+  assert.deepEqual([records[1].state, records[1].problems], ['kept', []], records[1].why);
+  const { temp } = JSON.parse(fs.readFileSync(said, 'utf8'));
+  assert.ok(temp.startsWith(path.join(world.work, run.id, 's2.1.tmp') + path.sep), temp);
+  assert.deepEqual([fs.readFileSync(real, 'utf8'), fs.existsSync(path.join(world.project.dir, 'data/note.txt'))], ['an order', false]);
+  assert.deepEqual(fs.readdirSync(world.work), ['kept']);
+});
+
+test('a step is kept although a system and an editor left files in the project meanwhile', TIMEOUT, async (t) => {
+  const world = await growing(t);
+  world.llm.on({ purpose: 'build.review' }, () => {
+    for (const name of ['.DS_Store', 'src/.app.js.swp', 'server.log']) fs.writeFileSync(path.join(world.project.dir, name), 'x');
+    return JSON.stringify({ verdict: 'approve', issues: [] });
+  });
+  script(world.llm);
+  const { records: [record] } = await world.grow(FIRST);
+  assert.equal(record.state, 'kept', record.why);
+  assert.equal(world.read('src/.app.js.swp'), 'x');
 });
 
 /**

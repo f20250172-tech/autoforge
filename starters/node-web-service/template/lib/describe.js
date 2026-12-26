@@ -2,7 +2,8 @@
 /**
  * `node lib/describe.js [folder of the record]`: what the project consists of, as one line of JSON for AutoForge. It is
  * measured on the service, started with an empty database, and not guessed from the code: routes, tables, pages and
- * features. `answer` of a route holds the names of the fields that it answered in the tests, when they were recorded.
+ * features. `takes` and `answer` of a route hold the names of the fields that it was sent and that it answered in the
+ * tests, when they were recorded.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -56,12 +57,19 @@ function readPages(publicDir, listed) {
 }
 
 /**
- * The fullest successful answer: an empty list says less than one with entries.
- * @param {import('./record.js').RecordLine[]} lines @param {string} method @param {string} pattern
+ * The fullest successful answer, and the fullest request that was not refused: an empty list says less than one with
+ * entries, and a request that leaves out what is optional less than one that has it.
+ * @param {import('./record.js').RecordLine[]} all @param {string} method @param {string} pattern
  */
-const answerOf = (lines, method, pattern) => lines
-  .filter((line) => line.method === method && line.pattern === pattern && line.status >= 200 && line.status < 300)
-  .reduce((best, { fields }) => (String(fields).length > best.length ? String(fields) : best), '');
+function recorded(all, method, pattern) {
+  const lines = all.filter((line) => line.method === method && line.pattern === pattern);
+  const fullest = (/** @type {unknown[]} */ texts) => texts.map((text) => String(text ?? ''))
+    .reduce((best, text) => (text.length > best.length ? text : best), '');
+  return {
+    takes: fullest(lines.map((line) => line.takes)),
+    answer: fullest(lines.filter(({ status }) => status >= 200 && status < 300).map((line) => line.fields)),
+  };
+}
 
 /** @param {string} [record] a folder that was named in TEST_RECORD while the tests ran */
 export async function describeProject(record) {
@@ -74,7 +82,7 @@ export async function describeProject(record) {
     try {
       return {
         routes: site.routes().map(({ method, pattern, admin }) => (
-          { method, pattern, admin, answer: answerOf(lines, method, pattern) })),
+          { method, pattern, admin, ...recorded(lines, method, pattern) })),
         tables: readTables(dataDir),
         pages: readPages(path.join(ROOT, 'public'), features.flatMap((feature) => feature.pages)),
         features: features.map(({ number, file, pages, widgets }) => ({ number: Number(number), file, pages, widgets })),

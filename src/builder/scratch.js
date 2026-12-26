@@ -389,11 +389,12 @@ export async function buildUnits(ctx, env) {
       const isLast = done === sources.length - 1;
       const check = await ctx.step(`unit-check:${file.path}`, async () => {
         const run = await checkUnit(env, testContents.map((t) => t.path));
-        return { ok: run.ok, pass: run.pass, detail: run.failure.slice(0, 600) };
+        return { ok: run.ok, pass: run.pass, detail: run.ok ? run.notJudged : run.failure.slice(0, 600) };
       });
       if (check.ok) {
-        env.log('info', `unit ${file.path}: ${check.pass} test(s) pass`);
-        units.push({ path: file.path, ok: true, detail: `${check.pass} test(s) pass` });
+        const detail = check.detail || `${check.pass} test(s) pass`;
+        env.log(check.detail ? 'warn' : 'info', `unit ${file.path}: ${detail}`);
+        units.push({ path: file.path, ok: true, detail });
       } else if (!isLast) {
         env.log('info', `unit ${file.path}: tests do not pass yet; re-checking after the remaining files exist`);
         postponed.push({ file, tests });
@@ -427,9 +428,10 @@ export async function buildUnits(ctx, env) {
 }
 
 /**
- * @typedef {{ ok: boolean, pass: number, failure: string, failingFile: string, problems: string[],
+ * @typedef {{ ok: boolean, pass: number, failure: string, failingFile: string, problems: string[], notJudged: string,
  *   atFault: Array<{ file: string, problem: string }>, first?: import('../types.js').Failure }} CheckedUnit
- *   `atFault`: set when nothing is wrong but the tests themselves; `first`: the first failure, as the project check would report it
+ *   `atFault`: set when nothing is wrong but the tests themselves; `first`: the first failure, as the project check would report it;
+ *   `notJudged`: why nothing speaks for or against the unit, which then counts as ok: the check of the whole project says so
  */
 
 /**
@@ -442,11 +444,16 @@ async function checkUnit(env, testPaths) {
   restoreFoundation(env);
   const run = await runNodeTests(env.projectDir, testPaths, { signal: env.signal, timeoutMs: 120_000, browser: env.browser });
   restoreFoundation(env); // the files that are written next are built on it
-  const report = run.ok ? '' : describeTestRun(run);
+  // The browser did not start and nothing else is wrong: no file is at fault, so none is written again for it.
+  const notJudged = run.noBrowserStart !== null && run.summary.failures.length + run.atFault.length + run.replaced.length === 0
+    ? `not judged, because the browser could not be started: ${run.noBrowserStart}` : '';
+  const ok = run.ok || notJudged !== '';
+  const report = ok ? '' : describeTestRun(run);
   const [failed] = run.summary.failures;
   return {
     ...(failed ? { first: { check: 'tests', title: failed.name, detail: `${failed.file}${failed.line ? `:${failed.line}` : ''}\n${failed.error}`, files: [failed.file || testPaths[0]] } } : {}),
-    ok: run.ok,
+    ok,
+    notJudged,
     pass: run.summary.pass,
     failure: [foundationNote(env, report), report].filter(Boolean).join('\n\n'),
     failingFile: run.summary.failures[0]?.file || run.atFault[0]?.file || '',
@@ -511,8 +518,9 @@ async function settleUnit(env, file, tests) {
     { ...options, purpose: 'build.fresh', maxAttempts: 2 },
   );
   const passed = (/** @type {string} */ how) => {
-    env.log('info', `unit ${file.path}: ${result.pass} test(s) pass${how}`);
-    return { ok: true, detail: `${result.pass} test(s) pass${how}`, repairs };
+    const detail = `${result.notJudged || `${result.pass} test(s) pass`}${how}`;
+    env.log('info', `unit ${file.path}: ${detail}`);
+    return { ok: true, detail, repairs };
   };
 
   let result = await check();

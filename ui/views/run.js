@@ -5,7 +5,8 @@ import { append, h, replace, syncList } from '../dom.js';
 import { formatDateTime, formatDuration, humanize } from '../format.js';
 import { renderMarkdown } from '../markdown.js';
 import { href } from '../router.js';
-import { buildPhases, isFinished, phaseLabel, projectStatus, runKind, runStatus } from '../status.js';
+import { freshStart, isRefusal, runOutcome, stepHeadline, stepState, stepsOf } from '../run-outcome.js';
+import { buildPhases, isFinished, phaseLabel, projectRemarks, projectStatus, runKind } from '../status.js';
 import { askDialog } from '../components/dialog.js';
 import { HUMAN_TOPICS, humanTaskCard } from '../components/human-task.js';
 import { icon } from '../components/icons.js';
@@ -13,6 +14,7 @@ import { citationList } from '../components/citations.js';
 import { logView } from '../components/log.js';
 import { runDetail, runRow } from '../components/run-row.js';
 import { badge, button, facts, linkButton, notice, pageHeader, progressBar, section, skeleton, time } from '../components/ui.js';
+import { openReasons } from './project.js';
 
 const PHASE_WORDS = { done: 'done', current: 'in progress', stopped: 'stopped here', todo: 'not started' };
 const TRIGGERS = /** @type {Record<string, string>} */ ({
@@ -25,14 +27,17 @@ export function runView(ctx) {
   const mine = (/** @type {any} */ e) => e?.runId === id;
   /** @type {any} */
   let current = null;
+  /** Why the server did not start this run again. @type {any} */
+  let refused = null;
 
   const header = h('div', { class: 'run-header' });
   const state = h('div', { class: 'stack' });
+  const again = h('div', { tabindex: '-1', role: 'status' });
   const tasks = h('div', { class: 'stack' });
   const outcome = h('div', { class: 'stack' });
   const details = h('div', { class: 'stack' });
   const loading = h('div', null);
-  append(ctx.root, [loading, header, state, tasks, outcome, logView(ctx, id), details]);
+  append(ctx.root, [loading, header, again, state, tasks, outcome, logView(ctx, id), details]);
   replace(header, pageHeader('Run', { back: { href: '#/runs', text: 'All runs' } }));
 
   const live = ctx.live(loading, {
@@ -53,25 +58,60 @@ export function runView(ctx) {
     // Drawn again only when needed: the page heading holds the focus after a page change.
     if (header.dataset.signature !== signature) replace(header, pageHeader(run.title, {
       back: run.parentRunId ? { href: href(['runs', run.parentRunId]), text: 'The run that started this one' } : { href: '#/runs', text: 'All runs' },
-      badge: badge(runStatus(run.status)),
+      badge: badge(runOutcome(run)),
       actions: actions(run),
     }));
     header.dataset.signature = signature;
-    drawState(run, steps);
+    if (!isFinished(run.status)) refused = null;
+    drawAgain();
+    drawState(run, steps, project);
     const pending = humanTasks.filter((/** @type {any} */ t) => t.status === 'pending');
     syncList(tasks, pending, { key: (t) => t.id, signature: (t) => t.status, render: (t) => humanTaskCard(ctx, t, { onAnswered: () => live.refresh() }) });
-    replace(outcome, projectLink(project, run), result(run));
+    replace(outcome, projectLink(project, run), stepResults(run, project) ?? checkResult(run, project) ?? strikeResult(run) ?? result(run));
     replace(details, childRuns(children), answered(humanTasks), stepList(steps), about(run));
   }
 
-  /** @param {any} run @param {any[]} steps */
-  function drawState(run, steps) {
-    const phases = buildPhases(run, steps);
+  /** The project has changed since, or another run works on it: this run cannot go on, but a new one can do the same. */
+  function drawAgain() {
+    const { run } = current;
+    const reason = refused ?? (run.status === 'failed' && worksOnProject(run) && isRefusal(run.error) ? run.error : null);
+    const signature = reason ? `${reason.message} ${reason.details?.runId ?? ''}` : '';
+    if (again.dataset.shown === signature) return;
+    again.dataset.shown = signature;
+    const start = freshStart(run);
+    const other = reason?.details?.runId;
+    replace(again, reason ? notice('warn', h('p', null, h('strong', null, 'This run cannot go on. '), reason.message),
+      h('div', { class: 'actions' },
+        start
+          ? button(start.to === 'check' ? 'Check again in a new run' : 'Start the step again as a new one', { icon: 'plus', variant: 'primary', key: 'fresh', onClick: () => startFresh(start) })
+          : linkButton(href(['projects', run.projectId]), 'Choose it again on the page of the project', { variant: 'primary', key: 'fresh' }),
+        other && other !== id ? linkButton(href(['runs', other]), 'Open the other run', { key: 'other' }) : null)) : null);
+  }
+
+  /** @param {{ to: 'steps' | 'check', body: any }} start */
+  async function startFresh({ to, body }) {
+    try {
+      const { run } = await ctx.api.post(path`/api/projects/${current.run.projectId}/${to}`, body);
+      ctx.toast(to === 'check' ? 'The checks were started.' : 'The work on the step was started.');
+      ctx.refreshStatus();
+      ctx.navigate(href(['runs', run.id]));
+    } catch (err) {
+      if (/** @type {any} */ (err)?.status === 409) {
+        refused = err;
+        drawAgain();
+      } else ctx.report(err);
+    }
+  }
+
+  /** @param {any} run @param {any[]} steps @param {any} project */
+  function drawState(run, steps, project) {
+    const phases = buildPhases(run, steps, project?.summary?.growth);
     const detail = runDetail(run);
     const working = run.status === 'running';
     replace(
       state,
-      run.status === 'failed' ? notice('bad', h('p', null, h('strong', null, 'This run failed. '), detail), h('p', null, 'Finished steps are kept, so "Try again" continues from there.')) : null,
+      // `drawAgain` says why a run was refused, and what to do instead.
+      run.status === 'failed' && !(worksOnProject(run) && isRefusal(run.error)) ? notice('bad', h('p', null, h('strong', null, 'This run failed. '), detail), h('p', null, 'Finished steps are kept, so "Try again" continues from there.')) : null,
       run.status === 'waiting_quota' ? notice('warn', h('p', null, h('strong', null, 'Waiting for models. '), detail), h('p', null, 'You do not have to do anything.')) : null,
       run.pauseRequested && working ? notice('info', 'It pauses after the current step.') : null,
       run.cancelRequested && !isFinished(run.status) ? notice('info', 'It is being cancelled.') : null,
@@ -91,17 +131,32 @@ export function runView(ctx) {
 
   /** @param {any} run */
   function actions(run) {
-    /** @param {'cancel' | 'pause' | 'resume' | 'retry'} action @param {string} done */
+    /** @param {'cancel' | 'pause' | 'resume'} action @param {string} done */
     const send = (action, done) => ctx.attempt(async () => {
       await ctx.api.post(path`/api/runs/${id}/${action}`);
       ctx.toast(done);
       ctx.refreshStatus();
       await live.refresh();
     });
+    const retry = async () => {
+      try {
+        await ctx.api.post(path`/api/runs/${id}/retry`);
+        refused = null;
+        ctx.toast('The run continues where it stopped.');
+        ctx.refreshStatus();
+      } catch (err) {
+        if (!worksOnProject(run) || /** @type {any} */ (err)?.status !== 409) return ctx.report(err);
+        refused = err;
+        drawAgain();
+        again.focus();
+      }
+      await live.refresh();
+    };
     const cancel = async () => {
       const sure = await askDialog({
         title: 'Cancel this run?', confirm: 'Cancel the run', cancel: 'Keep it running', danger: true,
-        body: h('p', null, 'Work stops, and open questions of this run are withdrawn. What is finished is kept, so you can start it again later.'),
+        body: h('p', null, 'Work stops, and open questions of this run are withdrawn. What is finished is kept, so you can start it again later'
+          + (worksOnProject(run) ? ', as long as nothing else has changed the project.' : '.')),
       });
       if (sure) await send('cancel', 'The run is being cancelled.');
     };
@@ -109,7 +164,7 @@ export function runView(ctx) {
     return [
       canPause ? button('Pause', { icon: 'pause', key: 'pause', onClick: () => send('pause', 'The run pauses after the current step.') }) : null,
       run.status === 'paused' || (run.pauseRequested && !isFinished(run.status)) ? button('Resume', { icon: 'play', variant: 'primary', key: 'resume', onClick: () => send('resume', 'The run continues.') }) : null,
-      run.status === 'failed' || run.status === 'cancelled' ? button('Try again', { icon: 'retry', variant: 'primary', key: 'retry', onClick: () => send('retry', 'The run continues where it stopped.') }) : null,
+      run.status === 'failed' || run.status === 'cancelled' ? button('Try again', { icon: 'retry', variant: 'primary', key: 'retry', onClick: retry }) : null,
       !isFinished(run.status) && !run.cancelRequested ? button('Cancel', { icon: 'stop', key: 'cancel', onClick: cancel }) : null,
     ];
   }
@@ -118,9 +173,60 @@ export function runView(ctx) {
 /** @param {any} project @param {any} run */
 function projectLink(project, run) {
   if (!project) return null;
+  const remarks = projectRemarks(project.status, project.summary);
   return h('div', { class: 'card project-link' }, icon('projects', 'icon icon-large'),
-    h('div', null, h('p', { class: 'card-title' }, project.name), h('p', { class: 'meta' }, badge(projectStatus(project.status, project.summary)))),
+    h('div', null, h('p', { class: 'card-title' }, project.name), h('p', { class: 'meta' }, badge(projectStatus(project.status, project.summary))),
+      remarks.length > 0 ? h('p', { class: 'project-remarks' }, `Also: ${remarks.join(', ')}`) : null),
     linkButton(href(['projects', project.id]), isFinished(run.status) ? 'Open the project' : 'See the project so far', { variant: run.status === 'succeeded' ? 'primary' : 'secondary' }));
+}
+
+/** A run that adds to a finished project or checks it, and not one that builds a whole one. @param {any} run */
+const worksOnProject = (run) => Boolean(run.projectId && (run.input?.step || run.input?.check || run.input?.strike));
+
+/** What became of the steps that a person asked for. @param {any} run @param {any} project */
+function stepResults(run, project) {
+  const steps = stepsOf(run);
+  if (steps.length === 0) return null;
+  // A project has one folder for the attempt that failed last, so an older one is not there any more.
+  const newest = steps.findLast((step) => step.lastFailedDir);
+  const replaced = (project?.summary?.growth?.tried ?? []).some((/** @type {any} */ t) => t?.lastFailedDir && t.at > run.finishedAt);
+  /** @param {any} step */
+  const item = (step) => {
+    const state = stepState(step);
+    const statements = Array.isArray(step.statements) ? step.statements : [];
+    return h('li', { class: 'growth-item' },
+      h('h3', null, stepHeadline(step)),
+      state === 'declined' ? h('p', { class: 'growth-why' }, 'You said no to this step. The project was not changed.') : null,
+      state === 'not kept' ? h('p', { class: 'growth-why' }, h('strong', null, 'Because: '), step.why || 'no attempt passed every check') : null,
+      statements.length > 0 ? h('ol', { class: 'statements' }, statements.map((/** @type {any} */ s) => h('li', null, h('p', null, s?.text),
+        state === 'kept' ? h('p', { class: 'meta' }, s?.test ? ['Checked by ', h('code', null, s.test)] : 'No test stands for this') : null))) : null,
+      state === 'not kept' ? h('p', { class: 'meta' }, 'It changed nothing in the project.',
+        step === newest && !replaced ? [' The attempt can be read in ', h('code', null, step.lastFailedDir), ' until another one fails.'] : null) : null);
+  };
+  return section('What came of it', {}, h('ul', { class: 'rows' }, steps.map(item)));
+}
+
+/** What a run that only checked has found. @param {any} run @param {any} project */
+function checkResult(run, project) {
+  const { output } = run;
+  if (!run.input?.check || run.status !== 'succeeded' || !output?.status) return null;
+  // The project knows more than the output of the run, but only as long as no later run has changed it.
+  const found = project?.lastRunId === run.id ? { status: project.status, summary: project.summary } : { status: output.status, summary: output };
+  const reasons = openReasons(found);
+  const failures = Array.isArray(output.verify?.failures) ? output.verify.failures.slice(0, 8) : [];
+  return section('What the checks found', {}, h('div', { class: 'card stack' },
+    h('p', null, badge(projectStatus(found.status, found.summary))),
+    reasons.length > 0 ? reasons.map((reason) => h('p', null, reason))
+      : h('p', null, found.status === 'verified' ? 'Every check ran and passed.' : 'The project is not verified. Its report says why.'),
+    failures.length > 0 ? h('ul', { class: 'plain-list' }, failures.map((/** @type {any} */ f) => h('li', null, h('code', null, f?.check), ' ', f?.title))) : null));
+}
+
+/** @param {any} run */
+function strikeResult(run) {
+  if (!run.input?.strike || run.status !== 'succeeded') return null;
+  const quote = run.output?.struck?.quote;
+  return section('What came of it', {}, h('div', { class: 'card stack' },
+    h('p', null, 'This wish was taken off the list. It no longer counts as missing.'), quote ? h('blockquote', { class: 'request' }, quote) : null));
 }
 
 /** @param {any} run */

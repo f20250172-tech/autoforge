@@ -103,8 +103,8 @@ test('a wrong module stops the start with the file and what to write', async (t)
     [{ '01-a.js': feature("pages: [{ address: '/', title: 'A' }]"), '02-b.js': feature("pages: [{ address: '/index.html', title: 'B' }]") },
       /02-b\.js: the page '\/index\.html' is in feature\.pages of src\/features\/01-a\.js already/],
     [{ '01-a.js': "import '../nothing.js';" }, /src\/features\/01-a\.js cannot be loaded: Cannot find module/],
-    [{ '01-a.js': feature("routes({ router }) { router.get('/healthz', () => 1); }") },
-      /src\/features\/01-a\.js: The route GET \/healthz exists already/],
+    [{ '01-a.js': feature("routes({ router }) { router.get('/api/site', () => 1); }") },
+      /src\/features\/01-a\.js: The route GET \/api\/site exists already/],
     [{ '01-a.js': feature("migrations: ['CREATE TABEL x;']") }, /Migration 1 of src\/features\/01-a\.js failed/],
   ];
   for (const [modules, message] of cases) {

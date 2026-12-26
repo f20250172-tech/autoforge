@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { keepStep, startGrowth } from '../../../src/builder/growth.js';
-import { MAX_WISH_FEATURES, coverageStep, failureBody, specCoverage, statementsBody, wishToFeatures } from '../../../src/builder/wish.js';
+import { MAX_WISH_FEATURES, coverageStep, failureBody, maskedIn, passageIn, specCoverage, statementsBody, wishToFeatures, withoutSecrets } from '../../../src/builder/wish.js';
 import { collectEvidence } from '../../../src/builder/learn.js';
 import { SECTION_NAMES, specMessages, specSchema } from '../../../src/builder/prompts.js';
 import { writeSpec } from '../../../src/builder/scratch.js';
@@ -49,6 +49,22 @@ test('only wishes that are quoted literally count, whatever the white space and 
   assert.deepEqual([llm.calls.length, llm.calls[0].role], [1, 'review']);
   const text = llm.calls[0].messages[1].content;
   for (const part of [REQUEST, 'F1.1 A visitor sends the form', 'There is one owner']) assert.ok(text.includes(part), part);
+});
+
+test('a quotation with other capital letters counts, and the words of the request are stored', async () => {
+  assert.deepEqual((await covered([{ quote: 'CUSTOMERS ORDER CANDLES', why: 'x' }, { quote: 'i want "Same-Day" delivery', why: 'y' }])).unmet,
+    [{ quote: 'Customers order candles', why: 'x' }, { quote: 'I want "same-day" delivery', why: 'y' }]);
+  assert.equal(passageIn('It costs 5 $ (a+b).', '5 $ (A+B)'), '5 $ (a+b)');
+  assert.equal(passageIn('Customers pay by card.', 'customers pay by cash'), undefined, 'other words stay invented');
+  assert.equal(passageIn('a.b', 'axb'), undefined);
+});
+
+test('passwords and keys are taken out of a wish; what is none stays, and doing it twice changes nothing', () => {
+  const wish = 'Send mails. password: Qx7kP2vLm9Rt4Wz8';
+  const masked = withoutSecrets(wish);
+  assert.equal(masked, 'Send mails. password: Qx7k•••• (16 characters)');
+  assert.deepEqual([withoutSecrets(masked), maskedIn([masked, masked, 'no'])], [masked, ['Qx7k•••• (16 characters)']]);
+  for (const honest of ['The owner changes the password on a page.', 'Orders get a code such as A-1234.', 'Ruf an: 0171 2345678']) assert.equal(withoutSecrets(honest), honest);
 });
 
 test('a complete specification has nothing missing', async () => {

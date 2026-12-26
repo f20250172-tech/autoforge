@@ -175,9 +175,9 @@ test('a GET of the owner cannot change the data, one of a visitor can count', as
     });
     router.admin('DELETE', '/api/admin/n/:id', remove);
     router.admin('GET', '/api/admin/n', () => db.all('SELECT id FROM n ORDER BY id'));
-    router.get('/go', () => db.run('INSERT INTO n VALUES (NULL)').changes);
+    router.get('/api/go', () => db.run('INSERT INTO n VALUES (NULL)').changes);
   }, { migrations: ['CREATE TABLE n (id INTEGER PRIMARY KEY) STRICT;'] });
-  assert.equal((await site.request('GET', '/go')).json, 1);
+  assert.equal((await site.request('GET', '/api/go')).json, 1);
   const owner = await site.signInAsAdmin();
   for (const path of ['/api/admin/n/1/delete', '/api/admin/late/1']) {
     for (const method of ['GET', 'HEAD']) assert.equal((await site.request(method, path, owner)).status, 500);
@@ -334,12 +334,12 @@ test('the general limit stops neither the owner nor a sign-in nor the ordinary u
 test('a webhook can get another number, and does not use up that of the visitors', async (t) => {
   const site = await start(t, (service) => {
     unlimited(service);
-    service.router.post('/hooks/pay', () => {}, { limit: 250 });
-    assert.throws(() => service.router.post('/hooks/x', () => {}, { limit: 0 }), /needs a whole number max/);
+    service.router.post('/api/hooks/pay', () => {}, { limit: 250 });
+    assert.throws(() => service.router.post('/api/hooks/x', () => {}, { limit: 0 }), /needs a whole number max/);
   });
   const ip = '203.0.113.7';
   let count = 0;
-  for (let i = 0; i < 300; i++) if ((await site.request('POST', '/hooks/pay', { ip })).status === 204) count++;
+  for (let i = 0; i < 300; i++) if ((await site.request('POST', '/api/hooks/pay', { ip })).status === 204) count++;
   assert.equal(count, 250);
   assert.equal((await site.request('POST', '/api/a', { ip })).status, 204);
 });

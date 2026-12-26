@@ -26,8 +26,8 @@ test('a handler reads parameters, query and body, and what it returns is sent as
 });
 
 test('a text is sent as plain text, so that typed HTML never becomes a page', async (t) => {
-  const site = await start(t, ({ router }) => router.get('/hello', ({ query }) => `Hello ${query.name}`));
-  const res = await site.request('GET', '/hello?name=%3Cscript%3E');
+  const site = await start(t, ({ router }) => router.get('/api/hello', ({ query }) => `Hello ${query.name}`));
+  const res = await site.request('GET', '/api/hello?name=%3Cscript%3E');
   assert.deepEqual([res.text, res.headers['content-type']], ['Hello <script>', 'text/plain; charset=utf-8']);
 });
 
@@ -86,9 +86,9 @@ test('an answer that cannot be turned into JSON is a 500 and the service goes on
 
 test('a header made of typed text cannot add a second header', async (t) => {
   const site = await start(t, ({ router }) => {
-    router.get('/go', ({ query }) => reply(303, '', { Location: `/x?${query.to}` }));
+    router.get('/api/go', ({ query }) => reply(303, '', { Location: `/x?${query.to}` }));
   });
-  const res = await site.request('GET', '/go?to=a%0d%0aSet-Cookie:%20evil=1');
+  const res = await site.request('GET', '/api/go?to=a%0d%0aSet-Cookie:%20evil=1');
   assert.deepEqual([res.status, res.headers['set-cookie']], [500, undefined]);
 });
 
@@ -142,7 +142,6 @@ test('mistakes in a route stop the program at its start', async (t) => {
   await start(t, ({ router }) => {
     router.get('/api/a', () => 1);
     assert.throws(() => router.get('/api/a', () => 2), /GET \/api\/a exists already/);
-    assert.throws(() => router.get('api/b', () => 1), /begins with "\/"/);
     assert.throws(() => router.post('/api/c', /** @type {any} */ (undefined)), /must be a function/);
     assert.throws(() => reply(/** @type {any} */ ({ id: 1 }), 201), /status first/);
     assert.throws(() => new HttpError(/** @type {any} */ ('Not found'), /** @type {any} */ (404)), /needs a status/);
@@ -222,10 +221,10 @@ test('a "__proto__" in the body changes no object', async (t) => {
 });
 
 test('the exact bytes are there to check the signature of a webhook', async (t) => {
-  const site = await start(t, ({ router }) => router.post('/hooks/pay', ({ rawBody }) => rawBody.toString('utf8')));
+  const site = await start(t, ({ router }) => router.post('/api/hooks/pay', ({ rawBody }) => rawBody.toString('utf8')));
   const body = '{ "paid" :  true }';
   const headers = { 'content-type': 'application/json', origin: undefined };
-  assert.equal((await site.request('POST', '/hooks/pay', { body, headers })).text, body);
+  assert.equal((await site.request('POST', '/api/hooks/pay', { body, headers })).text, body);
 });
 
 test('somebody who sends a request too slowly is cut off', { timeout: 10_000 }, async (t) => {
@@ -391,3 +390,22 @@ test('a route of the owner outside /api/admin/ stops the start and says what to 
   assert.equal((await site.request('POST', '/api/admin/signups/7/delete')).status, 401, 'the right place works as before');
 });
 
+test('a route outside /api/ stops the start and says what to write, so that none can hide a page or a style sheet', async (t) => {
+  const publicDir = tempDir(t);
+  fs.writeFileSync(path.join(publicDir, 'style.css'), 'p {}');
+  const site = await start(t, ({ router }) => {
+    for (const [pattern, better] of [['/:code', '/api/:code'], ['/s/:code', '/api/s/:code'], ['/', '/api/'],
+      ['/healthz', '/api/healthz'], ['api/b', '/api/b'], ['/apis', '/api/apis'], ['*', '/api/*'], ['/api', '/api/']]) {
+      assert.throws(() => router.get(pattern, () => 1), (/** @type {Error} */ err) => {
+        assert.ok(err.message.includes(`begins with /api/. Write router.get('${better}', handler)`), err.message);
+        assert.match(err.message, /Pages are files in public\/, and a page reads what it needs from its own address/);
+        return true;
+      });
+    }
+    router.get('/api/:code', ({ params }) => params.code);
+    router.post('/api/hooks/pay', () => 1);
+  }, { publicDir });
+  assert.equal((await site.request('GET', '/style.css')).text, 'p {}');
+  assert.equal((await site.request('GET', '/healthz')).json.ok, true);
+  assert.equal((await site.request('GET', '/api/x1')).text, 'x1');
+});

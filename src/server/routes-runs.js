@@ -2,6 +2,7 @@
 /**
  * Runs, the requests they make to people, and the backlog of builds to start later.
  */
+import { answerWithoutSecrets } from '../builder/wish.js';
 import { ConflictError, NotFoundError, ValidationError } from '../core/errors.js';
 import { assertValid } from '../core/schema-validate.js';
 import { RUN_STATUSES } from '../core/schema.js';
@@ -106,10 +107,19 @@ export function registerRunRoutes(router, { app }) {
   });
 
   const actions = {
-    cancel: engine.cancelRun, pause: engine.pauseRun, resume: engine.resumeRun, retry: engine.retryRun,
+    cancel: engine.cancelRun, pause: engine.pauseRun, resume: engine.resumeRun, retry,
   };
   for (const [name, act] of Object.entries(actions)) {
     router.add('POST', `/api/runs/:id/${name}`, ({ params }) => ({ run: toRunView(act(params.id)) }));
+  }
+
+  /** The same refusals as for starting a step; that no other run works on the project is seen to by the engine. @param {string} id */
+  function retry(id) {
+    const { projectId, input } = engine.getRun(id);
+    const project = projectId ? projects.get(projectId) : undefined;
+    const { step, check, strike } = /** @type {Partial<import('../types.js').BuildInput>} */ (input);
+    if ((step || check || strike) && project?.status === 'archived') throw new ConflictError(`"${project.name}" was deleted from the list of projects.`);
+    return engine.retryRun(id);
   }
 
   /** @param {unknown} input @returns {string} the request */
@@ -148,7 +158,8 @@ export function registerHumanTaskRoutes(router, { app }) {
 
   router.add('POST', '/api/human-tasks/:id/answer', async ({ params, json }) => {
     const { answer } = await json(ANSWER_SCHEMA, 'answer');
-    return { task: engine.answerHumanTask(params.id, answer, 'dashboard') };
+    const { runId } = engine.getHumanTask(params.id);
+    return { task: engine.answerHumanTask(params.id, answerWithoutSecrets(engine.getRun(runId), answer), 'dashboard') };
   });
 }
 

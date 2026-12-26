@@ -5,6 +5,7 @@
  */
 import path from 'node:path';
 import { errorMessage } from './errors.js';
+import { losses, measure, requireAdding } from './keep-data.js';
 import { sha256 } from './security.js';
 
 /** @typedef {import('node:sqlite').DatabaseSync} DatabaseSync */
@@ -148,10 +149,24 @@ function applyChecked(raw, db, sql) {
 }
 
 /**
+ * One of a feature: as above, and nothing that is stored may go.
+ * @param {DatabaseSync} raw @param {Database} db @param {string} sql @returns {string[]}
+ */
+function applyAdding(raw, db, sql) {
+  requireAdding(sql);
+  const before = measure(db);
+  const notes = applyChecked(raw, db, sql);
+  const lost = losses(before, measure(db));
+  if (lost.length > 0) throw new Error(`Stored data would be lost: ${lost.join('; ')}. A migration only adds.`);
+  return notes;
+}
+
+/**
  * A list of migrations. In the database one is known by the list it belongs to and its position in it. Each feature
  * module has a list of its own, named by its number: 02 and 1 is the first migration of src/features/02-…js. So a
  * module that is added later, or gets one more migration, never changes the number of another one.
- * @typedef {{ owner: string, name: string, migrations: readonly string[] }} MigrationList `name`: for messages
+ * @typedef {{ owner: string, name: string, migrations: readonly string[] }} MigrationList `name`: for messages;
+ *   `owner`: `foundation`, `project` for the list given to createService, or the number of a feature, which only adds
  */
 
 /**
@@ -188,8 +203,8 @@ export function migrate(raw, db, { owner, name, migrations }, now, folder, warn)
       db.tx(() => {
         if (countDone() > i) return; // done just now by another process
         try {
-          if (owner !== 'foundation') notes = applyChecked(raw, db, sql);
-          else raw.exec(sql);
+          if (owner === 'foundation') raw.exec(sql);
+          else notes = (owner === 'project' ? applyChecked : applyAdding)(raw, db, sql);
         } catch (err) {
           throw new Error(`Migration ${i + 1} of ${name} failed, nothing of it was kept: ${errorMessage(err)}`, { cause: err });
         }

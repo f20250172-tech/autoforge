@@ -5,9 +5,9 @@ working project — using free AI models, on your own computer.**
 
 AutoForge is a local software factory:
 
-- **Builds software** from a plain-language request: web apps, command-line tools, static sites — and whole
-  products from tested *blueprints* (a deployable business website with support chat, WhatsApp and order tracking
-  is included).
+- **Builds software** from a plain-language request: web apps, command-line tools, static sites. Websites grow in
+  short steps, each checked before it is kept, and you can add steps yourself. A tested *blueprint* of a complete
+  business website (support chat, WhatsApp, order tracking) is included for when you want that site quickly.
 - **Runs workflows**: automations made of automatic steps (models, tools, commands, web requests) and manual steps
   (approvals, questions to you), on a schedule, on a webhook or on demand.
 - **Improves itself**: tools, blueprints and workflows it builds can be *incorporated* — installed back into
@@ -134,6 +134,55 @@ moves down the chain when one is overloaded, rate-limited or out of quota.
 Free models are slow and sometimes unavailable. AutoForge fails over between models, waits out rate limits, and
 resumes exactly where it stopped — after a crash, a restart, or a night's sleep.
 
+## Software in short steps
+
+A weak model cannot write a whole application in one go: asked for a business website in one pass, the free models
+produced one that did not pass its own tests ([what was measured](#what-has-been-checked-and-what-has-not)). So for
+websites AutoForge grows the software **one step at a time**, and each step is finished and checked before the next
+begins.
+
+- **A step** is one feature with one to four *statements*: sentences about what a person does on a page or sends to
+  an address, and what they then see. "A visitor who sends the form with a name and a message sees 'Thank you'."
+- **It is built in a copy.** AutoForge plans the few files of the step against what the project really has (its
+  tables, its addresses and what they answer, its pages), writes a test for every statement, then the code, and
+  runs every check of the whole project in the copy, including all tests of every earlier step.
+- **It is kept only when everything is green.** Then it is moved into the project. A step that fails leaves the
+  project exactly as it was; you are told which statement failed, what was expected and what came, and where the
+  attempt can be read. The project's folder only ever holds a state that passed.
+- **Tests of kept steps are locked.** No later step, and no model, changes them. A later step that breaks an
+  earlier feature is not kept.
+
+A build of a website is this step repeated over the list of its features. When some could not be built, the
+project is not called verified; it is called what it is, for example *Verified in part (2 of 5 features)*, with the
+reason for each missing one.
+
+You can also drive the steps yourself, one at a time:
+
+```bash
+node bin/forge.js step my-shop "Visitors can leave their phone number to be called back"
+```
+
+AutoForge shows you the statements it understood and waits for your yes, a correction, or a no. Then it builds,
+checks, and says "Kept" with each statement and the test that checks it, or "Not kept, because …".
+`forge steps my-shop` lists what the project has, what was tried and not added, and what is still missing;
+`forge step my-shop --missing` tries the missing features again, for example the next day with a fresh allowance;
+`forge check my-shop` runs every check again. The project page of the dashboard offers the same.
+
+What checks a step, beyond the tests themselves:
+
+| Check | What it measures |
+|---|---|
+| every statement has its test | a test named with the statement's number exists; such a test may only send requests and use pages, as a user would |
+| the test checks this step | it must fail without the step, or with the step's server side switched off; a failed assertion that the test swallowed counts as failed |
+| pages in a real browser | every page is opened in an installed Chrome, Edge or Chromium, and the step's page tests click and type as a person does |
+| every address was used | each address of the project was answered successfully in some test |
+| the stored data survives | a step may add tables and columns but not drop or empty them, measured on a database that already has rows |
+| nothing else changed | only the files of the step differ, and what the checks saw is exactly what is kept |
+
+Without an installed browser the steps are still built, but the project is called *Checks passed, pages not tried in
+a browser* until `forge check` has run on a computer with one. Steps work on projects that were built in steps;
+command-line tools and the small web stack are still built in one pass.
+
 ## How AutoForge avoids repeating mistakes
 
 Free models make the same mistakes again and again when they start from nothing. AutoForge therefore does not let
@@ -167,6 +216,8 @@ what the web foundation does.
 | `forge backlog add "<request>"` | queue work for the next production hours |
 | `forge inbox` / `forge approve <id>` | questions and approvals waiting for you |
 | `forge projects` / `forge run-project <name>` | what was built; start one |
+| `forge step <project> "<what to add>"` | add one checked step to a project that was built in steps |
+| `forge steps <project>` / `forge check <project>` | what it has, what is missing, what was tried; run every check again |
 | `forge workflow generate "<description>"` | have a workflow written for you |
 | `forge research ask "<question>"` | research the web into the research base |
 | `forge cap list` / `forge incorporate <project>` | capabilities; install something AutoForge built |

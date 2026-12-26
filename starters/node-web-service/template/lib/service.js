@@ -143,7 +143,7 @@ export function createService({
   server.on('close', () => db.close());
 
   try {
-    router.get('/healthz', () => ({ ok: db.get('SELECT 1 AS yes')?.yes === 1 }));
+    router.health(() => ({ ok: db.get('SELECT 1 AS yes')?.yes === 1 }));
     if (auth) {
       // Not before the service listens: a start that fails, because another copy is running, must not print a password.
       server.once('listening', () => {

@@ -10,8 +10,18 @@ build small code it could be helpful for me to make reliable softwares in short 
 ## The one invariant
 
 **A project's folder only ever holds a state that passed every check.** A step is built in a working copy and moved
-into the project only when it is green. A step that fails changes nothing in the project: not a file, not its
-status, not its data.
+into the project only when it is green. AutoForge changes nothing in the project for a step that fails: not a file, not
+its status.
+
+Two rules keep this true when things go wrong:
+
+- **Writing outside the working copy is noticed and told, not prevented.** The code of a step runs with the rights of the
+  person. Around every run of it AutoForge compares the whole project folder (its data too), what it remembers about the
+  project, and the other working copies. When code of the step has changed something there, the attempt ends at once, no
+  second one starts by itself, what can be put back is put back, and the person reads which files it was. A change made
+  while none of its code ran is somebody else's and says nothing about the step.
+- **A promotion that is interrupted is settled before anything else happens** with the project: by the next step, check,
+  retry or `forge steps`. It is completed, or undone and told under "Tried, not added". A cancel does not reach into it.
 
 ## Words
 
@@ -64,7 +74,14 @@ form 6 of 6, and 19 of 20 files. Step plans: 27 of 27 valid at the first try. Wh
    `src/app.js`, its link is shown by `/lib/site.js`), `dependsOn` is completed, `checks` on a file that is no test
    are removed. Each correction is logged.
 7. Not every statement test can fail before the step ("is not on the page" also holds on a page without its script).
-   The rule stays as decided: at least one must fail there.
+   At least one must fail there, and the check `statements` (below) looks at each of the others.
+
+After the first real build with free models (26 December) two more were decided:
+
+8. **The map names, for every route, the fields that it takes** as well as those it answers with, taken from requests that
+   the tests sent and that were answered with 200 to 399. Names only, never values.
+9. **A test first makes what it needs exist**, through the routes of the map, signed in as the owner where a route is the
+   owner's. Both requests for tests say so in one sentence.
 
 ## What decides the path
 
@@ -80,12 +97,12 @@ The attempt is ONE outer durable step `s<N>.<A>:stage` that contains the inner s
 
 1. **open** (code): copy the project's files (not `data/`, not `.git`) to the working copy and store their digests.
 2. **map** (code): what exists, measured on the started service: modules with exports, tables with columns, routes
-   with the names of the fields of their real answers, pages with titles and ids.
+   with the names of the fields that they took and answered in the tests, pages with titles and ids.
 3. **plan** (model, role plan): the files of this step against the map. Validated by code, at most 3 tries.
 4. **files** (model, role code, one call each, existing gates), in this order: request test, feature module, HTML,
    page test (it sees the real HTML), page script (it sees the page test), files that are changed.
-5. **checks** of the whole project (code): all existing checks, plus `acceptance`, `sql`, `reach` and the pages in a
-   browser. All tests of all earlier steps run.
+5. **checks** of the whole project (code): all existing checks, plus `acceptance`, `sql`, `reach`, `statements` and the
+   pages in a browser. All tests of all earlier steps run.
 6. **repair** (existing loop): only files this step wrote or changed are rewritten. One target per round, chosen by
    the kind of failure: a failed request or a server error points to the feature module, a failed page step to the
    page script. Rounds are compared by the number of failing tests, not by a ratio.
@@ -95,7 +112,13 @@ The attempt is ONE outer durable step `s<N>.<A>:stage` that contains the inner s
    so, overwrite nothing); copy new and changed files; commit; lock the step's tests; store the state.
 
 Not green: the working copy is moved to `<data>/work/last-failed/<project>/` (one per project, replaced by the next
-failure) so that a person can read what was tried. Then attempt 2, or the step is "not kept".
+failure) so that a person can read what was tried. Then attempt 2, or the step is "not kept". There is no attempt 2 when
+the reason lies outside the step: something was written outside the working copy, a person changed the project, or the
+browser that the builder had found does not start any more.
+
+Working copies of a run that is over stay for 7 days after its end, so that a failed or cancelled run can go on where it
+was; those of a run that no longer exists go at once. The next step clears them. Deleting a project with its files also
+removes the working copies of its runs and everything that the steps remembered about it.
 
 ## Tests of a step
 
@@ -108,6 +131,13 @@ failure) so that a person can read what was tried. Then attempt 2, or the step i
 - Check `acceptance`: every statement of every kept feature and of the running step has its test.
 - At least one statement test of the step must fail on the state before the step. Tests that pass there are named
   in the report as "was already true before this step".
+- **Each statement test must depend on what the software does**: it must fail on the state before the step or with the
+  feature's server side switched off. See the check `statements`.
+- **An assertion that failed and was caught fails a statement test**, also when the test itself passes. So does a test in
+  which no assertion was seen. For all other tests both are a note.
+- **The code under test cannot switch the measurement off and may not ask whether it runs under test.** Replacing a
+  function of `node:assert` makes every result of that run worthless, and the module is what has to be corrected. A module
+  of a step that reads whether tests run is refused when it is written, and again in the checks.
 - **Locked tests**: tests of kept steps are locked by digest and restored before every check, like foundation files.
   No model changes them. (Changing an earlier statement is a person's act; not in this delivery.)
 
@@ -116,12 +146,25 @@ failure) so that a person can read what was tried. Then attempt 2, or the step i
 - `acceptance`: see above.
 - `sql`: every fixed SQL text in the step's modules (no `${`) is prepared, never run, against a database with all
   migrations. A refusal names the real tables and columns.
+- `statements`: every statement test of the step is measured in copies of the project, in up to three states, each only for
+  the tests that passed in the one before:
+  1. the routes of the step's feature module switched off (each answers 500, all else works);
+  2. the state before the step;
+  3. a service that answers everything with 500.
+
+  Failing in state 1 or 2: the test depends on the step. Passing in both and failing in state 3: the statement "was already
+  true before this step". Passing in all three: the test checks nothing, and the step is not kept with it. A page test that
+  passes in state 1 and fails in state 2 gets a note. What could not be measured is a note, never a pass.
 - `reach`: every route of the project was answered with a status from 200 to 399 in at least one test. (Whether
   every call of a page script was made by a real page is only reported in this delivery.)
 - Pages in a browser: the foundation's page test and the step's page tests. **The builder decides whether a browser
   exists** (it looks once, before any model wrote anything, and passes the program on). With a browser, a skipped
   page test is a failure. Without one, steps are still built and kept, the label is "Checks passed, pages not tried
   in a browser", the status is never "verified", and `forge check <project>` completes it later.
+- **A browser that was found and does not start in the tests is a fault of the computer, not of the step.** The run is
+  repeated once. Then the unit under construction is not judged, no model is asked to repair anything, there is no second
+  attempt, and that reason is said first. No other program is tried in its place, whatever `CHROME_PATH` names. When only
+  the path of the temporary folder is too long, exactly that is said, with what to set, and nothing is repeated.
 
 ## Status and what is stored
 
@@ -130,9 +173,17 @@ failure) so that a person can read what was tried. Then attempt 2, or the step i
 - `verified`: every feature that was asked for is kept, all final checks ran and passed, no blocking finding.
 - Features missing, all else green: status `unverified`, label **"Verified in part (6 of 8 features)"**.
 - A wish of the request that the specification dropped (found by one review call that must quote the request
-  literally; code checks the quote) keeps a full build from "verified" and is listed. A person can strike it.
+  literally; code checks the quote) keeps a full build from "verified" and is listed. It leaves the list in exactly two
+  ways: a step that was started for it is kept (`forge step <project> --wish 1`, "Build this"), or a person strikes it
+  (`forge steps <project> --strike 1`, "Not needed"). A wish in other words that mentions it changes nothing. After "Not
+  needed" on the dashboard all checks run, which brings status and known problems up to date.
 - After a kept step that a person asked for, the project is verified when everything it promises so far is checked.
   A step that was not kept changes nothing; it is listed under "Tried, not added".
+- **`forge check` never changes what a person decided.** A release that a person refused stays refused, whatever the checks
+  say; only the next step that is kept asks again. A check calls no model and asks nobody.
+- **What is stored about a project has a version**, which goes up with every kept step. A run notes it when it begins. A
+  run that was started on an older version, and goes on or is retried after another run has kept something, changes
+  nothing: it ends and says that the project has changed since.
 - The state lives in AutoForge's database (`projects.summary`), with a readable copy in `forge.spec.json`.
   Generated code can write into its own folder and must not decide its own result.
 
@@ -150,16 +201,22 @@ the project page.
    came, and ask: try again, change the wish, stop.
 5. "Kept: …" with the statements and their tests, or "Not kept, because …" and where the attempt can be read.
 
-One run at a time per project.
+One run at a time per project. Retrying a run is refused as well while another one works on the project.
 
 ## The starter (`node-web-service`)
 
 - `src/app.js` is delivered and protected. It loads `src/features/NN-name.js` in order of number. A feature module
   exports `feature = { migrations, routes(service, env), pages, widgets }`.
+- **Every route of a feature begins with `/api/`**, the owner's with `/api/admin/`. Anything else stops the start: it could
+  hide a page or a file.
+- **Migrations of a feature may only add**: tables, indexes, views, triggers, columns, rows. `DROP`, `DELETE`, `RENAME` and
+  `PRAGMA` stop the start, and so does a new column that is `NOT NULL` without a `DEFAULT`. Beside the text it is measured: a
+  test of the foundation puts rows into the tables and then runs the later migrations; no table, column or row may be gone.
+  `UPDATE` is allowed, and that it overwrites values is not measured.
 - `public/lib/site.js`: navigation from the features' `pages`, `widgets` on every page, `ownerReady()` for the
   owner's pages. A later step gets its link without rewriting `index.html`.
-- `lib/describe.js` prints the map as JSON; the test helper records, for every answered request, method, pattern,
-  status and the names (never values) of the answer's fields.
+- `lib/describe.js` prints the map as JSON; the test helper records, for every answered request, method, pattern, status
+  and the names (never values) of the answer's fields, and of the fields that were sent when it was not refused.
 - A random visitor id in an HttpOnly cookie, made by the foundation.
 - In browser tests, reading a field that an answer does not have is a page error that names the fields it has.
 - `outside(url, options)`: the one way to call another service (https only, 10 seconds, stand-ins in tests).
@@ -171,4 +228,4 @@ One run at a time per project.
 Steps for command-line tools and other stacks; taking back a kept step (needs copies of the data folder); a step
 that repairs ("this does not work": first a test that fails now); changing an earlier statement; trying a step
 before keeping it; restarting a running site after promotion; an estimate of the cost before a step; the check that
-every call of a page was made by a page; the check against old databases.
+every call of a page was made by a page; the check against a copy of the site's own database.

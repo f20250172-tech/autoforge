@@ -12,15 +12,16 @@ import path from 'node:path';
 import { findPlaceholders } from '../agent/protocol.js';
 import { runCommand } from '../core/proc.js';
 import { trimLog } from '../llm/text.js';
-import { PAGES_CHECK, PAGES_NOT_TRIED } from './browser.js';
+import { PAGES_CHECK, PAGES_NOT_TRIED, isPathTooLong } from './browser.js';
 import { checkSyntax, runNodeTests, scanSecrets, smokeServer } from './gates.js';
 import { describeFitted, describeSuspicion } from './fitted.js';
 import { FILLED_IN_FILE, changedFoundationFiles, isFoundationFile, restoreFoundation } from './foundation.js';
 import { findSuspicions, isSubject, readProjectFile, specialCaseKey } from './generate.js';
 import { listProjectFiles } from './projects.js';
 import { describeTestRun } from './scratch.js';
-import { checkOf } from './steps/check-result.js';
-import { emptyRecord, isStatementTest, stepChecks } from './steps/checks.js';
+import { STATEMENTS_CHECK, checkStatements } from './steps/check-statements.js';
+import { checkOf, notChecked } from './steps/check-result.js';
+import { emptyRecord, isStatementTest, keepRecordsOf, readAnswers, stepChecks } from './steps/checks.js';
 import { restoreLocks } from './steps/locks.js';
 import { NOTICE_CHECK, checkTestsNotice } from './tests-notice.js';
 
@@ -206,6 +207,14 @@ export function isGreen({ ok, checks, failures }) {
 }
 
 /**
+ * Whether the browser that the builder had found did not start in the tests, twice. No model can change that, so nothing
+ * is repaired. No test can bring this about: it is a failure of a check of its own.
+ * @param {VerifyResult} verify
+ * @returns {boolean}
+ */
+export const lacksBrowserStart = ({ failures }) => failures.some((failure) => failure.check === PAGES_CHECK);
+
+/**
  * The addresses the smoke check asks. A project that grows in steps has no main page before its first feature is
  * kept, and the step that brings it must bring the stack's required files. Until they exist the service is only
  * asked whether it runs; a bare foundation would otherwise fail its own check for a page that nobody has written.
@@ -222,10 +231,12 @@ function probesFor(env) {
  * Run every check of a from-scratch project: syntax of all files, all planned files are there and complete, all tests,
  * no answers fitted to the tests, the smoke run, and no hard-coded credentials. When all of that holds, and the stack has
  * tests of its own, it is measured whether the tests notice broken code. Without a browser (`env.browser` is null) the
- * tests of the pages are skipped, and a check of its own says so.
+ * tests of the pages are skipped, and a check of its own says so. A browser that the builder found and that does not start
+ * in the tests is a failure of that check, and none of the code (`lacksBrowserStart`).
  *
  * While a step is built (`env.step`), the tests of the finished steps are put back first like the foundation, and the
- * checks of a step are made as well (`steps/checks.js`).
+ * checks of a step are made as well (`steps/checks.js`). At last it is measured whether each statement test of the step
+ * depends on what the software does (`steps/check-statements.js`).
  * @param {BuildEnv} env
  * @returns {Promise<VerifyResult>}
  */
@@ -287,6 +298,10 @@ export async function verifyProject(env) {
   let testsPassed = null;
   let testsFailed = null;
   let testRatio = 0;
+  /** @type {number[]} */
+  let pids = [];
+  /** @type {import('./steps/check-reach.js').Answer[] | undefined} */
+  let answers;
   if (testFiles.length === 0) {
     checks.push({ name: 'tests', ok: false, skipped: true, exitCode: null, timedOut: false, durationMs: 0, output: '', reason: 'the project has no test files' });
   } else {
@@ -297,6 +312,11 @@ export async function verifyProject(env) {
       ...(env.step ? { mustAssert: testFiles.filter(isStatementTest) } : {}),
       ...(recordDir !== null ? { env: { TEST_RECORD: recordDir } } : {}),
     });
+    pids = run.pids;
+    if (recordDir !== null) {
+      keepRecordsOf(recordDir, pids);
+      answers = readAnswers(recordDir);
+    }
     notes.push(...run.notes);
     testsPassed = run.summary.pass;
     testsFailed = run.summary.fail + run.summary.cancelled;
@@ -328,11 +348,28 @@ export async function verifyProject(env) {
         if (f.timedOut && planned) failures.push({ check: 'tests', title: f.name, detail, files: [planned.path, ...implicated], ownFault: true });
         else failures.push({ check: 'tests', title: f.name, detail, files: [...implicated, ...(f.file ? [f.file] : [])] });
       }
-      for (const { file, problem } of run.atFault.slice(0, 10)) {
+      for (const { file, problem, advice } of run.atFault.slice(0, 10)) {
         const files = env.plan.files.some((p) => p.path === file) ? [file] : [];
-        failures.push({ check: 'tests', title: `${file}: ${problem}`, detail: 'Every test must run.', files, ownFault: files.length > 0 });
+        failures.push({ check: 'tests', title: `${file}: ${problem}`, detail: advice ?? 'Every test must run.', files, ownFault: files.length > 0 });
       }
-      if (run.summary.failures.length === 0 && run.atFault.length === 0) {
+      if (run.replaced.length > 0) {
+        failures.push({
+          check: 'tests', title: 'the code under test changes node:assert, with which the tests compare', files: [],
+          detail: `${run.replaced.join('\n')}. The service runs in the process of the tests, so it must leave node:assert alone: take that out of the module.`,
+        });
+      }
+      if (run.noBrowserStart !== null) {
+        const said = `the browser could not be started: ${run.noBrowserStart}`;
+        // First, because other tests may have failed for the same reason.
+        failures.unshift({
+          check: PAGES_CHECK, title: said.slice(0, 400), files: [],
+          detail: (isPathTooLong(run.noBrowserStart)
+            ? `${env.browser} is installed. This is no defect of the code: only the place of the temporary files keeps the browser from starting in the tests. ${run.noBrowserStart}`
+            : `${env.browser} started when the builder looked for a browser, and did not start in the tests, two times in a row. This is no defect of the code. `
+              + `Look at that program and at the free memory and disk space of this computer, then try again. It printed: ${run.noBrowserStart}`).slice(0, 2000),
+        });
+        checks.push(checkOf(PAGES_CHECK, started, failures.slice(0, 1)));
+      } else if (run.summary.failures.length + run.atFault.length + run.replaced.length === 0) {
         failures.push({ check: 'tests', title: run.problems.join('; '), detail: run.output.slice(-2000), files: [] });
       }
     }
@@ -377,13 +414,26 @@ export async function verifyProject(env) {
 
   // 7. What a step has to show besides.
   if (env.step) {
-    const step = await stepChecks(env, { testsPassed: checks.some((check) => check.name === 'tests' && check.ok) });
+    const step = await stepChecks(env, { testsPassed: checks.some((check) => check.name === 'tests' && check.ok), answers });
+    if (env.step.recordDir) keepRecordsOf(env.step.recordDir, pids); // a later step reads it as well
     checks.push(...step.checks);
     failures.push(...step.failures);
     notes.push(...step.notes);
   }
 
-  // 8. The tests notice broken code. A static site has only the tests that came with it.
+  // 8. Each statement test of the step depends on what the software does.
+  if (env.step && env.own) {
+    if (failures.length === 0 && checks.every((c) => c.ok && !c.skipped)) {
+      const statements = await checkStatements(env, all);
+      checks.push(statements.check);
+      failures.push(...statements.failures);
+      notes.push(...statements.notes);
+    } else {
+      checks.push(notChecked(STATEMENTS_CHECK, 'it is measured once every other check passes'));
+    }
+  }
+
+  // 9. The tests notice broken code. A static site has only the tests that came with it.
   if (env.stack.needsTests) {
     if (failures.length === 0 && checks.every((c) => c.ok && !c.skipped)) {
       const notice = await checkTestsNotice(env, all);
@@ -395,7 +445,7 @@ export async function verifyProject(env) {
     }
   }
 
-  // 9. Pages that nobody could open. This is no failure of the project, and never a pass.
+  // 10. Pages that nobody could open. This is no failure of the project, and never a pass.
   if (env.browser === null) {
     checks.push({ name: PAGES_CHECK, ok: false, skipped: true, exitCode: null, timedOut: false, durationMs: 0, output: '', reason: PAGES_NOT_TRIED });
   }

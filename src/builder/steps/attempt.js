@@ -8,31 +8,30 @@
  * the same decisions.
  */
 import fs from 'node:fs';
-import path from 'node:path';
-import { LlmInvalidOutputError, errorMessage, rethrowIfControl } from '../../core/errors.js';
+import { LlmInvalidOutputError, NotFoundError, errorMessage, rethrowIfControl } from '../../core/errors.js';
 import { removeDir } from '../../core/fsx.js';
+import { withChildScope } from '../../core/proc.js';
 import { isPlainObject, safeJsonParse, sha256 } from '../../core/util.js';
-import { PAGES_NOT_TRIED } from '../browser.js';
 import { isBlocking } from '../findings.js';
 import { unjudgedText } from '../fitted-opinion.js';
-import { restoreFoundation } from '../foundation.js';
 import { readProjectFile } from '../generate.js';
 import { listProjectFiles } from '../projects.js';
 import { isPathError, withKeys } from '../replan.js';
 import { repairProject } from '../repair.js';
 import { reviewProject } from '../review.js';
 import { withSalt } from '../run-cache.js';
-import { WRITTEN_BY_FORGE, buildUnits, describeTestRun } from '../scratch.js';
-import { runNodeTests } from '../test-run.js';
+import { WRITTEN_BY_FORGE, buildUnits } from '../scratch.js';
 import { newNoticeMemory } from '../tests-notice.js';
-import { isGreen, verifyProject } from '../verify.js';
+import { isGreen, lacksBrowserStart, verifyProject } from '../verify.js';
+import { NO_BROWSER_START, accept, digestOfTests, failuresOf } from './accept.js';
 import { isPageTest, isStatementTest, topTests } from './check-gate.js';
 import { testsThatPassBefore } from './checks.js';
 import { LIMITS } from './limits.js';
-import { digestOf, readBytes, restoreLocks } from './locks.js';
+import { readBytes } from './locks.js';
 import { mapText, readMap } from './map.js';
+import { openTemp, watchOutside, writtenOutside } from './outside.js';
 import { finishedFiles, plannedFiles, statementsOf, twoDigits, writeStepPlan } from './plan.js';
-import { compareTrees, copyPlace, digestTree, memoryPlace, openCopy } from './workcopy.js';
+import { copyPlace, isLeftover, memoryPlace, openCopy, removeOldCopies } from './workcopy.js';
 
 /**
  * @typedef {import('../../types.js').RunContext} RunContext
@@ -138,7 +137,8 @@ export function runAttempt(ctx, base, feature, options) {
   const own = withSalt(withKeys(ctx, key), key);
   return ctx.step(`${key}stage`, async () => {
     const opened = await own.step('open', async () => {
-      await removeDir(place.record);
+      await removeOldCopies(ctx.services.paths, ctx.runId, (id) => endOfRun(ctx, id), ctx.services.clock.now());
+      for (const old of [place.record, place.tmp, place.outside]) await removeDir(old);
       return openCopy(base.project.dir, place.dir);
     });
     /** @type {Attempt} */
@@ -149,16 +149,41 @@ export function runAttempt(ctx, base, feature, options) {
     if (!fs.existsSync(place.dir)) {
       return { ...nothing, why: `Its working copy is gone (${place.dir}), so what had been built of it is lost.` };
     }
+    const outside = (/** @type {string} */ sentence) => ({
+      // Its code has shown that it reaches the person's files, so a person decides whether anything of it runs again.
+      ...nothing, mayTryAgain: false, why: sentence.slice(0, 1500), failures: [{ title: 'something was written outside the working copy', detail: sentence }], problems: [sentence],
+    });
+    const before = writtenOutside(place);
+    if (before) return outside(before);
+    const watch = await watchOutside(ctx, base.project, key.slice(0, -1));
+    const temp = openTemp(place.tmp);
     try {
-      return await work(own, base, feature, options, place, nothing);
+      const result = await withChildScope({ env: temp.env, onStart: watch.onStart, onEnd: watch.onEnd }, () => work(own, base, feature, options, place, nothing));
+      const sentence = await watch.settle();
+      return sentence ? outside(sentence) : result;
     } catch (err) {
+      const sentence = await watch.settle(); // also for a run that is cancelled or paused here
       rethrowIfControl(err);
+      if (sentence) return outside(sentence);
       // The plan could not be carried out, or there is none. Everything else that is thrown here ends a run today as well.
       if (!(err instanceof LlmInvalidOutputError) && !isPathError(err)) throw err;
       ctx.log('warn', `attempt ${options.attempt} at ${feature.id} ended early: ${errorMessage(err)}`);
       return { ...nothing, why: errorMessage(err) };
+    } finally {
+      await temp.close();
     }
   });
+}
+
+/** For `removeOldCopies`. @param {RunContext} ctx @param {string} id @returns {number | 'gone' | 'open'} */
+function endOfRun(ctx, id) {
+  try {
+    const run = ctx.services.engine.getRun(id);
+    return ['succeeded', 'failed', 'cancelled'].includes(run.status) ? run.finishedAt ?? run.updatedAt : 'open';
+  } catch (err) {
+    if (err instanceof NotFoundError) return 'gone';
+    throw err;
+  }
 }
 
 /**
@@ -198,6 +223,8 @@ async function work(ctx, base, feature, options, place, nothing) {
 
   const files = plannedFiles(plan, facts, base.project.dir);
   const mine = files.map((file) => file.path);
+  const unfit = mine.filter(isLeftover);
+  if (unfit.length > 0) return { ...nothing, why: `The plan has files with names that are never part of a project (${unfit.join(', ')}). Give them other names.` };
   env.own = new Set(mine);
   env.known = new Set([...env.known, ...mine]);
   env.plan = { overview: plan.overview, testStrategy: '', dependencies: [], files: [...env.plan.files.filter((file) => !mine.includes(file.path)), ...files] };
@@ -227,6 +254,9 @@ async function work(ctx, base, feature, options, place, nothing) {
   so.incidents.push(...repaired.incidents);
   so.notes = [...repaired.notes];
   so.problems = [...repaired.problems];
+  /** Another plan starts no browser, and costs a whole set of requests. @param {VerifyResult} verify */
+  const withoutBrowser = (verify) => failed(NO_BROWSER_START, failuresOf(verify), { mayTryAgain: false });
+  if (repaired.problems.length === 0 && lacksBrowserStart(repaired.verify)) return withoutBrowser(repaired.verify);
   if (!isGreen(repaired.verify) || repaired.problems.length > 0) {
     const rounds = `after ${repaired.rounds} repair round${repaired.rounds === 1 ? '' : 's'}`;
     return failed(`These checks still failed ${rounds}`, [...repaired.problems.map((problem) => ({ title: problem, detail: '' })), ...failuresOf(repaired.verify)]);
@@ -239,6 +269,7 @@ async function work(ctx, base, feature, options, place, nothing) {
   so.incidents.push(...review.incidents);
   so.problems.push(...review.problems);
   const serious = review.issues.filter(isBlocking);
+  if (review.problems.length === 0 && lacksBrowserStart(review.verify)) return withoutBrowser(review.verify);
   if (review.problems.length > 0 || !isGreen(review.verify)) {
     return failed('A change of the review could not be undone', [...review.problems.map((problem) => ({ title: problem, detail: '' })), ...failuresOf(review.verify)]);
   }
@@ -247,9 +278,9 @@ async function work(ctx, base, feature, options, place, nothing) {
   }
 
   tell('running the tests a second time', 93);
-  const decision = await ctx.step('accept', () => accept(env, nothing.opened));
+  const decision = await ctx.step('accept', () => accept(env, nothing.opened, writtenFiles(ctx, env).length === env.own?.size));
   so.notes.push(...decision.notes);
-  if (decision.failures.length > 0) return failed(decision.intro, decision.failures);
+  if (decision.failures.length > 0) return failed(decision.intro, decision.failures, decision.noBrowserStart ? { mayTryAgain: false } : {});
   if (decision.verify) so.verify = decision.verify;
   // A test that was written again since then may be one that says nothing.
   if (early.tests !== decision.tests) early = await ctx.step('before:again', async () => ({ ...await testsThatPassBefore(env), tests: digestOfTests(env) }));
@@ -263,31 +294,16 @@ async function work(ctx, base, feature, options, place, nothing) {
   });
 }
 
-/** For all tests of the project, with a page test for every feature; the same as in every check of a step. */
-const TESTS_MS = 480_000;
 const ALL_TRUE_BEFORE = 'Every test of this step already passes without the step, so the tests do not show that it does anything. A test must do what its '
   + 'statement says and fail as long as the software cannot do it';
 const NO_REVIEW = (/** @type {VerifyResult} */ verify) => ({
   verify, issues: [], fixed: [], abstained: true, reason: 'the review is switched off for this build (0 review rounds)', unseen: [], problems: [], incidents: [], verdicts: 0,
 });
 
-/** @param {BuildEnv} env @returns {string} */
-const digestOfTests = (env) => sha256([...env.own ?? []].filter(isStatementTest).sort().map((file) => readProjectFile(env.projectDir, file) ?? '').join('\0'));
-
 /** The file that stands for a statement: the test on the page, when there is one. @param {BuildEnv} env @param {string} id */
 function testOf(env, id) {
   const has = [...env.own ?? []].filter((file) => isStatementTest(file) && topTests(readProjectFile(env.projectDir, file) ?? '').some((test) => test.id === id));
   return has.find(isPageTest) ?? has[0] ?? null;
-}
-
-/** @param {VerifyResult} verify @returns {StepFailure[]} */
-function failuresOf(verify) {
-  const failures = verify.failures.map(({ check, title, detail }) => {
-    const statement = /^(F\d+\.\d+)\b/.exec(title)?.[1];
-    return { ...(statement ? { statement } : {}), title: statement || check === 'tests' ? title : `[${check}] ${title}`, detail: detail.slice(0, 1500) };
-  });
-  const silent = verify.checks.filter((check) => (!check.ok || check.skipped) && !verify.failures.some((failure) => failure.check === check.name) && check.reason !== PAGES_NOT_TRIED);
-  return failures.length > 0 ? failures : silent.map((check) => ({ title: `[${check.name}] ${check.skipped ? 'could not be checked' : 'failed'}`, detail: check.reason ?? check.output.slice(0, 600) }));
 }
 
 /** @param {string} intro @param {StepFailure[]} failures @returns {string} at most 1500 characters */
@@ -298,68 +314,6 @@ function whyText(intro, failures) {
     return `- ${title.slice(0, 200)}${lines.length > 0 ? `: ${lines.slice(0, 3).join(' ').slice(0, 260)}` : ''}`;
   });
   return (said.length > 0 ? `${intro}:\n${said.join('\n')}` : `${intro}.`).slice(0, 1500);
-}
-
-/**
- * The last word about the copy: only the step's own files differ from the project, and the tests pass once more.
- * @param {BuildEnv & { step: StepContext }} env @param {Digests} opened
- * @returns {Promise<{ intro: string, failures: StepFailure[], notes: string[], accepted: Digests, tests: string, verify: VerifyResult | null }>}
- */
-async function accept(env, opened) {
-  /** @type {string[]} */
-  const notes = [];
-  const result = (/** @type {string} */ intro, /** @type {StepFailure[]} */ failures, /** @type {Digests} */ accepted = {}, /** @type {VerifyResult | null} */ verify = null) =>
-    ({ intro, failures, notes, accepted, tests: digestOfTests(env), verify });
-  // What the software or a test wrote into the folder while it ran is not part of the step.
-  const tidied = await tidy(env, opened);
-  /** @type {VerifyResult | null} */
-  let verify = null;
-  if (tidied.length > 0) {
-    notes.push(`Running the software or its tests had changed files that do not belong to this step (${tidied.slice(0, 5).join(', ')}). They were put back, and everything was checked again.`);
-    verify = await verifyProject(env);
-    if (!isGreen(verify)) return result('Without files that its tests had left behind, these checks failed', failuresOf(verify));
-  }
-  const tests = (await listProjectFiles(env.projectDir)).filter((file) => /^test\/[^/]+\.test\.js$/.test(file) || (Object.hasOwn(env.foundation ?? {}, file) && /^test\/.+\.test\.js$/.test(file)));
-  const run = await runNodeTests(env.projectDir, tests, { signal: env.signal, timeoutMs: TESTS_MS, browser: env.browser });
-  if (!run.ok) {
-    const failures = run.summary.failures.map(({ name, file, error }) => {
-      const statement = /^(F\d+\.\d+)\b/.exec(name)?.[1];
-      return { ...(statement ? { statement } : {}), title: name, detail: `${file}\n${error}`.slice(0, 1500) };
-    });
-    return result('The tests passed once and failed the second time, so they do not always pass', failures.length > 0 ? failures : [{ title: run.problems.join('; '), detail: describeTestRun(run).slice(0, 1500) }]);
-  }
-  const again = await tidy(env, opened);
-  if (tidied.length > 0 && again.length > 0) {
-    return result('Running the software or its tests changes files of the project every time', again.slice(0, 5).map((file) => ({ title: file, detail: 'Nothing may write into the folder of the project. A test that needs a file creates it in a temporary directory.' })));
-  }
-  return result('', [], await digestTree(env.projectDir), verify);
-}
-
-/**
- * Put back every file that is not of this step, and remove files that nobody planned.
- * @param {BuildEnv & { step: StepContext }} env @param {Digests} opened
- * @returns {Promise<string[]>} what was put back or removed
- */
-async function tidy(env, opened) {
-  restoreFoundation(env);
-  restoreLocks(env);
-  const { added, changed, removed } = compareTrees(opened, await digestTree(env.projectDir));
-  /** @type {string[]} */
-  const tidied = [];
-  const isOther = (/** @type {string} */ file) => !env.own?.has(file) && !Object.hasOwn(env.step.locks, file);
-  for (const file of added.filter(isOther)) {
-    fs.rmSync(path.join(env.projectDir, file), { force: true });
-    tidied.push(file);
-  }
-  for (const file of [...changed, ...removed].filter(isOther)) {
-    const text = readBytes(path.join(env.step.projectDir, file));
-    // Otherwise a person has changed it meanwhile, and the promotion says so.
-    if (!text || digestOf(text) !== opened[file]) continue;
-    fs.mkdirSync(path.dirname(path.join(env.projectDir, file)), { recursive: true });
-    fs.writeFileSync(path.join(env.projectDir, file), text);
-    tidied.push(file);
-  }
-  return tidied;
 }
 
 /**

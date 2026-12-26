@@ -908,9 +908,21 @@ export interface BuildInput {
    * Add to a project that was built in steps: one wish, or what is still missing (`missing`). `yes`: ask nobody. The
    * `request` is not read then.
    */
-  step?: { project: string; wish?: string; missing?: boolean; yes?: boolean };
+  step?: {
+    project: string; wish?: string; missing?: boolean; yes?: boolean;
+    /**
+     * Start the step for one wish of the request that is in no feature: its place in `growth.unmet`, from 0. The wish is
+     * then its quote. When `wish` is given as well it must be that quote, so that a list that has changed is noticed.
+     */
+    unmet?: number;
+  };
   /** Run every check on a project that was built in steps, and store the result. No model is asked. */
   check?: { project: string };
+  /**
+   * A person does not need a wish of the request that is in no feature: take it off `growth.unmet` (place from 0; with
+   * `quote` only when it is still that one), then do what `check` does, so that the state of the project is up to date.
+   */
+  strike?: { project: string; unmet: number; quote?: string };
 }
 
 export interface SpecFeature {
@@ -944,6 +956,28 @@ export interface GrowthFeature {
   open?: string[];
   /** Files of it that no review has seen, and why. */
   notReviewed?: { files: string[]; why: string };
+  /** The words of the person who asked for it, without passwords and keys. */
+  wish?: string;
+}
+
+/** A step that is being moved into the project. Stored before the first file is moved, gone when it is settled. */
+export interface PendingStep {
+  /** The run that built it. */
+  run: string;
+  /** Its working copy in the folder of that run, such as "s2.1". */
+  name: string;
+  /** What is stored about it when it is in the project. */
+  record: import('./builder/steps/index.js').StepRecord;
+  /** The project before the step, path → digest. */
+  opened: Record<string, string>;
+  /** The project with the step, as it had passed every check. */
+  accepted: Record<string, string>;
+  judged: Record<string, unknown>;
+  wish: string;
+  /** The entry of `unmet` that it was started for. */
+  quote?: string;
+  /** What the wish was too large for. */
+  later: ProjectGrowth['suggestions'];
 }
 
 /** What a project that is built in steps consists of, and what is missing (builder/growth.js). */
@@ -951,7 +985,7 @@ export interface ProjectGrowth {
   /** Everything that was asked for, in order. */
   features: GrowthFeature[];
   /** Steps that were not kept, the newest last. Only the newest attempt can still be read. */
-  tried: Array<{ at: number; wish: string; title: string; statements: string[]; why: string; lastFailedDir?: string }>;
+  tried: Array<{ at: number; wish: string; title: string; statements: string[]; why: string; lastFailedDir?: string; run?: string }>;
   /** What a wish that was too large was cut into, not built. */
   suggestions: Array<{ title: string; description: string; statements: string[] }>;
   /** Wishes of the request that are in no feature, in the words of the request. */
@@ -960,6 +994,12 @@ export interface ProjectGrowth {
   notCompared?: string;
   /** Tests of features that are in the project: path → digest. */
   locks: Record<string, string>;
+  /** Goes up with every change of what is in the project. A run that began with an older one must not go on. */
+  version?: number;
+  /** The run that made this version. */
+  versionBy?: string;
+  /** Set while a step is moved into the project; also after a run was interrupted there. */
+  pending?: PendingStep;
 }
 
 export interface Spec {
@@ -1098,6 +1138,8 @@ export interface ProjectSummary {
    * in part (6 of 8 features)".
    */
   partial?: string;
+  /** A person was asked whether to release the project and said no. Only a later yes takes this away, no check does. */
+  releaseRefused?: { at: number; comment: string };
 }
 
 export interface Project {
@@ -1138,6 +1180,8 @@ export interface StepOutcome {
   state: 'kept' | 'not kept';
   statements: Array<{ id: string; text: string; test: string | null; alreadyTrue?: boolean }>;
   why?: string;
+  /** The person was shown what would be built and said no. */
+  declined?: boolean;
   /** Where the attempt that failed can be read. */
   lastFailedDir?: string;
 }
@@ -1153,14 +1197,20 @@ export interface BuildOutput {
   workflowId?: string;
   /** Every check passed, but nobody has reviewed the code, or not all of it; the reason. Shown as "checks passed, not reviewed". */
   notReviewed?: string;
+  /** See `ProjectSummary.reviewGap`. */
+  reviewGap?: { files: number; of: number };
   /** See `ProjectSummary.pagesNotTried`. */
   pagesNotTried?: string;
   /** Only for a project that is built in steps. */
   growth?: { kept: number; of: number };
   /** See `ProjectSummary.partial`. */
   partial?: string;
+  /** See `ProjectSummary.releaseRefused`. */
+  releaseRefused?: { at: number; comment: string };
   /** What became of the steps that a person asked for (`BuildInput.step`). */
   steps?: StepOutcome[];
+  /** The wish that a person took off the list (`BuildInput.strike`). */
+  struck?: { quote: string };
 }
 
 /** Starts / stops built projects on demand (src/builder/processes.js). */

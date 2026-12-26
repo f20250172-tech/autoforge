@@ -109,6 +109,36 @@ test('the page of the owner shows the form in place of its content, says what is
   assert.deepEqual(owner.errors, []);
 });
 
+test('signing out clears the screen, also when the session has ended by itself', async (t) => {
+  const { browser, site } = await open(t);
+  const owner = await browser.open(site, '/admin.html');
+  await owner.signInAsOwner();
+  await owner.waitForText('#list', 'total 7');
+  await owner.click('#site-sign-out');
+  await owner.waitForVisible('#owner-sign-in');
+  assert.equal(await owner.isVisible('#part'), false);
+
+  await owner.signInAsOwner();
+  await owner.waitForText('#list', 'total 7');
+  site.clock.advance(60 * 24 * 60 * 60_000);
+  await owner.click('#site-sign-out');
+  await owner.waitForVisible('#owner-sign-in');
+  assert.deepEqual([await owner.isVisible('#part'), await owner.isVisible('#site-sign-out')], [false, false]);
+  assert.deepEqual(owner.errors, []);
+});
+
+test('an owner who could not be signed out is told so', async (t) => {
+  const { browser, site } = await open(t);
+  const owner = await browser.open(site, '/admin.html');
+  await owner.signInAsOwner();
+  await owner.waitForText('#list', 'total 7');
+  await site.close();
+  await owner.click('#site-sign-out');
+  await owner.waitForText('#site-nav', 'You are still signed in. The server cannot be reached.');
+  await owner.click('#site-sign-out');
+  assert.equal((await owner.text('#site-nav')).split('still signed in').length, 2, 'said once');
+});
+
 test('an owner with the printed password is asked to choose another one', async (t) => {
   const { browser, site } = await open(t, {}, { ADMIN_PASSWORD: '' });
   const printed = String(/sign-in: (\S+)/.exec(site.logs.join('\n'))?.[1]);

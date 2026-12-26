@@ -2,7 +2,7 @@
 import { append, h } from '../dom.js';
 import { shorten } from '../format.js';
 import { href } from '../router.js';
-import { projectStatus } from '../status.js';
+import { projectRemarks, projectStatus } from '../status.js';
 import { badge, emptyState, externalLink, linkButton, pageHeader, skeleton, time } from '../components/ui.js';
 
 const KINDS = /** @type {Record<string, string>} */ ({ app: 'App', capability: 'Tool', workflow: 'Automation' });
@@ -10,10 +10,12 @@ const KINDS = /** @type {Record<string, string>} */ ({ app: 'App', capability: '
 /** @param {any} project @param {{ compact?: boolean }} [options] */
 export function projectCard(project, options = {}) {
   const what = project.summary?.description || project.request;
+  const remarks = projectRemarks(project.status, project.summary);
   return h(
     'article',
     { class: 'card project-card' },
     h('div', { class: 'card-head' }, h(options.compact ? 'h3' : 'h2', null, h('a', { href: href(['projects', project.id]), dataset: { key: project.id } }, project.name)), badge(projectStatus(project.status, project.summary))),
+    remarks.length > 0 ? h('p', { class: 'project-remarks' }, `Also: ${remarks.join(', ')}`) : null,
     what ? h('p', { class: 'card-text' }, shorten(what, options.compact ? 110 : 220)) : null,
     h('p', { class: 'meta' }, KINDS[project.kind] ?? 'Project', ' · ', project.status === 'building' ? 'started ' : 'built ', time(project.status === 'building' ? project.createdAt : project.updatedAt)),
     project.running ? h('p', { class: 'running' }, 'Running at ', externalLink(project.running.url, project.running.url)) : null,

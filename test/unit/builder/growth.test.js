@@ -2,8 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  BUILT_IN_ONE_PIECE, MAX_TRIED, blockedBy, countsOf, featuresForSteps, fulfilWish, keepStep, keptFeatures, mergeReviews, missStep,
-  nextFeatureId, partialLabel, planOf, readGrowth, rememberTried, skipFeature, startGrowth, whatIsMissing, whoWrote,
+  BUILT_IN_ONE_PIECE, MAX_TRIED, announceStep, blockedBy, countsOf, dropStep, featuresForSteps, fulfilWish, keepStep, keptFeatures, mapTexts, mergeReviews,
+  missStep, nextFeatureId, partialLabel, planOf, readGrowth, rememberTried, settleStep, skipFeature, startGrowth, textsOf, versionOf, whatIsMissing, whoWrote, withdrawStep,
 } from '../../../src/builder/growth.js';
 import { mergeUsage } from '../../../src/builder/report.js';
 import { LIMITS } from '../../../src/builder/steps/index.js';
@@ -87,11 +87,52 @@ test('what was tried: 20 entries stay, the 21st pushes out the oldest, and only 
   assert.deepEqual(growth.tried.filter((t) => t.lastFailedDir).map((t) => t.title), ['try 21']);
 });
 
-test('a wish that was fulfilled is off the lists, others stay', () => {
+test('a wish that was fulfilled is off the lists; a missing wish only when the step was for it, not when it is mentioned', () => {
   const one = (/** @type {string} */ title) => ({ title, description: '', statements: ['s'] });
   const growth = { ...complete(), suggestions: [one('Order export'), one('Statistics')], unmet: [{ quote: 'by  phone', why: '' }, { quote: 'on paper', why: '' }] };
   const next = fulfilWish(growth, 'Order export\n- sent By Phone', [one('Statistics'), one('Invoices')]);
-  assert.deepEqual([next.suggestions.map((s) => s.title), next.unmet.map((u) => u.quote)], [['Statistics', 'Invoices'], ['on paper']]);
+  assert.deepEqual([next.suggestions.map((s) => s.title), next.unmet.map((u) => u.quote)], [['Statistics', 'Invoices'], ['by  phone', 'on paper']]);
+  assert.deepEqual(fulfilWish(growth, 'by  phone', [], 'by  phone').unmet.map((u) => u.quote), ['on paper']);
+});
+
+test('every kept step makes a new version that belongs to its run, and storing it again changes nothing', () => {
+  const start = startGrowth(spec);
+  assert.equal(versionOf(start), 0);
+  const one = settleStep(start, { run: 'run_a', record: record('F1', 1), wish: 'please' });
+  assert.deepEqual([one.version, one.versionBy, one.features[0].state, one.features[0].wish], [1, 'run_a', 'kept', 'please']);
+  assert.equal(settleStep(one, { run: 'run_a', record: record('F1', 1) }), one, 'repeated');
+  const two = settleStep(one, { run: 'run_b', record: record('F2', 2) });
+  assert.deepEqual([two.version, two.versionBy], [2, 'run_b']);
+  // What is not in the project makes no new version: a run that waited meanwhile may go on.
+  const failed = record('F3', 3, { state: 'not kept' });
+  const tried = rememberTried(missStep(two, failed), failed, { at: 1, wish: 'w', run: 'run_c' });
+  assert.deepEqual([tried.version, tried.tried.length], [2, 1]);
+  assert.equal(rememberTried(tried, failed, { at: 2, wish: 'w', run: 'run_c' }), tried, 'one run tells it once');
+  assert.equal(rememberTried(tried, failed, { at: 2, wish: 'w', run: 'run_d' }).tried.length, 2);
+});
+
+test('a step that is being moved in can be settled, withdrawn or dropped, and is read back', () => {
+  const pending = /** @type {any} */ ({ run: 'run_a', name: 's1.1', record: record('F1', 1), opened: { 'a.js': 'x' }, accepted: { 'a.js': 'y' }, judged: {}, wish: 'please', later: [] });
+  const moving = announceStep(startGrowth(spec), pending);
+  assert.deepEqual(readGrowth(JSON.parse(JSON.stringify(moving)), 'Shop').pending?.name, 's1.1');
+  assert.deepEqual(withdrawStep(moving), startGrowth(spec));
+  assert.equal(settleStep(moving, pending).pending, undefined);
+  const dropped = dropStep(moving, pending, { at: 5, why: 'interrupted while it was moved in' });
+  assert.deepEqual([dropped.pending, dropped.version, dropped.versionBy, dropped.features[0].state], [undefined, 1, undefined, 'missing']);
+  assert.deepEqual(dropped.tried.map((one) => [one.wish, one.why]), [['please', 'interrupted while it was moved in']]);
+  const outside = { ...moving, pending: { ...pending, accepted: { '../x.js': 'y' } } };
+  assert.throws(() => readGrowth(outside, 'Shop'), /names a file outside the project: \.\.\/x\.js/);
+});
+
+test('texts are changed wherever a person or a model wrote them; paths and digests stay', () => {
+  const growth = { ...rememberTried(settleStep(startGrowth(spec), { run: 'r', record: record('F1', 1), wish: 'w' }), record('F9', 9, { why: 'red' }), { at: 1, wish: 'v' }),
+    suggestions: [{ title: 't', description: 'd', statements: ['s'] }], unmet: [{ quote: 'q', why: 'y' }] };
+  const seen = textsOf(growth);
+  for (const text of ['w', 'v', 'red', 't', 'd', 's', 'q', 'y', growth.features[0].description, growth.features[0].statements[0].text]) assert.ok(seen.includes(text), text);
+  const marked = mapTexts(growth, (text) => `<${text}>`);
+  assert.equal(marked.features[0].statements[0].text, `<${growth.features[0].statements[0].text}>`);
+  assert.deepEqual([marked.locks, marked.features[0].files, marked.features[0].wrote], [growth.locks, growth.features[0].files, growth.features[0].wrote]);
+  assert.deepEqual(mapTexts(growth, (text) => text), growth);
 });
 
 test('reviews of steps as one: what nobody has read is told by file, until a later step wrote it again', () => {
