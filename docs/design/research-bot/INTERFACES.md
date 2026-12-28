@@ -12,7 +12,7 @@ models only through `ctx.services`. No generated code ever runs in the main proc
 
 ```ts
 // roadmaps/<roadmap>/<item>/item.json
-interface KitItem { manifest: CapabilityManifest; spec: Omit<Spec, 'stack'>; plan: Plan; facts: string }
+interface KitItem { form: 'search' | 'read' | 'check' | 'data' | 'date'; manifest: CapabilityManifest; spec: Omit<Spec, 'stack'>; plan: Plan; facts: string }
 // recorded.json (copied into the project as recorded/cases.json) and held-back.json (never copied): { cases: ReplayCase[] }
 interface ReplayCase { name: string; input: Record<string, unknown>; exchanges: ReplayExchange[];
   expect?: unknown; expectError?: 'RateLimited' | 'SourceError' }
@@ -20,6 +20,8 @@ interface ReplayExchange {
   request: { method?: 'GET' | 'POST'; url: string; query?: Record<string, string>; optional?: string[]; body?: unknown };
   response: { status?: number; headers?: Record<string, string>; body: string | object };
   times?: number }                                                   // default 1
+// In `expect`: { "$any": "text" } any text that is not empty (wording is free). In `query`: a value { "$set": "a,b,c" } means
+// these names in any order. A failure names the kind of mistake: cut off, not escaped, escaped twice, too much, missing.
 interface BuildInput { /* … */ kit?: string }                        // "<roadmap>/<item>", never from the public API
 
 // src/builder/kits.js
@@ -91,8 +93,11 @@ Read from the output of a build: `status`, `capability?.installed`, `projectId`.
 network, no clock but the one passed in.
 
 ```ts
-splitSentences(text): Sentence[]                                     // sentences.js   { n, text, heading? }
-guardClaim(claim: { text; value?; unit?; year? }, quote: string): { ok: boolean; problems: string[] }      // guard.js
+splitSentences(page): Unit[]                                         // sentences.js, from the trial
+numbered(units, { from?, maxChars? }): { text; next }                // what the model reads
+quoteOf(page, units, numbers): { quote; passages; heading; numbers; unknown }
+contextOf(units, numbers, title?): string
+guard(claim, quote, { context?, page?, lang?, claimLang? }): { ok; problems: Array<{ hard; … }> }                // guard.js; ok: nothing hard
 bindClaims({ items, page, sentences, brief, nextId, guard }): { claims; refused: Array<{ why; item }>; replaced }          // claims.js
 mergeClaims(claims, pages, brief): ClaimGroup[]                      // same slot and same statement; counts origins
 conflictsOf(groups, pages, claims, brief): Conflict[]

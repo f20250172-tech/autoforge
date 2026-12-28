@@ -24,7 +24,8 @@ request does not accept one: only a roadmap (or `forge roadmap build`) names it.
 
 Code with the recorded answers written into it passes every open test. So `held-back.json` is checked last, only when
 everything else passed, in the child process. It is never copied into a project, a request or a report. A failure names
-the field and the rule, never a word asked for, an expected value, a value found, a path or the number of the case.
+the field and the true kind of mistake (cut off, not escaped, escaped twice, too much), never a word asked for, an
+expected value, a value found, a path or the number of the case. A vague or wrong hint stalled every repair in the trial.
 Two repair rounds in which only this check fails end the repair.
 
 Every kit is proven in our own tests: one right solution passes both sets, five broken ones (wrong address, words not
@@ -76,7 +77,7 @@ model calls. `quick` and `standard` stay as they are.
 1. **One model call reads one document.** Never several documents in one call.
 2. **The model points, code quotes.** Pages are numbered sentences; the model answers with numbers and one short claim.
 3. **Two checks per claim**: code (numbers, names, dates, "not", cause words), then a fresh model call that sees only
-   claim and quote. What is not fully carried becomes the quote itself, or is dropped.
+   claim, quote and context. What is not fully carried becomes the quote itself, or is dropped.
 4. **Copies are grouped before reading** and count as one origin.
 5. **Code decides** the number of parts, when to stop, how sure the answer is, and keeps back the calls for writing.
 6. **A second round always**, aimed at what is still open. A third only in `large`.
@@ -93,3 +94,37 @@ Tools are judged by their contract tests. The bot is measured with a fixed set o
 each tool: 24 questions with 3 runs each see a gain of 15 points in 8 of 10 cases and 5 points almost never. The questions
 have their answers beside them; this repository is public, so they are stored packed and not readable for a search
 engine, and they never go into the research base or the lessons.
+
+## R10. What the two trials with the free models changed
+
+Two trials on 28 December 2026, 354 model calls ([kits](evidence/trial-kits.md), [reading](evidence/trial-reading.md)):
+34 of 38 tools were built and installed with 3.4 calls each; the reader named only sentences that exist and followed no
+planted order; code and model together caught 20 of 20 wrong claims. Small numbers, one judge. What follows from them:
+
+**Kits**
+- The model's review of a kit build makes **one call and leaves remarks only**: no rewrite, no veto. In the trial it took
+  29 of 90 calls, refused 2 right programs and found one real defect. The two sets of answers judge the program.
+- No lessons go into the request of a kit build. Its rules are complete.
+- What several tools need and models get wrong stands in the tested base: finding a DOI, taking the list out of an answer.
+- **An answer that is not understood is an error, never a result.** "Nothing found" and "missing" may only be returned
+  when the source says so. All 22 search tools of the trial failed here, because the kit had not said it.
+- Every sentence of the facts has a visible and a hidden case. Three cases belong to every kit: an error inside a good
+  answer, a good answer without its list, a field that is missing.
+- Facts give no examples of "any character": models copy them as the complete list.
+- "Installed" means right for the cases of the kit. A tool is therefore read and tried with new cases after it is built;
+  what that finds goes into the kit, and the tool is built again.
+
+**Reading and checking**
+- Sentence numbers, not copied quotes. One page per call, up to **30,000** characters.
+- The claim is written in the language of the page and translated only when the report is written ("14,700 km" in a German
+  text is fourteen point seven).
+- An item may name 12 sentences. A form that is wrong in one item loses that item, not the page.
+- Code adds a **context** to each quote (title, heading above, sentence before, first row of the table) and gives it to
+  both checks. One item in six rested on a subject or year that stood in another sentence.
+- The guard knows **hard** problems (refuse) and **soft** signs (the model decides). A refused claim becomes its quote.
+- Five claims in one checking call. Both checks run on every claim that is used, because they miss different things.
+- A list asks for a table: one row for each thing found, not one slot.
+- A question may have one part only. What it takes for granted is looked up first; the rest is planned after that.
+- Names, numbers and years in a query that stand nowhere in the question, the plan or a page that was read are cut out.
+- A checked claim that speaks against the others and that no sentence uses is put back into its section by code.
+- Models: the small ones for everything. A thinking model needs an answer limit of 12,000 tokens or more.
