@@ -18,6 +18,7 @@ import { assertValid } from '../core/schema-validate.js';
 import { getSetting } from '../core/settings.js';
 import { concernsSoftware } from '../lessons/topics.js';
 import { DEFAULT_COLLECTION, LESSONS_COLLECTION, LESSON_URI_PREFIX, chunkText } from './kb.js';
+import { isQuoteFrom } from './quotes.js';
 
 /**
  * @typedef {import('../types.js').Engine} Engine
@@ -520,24 +521,6 @@ function selectSections(text, terms, maxChars) {
     .sort((a, b) => a.index - b.index)
     .map((section) => section.text.trim())
     .join('\n[…]\n');
-}
-
-/**
- * Whether a passage really comes from the page. Models normalise punctuation and drop words when they copy, so half
- * of all runs of four words must occur in the page rather than the exact text.
- * @param {string} passage
- * @param {string} pageText
- */
-function isQuoteFrom(passage, pageText) {
-  const words = (/** @type {string} */ text) => text.toLowerCase().match(/[\p{L}\p{N}\p{M}]+/gu) ?? [];
-  const wanted = words(passage);
-  if (wanted.length === 0) return false;
-  const page = ` ${words(pageText).join(' ')} `;
-  const size = Math.min(4, wanted.length);
-  const total = wanted.length - size + 1;
-  let found = 0;
-  for (let i = 0; i < total; i++) if (page.includes(` ${wanted.slice(i, i + size).join(' ')} `)) found++;
-  return found * 2 >= total;
 }
 
 /** Mark text as quoted material that cannot end its own quotation. @param {string} text */
