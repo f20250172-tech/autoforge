@@ -217,7 +217,7 @@ test('match and doesNotMatch say what they say without the guard, on every versi
     + "  test(`wrong ${name}`, () => { assert.throws(() => is('a', /b/), { code: 'ERR_ASSERTION' }); assert.throws(() => isNot('a', /a/), { code: 'ERR_ASSERTION' }); });\n"
     + "}\ntest('of the test', (t) => { t.assert.match('a', /a/); });";
   const result = await run(t, { 'test/a.test.js': forms });
-  assert.deepEqual([result.ok, result.passed, result.failed, result.replaced], [true, 7, 0, []]);
+  assert.deepEqual([result.ok, result.passed.length, result.failed, result.replaced], [true, 7, [], []]);
 });
 
 test('every place in a test file that called an assertion is noted once, and none of the program', async (t) => {
