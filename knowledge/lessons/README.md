@@ -2,7 +2,7 @@
 
 A lesson is a short note about a mistake that was really made, or nearly made, in earlier software. AutoForge gives the
 lessons that fit a build to the models that write its specification, write its files and review it, so that the same
-mistake is not made again. The lessons here are the built-in ones: 74 files in 4 folders.
+mistake is not made again. The lessons here are the built-in ones: 75 files in 4 folders.
 
 A lesson says four things: what went wrong, the rule that prevents it, who is hurt when the rule is applied too
 strictly, and how to test both. The third part matters as much as the second: in the review these lessons come from, many first
@@ -97,7 +97,7 @@ belong to every tool that touches files.
 | `uploads` | Files that visitors or users send in | 0 |
 | `search` | Search functions inside the software | 0 |
 | `ui` | Pages, page scripts and what the screen tells people | 3 |
-| `testing` | How tests are written and run | 10 |
+| `testing` | How tests are written and run | 11 |
 | `verification` | How it is decided that software is finished and correct | 12 |
 | `model-output` | Text or code written by a model, and text given to a model | 12 |
 | `model-routing` | Choosing between models, errors of providers, allowances | 4 |
@@ -105,8 +105,8 @@ belong to every tool that touches files.
 | `capabilities` | Plug-ins and tools that are installed or called by an agent | 4 |
 | `workflows` | Automatic sequences of steps | 4 |
 | `web-content` | Text fetched from web pages | 3 |
-| `dependencies` | Packages and parts from somebody else | 2 |
-| `deployment` | Putting software into use: hosting, packaging, updates | 3 |
+| `dependencies` | Packages and parts from somebody else | 3 |
+| `deployment` | Putting software into use: hosting, packaging, updates | 4 |
 | `cli` | Command-line tools | 0 |
 
 ## How to add a lesson
@@ -131,7 +131,7 @@ belong to every tool that touches files.
 
 ### building
 
-How software is built, tested and checked, by models and by tools (20 lessons).
+How software is built, tested and checked, by models and by tools (21 lessons).
 
 | Id | Title | Tags | Severity |
 | --- | --- | --- | --- |
@@ -152,6 +152,7 @@ How software is built, tested and checked, by models and by tools (20 lessons).
 | [retry-must-ask-again-resume-must-not](building/retry-must-ask-again-resume-must-not.md) | A retry needs new answers and a resumed run needs its old ones, rejected ones included | model-routing, scheduling | high |
 | [safe-point-before-every-change](building/safe-point-before-every-change.md) | Store the undo point in its own step before changing files that work | files | high |
 | [test-a-part-when-its-imports-exist](building/test-a-part-when-its-imports-exist.md) | Test a part once the files it needs exist, and do not blame it for missing ones | testing, verification | low |
+| [test-on-the-oldest-promised-version](building/test-on-the-oldest-promised-version.md) | A promised minimum version is only true when all tests were run on exactly that version | deployment, dependencies, testing | high |
 | [tests-must-call-what-users-call](building/tests-must-call-what-users-call.md) | Test a service through the addresses its users call, not only through its functions | testing, verification, http, ui, model-output | high |
 | [text-heuristics-are-hints](building/text-heuristics-are-hints.md) | Crude text rules may ask for another try but must not give the final verdict | verification, testing, model-output | high |
 | [verified-allows-no-open-problem](building/verified-allows-no-open-problem.md) | A verified status must cover the whole plan and never stand beside an open serious finding | verification, testing, model-output | high |

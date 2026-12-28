@@ -51,6 +51,31 @@ function toSql(value, where) {
 const hasSeveral = (sql) => (
   /;[\s;]*[^\s;]/.test(bareSql(sql).replace(/^\s*CREATE\s+(?:TEMP(?:ORARY)?\s+)?TRIGGER\b[\s\S]*?;\s*END\b/i, ' ')));
 
+/**
+ * @typedef {object} Placeholders of a statement; those in texts and comments do not count
+ * @property {string[]} names those written as `:name`
+ * @property {Map<string, number>} numbered those written as `?1`, and their number
+ * @property {number} count how many values belong to `?` or `?1`
+ */
+
+/** @param {string} sql @returns {Placeholders} */
+function readPlaceholders(sql) {
+  const bare = bareSql(sql);
+  const names = [...bare.matchAll(/[:@$]([A-Za-z_]\w*)/g)].map((match) => match[1]);
+  const marks = [...bare.matchAll(/\?\d*/g)].map((match) => match[0]);
+  const numbered = new Map(marks.filter((mark) => mark !== '?').map((mark) => [mark, Number(mark.slice(1))]));
+  if (numbered.size === 0) return { names, numbered, count: marks.length };
+  if (names.length > 0 || marks.includes('?')) {
+    throw new TypeError(`SQL cannot mix numbered placeholders (?1) with other kinds: ${sql.trim().slice(0, 120)}`);
+  }
+  const numbers = new Set(numbered.values());
+  const count = Math.max(...numbers);
+  for (let i = 1; i <= count; i++) {
+    if (!numbers.has(i)) throw new TypeError(`The placeholder ?${i} is missing in: ${sql.trim().slice(0, 120)}`);
+  }
+  return { names, numbered, count };
+}
+
 /** Whether an INSERT or UPDATE failed because the value must be unique and exists already. @param {unknown} err */
 export function isUniqueViolation(err) {
   return [2067, 1555, 2579].includes(Number(/** @type {{ errcode?: number }} */ (err)?.errcode));
@@ -75,7 +100,7 @@ export const started = (db) => void starting.delete(db);
 export class Database {
   /** @type {DatabaseSync} */
   #db;
-  /** @type {Map<string, { statement: StatementSync, count: number, names: string[] }>} least recently used first */
+  /** @type {Map<string, { statement: StatementSync } & Placeholders>} least recently used first */
   #statements = new Map();
   #depth = 0;
   #open = true;
@@ -86,7 +111,7 @@ export class Database {
   }
 
   /**
-   * INSERT, UPDATE, DELETE. Values take the place of `?` in order, or of `:name` from one object.
+   * INSERT, UPDATE, DELETE. Values take the place of `?` (or `?1`) in order, or of `:name` from one object.
    * @param {string} sql @param {...any} values
    * @returns {{ changes: number, lastInsertRowid: number }}
    */
@@ -170,10 +195,7 @@ export class Database {
       if (hasSeveral(sql)) {
         throw new TypeError(`db.${method} takes one statement; this SQL has several. Tables belong into migrations.`);
       }
-      const bare = bareSql(sql);
-      const names = [...bare.matchAll(/[:@$]([A-Za-z_]\w*)/g)].map((match) => match[1]);
-      const count = names.length > 0 || /\?\d/.test(bare) ? -1 : bare.split('?').length - 1;
-      entry = { statement: this.#db.prepare(sql), count, names };
+      entry = { statement: this.#db.prepare(sql), ...readPlaceholders(sql) };
       const oldest = String(this.#statements.keys().next().value);
       if (this.#statements.size >= MAX_STATEMENTS) this.#statements.delete(oldest);
     }
@@ -181,8 +203,8 @@ export class Database {
     return { statement: entry.statement, bound: this.#bind(sql, entry, values) };
   }
 
-  /** @param {string} sql @param {{ count: number, names: string[] }} entry @param {any[]} values @returns {any[]} */
-  #bind(sql, { count, names }, values) {
+  /** @param {string} sql @param {Placeholders} placeholders @param {any[]} values @returns {any[]} */
+  #bind(sql, { count, names, numbered }, values) {
     const list = values.length === 1 && Array.isArray(values[0]) ? values[0] : values;
     if (names.length > 0) {
       const given = Object.entries(list[0] ?? {});
@@ -190,10 +212,12 @@ export class Database {
       if (missing) throw new TypeError(`The value :${missing} is missing for this SQL: ${sql.trim().slice(0, 120)}`);
       return [Object.fromEntries(given.map(([key, value]) => [key, toSql(value, `:${key}`)]))];
     }
-    if (count >= 0 && count !== list.length) {
+    if (count !== list.length) {
       throw new TypeError(`This SQL needs ${count} value(s) but got ${list.length}: ${sql.trim().slice(0, 120)}`);
     }
-    return list.map((value, i) => toSql(value, `number ${i + 1}`));
+    const bound = list.map((value, i) => toSql(value, `number ${i + 1}`));
+    // By their own name: Node.js 22.16 and 24.0 refuse numbered placeholders whose values are given by position.
+    return numbered.size === 0 ? bound : [Object.fromEntries([...numbered].map(([mark, n]) => [mark, bound[n - 1]]))];
   }
 }
 

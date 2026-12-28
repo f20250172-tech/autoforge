@@ -53,6 +53,23 @@ test('parameters that SQLite would silently misinterpret are errors', (t) => {
   assert.deepEqual(db.get(`SELECT 'what?' AS "a?", ? AS b -- why?\n /* ? */`, 5), { 'a?': 'what?', b: 5 });
 });
 
+// Node.js 22.16 and 24.0 refuse numbered placeholders that are given by position ("column index out of range").
+test('numbered placeholders take their value on every supported Node.js version', (t) => {
+  const db = memoryDb(t);
+  db.exec('CREATE TABLE x (a, b)');
+  db.run('INSERT INTO x VALUES (?2, ?1)', 'first', true);
+  db.run('INSERT INTO x VALUES (?1, ?1)', undefined);
+  assert.deepEqual(db.all('SELECT a, b FROM x ORDER BY rowid'), [{ a: 1, b: 'first' }, { a: null, b: null }]);
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM x WHERE a = ?1 OR b = ?1', 'first')?.n, 1);
+  assert.equal(db.get("SELECT '?7' AS a, ?1 AS b -- ?9", 5)?.b, 5, 'only real placeholders count');
+  assert.throws(() => db.get('SELECT ?1 AS a, ?2 AS b', 1), /expects 2 parameter\(s\) but got 1/);
+  assert.throws(() => db.get('SELECT ?1 AS a', 1, 2), /expects 1 parameter\(s\) but got 2/);
+  assert.throws(() => db.get('SELECT ?1 AS a', NaN), /unsupported value type NaN/);
+  assert.throws(() => db.get('SELECT ?1 AS a, ? AS b', 1, 2), /numbered placeholders.*other kinds/);
+  assert.throws(() => db.get('SELECT ?1 AS a, :b AS b', { b: 2 }), /numbered placeholders.*other kinds/);
+  assert.throws(() => db.get('SELECT ?1 AS a, ?3 AS b', 1, 2, 3), /\?2 is missing/);
+});
+
 test('values are bound, never interpolated', (t) => {
   const db = migratedDb(t);
   const evil = "'); DROP TABLE customers; --";

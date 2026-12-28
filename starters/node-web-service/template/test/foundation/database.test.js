@@ -41,6 +41,22 @@ test('a forgotten value is an error and never stored as NULL', (t) => {
   assert.equal(db.all('SELECT * FROM notes').length, 0);
 });
 
+// Node.js 22.16 and 24.0 refuse numbered placeholders that are given by position ("column index out of range").
+test('numbered placeholders take their value on every supported Node.js version', (t) => {
+  const db = open(t, tempDir(t));
+  db.run('INSERT INTO notes (done, text) VALUES (?2, ?1)', 'first', true);
+  db.run('INSERT INTO notes (text, done) VALUES (?1, ?2)', ['as a list', undefined]);
+  assert.deepEqual(db.all('SELECT text, done FROM notes ORDER BY id'),
+    [{ text: 'first', done: 1 }, { text: 'as a list', done: null }]);
+  assert.equal(db.all('SELECT * FROM notes WHERE text = ?1 OR done = ?1', 'first').length, 1);
+  assert.equal(db.get("SELECT '?7' AS a, ?1 AS b -- ?9", 5)?.b, 5, 'only real placeholders count');
+  assert.throws(() => db.get('SELECT ?1 AS a, ?2 AS b', 1), /needs 2 value\(s\) but got 1/);
+  assert.throws(() => db.get('SELECT ?1 AS a', 1, 2), /needs 1 value\(s\) but got 2/);
+  assert.throws(() => db.get('SELECT ?1 AS a, ? AS b', 1, 2), /numbered placeholders.*other kinds/);
+  assert.throws(() => db.get('SELECT ?1 AS a, :b AS b', { b: 2 }), /numbered placeholders.*other kinds/);
+  assert.throws(() => db.get('SELECT ?1 AS a, ?3 AS b', 1, 2, 3), /\?2 is missing/);
+});
+
 test('several statements in one text are refused before any of them runs', (t) => {
   const db = open(t, tempDir(t));
   db.run("INSERT INTO notes (text) VALUES ('kept')");

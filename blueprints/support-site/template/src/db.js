@@ -46,14 +46,26 @@ function loadSqlite() {
 }
 
 /**
- * Number of `?` placeholders outside of strings, quoted names and comments; -1 when the SQL uses numbered or named
- * parameters, whose count cannot be compared with a positional list.
+ * The placeholders of a statement; those in texts and comments do not count.
  * @param {string} sql
+ * @returns {{ count: number, numbered: Map<string, number> }} count: how many values belong to `?` or `?1`, or -1 for
+ *   names (`:name`). numbered: the placeholders written with a number and that number.
  */
-function countPlaceholders(sql) {
+function readPlaceholders(sql) {
   const bare = sql.replace(/'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|\[[^\]]*\]|--[^\n]*|\/\*[\s\S]*?\*\//g, ' ');
-  if (/\?\d|[:@$][A-Za-z_]/.test(bare)) return -1;
-  return bare.split('?').length - 1;
+  const names = /[:@$][A-Za-z_]/.test(bare);
+  const marks = [...bare.matchAll(/\?\d*/g)].map((match) => match[0]);
+  const numbered = new Map(marks.filter((mark) => mark !== '?').map((mark) => [mark, Number(mark.slice(1))]));
+  if (numbered.size === 0) return { count: names ? -1 : marks.length, numbered };
+  if (names || marks.includes('?')) {
+    throw new TypeError(`SQL cannot mix numbered placeholders (?1) with other kinds: ${sql.trim().slice(0, 120)}`);
+  }
+  const numbers = new Set(numbered.values());
+  const count = Math.max(...numbers);
+  for (let i = 1; i <= count; i++) {
+    if (!numbers.has(i)) throw new TypeError(`The placeholder ?${i} is missing in: ${sql.trim().slice(0, 120)}`);
+  }
+  return { count, numbered };
 }
 
 /** @param {SqlValue} value @param {string | number} where @returns {string | number | bigint | null | Uint8Array} */
@@ -76,7 +88,10 @@ export function isUniqueViolation(err) {
 export class Db {
   /** @type {DatabaseSync} */
   #db;
-  /** @type {Map<string, { statement: StatementSync, params: number }>} least recently used first */
+  /**
+   * Least recently used first.
+   * @type {Map<string, { statement: StatementSync } & ReturnType<typeof readPlaceholders>>}
+   */
   #statements = new Map();
   #depth = 0;
   #open = true;
@@ -97,7 +112,7 @@ export class Db {
   }
 
   /**
-   * Run a statement that returns no rows. Parameters are positional (`?`) or one plain object (`:name`).
+   * Run a statement that returns no rows. Parameters are positional (`?`, `?1`) or one plain object (`:name`).
    * `undefined` is stored as NULL and booleans as 0/1; objects and dates are rejected.
    * @param {string} sql
    * @param {...(SqlValue | Record<string, SqlValue>)} params
@@ -191,7 +206,7 @@ export class Db {
     if (entry) {
       this.#statements.delete(sql);
     } else {
-      entry = { statement: this.#db.prepare(sql), params: countPlaceholders(sql) };
+      entry = { statement: this.#db.prepare(sql), ...readPlaceholders(sql) };
       const oldest = this.#statements.keys().next().value;
       if (this.#statements.size >= MAX_CACHED_STATEMENTS && oldest !== undefined) this.#statements.delete(oldest);
     }
@@ -208,11 +223,13 @@ export class Db {
       for (const [key, value] of Object.entries(first)) named[key] = toSql(value, `:${key}`);
       return [named];
     }
-    const expected = this.#prepare(sql).params;
-    if (expected >= 0 && expected !== params.length) {
-      throw new TypeError(`SQL expects ${expected} parameter(s) but got ${params.length}: ${sql.trim().slice(0, 120)}`);
+    const { count, numbered } = this.#prepare(sql);
+    if (count >= 0 && count !== params.length) {
+      throw new TypeError(`SQL expects ${count} parameter(s) but got ${params.length}: ${sql.trim().slice(0, 120)}`);
     }
-    return params.map((value, i) => toSql(/** @type {SqlValue} */ (value), i + 1));
+    const values = params.map((value, i) => toSql(/** @type {SqlValue} */ (value), i + 1));
+    // By their own name: Node.js 22.16 and 24.0 refuse numbered placeholders whose values are given by position.
+    return numbered.size === 0 ? values : [Object.fromEntries([...numbered].map(([mark, n]) => [mark, values[n - 1]]))];
   }
 }
 
