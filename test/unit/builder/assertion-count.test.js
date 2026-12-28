@@ -209,6 +209,17 @@ test('the code under test cannot switch the assertions off', async (t) => {
   assert.deepEqual([mocked.ok, mocked.replaced], [true, []], 'a mock that ends with its test');
 });
 
+test('match and doesNotMatch say what they say without the guard, on every version of Node and in every form', async (t) => {
+  const forms = `${HEAD}import loose from 'node:assert';\nimport { match, doesNotMatch } from 'node:assert/strict';\n`
+    + "const FORMS = { strict: [assert.match, assert.doesNotMatch], named: [match, doesNotMatch], loose: [loose.match, loose.doesNotMatch] };\n"
+    + "for (const [name, [is, isNot]] of Object.entries(FORMS)) {\n"
+    + "  test(`right ${name}`, () => { is('a', /a/); isNot('a', /b/); });\n"
+    + "  test(`wrong ${name}`, () => { assert.throws(() => is('a', /b/), { code: 'ERR_ASSERTION' }); assert.throws(() => isNot('a', /a/), { code: 'ERR_ASSERTION' }); });\n"
+    + "}\ntest('of the test', (t) => { t.assert.match('a', /a/); });";
+  const result = await run(t, { 'test/a.test.js': forms });
+  assert.deepEqual([result.ok, result.passed, result.failed, result.replaced], [true, 7, 0, []]);
+});
+
 test('every place in a test file that called an assertion is noted once, and none of the program', async (t) => {
   const { called } = await run(t, {
     'lib/own.js': "import assert from 'node:assert/strict';\nexport const own = () => assert.ok(1);",

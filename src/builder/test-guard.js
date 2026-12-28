@@ -131,6 +131,21 @@ function countAssertions() {
   };
   const isOfProgram = (/** @type {string} */ caller) => program.some((base) => caller.includes(`${base}/`) || caller.includes(`${base}\\`));
 
+  /**
+   * Some versions of Node.js (22.16, 24.0) ask `fn === assert.match` to tell `match` from `doesNotMatch`. With another
+   * function in that place a match would count as a failure, and the other way round. So it stands there for the call.
+   * @param {Function} real @param {unknown} self @param {unknown[]} args
+   */
+  const applyMatch = (real, self, args) => {
+    const present = assert.match;
+    const isPut = present !== real && Reflect.set(assert, 'match', real);
+    try {
+      return Reflect.apply(real, self, args);
+    } finally {
+      if (isPut) assert.match = present;
+    }
+  };
+
   /** @param {string} name @param {Function} call */
   const count = (name, call) => Object.defineProperty(/** @this {unknown} @param {unknown[]} args */ function counted(...args) {
     const caller = callerOf(counted);
@@ -150,7 +165,7 @@ function countAssertions() {
     if (expects) expecting++;
     let result;
     try {
-      result = Reflect.apply(call, this, args);
+      result = name === 'match' ? applyMatch(call, this, args) : Reflect.apply(call, this, args);
     } catch (err) {
       if (expects) expecting--;
       if (quotes) err.generatedMessage = true;
