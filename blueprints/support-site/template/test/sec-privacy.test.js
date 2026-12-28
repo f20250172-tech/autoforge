@@ -122,7 +122,8 @@ test('a person disappears from chats, chat states, enquiries and notes of other 
     .pendingInterest.message, '[removed], [removed] wants a table');
   assert.equal(s.customers.get(bob.id).notes, 'Pays in cash\nFriend of [removed], [removed]');
   assert.equal(s.orders.getOrder(mine.id).details, 'Bring to [removed], [removed]');
-  assert.deepEqual(traces(s.db, /0201|old\.example/i), []);
+  // Not only the last four digits: a random message id can contain those by chance.
+  assert.deepEqual(traces(s.db, /010\D?0201|old\.example/i), []);
   assert.equal(s.customers.get(bob.id).name, 'Bob Will');
 });
 

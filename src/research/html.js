@@ -22,6 +22,9 @@ const LINES = new Set(
    main menu option summary tbody tfoot thead tr`.split(/\s+/),
 );
 const MAX_LIST_INDENT = 6;
+/** Powers and the numbers of notes ("−6", "1,2", "6–8"), also when each is a link; then its address follows. */
+const RAISED = /^(?=.{0,40}\d)[\s\d,.;+\-\u2212\u2013]{1,40}?(\s?\([^\s()]*\)\s?)?$/;
+const RAISED_DIGITS = '⁰¹²³⁴⁵⁶⁷⁸⁹';
 const MAX_LINK_CHARS = 1000;
 
 /**
@@ -34,7 +37,8 @@ const MAX_LINK_CHARS = 1000;
  * Convert an HTML page to its title and readable text. Script, style, navigation, footers, forms and similar
  * elements are left out, and so is everything that a visitor of the page does not see (`hidden`, `aria-hidden`,
  * `display: none`…); headings become `# …` lines, list items `- …`, table cells are joined with ` | `, `pre`
- * keeps its layout, and links are followed by their absolute address in parentheses.
+ * keeps its layout, raised digits stay raised (10¹⁰), and links are followed by their absolute address in
+ * parentheses.
  * @param {string} html
  * @returns {{ title: string, text: string }} title is '' when the page has neither a title nor a heading
  */
@@ -257,6 +261,8 @@ class TextBuilder {
   #inCell = false;
   /** Open link: its address and where its text starts in `#inline`. */
   #link = { href: '', from: 0 };
+  /** Where the raised text that is open starts in `#inline`, or -1. */
+  #raised = -1;
 
   /** @param {string} value */
   text(value) {
@@ -272,6 +278,10 @@ class TextBuilder {
 
   /** @param {string} name @param {string} attrs @param {boolean} closes whether a closing tag follows somewhere */
   open(name, attrs, closes) {
+    if (name === 'sup') {
+      this.#raised = this.#inline.length;
+      return;
+    }
     if (this.#pre > 0) {
       if (name === 'pre') this.#pre++;
       else if (name === 'br') this.#inline.push('\n');
@@ -296,6 +306,10 @@ class TextBuilder {
 
   /** @param {string} name */
   close(name) {
+    if (name === 'sup') {
+      this.#endRaised();
+      return;
+    }
     if (this.#pre > 0) {
       if (name !== 'pre') this.#preBreak(name);
       else if (--this.#pre === 0) this.#flushPre();
@@ -342,6 +356,23 @@ class TextBuilder {
     if (this.#inline.length > 0 && !this.#inline[this.#inline.length - 1].endsWith('\n')) this.#inline.push('\n');
   }
 
+  /** 10<sup>10</sup> is not 1010, and the note 2 behind the year 1998 does not make it 19982: use raised digits. */
+  #endRaised() {
+    const from = this.#raised;
+    this.#raised = -1;
+    if (from < 1) return;
+    const written = this.#inline.slice(from).join('');
+    const found = RAISED.exec(written);
+    let before = from - 1;
+    while (before > 0 && this.#inline[before] === '') before--;
+    if (!found || !/[^\s([{]/.test(this.#inline[before].slice(-1))) return;
+    const address = found[1] ?? '';
+    const raised = written.slice(0, written.length - address.length).replace(/[\s+]/g, '')
+      .replace(/[-\u2212\u2013]/g, '⁻').replace(/\d/g, (digit) => RAISED_DIGITS[Number(digit)]);
+    this.#inline.length = from;
+    this.#inline.push(raised + address);
+  }
+
   /** Append the address of the link that ends here, unless its text already says it. */
   #endLink() {
     const { href, from } = this.#link;
@@ -362,6 +393,7 @@ class TextBuilder {
     else this.#link.from = 0;
     let line = collapse(this.#inline.join(''));
     this.#inline = [];
+    this.#raised = -1;
     if (this.#cells > 0 && /^[| ]*$/.test(line)) line = '';
     if (line === '') return;
     if (this.#heading) this.firstHeading ||= line;

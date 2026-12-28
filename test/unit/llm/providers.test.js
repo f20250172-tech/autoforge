@@ -1,7 +1,7 @@
 // @ts-check
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultRoutesFor, normalizeBaseUrl, suggestModels } from '../../../src/llm/providers.js';
+import { defaultRoutesFor, normalizeBaseUrl, PROVIDER_PRESETS, suggestModels } from '../../../src/llm/providers.js';
 import { ValidationError } from '../../../src/core/errors.js';
 
 const GEMINI = [
@@ -20,6 +20,13 @@ test('suggestModels skips non-chat models and does not mistake "gemini" for "min
   assert.equal(fast[0], 'gemini-flash-lite-latest');
   assert.ok(smart.indexOf('gemini-3.8-flash') < smart.indexOf('gemini-3.5-flash-lite'), 'light models rank last for hard work');
   assert.ok(fast.indexOf('gemini-3.5-flash-lite') < fast.indexOf('gemini-pro-latest'));
+});
+
+test('hosted services get a limit for the beginning of an answer, models on this computer do not', () => {
+  const limitOf = new Map(PROVIDER_PRESETS.map(({ id, options }) => [id, options.headersTimeoutMs]));
+  for (const id of ['gemini', 'groq', 'cerebras', 'openrouter', 'mistral', 'nvidia']) assert.equal(limitOf.get(id), 120_000, id);
+  // They load the model first; FreeLLMAPI asks several services before it answers; "custom" may be either.
+  for (const id of ['ollama', 'lmstudio', 'freellmapi', 'custom']) assert.equal(limitOf.get(id), undefined, id);
 });
 
 test('suggestModels on a mixed catalogue prefers large coding-capable models', () => {

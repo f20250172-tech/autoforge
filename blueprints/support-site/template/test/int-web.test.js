@@ -175,7 +175,7 @@ test('order form: one alert, one confirmation, then an update with every new sta
   assert.deepEqual(track.events.map((/** @type {any} */ e) => [e.label, e.note]), [
     ['On its way', ''], ['In progress', 'The wood is here'], ['Order received', ''],
   ]);
-  assert.doesNotMatch(JSON.stringify(track), /Ann|555|Shelf|In oak/);
+  assert.doesNotMatch(JSON.stringify({ ...track, code: '' }), /Ann|555|Shelf|In oak/); // the random code may hold 555
   assert.match((await ann.say(`Where is my order ${orderCode}?`))[0], /On its way\.\nLatest note: The wood is here/);
   assert.deepEqual(s.site.errors(), []);
 });

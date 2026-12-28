@@ -225,9 +225,11 @@ export interface ProviderOptions {
   limits?: ProviderLimits;
   /** Use SSE streaming for completions. Default true. */
   stream?: boolean;
-  /** Total time budget for one attempt. Default 300000. */
+  /** Total time budget for one attempt. Default 600000. */
   timeoutMs?: number;
-  /** Abort a stream that produced nothing for this long. Default 90000. */
+  /** Give up when a streamed answer has not begun after this long; the next model is asked. Default: `timeoutMs`. */
+  headersTimeoutMs?: number;
+  /** Abort a stream that produced nothing for this long. Default 120000. */
   idleTimeoutMs?: number;
   /** Whether `response_format: { type: 'json_object' }` may be sent. Default true for freellmapi, false otherwise. */
   jsonMode?: boolean;

@@ -34,6 +34,12 @@ import { authHeaders, endpointUrl, requestJson } from './client.js';
  * @property {ProviderOptions} options
  */
 
+/**
+ * Hosted models begin to answer within seconds. In a trial 7 of 159 requests took longer than a minute, and without a
+ * limit one that hangs holds a build for ten minutes before the next model is asked.
+ */
+const HOSTED_ANSWER_MS = 120_000;
+
 /** @type {readonly ProviderPreset[]} */
 export const PROVIDER_PRESETS = Object.freeze([
   {
@@ -74,7 +80,7 @@ export const PROVIDER_PRESETS = Object.freeze([
     needsKey: true,
     keyUrl: 'https://aistudio.google.com/apikey',
     note: 'Free tier with daily request limits per model.',
-    options: { auth: 'bearer', limits: { concurrency: 1, rpm: 10 }, stream: true },
+    options: { auth: 'bearer', limits: { concurrency: 1, rpm: 10 }, stream: true, headersTimeoutMs: HOSTED_ANSWER_MS },
   },
   {
     id: 'groq',
@@ -84,7 +90,7 @@ export const PROVIDER_PRESETS = Object.freeze([
     needsKey: true,
     keyUrl: 'https://console.groq.com/keys',
     note: 'Very fast open models; tight per-minute token limits.',
-    options: { auth: 'bearer', limits: { concurrency: 1, rpm: 20 }, stream: true },
+    options: { auth: 'bearer', limits: { concurrency: 1, rpm: 20 }, stream: true, headersTimeoutMs: HOSTED_ANSWER_MS },
   },
   {
     id: 'cerebras',
@@ -94,7 +100,7 @@ export const PROVIDER_PRESETS = Object.freeze([
     needsKey: true,
     keyUrl: 'https://cloud.cerebras.ai',
     note: 'Very fast open models with a daily token allowance.',
-    options: { auth: 'bearer', limits: { concurrency: 1, rpm: 20 }, stream: true },
+    options: { auth: 'bearer', limits: { concurrency: 1, rpm: 20 }, stream: true, headersTimeoutMs: HOSTED_ANSWER_MS },
   },
   {
     id: 'openrouter',
@@ -104,7 +110,7 @@ export const PROVIDER_PRESETS = Object.freeze([
     needsKey: true,
     keyUrl: 'https://openrouter.ai/keys',
     note: 'Pick models whose id ends in ":free"; a small daily request allowance applies.',
-    options: { auth: 'bearer', limits: { concurrency: 1, rpm: 15 }, stream: true },
+    options: { auth: 'bearer', limits: { concurrency: 1, rpm: 15 }, stream: true, headersTimeoutMs: HOSTED_ANSWER_MS },
   },
   {
     id: 'mistral',
@@ -114,7 +120,7 @@ export const PROVIDER_PRESETS = Object.freeze([
     needsKey: true,
     keyUrl: 'https://console.mistral.ai/api-keys',
     note: 'Free tier with low requests-per-second limits.',
-    options: { auth: 'bearer', limits: { concurrency: 1, rpm: 30 }, stream: true },
+    options: { auth: 'bearer', limits: { concurrency: 1, rpm: 30 }, stream: true, headersTimeoutMs: HOSTED_ANSWER_MS },
   },
   {
     id: 'nvidia',
@@ -124,7 +130,7 @@ export const PROVIDER_PRESETS = Object.freeze([
     needsKey: true,
     keyUrl: 'https://build.nvidia.com',
     note: 'Many open models behind one key; evaluation-use terms.',
-    options: { auth: 'bearer', limits: { concurrency: 1, rpm: 30 }, stream: true },
+    options: { auth: 'bearer', limits: { concurrency: 1, rpm: 30 }, stream: true, headersTimeoutMs: HOSTED_ANSWER_MS },
   },
   {
     id: 'custom',

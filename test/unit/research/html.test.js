@@ -222,3 +222,22 @@ test('hostile input is processed in linear time', () => {
   assert.equal(text(cases['less-than']).length, MB2);
   assert.equal(text(cases['nested div']), 'deep');
 });
+
+test('raised digits stay raised, so that they never join the number before them', () => {
+  const text = (/** @type {string} */ html) => htmlToText(html).text;
+  assert.equal(text('<p>about 10<sup>10</sup> cells, 1.5 × 10<sup>−6</sup> g</p>'), 'about 10¹⁰ cells, 1.5 × 10⁻⁶ g');
+  assert.equal(text('<p>In 1998<sup>2</sup> it rose by 40&nbsp;%.<sup> 12 </sup></p>'), 'In 1998² it rose by 40 %.¹²');
+  assert.equal(text('<p>5 km<sup>2</sup> at 10<sup>+3</sup> (x)<sup>2</sup></p>'), '5 km² at 10³ (x)²');
+  assert.equal(text('<p>2<sup><a href="#n4">4</a></sup> and 7<sup><b>3</b></sup></p>'), '2⁴ and 7³');
+  assert.equal(text('<p>In 1998<sup>1,2</sup> about 10<sup>6–8</sup> or 10<sup>1.5</sup></p>'),
+    'In 1998¹,² about 10⁶⁻⁸ or 10¹.⁵');
+  assert.equal(text('<p>In 1998<sup><a href="https://a.example/n">4</a></sup> it</p>'), 'In 1998⁴ (https://a.example/n) it');
+  // Everything else is left as it was written.
+  assert.equal(text('<p>It rose.<sup>[3]</sup> The 3<sup>rd</sup>, 5<sup>a</sup>, CO<sub>2</sub>.</p>'),
+    'It rose.[3] The 3rd, 5a, CO2.');
+  assert.equal(text('<p>The <sup>14</sup>C method, 5<sup>-</sup>, x<sup>n+1</sup></p>'), 'The 14C method, 5-, xn+1');
+  assert.equal(text('<p>10<sup>10</p><p>20</sup> 30</p>'), '1010\n\n20 30', 'markup that is wrongly nested loses nothing');
+  assert.equal(text('<p>10<sup>10</p>'), '1010');
+  assert.equal(text('<pre>10<sup>10</sup></pre>'), '10¹⁰');
+  assert.equal(text('<p>7<sup></sup> 8<sup> </sup>9</p>'), '7 8 9');
+});

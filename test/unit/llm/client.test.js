@@ -139,6 +139,12 @@ test('timeouts, dropped connections, refused connections and cancellation', asyn
 
   reply = { json: { ok: true }, stallMs: 400 };
   await assert.rejects(chatCompletion(p, 'k', REQ, { headersTimeoutMs: 80 }), LlmTimeoutError);
+  // The provider can carry this limit. It counts for streamed answers only: others send nothing before they are complete.
+  const quick = provider(server.baseUrl, { options: { auth: 'bearer', headersTimeoutMs: 80 } });
+  await assert.rejects(chatCompletion(quick, 'k', REQ), /no response within/);
+  reply = { text: 'complete, after a while', stallMs: 200 };
+  const whole = provider(server.baseUrl, { options: { auth: 'bearer', headersTimeoutMs: 80, stream: false } });
+  assert.equal((await chatCompletion(whole, 'k', REQ)).text, 'complete, after a while');
 
   reply = { destroy: true };
   await assert.rejects(chatCompletion(p, 'k', REQ), LlmNetworkError);
