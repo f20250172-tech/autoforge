@@ -12,6 +12,7 @@ const HOST = fileURLToPath(new URL('../../../src/capabilities/host.js', import.m
 
 const ENTRY = `
 import fs from 'node:fs';
+import http from 'node:http';
 export const tools = {
   echo: async (input, ctx) => ({ input, workspace: ctx.workspace, dataDir: ctx.dataDir }),
   noisy: async (input, { log }) => {
@@ -36,6 +37,9 @@ export const tools = {
   background: () => new Promise(() => { setTimeout(() => { throw new Error('later'); }, 5); }),
   rejected: () => new Promise(() => { Promise.reject(new Error('unhandled')); }),
   never: () => new Promise(() => {}),
+  waits: async (retryAfterMs) => { throw Object.assign(new Error('slow down'), { name: 'RateLimited', retryAfterMs }); },
+  asks: async (urls) => { const all = []; for (const url of urls) all.push(await (await fetch(url)).text()); return all; },
+  connects: () => new Promise((resolve, reject) => http.get('http://127.0.0.1:1/').on('error', reject)),
   notATool: 5,
 };
 `;
@@ -109,4 +113,34 @@ test('errors are reported with name and message', async () => {
     assert.equal(code, 1);
   }
   assert.equal((await host('not json')).outcome.error.name, 'SyntaxError');
+});
+
+test('an error keeps the time after which to try again, when it is one', async () => {
+  const error = async (/** @type {unknown} */ input) => (await host({ tool: 'waits', input })).outcome.error;
+  assert.deepEqual(await error(1_500), { name: 'RateLimited', message: 'slow down', retryAfterMs: 1_500 });
+  for (const other of ['soon', -1, null]) assert.deepEqual(await error(other), { name: 'RateLimited', message: 'slow down' });
+});
+
+const URL_A = 'https://api.example/a';
+/** @type {import('../../../src/types.js').ReplayExchange[]} */
+const EXCHANGES = [{ request: { url: URL_A }, response: { body: 'recorded' } }, { request: { url: `${URL_A}/b` }, response: { body: '' } }];
+
+test('recorded answers stand in for the internet, and the outcome tells what was not asked', async () => {
+  const run = await host({ tool: 'asks', input: [URL_A], replay: { exchanges: EXCHANGES, reveal: true } });
+  assert.deepEqual(run.outcome, { ok: true, result: ['recorded'], replay: { problems: [], unused: [{ url: `${URL_A}/b` }] } });
+  const { outcome } = await host({ tool: 'asks', input: [`${URL_A}/c`], replay: { exchanges: EXCHANGES, reveal: true } });
+  assert.equal(outcome.error.name, 'WrongRequest');
+  assert.deepEqual(outcome.replay.problems, [outcome.error.message]);
+  assert.match(outcome.error.message, /the path must be \/a, not \/a\/c/);
+  const hidden = await host({ tool: 'asks', input: [`${URL_A}/c`], replay: { exchanges: EXCHANGES, reveal: false } });
+  assert.doesNotMatch(hidden.outcome.error.message, /api|\/a|\/c/);
+});
+
+test('with recorded answers or a list of hosts nothing else can connect; without them everything is as Node offers it', async () => {
+  const only = /can reach the internet only through fetch/;
+  for (const limits of [{ replay: { exchanges: [], reveal: true } }, { hosts: [] }, { hosts: ['api.example'] }]) {
+    assert.match((await host({ tool: 'connects', ...limits })).outcome.error.message, only);
+  }
+  assert.match((await host({ tool: 'connects' })).outcome.error.message, /ECONNREFUSED/);
+  assert.match((await host({ tool: 'asks', input: [URL_A], hosts: ['www.example'] })).outcome.error.message, /Only these addresses may be asked here: https:\/\/www/);
 });

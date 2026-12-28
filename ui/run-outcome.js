@@ -26,6 +26,9 @@ export const isOvertaken = (run) => run?.status === 'succeeded' && run.output?.o
 /** The checks of a project found something wrong, which is more than something that is missing. @param {any} run */
 const foundProblems = (run) => Boolean(run.input?.check) && !isOvertaken(run) && run.output?.status === 'unverified' && !claimsChecks(run.output.status, run.output);
 
+/** The build of a tool came to its end, but the tool is not in AutoForge, so nothing can use it. @param {any} run @returns {boolean} */
+const isNotInstalled = (run) => run?.status === 'succeeded' && run.input?.kind === 'capability' && run.input.install !== false && Boolean(run.output) && !run.output.capability?.installed;
+
 /** @param {any} run @returns {import('./status.js').StatusLabel} for its badge */
 export function runOutcome(run) {
   const states = stepsOf(run).map(stepState);
@@ -35,6 +38,7 @@ export function runOutcome(run) {
     return states.every((state) => state === 'declined') ? { label: 'Not added', tone: 'neutral' } : { label: 'Not kept', tone: 'warn' };
   }
   if (run?.status === 'succeeded' && foundProblems(run)) return { label: 'Problems found', tone: 'warn' };
+  if (isNotInstalled(run)) return { label: 'Not installed', tone: 'warn' };
   return runStatus(run?.status);
 }
 
@@ -48,6 +52,7 @@ export function outcomeLine(run) {
   const steps = stepsOf(run).map(stepHeadline);
   if (isOvertaken(run)) return [...steps, 'Another run has stored the state of the project since'].join(' · ');
   if (steps.length > 0) return steps.join(' · ');
+  if (isNotInstalled(run)) return 'The tool was built, but not installed. The report of the project says why.';
   if (run?.status !== 'succeeded' || !run.input?.check || !run.output?.status) return '';
   return `Result: ${projectStatus(run.output.status, run.output).label}`;
 }

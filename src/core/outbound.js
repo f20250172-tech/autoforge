@@ -6,6 +6,9 @@
  * answer the first question with a public address and the second with 127.0.0.1 ("DNS rebinding"). Here the address
  * is checked at the moment the socket connects, so what is connected to is what was checked. That needs node:http;
  * global fetch offers no such place.
+ *
+ * Behind a proxy it cannot be done: the proxy looks the name up, and we never see the address. There global fetch is
+ * used, and what remains is to refuse everything that is local as written.
  */
 import dns from 'node:dns';
 import http from 'node:http';
@@ -13,7 +16,7 @@ import https from 'node:https';
 import { Readable, pipeline } from 'node:stream';
 import zlib from 'node:zlib';
 import { PolicyError, ValidationError } from './errors.js';
-import { assertSafeUrl, isPrivateAddress } from './netguard.js';
+import { assertSafeUrl, isLocalName, isPrivateAddress, parseWebUrl } from './netguard.js';
 
 /**
  * What callers of `createPinnedFetch` get: the part of a fetch Response that streams and headers need.
@@ -149,27 +152,85 @@ function decompressor(encoding, firstByte) {
 }
 
 /**
+ * @typedef {{ method?: string, headers?: ConstructorParameters<typeof Headers>[0], body?: string, signal?: AbortSignal }}
+ *   RequestOptions
+ */
+
+/** @param {RequestOptions['headers']} own @returns {Record<string, string>} */
+function requestHeaders(own) {
+  /** @type {Record<string, string>} */
+  const headers = { accept: '*/*', 'accept-encoding': 'gzip, br', 'user-agent': 'AutoForge' };
+  for (const [name, value] of new Headers(own)) {
+    if (FRAMING_HEADERS.test(name)) {
+      throw new ValidationError(`The header "${name}" is set automatically; leave it out.`);
+    }
+    if (!OWN_HEADERS.has(name)) headers[name] = value;
+  }
+  return headers;
+}
+
+/**
  * A replacement for `fetch` for one kind of use: `redirect: 'manual'`, bodies that are text, and an address that the
  * caller has checked.
  * @param {{ allowLocal: boolean }} options
- * @returns {(href: string, init?: { method?: string, headers?: ConstructorParameters<typeof Headers>[0], body?: string,
- *   signal?: AbortSignal }) => Promise<PinnedResponse>}
+ * @returns {(href: string, init?: RequestOptions) => Promise<PinnedResponse>}
  */
 export function createPinnedFetch({ allowLocal }) {
   return async (href, init = {}) => {
     const method = init.method ?? 'GET';
-    /** @type {Record<string, string>} */
-    const headers = { accept: '*/*', 'accept-encoding': 'gzip, br', 'user-agent': 'AutoForge' };
-    for (const [name, value] of new Headers(init.headers)) {
-      if (FRAMING_HEADERS.test(name)) {
-        throw new ValidationError(`The header "${name}" is set automatically; leave it out.`);
-      }
-      if (!OWN_HEADERS.has(name)) headers[name] = value;
-    }
+    const headers = requestHeaders(init.headers);
     const res = await sendRequest(new URL(href), { method, headers, body: init.body, signal: init.signal, allowLocal });
     const status = res.statusCode ?? 0;
     const body = streamOf(bodyOf(res, method), res);
     return { status, ok: status >= 200 && status < 300, headers: headersOf(res), body };
+  };
+}
+
+/**
+ * Whether global fetch would send a request through a proxy. Read exactly as Node reads it: where the two differ, a
+ * request that is not checked here would be sent directly.
+ * @param {URL} url
+ * @param {Record<string, string | undefined>} [env]
+ */
+export function usesProxy(url, env = process.env) {
+  // Older versions of Node, such as 22.13, do not know the variable and send everything directly.
+  if (env.NODE_USE_ENV_PROXY !== '1' || !process.allowedNodeEnvironmentFlags.has('--use-env-proxy')) return false;
+  const forHttp = env.http_proxy ?? env.HTTP_PROXY;
+  const proxy = url.protocol === 'https:' ? (env.https_proxy ?? env.HTTPS_PROXY) || forHttp : forHttp;
+  return Boolean(proxy) && !isExempt(url, env.no_proxy ?? env.NO_PROXY ?? '');
+}
+
+/** @param {URL} url @param {string} noProxy value of NO_PROXY, such as "localhost,.example.org,10.0.0.1:8080" */
+function isExempt(url, noProxy) {
+  const port = Number(url.port) || (url.protocol === 'https:' ? 443 : 80);
+  return noProxy.toLowerCase().split(/[,\s]+/).filter(Boolean).some((entry) => {
+    const [, name, onlyPort] = /^(.+?)(?::(\d+))?$/.exec(entry) ?? [];
+    if (Number(onlyPort) && Number(onlyPort) !== port) return false;
+    return /^[.*]/.test(name) ? url.hostname.endsWith(name.replace(/^\*/, '')) : url.hostname === name;
+  });
+}
+
+/**
+ * A `fetch` that reaches public addresses only, directly or through the proxy of this computer. A redirect is handed
+ * back and not followed, so that its target can be checked by a new call.
+ * @param {{ allowLocal: boolean, hosts?: string[] }} options `hosts`: only https, and only these names
+ * @returns {(href: string, init?: RequestOptions) => Promise<PinnedResponse>}
+ */
+export function createGuardedFetch({ allowLocal, hosts }) {
+  const direct = createPinnedFetch({ allowLocal });
+  const viaProxy = globalThis.fetch; // taken now, because the program of a tool gets another one (guarded-fetch.js)
+  return async (href, init = {}) => {
+    const url = parseWebUrl(href);
+    if (hosts && (url.protocol !== 'https:' || url.port !== '' || !hosts.includes(url.hostname))) {
+      throw new PolicyError(`Only these addresses may be asked here: ${hosts.map((host) => `https://${host}/`).join(', ') || 'none'} `
+        + `(got ${url.origin})`);
+    }
+    const isLocal = isLocalName(url);
+    // A proxy cannot reach this computer, so an address that is allowed although it is local is asked directly.
+    if (!usesProxy(url) || (isLocal && allowLocal)) return direct((await checkUrl(url.href, allowLocal)).href, init);
+    if (isLocal) throw blocked(url.hostname);
+    const { method, body, signal } = init;
+    return viaProxy(url.href, { method, body, signal, headers: requestHeaders(init.headers), redirect: 'manual' });
   };
 }
 

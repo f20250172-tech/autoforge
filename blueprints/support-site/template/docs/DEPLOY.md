@@ -207,7 +207,7 @@ does. Download backups regularly, and expect to be asked for a card at the sign-
 
 Steps, for any server with Ubuntu or Debian:
 
-1. Install Node.js 22.13 or newer (<https://nodejs.org/en/download>) and copy the folder of the site to `~/support-site`.
+1. Install Node.js 22.16 or newer, except version 23 (<https://nodejs.org/en/download>) and copy the folder of the site to `~/support-site`.
 2. Run `sh deploy/start.sh` once, write down the password, stop it with Ctrl+C.
 3. Set up [deploy/support-site.service](../deploy/support-site.service).
 4. Make it public with a [named tunnel](#named-tunnel-the-address-stays), which needs no open ports, or with

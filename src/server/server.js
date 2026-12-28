@@ -15,6 +15,7 @@ import { registerCapabilityRoutes, registerResearchRoutes } from './routes-libra
 import { registerLessonRoutes } from './routes-lessons.js';
 import { registerProjectRoutes } from './routes-projects.js';
 import { registerProviderRoutes } from './routes-providers.js';
+import { registerRoadmapRoutes } from './routes-roadmap.js';
 import { registerBacklogRoutes, registerHumanTaskRoutes, registerRunRoutes } from './routes-runs.js';
 import { registerSettingsRoutes } from './routes-settings.js';
 import { sendSignInPage, serveDashboard } from './routes-static.js';
@@ -160,7 +161,7 @@ function createHandler({ app, auth, stream, logger, stopSignal }) {
   for (const register of [
     registerStatusRoutes, registerProviderRoutes, registerSettingsRoutes, registerRunRoutes, registerHumanTaskRoutes,
     registerProjectRoutes, registerWorkflowRoutes, registerCapabilityRoutes, registerResearchRoutes,
-    registerLessonRoutes, registerBacklogRoutes,
+    registerLessonRoutes, registerBacklogRoutes, registerRoadmapRoutes,
   ]) register(router, { app, stream });
   /** Answers being written to each session, among them the event stream, which never ends by itself.
    * @type {Map<string, Set<ServerResponse>>} */

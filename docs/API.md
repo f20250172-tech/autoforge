@@ -202,6 +202,27 @@ workflows that are not kept, are named in `validation.checks`, name `automatic w
 | `PATCH /api/backlog/:id` | `{ title?, priority?, status?: "pending" \| "skipped" }` → `{ item }` (`409` for a new `status` while its run is going) |
 | `DELETE /api/backlog/:id` | → `{ ok: true }` |
 
+An item of a roadmap also has `roadmap: { name, key, attempts, maxAttempts, notBefore }`.
+
+### Roadmaps (tools that AutoForge builds for itself)
+
+A roadmap is a folder `roadmaps/<name>/` of the installation. Its items are built through the backlog, one after the
+other. An item is done when its tool is installed and in use, whatever its run says; until then it is tried again after
+a pause, up to `maxAttempts` times.
+
+| Method + path | Body → response |
+|---|---|
+| `GET /api/roadmaps` | → `{ roadmaps: RoadmapStatus[] }` (empty when the installation has none) |
+| `GET /api/roadmaps/:name` | → `{ roadmap: RoadmapStatus }` |
+| `POST /api/roadmaps/:name/start` | → `{ roadmap }` — puts what is missing into the backlog, and back what was stopped or skipped. May be repeated: what waits, is being built or was given up stays as it is |
+| `POST /api/roadmaps/:name/stop` | → `{ roadmap }` — takes the waiting items out; a build that is going goes on |
+| `POST /api/roadmaps/:name/items/:key/retry` | → `{ roadmap }` — the attempts of one item start anew and it waits no longer (`409` while it is being built or when it is installed) |
+
+`state` of an item is `not started`, `waiting` (from `notBefore` on, when that is set), `building`, `installed`,
+`given up` or `skipped`; `why` says in one sentence why it is not installed. There is no route that names a kit: an
+ordinary build request with `kit` is refused with `400`, and one item is built at once only with
+`forge roadmap build`.
+
 ### Usage
 
 | Method + path | Response |

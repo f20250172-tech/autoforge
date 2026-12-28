@@ -3,8 +3,10 @@
  * The formats of `capability.json` and `blueprint.json`: JSON Schemas for the structure, plus the semantic rules a
  * schema cannot express. Messages are written for whoever fixes the manifest, which is often a language model.
  */
+import { isLocalName } from '../core/netguard.js';
 import { patternProblem } from '../core/safe-pattern.js';
 import { validate } from '../core/schema-validate.js';
+import { RESEARCH_FIELDS, ROLES } from './roles.js';
 
 /** @typedef {import('../types.js').JsonSchema} JsonSchema */
 /** @typedef {import('../types.js').ValidationIssue} ValidationIssue */
@@ -37,6 +39,27 @@ const TIMEOUT = { type: 'integer', minimum: 1, maximum: MAX_TIMEOUT_MS };
 /** @type {JsonSchema} */
 const SCHEMA_OBJECT = { type: 'object', description: 'a JSON Schema' };
 
+/** What a tool is for. @type {JsonSchema} */
+const OFFERS = {
+  type: 'object',
+  required: ['role', 'goodFor', 'hosts', 'contract'],
+  additionalProperties: false,
+  properties: {
+    role: { enum: Object.keys(ROLES) },
+    goodFor: { type: 'array', minItems: 1, items: { enum: [...RESEARCH_FIELDS] } },
+    hosts: { type: 'array', maxItems: 50, items: TEXT },
+    contract: TEXT,
+    limits: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        pauseMs: { type: 'integer', minimum: 0, maximum: MAX_TIMEOUT_MS },
+        perDay: { type: 'integer', minimum: 1 },
+      },
+    },
+  },
+};
+
 /**
  * Unknown properties are refused: a misspelt optional one (`selfchecks`) would otherwise skip a check silently.
  * @type {JsonSchema}
@@ -67,6 +90,7 @@ export const CAPABILITY_MANIFEST_SCHEMA = {
           inputSchema: SCHEMA_OBJECT,
           risk: { enum: ['safe', 'write', 'exec', 'network'] },
           timeoutMs: TIMEOUT,
+          offers: OFFERS,
         },
       },
     },
@@ -296,11 +320,43 @@ function checkToolKind(manifest, report) {
     if (names.has(tool.name)) report(`tools.${i}.name`, `duplicate tool name "${tool.name}"`);
     names.add(tool.name);
     checkSchema(tool.inputSchema, `tools.${i}.inputSchema`, report);
+    if (tool.offers) checkOffer(tool, tool.offers, `tools.${i}`, report);
   });
   manifest.selfcheck?.forEach((selfcheck, i) => {
     if (!names.has(selfcheck.tool)) report(`selfcheck.${i}.tool`, `there is no tool named "${selfcheck.tool}"`);
     if (selfcheck.expect) checkSchema(selfcheck.expect, `selfcheck.${i}.expect`, report);
   });
+}
+
+/** A name such as "api.example.org". The last part begins with a letter, which an address made of numbers never does. */
+const HOST_NAME = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z](?:[a-z0-9-]*[a-z0-9])?$/;
+
+/**
+ * A tool with a role is used without a person watching, so it has to say exactly what it may reach.
+ * @param {import('../types.js').CapabilityToolSpec} tool @param {import('../types.js').ToolOffer} offer
+ * @param {string} path @param {Report} report
+ */
+function checkOffer({ risk, timeoutMs = 0, inputSchema }, { role, hosts, contract }, path, report) {
+  const { input, risks, maxTimeoutMs } = ROLES[role];
+  hosts.forEach((host, i) => {
+    if (!HOST_NAME.test(host) || isLocalName(new URL(`https://${host}/`))) {
+      report(`${path}.offers.hosts.${i}`, 'must be the plain name of a public host in lower case, such as "api.example.org", '
+        + `without https://, port, path or *, got "${host}"`);
+    }
+  });
+  checkPath(contract, `${path}.offers.contract`, report);
+  if (!/\.json$/.test(contract)) report(`${path}.offers.contract`, 'must be a .json file');
+  const needed = hosts.length > 0 ? 'network' : 'safe';
+  if (risk !== needed || !risks.includes(risk)) {
+    report(`${path}.risk`, `must be "${needed}" for a tool with a role that asks ${hosts.length > 0 ? 'hosts' : 'no host'}`);
+  }
+  if (timeoutMs > maxTimeoutMs) report(`${path}.timeoutMs`, `must be at most ${maxTimeoutMs} for the role ${role}`);
+  // What is not always part of the question cannot be required. A check is asked with any of its fields.
+  const always = input.required?.length ? input.required : Object.keys(input.properties ?? {});
+  const missing = (inputSchema.required ?? []).filter((name) => !always.includes(name));
+  if (missing.length > 0) {
+    report(`${path}.inputSchema.required`, `may only have ${always.join(', ')} for the role ${role}, got ${missing.join(', ')}`);
+  }
 }
 
 /**

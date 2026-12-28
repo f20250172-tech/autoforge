@@ -136,8 +136,7 @@ function wrap(native, file) {
     try {
       return operation();
     } catch (err) {
-      // Full disk, I/O errors and `OR ROLLBACK` end the transaction. `isTransaction` needs Node 22.16; on older
-      // versions it is undefined and the problem surfaces when COMMIT fails.
+      // Full disk, I/O errors and `OR ROLLBACK` end the transaction.
       if (depth > 0 && native.isTransaction === false) aborted = true;
       throw err;
     }
@@ -368,7 +367,7 @@ function loadSqlite() {
   }
   if (!sqlite) {
     throw new ConfigError(
-      `This Node.js (${process.version}) has no built-in SQLite. Install Node.js 22.13 or newer ` +
+      `This Node.js (${process.version}) has no built-in SQLite. Install Node.js 22.16 or newer ` +
         'and do not start it with --no-experimental-sqlite.',
     );
   }

@@ -6,8 +6,8 @@ import path from 'node:path';
 
 const [major, minor] = process.versions.node.split('.').map(Number);
 
-if (major < 22 || (major === 22 && minor < 13)) {
-  console.error('AutoForge needs Node.js 22.13 or newer. This computer has version ' + process.versions.node + '.');
+if (major < 22 || major === 23 || (major === 22 && minor < 16)) {
+  console.error('AutoForge needs Node.js 22.16 or newer. This computer has version ' + process.versions.node + '.');
   console.error('Download the current version from https://nodejs.org, install it and try again.');
   process.exitCode = 1;
 } else {

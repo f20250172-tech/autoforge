@@ -33,8 +33,8 @@ function explain(err, env) {
 
 async function main() {
   const [major, minor] = process.versions.node.split('.').map(Number);
-  if (major < 22 || (major === 22 && minor < 13)) {
-    throw new ConfigError(`Node.js 22.13 or newer is needed; this is ${process.versions.node}. See https://nodejs.org`);
+  if (major < 22 || major === 23 || (major === 22 && minor < 16)) {
+    throw new ConfigError(`Node.js 22.16 or newer is needed; this is ${process.versions.node}. See https://nodejs.org`);
   }
 
   const log = createLogger();

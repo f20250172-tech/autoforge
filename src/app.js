@@ -104,7 +104,7 @@ export async function createApp(options = {}) {
   const triggers = createTriggerManager({ db, clock, bus, workflows, secrets, logger: logger.child('triggers') });
   const backlog = createBacklogStore({ db, clock });
   const capabilities = createCapabilityRegistry({ db, clock, paths, logger: logger.child('capabilities'), getServices: () => services });
-  const scheduler = createScheduler({ engine, triggers, backlog, settings, clock, logger: logger.child('scheduler') });
+  const scheduler = createScheduler({ engine, triggers, backlog, settings, clock, paths, logger: logger.child('scheduler') });
   Object.assign(services, { engine, blueprints, projects, processes, workflows, triggers, backlog, capabilities, scheduler, lessons });
 
   registerBuildKind(engine);

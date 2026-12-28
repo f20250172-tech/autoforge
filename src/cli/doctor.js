@@ -23,14 +23,15 @@ import { checkProvider, restingRoutes } from './provider-setup.js';
  * @typedef {{ id: string, title: string, status: 'ok' | 'warn' | 'fail', detail: string, fix?: string }} Check
  */
 
-export const MIN_NODE = [22, 13];
+/** The SQLite inside older versions, and inside every 23, has no full-text search. */
+export const MIN_NODE = [22, 16];
 const LOW_DISK_BYTES = 1024 ** 3;
 const LONG_REST_MS = 30 * 60_000;
 
-/** @param {string} version such as `22.13.0` */
+/** @param {string} version such as `22.16.0` */
 export function isNodeSupported(version) {
   const [major, minor] = version.replace(/^v/, '').split('.').map(Number);
-  return major > MIN_NODE[0] || (major === MIN_NODE[0] && minor >= MIN_NODE[1]);
+  return major > 23 || (major === MIN_NODE[0] && minor >= MIN_NODE[1]);
 }
 
 /** @returns {Check} */

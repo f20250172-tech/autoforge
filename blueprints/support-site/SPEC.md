@@ -11,7 +11,7 @@ A complete, deployable small-business website with built-in customer support:
 - an admin dashboard (inbox, leads, orders, customers, WhatsApp, knowledge base, settings);
 - free deployment: runs with `node server.js`, in Docker, behind a free tunnel or on a free host.
 
-The template in `template/` is a standalone project: plain ES-module JavaScript for **Node.js ≥ 22.13 with zero npm
+The template in `template/` is a standalone project: plain ES-module JavaScript for **Node.js ≥ 22.16 (not 23) with zero npm
 dependencies** (`node:http`, `node:sqlite`, `node:crypto`, global `fetch`, `node:test`). It must never import from
 AutoForge. The engineering standards in the repository's `CONTRIBUTING.md` apply (JSDoc + `// @ts-check`, named
 exports, no work at import time, cross-platform paths, hermetic tests); the template has its own small helpers

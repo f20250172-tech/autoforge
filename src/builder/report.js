@@ -190,7 +190,7 @@ export function renderReadme({ spec, plan, stack, verified, reason = '', notRevi
     '',
     '## Requirements',
     '',
-    'Node.js 22.13 or newer. No packages to install.',
+    'Node.js 22.16 or newer. No packages to install.',
     '',
     '## Run',
     '',

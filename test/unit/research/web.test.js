@@ -352,3 +352,43 @@ test('a name lookup that never answers also times out', async (t) => {
   const { web } = setup(t, { lookup: () => new Promise(() => {}) });
   await assert.rejects(web.fetchPage('https://slow.example/', { timeoutMs: 50 }), TimeoutError);
 });
+
+test('the HTML of a page is kept only when it is asked for, and only its beginning', async (t) => {
+  const head = '<html><head><title>T</title><meta name="date" content="2024-05-17"></head><body>';
+  const { web } = setup(t, {
+    fetch: (url) => (url.endsWith('.txt') ? page('<b>plain</b>', 'text/plain')
+      : page(`${head}${url.endsWith('/long') ? 'x'.repeat(300_000) : 'text'}`)),
+  });
+  assert.equal((await web.fetchPage('https://a.example/', { withHtml: true })).html, `${head}text`);
+  assert.equal('html' in await web.fetchPage('https://a.example/'), false);
+  assert.equal('html' in await web.fetchPage('https://a.example/a.txt', { withHtml: true }), false);
+  const long = await web.fetchPage('https://a.example/long', { withHtml: true });
+  assert.deepEqual([long.html?.length, long.html?.startsWith(head), long.text.length], [200_000, true, 300_000]);
+});
+
+test('behind a proxy pages are read through it, and local addresses are refused as written', {
+  skip: !process.allowedNodeEnvironmentFlags.has('--use-env-proxy') && 'this version of Node does not know the variable',
+}, async (t) => {
+  const names = ['NODE_USE_ENV_PROXY', 'HTTPS_PROXY', 'https_proxy', 'NO_PROXY', 'no_proxy'];
+  const before = names.map((name) => process.env[name]);
+  t.after(() => names.forEach((name, i) => {
+    if (before[i] === undefined) delete process.env[name];
+    else process.env[name] = before[i];
+  }));
+  for (const name of names) delete process.env[name];
+  Object.assign(process.env, { NODE_USE_ENV_PROXY: '1', HTTPS_PROXY: 'http://proxy.example:8080' });
+  /** @type {string[]} */
+  const asked = [];
+  t.mock.method(globalThis, 'fetch', async (/** @type {string} */ url) => {
+    asked.push(url);
+    if (url.endsWith('/page')) return page('<title>T</title><p>Hello');
+    return new Response(null, { status: 302, headers: { location: url.endsWith('/in') ? 'https://192.168.1.1/' : '/page' } });
+  });
+  const { localWeb } = setup(t); // looks names up for real, so a name that was looked up here would fail the test
+  assert.equal((await localWeb().fetchPage('https://name.invalid/')).text, 'Hello');
+  assert.deepEqual(asked, ['https://name.invalid/', 'https://name.invalid/page']);
+  for (const url of ['https://name.invalid/in', 'https://localhost/', 'https://router.home.arpa/', 'https://10.0.0.1/', 'https://intranet/']) {
+    await assert.rejects(localWeb().fetchPage(url), PolicyError, url);
+  }
+  assert.deepEqual(asked.slice(2), ['https://name.invalid/in']);
+});

@@ -13,7 +13,7 @@ import { createApp } from '../../src/app.js';
 import { createMockLlm } from '../../src/llm/mock.js';
 import { createServer } from '../../src/server/server.js';
 import { startFakeLlmServer } from '../helpers/fake-llm-server.js';
-import { XSS, makeGrownProject, startMockDashboard } from '../helpers/mock-dashboard-api.js';
+import { XSS, makeGrownProject, makeRoadmapItem, startMockDashboard } from '../helpers/mock-dashboard-api.js';
 
 const WAIT_MS = 8_000;
 
@@ -232,6 +232,67 @@ describe('dashboard with the mock API', { skip: browser ? false : reason }, () =
     await close();
   });
 
+  test('a roadmap on the backlog page: how far it is, start, stop, try again', async (t) => {
+    const mock = await startMockDashboard();
+    t.after(() => mock.close());
+    const waiting = { kind: 'build', input: { request: 'Finds articles.' }, status: 'pending', priority: 0, runId: null, note: '', createdAt: 1, updatedAt: 1 };
+    mock.state.backlog.push(
+      { ...waiting, id: 'blg_r1', title: 'Crossref search', roadmap: { name: 'deep-research', key: 'crossref', attempts: 1, maxAttempts: 3, notBefore: null } },
+      { ...waiting, id: 'blg_r2', title: 'A tool without a card', roadmap: { name: 'gone', key: 'x', attempts: 0, maxAttempts: 3, notBefore: null } },
+    );
+    const { page, close } = await openPage(mock.signInUrl);
+    await page.goto(`${mock.origin}/#/backlog`);
+    const card = page.locator('article', { has: page.getByRole('heading', { name: 'Tools for deep research' }) });
+    await card.getByText('1 of 5 tools installed').waitFor();
+    assert.equal(await card.getByRole('progressbar').getAttribute('value'), '20');
+    const row = (/** @type {string} */ title) => card.locator('li', { hasText: title });
+    await row('Crossref').getByText(/^Waits until .+ \(attempt 2 of 3\)\. Last time: A check did not pass: a result has a date\.$/).waitFor();
+    await row('Github').getByText('No model answered in time.').waitFor();
+    assert.equal(await row('Wikipedia').getByRole('link', { name: 'Run' }).getAttribute('href'), '#/runs/run_done');
+    assert.equal(await row('Wikipedia').getByRole('link', { name: 'Project' }).getAttribute('href'), '#/projects/prj_shop');
+    assert.equal(await row('Arxiv').getByRole('link').count(), 0);
+    // The queue does not show a tool twice, but it hides nothing that would be built.
+    assert.deepEqual((await page.locator('.queue .row-title').allTextContents()).sort(), ['A tool without a card', 'Newsletter page', 'Stock list']);
+    // "At the front" is before the tools as well, although they are not in this list.
+    mock.state.backlog.find((b) => b.id === 'blg_r1').priority = 7;
+    await page.reload();
+    await card.waitFor();
+    await page.getByLabel('What should be built?').fill('A birthday calendar');
+    await page.getByLabel('Position').selectOption('first');
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await page.locator('.queue').getByText('A birthday calendar').waitFor();
+    assert.equal(mock.state.backlog.at(-1).priority, 8);
+
+    await card.getByRole('button', { name: 'Try Github search again' }).click();
+    await row('Github').getByText('Waits for its turn (attempt 1 of 3).').waitFor();
+    await card.getByRole('button', { name: 'Start Tools for deep research' }).press('Enter');
+    await row('Arxiv').getByText('Waits for its turn (attempt 1 of 3).').waitFor();
+    await until(() => page.evaluate(() => document.activeElement?.textContent === 'Stop'), 'the focus is on what is there now');
+    assert.equal(await card.getByRole('button', { name: /^Start/ }).count(), 0);
+    await card.getByRole('button', { name: 'Stop Tools for deep research' }).click();
+    await row('Arxiv').getByText('Skipped').waitFor();
+    assert.equal(await row('Openalex').getByText('Building').count(), 1, 'what is being built goes on');
+    assert.deepEqual(mock.requests.filter((r) => r.method === 'POST' && r.path.includes('roadmaps')).map((r) => r.path), [
+      '/api/roadmaps/deep-research/items/github/retry', '/api/roadmaps/deep-research/start', '/api/roadmaps/deep-research/stop',
+    ]);
+
+    // A roadmap that cannot be read does not take the queue with it.
+    mock.failures.set('GET /api/roadmaps', { status: 500, code: 'E_CONFIG', message: 'roadmaps/deep-research/roadmap.json is not valid.' });
+    await page.reload();
+    await page.getByText('roadmaps/deep-research/roadmap.json is not valid.').waitFor();
+    await page.locator('.queue').getByText('Crossref search').waitFor();
+    mock.state.roadmaps = [];
+    await page.reload();
+    await page.locator('.queue').waitFor();
+    assert.equal(await page.getByRole('heading', { name: 'Tools for AutoForge itself' }).count(), 0, 'without a roadmap there is nothing to explain');
+
+    // Its run came to an end, but there is no tool: the page of the run does not call that "Done".
+    const run = mock.addRun({ title: 'Crossref search', status: 'succeeded', input: { kind: 'capability', request: 'Finds articles.' }, output: { status: 'unverified' } });
+    await page.goto(`${mock.origin}/#/runs/${run.id}`);
+    await page.locator('.page-header').getByText('Not installed').waitFor();
+    await close();
+  });
+
   test('untrusted text is shown and never executed', async (t) => {
     const mock = await startMockDashboard();
     t.after(() => mock.close());
@@ -249,6 +310,7 @@ describe('dashboard with the mock API', { skip: browser ? false : reason }, () =
     mock.state.notes[0].answerMd = all;
     mock.state.notes[0].citations = [{ n: 1, title: all, uri: 'javascript:window.__pwned=1' }];
     mock.state.backlog[0].title = all;
+    Object.assign(mock.state.roadmaps[0], { title: all, items: [makeRoadmapItem('x', 'given up', { title: all, why: all })] });
     mock.state.capabilities[0].manifest.description = all;
     const { page, close } = await openPage(mock.signInUrl);
     /** The payload is on the page as text, and none of its elements exist. @param {string} hash */

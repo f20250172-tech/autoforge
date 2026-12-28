@@ -9,6 +9,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { applyEdit } from '../agent/protocol.js';
+import { decodeText } from '../core/charset.js';
 import {
   CancelledError, ForgeError, NotFoundError, PolicyError, TimeoutError, ValidationError, errorMessage,
 } from '../core/errors.js';
@@ -566,21 +567,9 @@ async function readResponse(res, method) {
   const type = String(res.headers['content-type'] ?? '');
   const text = isProbablyBinary(bytes) && !/charset=/i.test(type)
     ? `(binary content of type ${type || 'unknown'}, not shown)`
-    : decodeText(bytes, type, truncated);
+    : decodeText(bytes, /charset\s*=\s*"?([\w-]+)/i.exec(type)?.[1], { cut: truncated });
   const headers = Object.fromEntries(
     Object.entries(res.headers).map(([name, value]) => [name, Array.isArray(value) ? value.join(', ') : String(value)]),
   );
   return { status: res.statusCode, headers, text, truncated };
-}
-
-/** @param {Buffer} bytes @param {string} contentType @param {boolean} truncated */
-function decodeText(bytes, contentType, truncated) {
-  const charset = /charset\s*=\s*"?([\w-]+)/i.exec(contentType)?.[1] ?? 'utf-8';
-  let decoder;
-  try {
-    decoder = new TextDecoder(charset);
-  } catch {
-    decoder = new TextDecoder(); // unknown charset label
-  }
-  return decoder.decode(bytes, { stream: truncated });
 }

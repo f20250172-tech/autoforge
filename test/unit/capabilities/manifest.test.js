@@ -150,3 +150,65 @@ test('patterns that could freeze AutoForge are refused, wherever they are in a s
   assert.match(check({ pattern: `^${'a'.repeat(500)}$` })[0].message, /longer than 500 characters/);
   assert.deepEqual(check({ properties: { slug: { type: 'string', pattern: '^[a-z0-9]+(-[a-z0-9]+)*$' } } }), []);
 });
+
+/** @returns {any} */
+const roleManifest = () => ({
+  ...toolManifest(), selfcheck: undefined,
+  tools: [{
+    name: 'search', description: 'Search', risk: 'network', timeoutMs: 30_000,
+    inputSchema: { type: 'object', required: ['query'], properties: { query: { type: 'string' } } },
+    offers: {
+      role: 'research.search', goodFor: ['science', 'medicine'], hosts: ['api.example.org', 'xn--bcher-kva.example'], contract: 'test/contract.json',
+      limits: { pauseMs: 1_000, perDay: 100 },
+    },
+  }],
+});
+
+describe('a tool with a role', () => {
+  test('is accepted when it says what it may reach', () => {
+    assert.deepEqual(validateCapabilityManifest(roleManifest()), { ok: true, errors: [] });
+    /** @type {Array<(tool: any) => void>} */
+    const right = [
+      (tool) => { delete tool.offers.limits; delete tool.timeoutMs; delete tool.inputSchema.required; },
+      (tool) => { tool.offers.hosts = []; tool.risk = 'safe'; },
+      (tool) => { tool.offers.role = 'research.check'; tool.inputSchema.required = ['id']; },
+      (tool) => { tool.offers.role = 'research.date'; tool.inputSchema.required = ['url', 'html']; },
+      (tool) => { tool.offers.hosts = ['a-b.example.co.uk', 'export.arxiv.org', 'r2.example', '1a.example', 'internal.example.org']; },
+    ];
+    for (const change of right) {
+      const manifest = roleManifest();
+      change(manifest.tools[0]);
+      assert.deepEqual(validateCapabilityManifest(manifest), { ok: true, errors: [] }, String(change));
+    }
+  });
+
+  test('is refused with the place that is wrong', () => {
+    /** @type {(change: (tool: any) => void) => (m: any) => void} */
+    const tool = (change) => (m) => change(m.tools[0]);
+    rejects(roleManifest, validateCapabilityManifest, [
+      ['tools.0.offers.role', tool((x) => { x.offers.role = 'research.guess'; })],
+      ['tools.0.offers.goodFor', tool((x) => { x.offers.goodFor = []; })],
+      ['tools.0.offers.goodFor.0', tool((x) => { x.offers.goodFor = ['cooking']; })],
+      ['tools.0.offers.hosts', tool((x) => { delete x.offers.hosts; })],
+      ['tools.0.offers.keys', tool((x) => { x.offers.keys = ['API_KEY']; })],
+      ['tools.0.offers.contract', tool((x) => { x.offers.contract = '../contract.json'; })],
+      ['tools.0.offers.contract', tool((x) => { x.offers.contract = '/etc/contract.json'; })],
+      ['tools.0.offers.contract', tool((x) => { x.offers.contract = 'test/contract.js'; })],
+      ['tools.0.offers.limits.pauseMs', tool((x) => { x.offers.limits.pauseMs = -1; })],
+      ['tools.0.offers.limits.perDay', tool((x) => { x.offers.limits.perDay = 0; })],
+      ['tools.0.risk', tool((x) => { x.risk = 'exec'; })],
+      ['tools.0.risk', tool((x) => { x.risk = 'write'; })],
+      ['tools.0.risk', tool((x) => { delete x.risk; })],
+      ['tools.0.risk', tool((x) => { x.risk = 'safe'; })],
+      ['tools.0.risk', tool((x) => { x.offers.hosts = []; })],
+      ['tools.0.timeoutMs', tool((x) => { x.timeoutMs = 30_001; })],
+      ['tools.0.inputSchema.required', tool((x) => { x.inputSchema.required = ['query', 'limit']; })],
+      ['tools.0.inputSchema.required', tool((x) => { x.offers.role = 'research.check'; })],
+    ]);
+    rejects(roleManifest, validateCapabilityManifest, [
+      'https://api.example.org', 'api.example.org/v1', 'api.example.org:443', '*.example.org', 'API.example.org', 'example.org.', '.example.org', 'a..example',
+      'localhost', 'intranet', 'printer.local', 'db.internal', 'nas.home.arpa', '127.0.0.1', '8.8.8.8', '[::1]', '0x7f.1', '-a.example', 'a_b.example',
+      'user@example.org', 'bücher.example', 'a.example b.example',
+    ].map((host) => ['tools.0.offers.hosts.0', tool((x) => { x.offers.hosts[0] = host; })]));
+  });
+});

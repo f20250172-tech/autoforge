@@ -6,7 +6,7 @@ unattended on Windows, macOS and Linux.
 
 ## Platform
 
-- **Node.js ≥ 22.13**, ES modules (`"type": "module"`), plain JavaScript with JSDoc types. No build step.
+- **Node.js ≥ 22.16, except 23** (the SQLite inside older ones has no full-text search), ES modules (`"type": "module"`), plain JavaScript with JSDoc types. No build step.
 - **Zero runtime npm dependencies.** Use the standard library: `node:http`, `node:sqlite`, `node:crypto`,
   `node:fs`, `node:child_process`, global `fetch`, `node:test`. Dev-only tools (TypeScript for type
   checking) live in `devDependencies`.

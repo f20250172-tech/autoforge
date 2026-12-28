@@ -54,6 +54,11 @@ export function makeLesson(id, patch = {}) {
   };
 }
 
+/** One tool of a roadmap as the API describes it. @param {string} key @param {string} state @param {any} [patch] */
+export const makeRoadmapItem = (key, state, patch = {}) => ({
+  key, title: `${key[0].toUpperCase()}${key.slice(1)} search`, state, attempts: 0, maxAttempts: 3, notBefore: null, runId: null, projectId: null, why: '', ...patch,
+});
+
 /**
  * A project that is built in steps, with everything its page can show.
  * @param {Partial<import('../../src/types.js').ProjectGrowth>} [growth] replaces parts of `summary.growth` @param {any} [patch] of the project
@@ -147,6 +152,15 @@ function initialState(configured) {
       { id: 'blg_1', title: 'Newsletter page', kind: 'build', input: { request: 'A small page where people subscribe to my newsletter.' }, status: 'pending', priority: 0, runId: null, note: '', createdAt: now - 90 * MIN, updatedAt: now },
       { id: 'blg_2', title: 'Stock list', kind: 'build', input: { request: 'A list of the spare parts in my workshop, with a warning when something runs out.' }, status: 'pending', priority: 0, runId: null, note: '', createdAt: now - 80 * MIN, updatedAt: now },
     ]),
+    roadmaps: /** @type {any[]} */ ([{
+      name: 'deep-research', title: 'Tools for deep research', items: [
+        makeRoadmapItem('wikipedia', 'installed', { attempts: 1, runId: 'run_done', projectId: 'prj_shop' }),
+        makeRoadmapItem('openalex', 'building', { attempts: 1, runId: 'run_failed' }),
+        makeRoadmapItem('crossref', 'waiting', { attempts: 1, notBefore: now + 300 * MIN, runId: 'run_failed', why: 'A check did not pass: a result has a date.' }),
+        makeRoadmapItem('github', 'given up', { attempts: 3, runId: 'run_failed', why: 'No model answered in time.' }),
+        makeRoadmapItem('arxiv', 'not started'),
+      ],
+    }]),
     lessons: /** @type {any[]} */ ([
       makeLesson('encode-output', { title: 'Encode foreign text where it is written', applies: ['ui', 'forms'], severity: 'high' }),
       makeLesson('count-the-tests', { title: 'An exit code of 0 does not show that a test ran', applies: ['testing'], kinds: ['any'], status: 'off' }),
@@ -255,6 +269,19 @@ export async function startMockDashboard({ configured = true } = {}) {
     const entry = find(state.projects, id, 'project').summary.growth.unmet[unmet];
     if (!entry || (quote !== undefined && quote !== entry.quote)) throw new HttpError(409, 'E_CONFLICT', 'The wishes that were not built have changed since.');
     return entry.quote;
+  };
+  /** @param {any} roadmap */
+  const withCounts = (roadmap) => ({ ...roadmap, installed: roadmap.items.filter((/** @type {any} */ i) => i.state === 'installed').length, total: roadmap.items.length });
+  /** @param {string} name */
+  const roadmapOf = (name) => {
+    const roadmap = state.roadmaps.find((r) => r.name === name);
+    if (!roadmap) throw new HttpError(404, 'E_NOT_FOUND', `Not found: roadmap ${name}`);
+    return withCounts(roadmap);
+  };
+  /** @param {string} name @param {string[]} from @param {string} to */
+  const changeItems = (name, from, to) => {
+    for (const item of roadmapOf(name).items) if (from.includes(item.state)) item.state = to;
+    return roadmapOf(name);
   };
   const childOf = (/** @type {string} */ id) => state.runs.filter((r) => r.parentRunId === id);
 
@@ -434,6 +461,16 @@ export async function startMockDashboard({ configured = true } = {}) {
     }],
     ['PATCH', '/api/backlog/:id', ([id], body) => ({ item: Object.assign(find(state.backlog, id, 'backlog item'), body) })],
     ['DELETE', '/api/backlog/:id', ([id]) => ({ ok: Boolean((state.backlog = state.backlog.filter((b) => b.id !== id))) })],
+    ['GET', '/api/roadmaps', () => ({ roadmaps: state.roadmaps.map(withCounts) })],
+    ['GET', '/api/roadmaps/:name', ([name]) => ({ roadmap: roadmapOf(name) })],
+    ['POST', '/api/roadmaps/:name/start', ([name]) => ({ roadmap: changeItems(name, ['not started', 'skipped'], 'waiting') })],
+    ['POST', '/api/roadmaps/:name/stop', ([name]) => ({ roadmap: changeItems(name, ['waiting'], 'skipped') })],
+    ['POST', '/api/roadmaps/:name/items/:key/retry', ([name, key]) => {
+      const item = roadmapOf(name).items.find((/** @type {any} */ i) => i.key === key);
+      if (!item) throw new HttpError(404, 'E_NOT_FOUND', `Not found: item ${key}`);
+      Object.assign(item, { state: 'waiting', attempts: 0, notBefore: null, why: '' });
+      return { roadmap: roadmapOf(name) };
+    }],
     ['GET', '/api/usage', () => ({ today: state.usage, byDay: [], byModel: [], freellmapi: { month: '2026-03', requests: 2210, tokens: 5_100_000, resetsAt: 0 } })],
   ];
 

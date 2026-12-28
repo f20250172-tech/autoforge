@@ -12,7 +12,7 @@ It starts in **demo mode**: everything works, but WhatsApp messages are only sho
 
 ## Start in 5 minutes
 
-1. Install **Node.js** (the version called "LTS") from <https://nodejs.org>. Version 22.13 or newer is needed.
+1. Install **Node.js** (the version called "LTS") from <https://nodejs.org>. Version 22.16 or newer (except 23) is needed.
 2. Start the site:
    - **Windows:** open the folder `deploy` and double-click `start.bat`.
    - **macOS and Linux:** open a terminal in this folder and type `sh deploy/start.sh`.
@@ -30,7 +30,7 @@ At this point only you can see the site. [docs/DEPLOY.md](docs/DEPLOY.md) shows 
 | Message | What to do |
 |---|---|
 | `Port 8080 is already in use` | The site is already running in another window, or another program uses the port. Close it, or write another number behind `PORT=` in `.env`. |
-| `Node.js 22.13 or newer is needed` | Install the current LTS version from <https://nodejs.org>. |
+| `Node.js 22.16 or newer is needed` | Install the current LTS version from <https://nodejs.org>. |
 | `The site configuration has … problem(s)` | The list below it names each wrong place in `site.config.json`. |
 | `is not valid JSON` | A comma or a quotation mark is missing in `site.config.json`, usually just before the place it names. |
 

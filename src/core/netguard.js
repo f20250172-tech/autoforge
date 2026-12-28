@@ -71,6 +71,36 @@ export function isPrivateAddress(ip) {
 }
 
 /**
+ * An address that a request can be sent to: http or https, and without a name and password in it.
+ * @param {string} urlString
+ * @returns {URL}
+ * @throws {PolicyError}
+ */
+export function parseWebUrl(urlString) {
+  if (!URL.canParse(urlString)) throw new PolicyError(`"${String(urlString).slice(0, 200)}" is not a valid URL`);
+  const url = new URL(urlString);
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new PolicyError(`Only http and https URLs are allowed (got ${url.protocol})`);
+  if (url.username || url.password) throw new PolicyError('URLs with embedded credentials are not allowed');
+  return url;
+}
+
+/** Endings that stand for this computer or the network at home or at work, never for a public site. */
+const LOCAL_ENDINGS = /(?:^|\.)(?:localhost|local|internal|home\.arpa)$/;
+
+/**
+ * Whether an address can be recognised as local without asking a name server: private addresses, local endings, and
+ * names without a dot, which only the own network can know. "No" is not proof: a public name can lead to a private
+ * address, so whoever makes the connection has to check that as well where it is possible (outbound.js).
+ * @param {URL} url
+ */
+export function isLocalName(url) {
+  const host = url.hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  // `[::ffff:127.0.0.1]` is normalised to `[::ffff:7f00:1]`. No public site is addressed through `::/16`.
+  if (net.isIP(host)) return isPrivateAddress(host) || host.startsWith('::');
+  return !host.includes('.') || LOCAL_ENDINGS.test(host);
+}
+
+/**
  * Validate a URL for an outbound request. Resolves the host and checks every address it maps to.
  * @param {string} urlString
  * @param {{ allowLocal?: boolean, lookup?: (host: string) => Promise<string[]> }} [options]
@@ -78,15 +108,7 @@ export function isPrivateAddress(ip) {
  * @throws {PolicyError}
  */
 export async function assertSafeUrl(urlString, options = {}) {
-  /** @type {URL} */
-  let url;
-  try {
-    url = new URL(urlString);
-  } catch {
-    throw new PolicyError(`"${String(urlString).slice(0, 200)}" is not a valid URL`);
-  }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new PolicyError(`Only http and https URLs are allowed (got ${url.protocol})`);
-  if (url.username || url.password) throw new PolicyError('URLs with embedded credentials are not allowed');
+  const url = parseWebUrl(urlString);
   if (options.allowLocal) return url;
   const host = url.hostname.replace(/^\[|\]$/g, '');
   if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) {

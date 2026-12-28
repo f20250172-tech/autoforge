@@ -8,7 +8,7 @@ cd /d "%~dp0"
 where node >nul 2>nul
 if errorlevel 1 goto no_node
 
-node -e "var v = process.versions.node.split('.'); process.exit(+v[0] > 22 || (+v[0] === 22 && +v[1] >= 13) ? 0 : 1)"
+node -e "var v = process.versions.node.split('.'); process.exit(+v[0] > 23 || (+v[0] === 22 && +v[1] >= 16) ? 0 : 1)"
 if errorlevel 1 goto old_node
 
 set "DATA_DIR=%FORGE_HOME%"
@@ -25,13 +25,13 @@ exit /b 0
 
 :no_node
 echo.
-echo AutoForge needs Node.js 22.13 or newer, and Node.js was not found on this computer.
+echo AutoForge needs Node.js 22.16 or newer, and Node.js was not found on this computer.
 echo Download it from https://nodejs.org, install it, and start this file again.
 goto failed
 
 :old_node
 echo.
-echo AutoForge needs Node.js 22.13 or newer. This computer has:
+echo AutoForge needs Node.js 22.16 or newer. This computer has:
 node --version
 echo Download the current version from https://nodejs.org, install it, and start this file again.
 goto failed

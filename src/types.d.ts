@@ -1283,7 +1283,8 @@ export interface BuildOutput {
   mode: 'blueprint' | 'scratch';
   verify: VerifyResult | null;
   reportFile: string;
-  capability?: { name: string; version: string; installed: boolean };
+  /** `why`: the reason in one sentence when it was not installed. */
+  capability?: { name: string; version: string; installed: boolean; why?: string };
   workflowId?: string;
   /** Every check passed, but nobody has reviewed the code, or not all of it; the reason. Shown as "checks passed, not reviewed". */
   notReviewed?: string;
@@ -1493,10 +1494,19 @@ export interface BacklogStore {
   }): BacklogItem;
   list(filter?: { status?: BacklogItem['status'][] }): BacklogItem[];
   get(id: string): BacklogItem | undefined;
-  update(id: string, patch: Partial<Pick<BacklogItem, 'title' | 'status' | 'priority' | 'note' | 'runId' | 'input'>>): BacklogItem;
+  /** `attempts` and `notBefore` belong to items of a roadmap. */
+  update(
+    id: string,
+    patch: Partial<Pick<BacklogItem, 'title' | 'status' | 'priority' | 'note' | 'runId' | 'input'>>
+      & { attempts?: number; notBefore?: number | null },
+  ): BacklogItem;
   remove(id: string): void;
-  /** Highest-priority, oldest pending item. */
+  /** Highest-priority, oldest pending item whose time has come. */
   next(): BacklogItem | undefined;
+  /** Start a waiting item: `create` makes its run in the same transaction. undefined when it is not waiting any more. */
+  begin(id: string, create: (item: BacklogItem) => Run): Run | undefined;
+  /** Whether a capability with this name is in use. */
+  isInstalled(capability: string): boolean;
 }
 
 export interface SchedulerStatus {

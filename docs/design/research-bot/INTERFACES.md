@@ -53,6 +53,8 @@ differencesOf(want, got): Array<{ at: string; want: string; got: string }>
 ROLES: Record<ResearchRole, { input: JsonSchema; output: JsonSchema; risks: ToolRisk[]; maxTimeoutMs: number }>
 // src/capabilities/contract.js, used by checkHeldBack and at installation
 runContract({ dir, entry, tool, role, cases, reveal, signal? }): Promise<{ ok: boolean; problems: string[] }>
+checkContract(…): string                                              // the check "contract" at installation, at least 5 cases
+// roles.js: formProblems(role, answer): string[]. invokeTool does not check the form of an answer: the caller drops bad entries
 // host.js, on stdin: { dir, entry, tool, probe?, input, context, replay?: { exchanges, reveal }, hosts?: string[] }
 // host.js, error in the result line: { name, message, retryAfterMs? }
 // invokeTool throws TimeoutError, or ForgeError E_CAPABILITY_TOOL with details { errorName, retryAfterMs? }
@@ -91,14 +93,16 @@ network, no clock but the one passed in.
 ```ts
 splitSentences(text): Sentence[]                                     // sentences.js   { n, text, heading? }
 guardClaim(claim: { text; value?; unit?; year? }, quote: string): { ok: boolean; problems: string[] }      // guard.js
-bindClaims({ items, page, sentences, brief, nextId }): { claims: Claim[]; refused: Array<{ why; item }> }    // claims.js
-mergeClaims(claims, pages): ClaimGroup[]                             // same slot and same statement; counts origins
-conflictsOf(groups, pages): Conflict[]
-groupCopies(documents: Array<{ id; url; text; date? }>): Record<id, originId>                              // copies.js
-classOf({ url, title, kind }): SourceClass                           // source-class.js
-coverageOf(brief, groups, pages): SlotState[]                        // coverage.js    filled | thin | empty, and why
-nextStep({ size, round, coverage, before, used }): 'search' | 'write'
-checkSentences(sentences: Array<{ text; claims: string[] }>, claims): Array<{ ok; text; claims; problems }>  // writing-check.js
+bindClaims({ items, page, sentences, brief, nextId, guard }): { claims; refused: Array<{ why; item }>; replaced }          // claims.js
+mergeClaims(claims, pages, brief): ClaimGroup[]                      // same slot and same statement; counts origins
+conflictsOf(groups, pages, claims, brief): Conflict[]
+groupCopies(documents: Array<{ id; url; text; date? }>): Record<id, originId>                              // copies.js, also independentOrigins
+classOf({ url, kind, question }): SourceClass                           // source-class.js
+coverageOf(brief, groups, pages, claims): SlotState[]                        // coverage.js    filled | thin | empty, and why
+nextStep({ size, round, coverage, before, used }): 'search' | 'write'  // size: key of SIZES; used: number of calls
+newBudget(size), spend(budget, stage), budgetFrom(size, steps), callsLeft(budget, stage)                    // budget.js
+checkSentences(sentences: Array<{ text; claims: string[] }>, claims, { question, pages }): CheckedSentence[]  // writing-check.js
+replaceRefused(checked, claims): WrittenSentence[]
 renderReport(input: ReportInput): { answerMd; citations; report }    // report.js
 
 listSources(services): SourceTool[]                                  // sources.js

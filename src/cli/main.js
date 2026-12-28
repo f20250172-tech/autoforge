@@ -11,6 +11,7 @@ import { lessonCommands } from './commands-lessons.js';
 import { projectCommands } from './commands-projects.js';
 import { providerCommands } from './commands-providers.js';
 import { researchCommands } from './commands-research.js';
+import { roadmapCommands } from './commands-roadmap.js';
 import { runCommands } from './commands-runs.js';
 import { startCommand } from './commands-start.js';
 import { workflowCommands } from './commands-workflows.js';
@@ -34,6 +35,7 @@ export const SECTIONS = [
   { title: 'Capabilities', commands: capabilityCommands },
   { title: 'Lessons', commands: lessonCommands },
   { title: 'Research and backlog', commands: researchCommands },
+  { title: 'Roadmaps', commands: roadmapCommands },
   { title: 'Model providers and secrets', commands: providerCommands },
 ];
 

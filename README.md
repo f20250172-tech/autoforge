@@ -22,7 +22,7 @@ belong to.
 
 ## What you need
 
-- **Node.js 22.13 or newer** — <https://nodejs.org> (the LTS installer is fine).
+- **Node.js 22.16 or newer, except version 23** — <https://nodejs.org> (the LTS installer is fine).
 - **A free model source** — one of:
   - [FreeLLMAPI](https://github.com/tashfeenahmed/freellmapi) *(recommended)*: a free, self-hosted proxy that pools the
     free tiers of dozens of providers behind one address and one key. Install it, add your free provider keys in

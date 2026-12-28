@@ -72,7 +72,7 @@ test('a Node without SQLite gets an actionable error', async () => {
     '-e',
     source,
   ]);
-  assert.match(stdout, /^E_CONFIG .*22\.13/);
+  assert.match(stdout, /^E_CONFIG .*22\.16/);
 });
 
 test('file databases: parent directory is created and pragmas are applied', (t) => {

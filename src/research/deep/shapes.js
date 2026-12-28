@@ -92,7 +92,7 @@
  * @property {string[]} claims ids, the lead included
  * @property {number} origins number of independent texts behind them, as far as can be told
  * @property {SourceClass[]} classes
- * @property {string | null} newest date of the newest page behind them
+ * @property {string | null} newest date of the newest page behind them; null when none has a date
  */
 
 /**
@@ -109,8 +109,73 @@
  * @typedef {object} SlotState
  * @property {string} slot
  * @property {'filled' | 'thin' | 'empty'} state thin: something was found, but too little or too old to rely on
- * @property {string} why in words that can stand in the report
+ * @property {string} why how sure this is and why, in words that can stand in the report
  * @property {string[]} groups
+ * @property {boolean} key as in the slot
+ * @property {number} claims how many claims were found for it
+ * @property {number} origins independent texts that say the same, of those that are recent enough
+ */
+
+/** @typedef {{ text: string, claims: string[] }} WrittenSentence as a model wrote it, with the ids of its claims */
+
+/**
+ * A sentence after the check. `problems` are written for the model that gets a second try.
+ * @typedef {WrittenSentence & { ok: boolean, problems: string[] }} CheckedSentence
+ */
+
+/**
+ * What a model call is for. `plan`: parts, queries, choice of pages, gaps; `read`: one page; `check`: support,
+ * doubtful pairs, disagreements; `write`: outline, sections, short answer, second try.
+ * @typedef {'plan' | 'read' | 'check' | 'write'} Stage
+ */
+
+/** @typedef {{ size: 'small' | 'medium' | 'large', used: Record<Stage, number> }} Budget */
+
+/**
+ * How a run went, for the last part of the report.
+ * @typedef {object} RunFacts
+ * @property {Array<{ query: string, slots: string[] }>} searches `slots`: looked for; empty: the whole question
+ * @property {number} rounds
+ * @property {SourceUse[]} sources
+ * @property {Array<{ url: string, why: string }>} failed pages that could not be read
+ * @property {Record<string, string[]>} copies id of a page → addresses with the same text that were not read again
+ * @property {string[]} dropped why a claim was left out, as it can follow "because"; once for each claim
+ * @property {Budget} budget
+ * @property {string[]} models
+ */
+
+/**
+ * @typedef {object} SourceUse
+ * @property {string} tool id
+ * @property {string} title
+ * @property {number} calls
+ * @property {number} results
+ * @property {string} problem e.g. "resting until 14:00 after too many requests"; '' without one
+ * @property {boolean} built AutoForge wrote this tool itself
+ */
+
+/**
+ * @typedef {object} ReportInput
+ * @property {Brief} brief
+ * @property {WrittenSentence[]} answer checked sentences; empty when nothing could be written
+ * @property {Array<{ title: string, sentences: WrittenSentence[] }>} sections as above; may be empty
+ * @property {Claim[]} claims
+ * @property {ClaimGroup[]} groups
+ * @property {Page[]} pages
+ * @property {Conflict[]} conflicts
+ * @property {SlotState[]} coverage
+ * @property {RunFacts} run
+ */
+
+/**
+ * The report for programs. The numbers are those of the citations.
+ * @typedef {object} Report
+ * @property {Array<{ text: string, citations: number[] }>} claims
+ * @property {Array<{ ask: string, state: SlotState['state'], why: string }>} points
+ * @property {string[]} open what was not found
+ * @property {SourceUse[]} sources
+ * @property {number} modelCalls
+ * @property {string[]} models
  */
 
 /**
@@ -124,13 +189,16 @@
  * @property {number} tools most sources asked per query
  * @property {number[]} pages documents read in each round
  * @property {number} keep
+ * @property {number} write of these, the calls for writing, which checking may not use up either
  */
 
 /** @type {Readonly<Record<'small' | 'medium' | 'large', Readonly<Size>>>} */
 export const SIZES = Object.freeze({
-  small: Object.freeze({ calls: 15, rounds: 2, parts: 3, queries: 4, tools: 4, pages: [4, 3], keep: 6 }),
-  medium: Object.freeze({ calls: 40, rounds: 2, parts: 4, queries: 8, tools: 6, pages: [10, 6], keep: 17 }),
-  large: Object.freeze({ calls: 100, rounds: 3, parts: 5, queries: 14, tools: 8, pages: [18, 14, 6], keep: 40 }),
+  small: Object.freeze({ calls: 15, rounds: 2, parts: 3, queries: 4, tools: 4, pages: [4, 3], keep: 6, write: 2 }),
+  medium: Object.freeze({ calls: 40, rounds: 2, parts: 4, queries: 8, tools: 6, pages: [10, 6], keep: 17, write: 8 }),
+  large: Object.freeze({
+    calls: 100, rounds: 3, parts: 5, queries: 14, tools: 8, pages: [18, 14, 6], keep: 40, write: 13,
+  }),
 });
 
 /** @type {readonly ResearchField[]} */

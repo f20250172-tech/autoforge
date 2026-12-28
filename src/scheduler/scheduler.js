@@ -8,6 +8,7 @@ import { currentWindowEnd, isWithinWindows, nextWindowStart } from '../core/cron
 import { ValidationError, errorMessage } from '../core/errors.js';
 import { RUN_STATUSES, TERMINAL_RUN_STATUSES } from '../core/schema.js';
 import { DEFAULT_SETTINGS, getSetting } from '../core/settings.js';
+import { changeOf, retryAfterMs } from './roadmap.js';
 
 /** @typedef {import('../types.js').BacklogItem} BacklogItem */
 /** @typedef {import('../types.js').Run} Run */
@@ -22,6 +23,8 @@ import { DEFAULT_SETTINGS, getSetting } from '../core/settings.js';
  * @property {SchedulerEngine} engine
  * @property {Pick<import('../types.js').TriggerManager, 'tick'>} triggers
  * @property {import('../types.js').BacklogStore} backlog
+ * @property {Pick<import('../types.js').Paths, 'root'>} [paths] where the roadmaps are; without it their items are
+ *   tried again after the usual pause
  * @property {SettingsStore} settings
  * @property {import('../types.js').Clock} clock
  * @property {import('../types.js').Logger} logger
@@ -54,7 +57,7 @@ export function getConcurrency(settings) {
  * @returns {Scheduler}
  */
 export function createScheduler(deps) {
-  const { engine, triggers, backlog, settings, clock, logger, intervalMs = 2_000 } = deps;
+  const { engine, triggers, backlog, settings, clock, logger, paths, intervalMs = 2_000 } = deps;
   const setIntervalFn = deps.setIntervalFn ?? setInterval;
   const clearIntervalFn = deps.clearIntervalFn ?? clearInterval;
 
@@ -146,13 +149,32 @@ export function createScheduler(deps) {
   }
 
   /**
+   * An item of a roadmap goes by its tool, and only then by its run.
+   * @param {BacklogItem} item @param {string} roadmap
+   */
+  function reconcileTool(item, roadmap) {
+    const change = changeOf(item, {
+      run: item.runId ? engine.findRun(item.runId) : undefined,
+      installed: backlog.isInstalled(/** @type {{ name: string }} */ (item.input).name),
+      retryAfterMs: retryAfterMs(paths?.root, roadmap),
+      now: clock.now(),
+    });
+    if (change) backlog.update(item.id, change);
+  }
+
+  /**
    * Bring one item in line with its run. Failed items are included because a person can retry a failed run.
    * @param {BacklogItem} item
    */
   function reconcile(item) {
+    if (item.roadmap) {
+      reconcileTool(item, item.roadmap.name);
+      return;
+    }
+    if (item.status !== 'started' && item.status !== 'failed') return;
     if (!item.runId) {
       if (item.status !== 'started') return;
-      // Interrupted while starting (see feedBacklog): the run exists without being linked, or was never created.
+      // Interrupted while starting, by a version that did not do it in one transaction (see feedBacklog).
       const run = findLiveRun((candidate) => candidate.backlogId === item.id);
       backlog.update(item.id, run ? { runId: run.id } : { status: 'pending' });
       return;
@@ -172,7 +194,7 @@ export function createScheduler(deps) {
   }
 
   async function reconcileBacklog() {
-    for (const item of backlog.list({ status: ['started', 'failed'] })) {
+    for (const item of backlog.list({ status: ['pending', 'started', 'failed', 'skipped'] })) {
       await attempt(`updating backlog item ${item.id}`, () => reconcile(item), undefined);
     }
   }
@@ -184,22 +206,15 @@ export function createScheduler(deps) {
     // A run that needs a person does not hold up the others, or one unanswered question would waste the whole shift.
     if (!item || findLiveRun((run) => run.backlogId !== null && !needsPerson(run))) return;
 
-    // Marked before the run exists, linked afterwards: whenever this is interrupted, `reconcile` can tell what
-    // happened, and the item is never started twice.
-    backlog.update(item.id, { status: 'started', runId: null, note: '' });
-    let run;
     try {
-      run = engine.createRun({
-        kind: item.kind, title: item.title, input: item.input, backlogId: item.id, trigger: 'backlog',
-      });
+      const run = backlog.begin(item.id, ({ kind, title, input, id }) =>
+        engine.createRun({ kind, title, input, backlogId: id, trigger: 'backlog' }));
+      if (run) logger.info('started a backlog item', { itemId: item.id, runId: run.id, title: item.title });
     } catch (err) {
       if (!(err instanceof ValidationError)) throw err;
       // Trying again cannot help, and would block the items behind this one.
       backlog.update(item.id, { status: 'failed', note: `The run could not be created: ${err.message}` });
-      return;
     }
-    backlog.update(item.id, { runId: run.id });
-    logger.info('started a backlog item', { itemId: item.id, runId: run.id, title: item.title });
   }
 
   async function tick() {

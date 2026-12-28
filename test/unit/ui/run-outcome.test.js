@@ -83,3 +83,22 @@ test('a wish stays with its step only as long as it is on the list, at the place
   assert.equal(wishOnList(KEPT, project), null);
   assert.equal(wishOnList(step, null), null);
 });
+
+test('a tool that was built but not installed is not "Done"', () => {
+  /** @param {any} output @param {any} [input] */
+  const toolRun = (output, input = {}) => ({ kind: 'build', status: 'succeeded', input: { kind: 'capability', ...input }, output });
+  const installed = { name: 'word-count', version: '1.0.0', installed: true };
+  for (const output of [{ status: 'unverified' }, { status: 'verified', notReviewed: 'no second model' }, { status: 'verified', capability: { ...installed, installed: false } }]) {
+    assert.deepEqual(runOutcome(toolRun(output)), { label: 'Not installed', tone: 'warn' });
+    assert.equal(outcomeLine(toolRun(output)), 'The tool was built, but not installed. The report of the project says why.');
+  }
+  for (const run of [
+    toolRun({ status: 'verified', capability: installed }),
+    toolRun({ status: 'verified' }, { install: false }), // nobody wanted it installed
+    toolRun({ status: 'verified' }, { kind: 'app' }),
+    toolRun(null),
+  ]) assert.deepEqual([runOutcome(run).label, outcomeLine(run)], ['Done', '']);
+  // As long as it runs, or when it failed, its status counts.
+  assert.equal(runOutcome({ ...toolRun(null), status: 'running' }).label, 'Working');
+  assert.equal(runOutcome({ ...toolRun(null), status: 'failed' }).label, 'Failed');
+});

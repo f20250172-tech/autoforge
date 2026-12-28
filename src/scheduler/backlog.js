@@ -28,11 +28,12 @@ export function createBacklogStore({ db, clock }) {
     add(item) {
       const now = clock.now();
       const id = newId('blg', now);
+      const { name = null, key = null, maxAttempts = 1 } = item.roadmap ?? {};
       db.run(
-        `INSERT INTO backlog (id, title, kind, input, status, priority, created_at, updated_at)
-         VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)`,
+        `INSERT INTO backlog (id, title, kind, input, status, priority, roadmap, item_key, max_attempts,
+           created_at, updated_at) VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)`,
         [id, asText(item.title, 'title'), asText(item.kind ?? 'build', 'kind'), asJson(item.input),
-          asPriority(item.priority ?? 0), now, now],
+          asPriority(item.priority ?? 0), name, key, maxAttempts, now, now],
       );
       return /** @type {BacklogItem} */ (get(id));
     },
@@ -49,12 +50,13 @@ export function createBacklogStore({ db, clock }) {
       return db.tx(() => {
         const current = get(id);
         if (!current) throw new NotFoundError(`backlog item ${id}`);
-        const { title, status, priority, note, runId, input } = patch;
+        const { title, status, priority, note, runId, input, attempts = null, notBefore } = patch;
         if (status !== undefined && !STATUSES.includes(status)) {
           throw new ValidationError(`Unknown backlog status "${status}". Use one of: ${STATUSES.join(', ')}.`);
         }
         db.run(
-          `UPDATE backlog SET title = ?, status = ?, priority = ?, note = ?, run_id = ?, input = ?, updated_at = ?
+          `UPDATE backlog SET title = ?, status = ?, priority = ?, note = ?, run_id = ?, input = ?,
+             attempts = COALESCE(?, attempts), not_before = IIF(?, ?, not_before), updated_at = ?
            WHERE id = ?`,
           [
             title === undefined ? current.title : asText(title, 'title'),
@@ -63,6 +65,9 @@ export function createBacklogStore({ db, clock }) {
             note === undefined ? current.note : String(note),
             runId === undefined ? current.runId : runId,
             asJson(input === undefined ? current.input : input),
+            attempts,
+            notBefore === undefined ? 0 : 1,
+            notBefore ?? null,
             clock.now(),
             id,
           ],
@@ -77,9 +82,34 @@ export function createBacklogStore({ db, clock }) {
     },
 
     next() {
-      const row = db.get(`SELECT * FROM backlog WHERE status = 'pending' ${FEED_ORDER} LIMIT 1`);
+      const row = db.get(
+        `SELECT * FROM backlog WHERE status = 'pending' AND (not_before IS NULL OR not_before <= ?)
+         ${FEED_ORDER} LIMIT 1`,
+        [clock.now()],
+      );
       return row ? toItem(row) : undefined;
     },
+
+    /**
+     * Taking the item, creating its run and linking the two is one transaction: whoever comes second, also in another
+     * process, finds the item taken, and an interruption leaves it waiting as before.
+     */
+    begin(id, create) {
+      return db.tx(() => {
+        const taken = db.run(
+          `UPDATE backlog SET status = 'started', run_id = NULL, note = '', attempts = attempts + 1, not_before = NULL,
+             updated_at = ? WHERE id = ? AND status = 'pending'`,
+          [clock.now(), id],
+        );
+        if (taken.changes === 0) return undefined;
+        const run = create(/** @type {BacklogItem} */ (get(id)));
+        db.run('UPDATE backlog SET run_id = ? WHERE id = ?', [run.id, id]);
+        return run;
+      });
+    },
+
+    isInstalled: (capability) =>
+      db.get("SELECT 1 FROM capabilities WHERE name = ? AND status = 'active'", [capability]) !== undefined,
   };
 }
 
@@ -96,6 +126,12 @@ function toItem(row) {
     note: row.note,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    ...(row.roadmap === null ? {} : {
+      roadmap: {
+        name: row.roadmap, key: row.item_key, attempts: row.attempts, maxAttempts: row.max_attempts,
+        notBefore: row.not_before,
+      },
+    }),
   };
 }
 

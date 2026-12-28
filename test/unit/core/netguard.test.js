@@ -1,7 +1,7 @@
 // @ts-check
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assertSafeUrl, isPrivateAddress } from '../../../src/core/netguard.js';
+import { assertSafeUrl, isLocalName, isPrivateAddress } from '../../../src/core/netguard.js';
 import { PolicyError } from '../../../src/core/errors.js';
 
 test('isPrivateAddress: IPv4 ranges', () => {
@@ -35,4 +35,16 @@ test('assertSafeUrl refuses local targets in every disguise and accepts public o
   assert.equal((await assertSafeUrl('https://example.com/a?b=1', { lookup })).hostname, 'example.com');
   assert.equal((await assertSafeUrl('http://[2606:4700:4700::1111]/', { lookup })).hostname, '[2606:4700:4700::1111]');
   assert.equal((await assertSafeUrl('http://127.0.0.1:8080/x', { allowLocal: true })).port, '8080');
+});
+
+test('isLocalName recognises what is local as written, without a name server', () => {
+  for (const url of [
+    'http://localhost/', 'https://LOCALHOST./', 'https://a.localhost/', 'https://printer.local/', 'https://db.internal/', 'https://nas.home.arpa/',
+    'https://intranet/', 'http://127.0.0.1/', 'http://2130706433/', 'https://10.0.0.1:8443/', 'https://169.254.169.254/', 'https://[::1]/',
+    'https://[::ffff:127.0.0.1]/', 'https://[::ffff:8.8.8.8]/', 'https://[fd00::1]/', 'https://[64:ff9b::10.0.0.1]/',
+  ]) assert.equal(isLocalName(new URL(url)), true, url);
+  for (const url of [
+    'https://example.org/', 'https://example.org./', 'https://localhost.example.org/', 'https://internal.example.org/', 'https://thelocal.se/',
+    'https://home.arpa.example/', 'https://8.8.8.8/', 'https://[2606:4700:4700::1111]/', 'https://xn--bcher-kva.example/',
+  ]) assert.equal(isLocalName(new URL(url)), false, url);
 });

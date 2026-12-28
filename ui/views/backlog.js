@@ -1,26 +1,30 @@
 // @ts-check
 /** The queue for continuous production: what AutoForge builds next when it has nothing else to do. */
-import { path } from '../api.js';
+import { errorText, isAbort, path } from '../api.js';
 import { moveItem, sortQueue } from '../backlog-order.js';
 import { append, h, replace } from '../dom.js';
 import { formatUntil, shorten } from '../format.js';
 import { href } from '../router.js';
 import { backlogStatus } from '../status.js';
 import { askDialog } from '../components/dialog.js';
+import { roadmapCard } from '../components/roadmap-card.js';
 import { badge, button, emptyState, field, input, linkButton, notice, pageHeader, section, select, skeleton, textarea, time } from '../components/ui.js';
 
 /** @param {import('../context.js').Ctx} ctx */
 export function backlogView(ctx) {
   const hours = h('div');
   const queue = h('div', { class: 'min-list' });
+  const roadmaps = h('div');
   const others = h('div');
   const request = textarea({ rows: 3, maxlength: '20000' });
   const requestField = field('What should be built?', request);
   const title = input({ maxlength: '120' });
   const mode = select([{ value: 'auto', label: 'Decide for me' }, { value: 'blueprint', label: 'Blueprint' }, { value: 'scratch', label: 'From scratch' }], 'auto');
   const place = select([{ value: 'last', label: 'At the end' }, { value: 'first', label: 'At the front' }], 'last');
-  /** @type {any[]} */
+  /** What waits and is listed under "Queue". @type {any[]} */
   let pending = [];
+  /** The priorities of everything that waits, tools of a roadmap included. @type {number[]} */
+  let priorities = [];
 
   const addItem = async () => {
     const text = request.value.trim();
@@ -29,7 +33,6 @@ export function backlogView(ctx) {
       request.focus();
       return;
     }
-    const priorities = pending.map((i) => i.priority);
     const priority = priorities.length === 0 ? 0 : place.value === 'first' ? Math.max(...priorities) + 1 : Math.min(...priorities);
     const answer = await ctx.attempt(() => ctx.api.post('/api/backlog', { request: text, mode: mode.value, priority, ...(title.value.trim() ? { title: title.value.trim() } : {}) }));
     if (!answer) return;
@@ -48,6 +51,7 @@ export function backlogView(ctx) {
       h('div', { class: 'columns' }, field('Title', title, { optional: true }), field('How to build it', mode), field('Position', place)),
       h('div', { class: 'actions' }, button('Add', { variant: 'primary', type: 'submit', onClick: addItem }))),
     section('Queue', {}, queue),
+    roadmaps,
     others,
   ]);
 
@@ -67,8 +71,16 @@ export function backlogView(ctx) {
   const live = ctx.live(queue, {
     skeleton: skeleton(3),
     topics: ['run.status'],
-    load: (signal) => ctx.api.get('/api/backlog', signal),
-    render({ items }) {
+    async load(signal) {
+      const [{ items }, plans] = await Promise.all([ctx.api.get('/api/backlog', signal), loadRoadmaps(signal)]);
+      return { all: items, plans };
+    },
+    render({ all, plans }) {
+      priorities = all.filter((/** @type {any} */ i) => i.status === 'pending').map((/** @type {any} */ i) => i.priority);
+      const inCard = new Set(plans.roadmaps.flatMap((r) => r.items.map(({ key }) => `${r.name}/${key}`)));
+      // What no card shows stays in the lists: nothing may be built that this page does not name.
+      const items = all.filter((/** @type {any} */ i) => !i.roadmap || !inCard.has(`${i.roadmap.name}/${i.roadmap.key}`));
+      drawRoadmaps(plans);
       pending = sortQueue(items.filter((/** @type {any} */ i) => i.status === 'pending'));
       const skipped = items.filter((/** @type {any} */ i) => i.status === 'skipped');
       const taken = items.filter((/** @type {any} */ i) => !['pending', 'skipped'].includes(i.status)).sort((/** @type {any} */ a, /** @type {any} */ b) => b.updatedAt - a.updatedAt).slice(0, 20);
@@ -80,6 +92,28 @@ export function backlogView(ctx) {
         : h('ol', { class: 'rows queue' }, pending.map(queueRow));
     },
   });
+
+  /**
+   * A roadmap that cannot be read must not take the queue with it.
+   * @param {AbortSignal} signal
+   * @returns {Promise<{ roadmaps: Array<import('../../src/types.js').RoadmapStatus>, problem: string }>}
+   */
+  async function loadRoadmaps(signal) {
+    try {
+      return { roadmaps: (await ctx.api.get('/api/roadmaps', signal)).roadmaps, problem: '' };
+    } catch (err) {
+      if (isAbort(err)) throw err;
+      return { roadmaps: [], problem: errorText(err) };
+    }
+  }
+
+  /** @param {Awaited<ReturnType<typeof loadRoadmaps>>} plans */
+  function drawRoadmaps({ roadmaps: list, problem }) {
+    const shown = problem ? notice('bad', h('p', null, problem)) : list.map((roadmap) => roadmapCard(ctx, roadmap, () => live.refresh()));
+    replace(roadmaps, problem || list.length > 0
+      ? section('Tools for AutoForge itself', { intro: 'They wait for their turn like the items of the queue. One that does not get finished is tried again later and holds up none of the others.' }, shown)
+      : null);
+  }
 
   /** @param {any} item @param {number} index */
   function queueRow(item, index) {

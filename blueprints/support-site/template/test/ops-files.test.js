@@ -104,14 +104,14 @@ test('first run: works with an example file that was saved on Windows', (t) => {
   assert.equal(loadEnv({ cwd: dir, env: {} }).ADMIN_PASSWORD, password);
 });
 
-test('first run: accepts Node.js from 22.13 on', () => {
-  for (const version of ['v22.13.0', '22.24.1', 'v23.0.0', 'v24.1.0', 'v100.0.0']) {
+test('first run: accepts Node.js from 22.16 on, except 23', () => {
+  for (const version of ['v22.16.0', '22.24.1', 'v24.0.0', 'v100.0.0']) {
     assert.equal(firstRun.isSupported(version), true, version);
   }
-  for (const version of ['v22.12.0', 'v21.99.0', 'v20.18.0', 'v0.12.0', '', 'x']) {
+  for (const version of ['v22.15.1', 'v23.11.0', 'v21.99.0', 'v20.18.0', 'v0.12.0', '', 'x']) {
     assert.equal(firstRun.isSupported(version), false, version);
   }
-  assert.equal(JSON.parse(read('package.json')).engines.node, '>=22.13');
+  assert.equal(JSON.parse(read('package.json')).engines.node, '^22.16.0 || >=24');
 });
 
 /* ------------------------------------------------------------------------------------ start scripts */

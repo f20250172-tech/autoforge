@@ -11,15 +11,15 @@ var fs = require('fs');
 var path = require('path');
 
 var MIN_MAJOR = 22;
-var MIN_MINOR = 13;
+var MIN_MINOR = 16;
 /** Without characters that look alike. */
 var LETTERS = 'abcdefghjkmnpqrstuvwxyzACDEFGHJKLMNPQRTUVWXY34679';
 
-/** Whether this version is new enough. @param {string} version */
+/** Whether this version is new enough. No 23 has the full-text search that the site needs. @param {string} version */
 function isSupported(version) {
   var parts = String(version).replace(/^v/, '').split('.');
   var major = Number(parts[0]);
-  return major > MIN_MAJOR || (major === MIN_MAJOR && Number(parts[1]) >= MIN_MINOR);
+  return major > 23 || (major === MIN_MAJOR && Number(parts[1]) >= MIN_MINOR);
 }
 
 /** 20 characters, more than 100 bits. */
@@ -61,7 +61,7 @@ function createEnvFile(root) {
 function main() {
   var root = path.join(__dirname, '..');
   if (!isSupported(process.version)) {
-    console.error('This site needs Node.js ' + MIN_MAJOR + '.' + MIN_MINOR + ' or newer. Installed is '
+    console.error('This site needs Node.js ' + MIN_MAJOR + '.' + MIN_MINOR + ' or newer (not 23). Installed is '
       + process.version + '.\nDownload the "LTS" version from https://nodejs.org and run this again.');
     process.exit(1);
   }

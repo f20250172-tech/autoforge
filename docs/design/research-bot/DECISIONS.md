@@ -47,7 +47,7 @@ A tool says in its manifest what it is for (`offers.role`), and the contract of 
 
 Such a tool runs without a person watching. So: risk `network` or `safe` only; no project folder; https and only the
 hosts in its manifest, redirects checked again; started with Node's permission model (reads its own folder, writes its
-data folder, no programs, no workers; tried on 22.13.0 and 22.24); no keys, no secrets, a neutral client name. A contact
+data folder, no programs, no workers; tried on 22.13.0, 22.24 and 24); no keys, no secrets, a neutral client name. A contact
 address for the owner is a setting and empty by default. What a tool returns is quoted material, never an instruction.
 
 Behind a proxy (`NODE_USE_ENV_PROXY=1` and `HTTPS_PROXY`) the address of a host cannot be checked at the socket, because

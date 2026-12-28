@@ -47,7 +47,7 @@ import { loadStarters } from './starters.js';
 /** @param {string} slug @param {string} description @param {Record<string, string>} scripts @param {Record<string, unknown>} [extra] */
 function packageJson(slug, description, scripts, extra = {}) {
   return `${JSON.stringify(
-    { name: slug, version: '1.0.0', description: description.slice(0, 200), type: 'module', private: true, engines: { node: '>=22.13.0' }, scripts, ...extra },
+    { name: slug, version: '1.0.0', description: description.slice(0, 200), type: 'module', private: true, engines: { node: '^22.16.0 || >=24' }, scripts, ...extra },
     null,
     2,
   )}\n`;

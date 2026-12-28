@@ -17,7 +17,6 @@ import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   CancelledError, ConfigError, ConflictError, ForgeError, NotFoundError, TimeoutError, ValidationError, errorMessage,
   rethrowIfControl,
@@ -29,9 +28,10 @@ import { applyDefaults, assertValid } from '../core/schema-validate.js';
 import { safeJsonParse, stableStringify } from '../core/util.js';
 import { checkCommand, getSafety } from '../tools/policy.js';
 import { createBlueprintLibrary } from './blueprints.js';
-import {
-  CAPABILITY_FILE, RESULT_MARKER, compareVersions, validateCapabilityManifest,
-} from './manifest.js';
+import { checkContract } from './contract.js';
+import { callHost, tail } from './host-call.js';
+import { CAPABILITY_FILE, compareVersions, validateCapabilityManifest } from './manifest.js';
+import { ROLES } from './roles.js';
 import { startsByItself } from '../workflows/store.js';
 import { SWITCHED_OFF_CHECK, foreignWorkflow, storeWorkflows } from './workflows.js';
 
@@ -66,28 +66,11 @@ import { SWITCHED_OFF_CHECK, foreignWorkflow, storeWorkflows } from './workflows
  * @property {() => Services} getServices read at call time, because the container is still being built
  */
 
-/**
- * @typedef {object} HostRequest
- * @property {string} dir
- * @property {string} entry
- * @property {string} label for messages
- * @property {string} [tool]
- * @property {boolean} [probe]
- * @property {unknown} [input]
- * @property {string | null} workspace
- * @property {string} dataDir
- * @property {number} timeoutMs
- * @property {AbortSignal} [signal]
- */
-
-const HOST_FILE = fileURLToPath(new URL('./host.js', import.meta.url));
 const TEST_TIMEOUT_MS = 120_000;
 const TOOL_TIMEOUT_MS = 60_000;
 const PROBE_TIMEOUT_MS = 20_000;
 /** Added to a tool's timeout for the tool registry, so that the more precise error from here comes first. */
 const REGISTRY_MARGIN_MS = 10_000;
-const MAX_RESULT_CHARS = 16 * 1024 * 1024;
-const STDERR_TAIL_CHARS = 4_000;
 const DETAIL_CHARS = 4_000;
 /** Replaced files kept per version. Every repeated build of a capability adds one. */
 const MAX_REPLACED_COPIES = 3;
@@ -183,7 +166,7 @@ export function createCapabilityRegistry({ db, clock, paths, logger, getServices
         risk: tool.risk ?? 'exec', // it runs code, so without a statement of the author assume the most
         source: sourceOf(name),
         handler: (input, ctx) => invokeTool(name, tool.name, input, { signal: ctx.signal, workspace: ctx.workspace }),
-        timeoutMs: (tool.timeoutMs ?? TOOL_TIMEOUT_MS) + REGISTRY_MARGIN_MS,
+        timeoutMs: timeLimitOf(tool) + REGISTRY_MARGIN_MS,
       };
       services.tools.register(definition);
     }
@@ -473,9 +456,14 @@ export function createCapabilityRegistry({ db, clock, paths, logger, getServices
     if (test) await run('test', () => runTest(test, snapshot, path.join(scratch, 'test'), signal));
     else report.checks.push({ name: 'test', ok: true, detail: 'skipped: the manifest has no test command' });
 
+    // On the snapshot itself: the process of a tool with a role cannot write there.
+    for (const spec of (manifest.tools ?? []).filter(({ offers }) => offers)) {
+      await run('contract', () => checkContract({ dir: snapshot, entry: entry ?? '', spec, signal }));
+    }
+
     const selfchecks = manifest.selfcheck ?? [];
     // The workspace of a selfcheck is a private copy of the capability, so file tools have something to work on.
-    const dirs = { dir: path.join(scratch, 'selfcheck'), dataDir: path.join(scratch, 'selfcheck-data') };
+    const dirs = { dir: path.join(scratch, 'selfcheck'), dataDir: path.join(scratch, 'data-of-selfcheck') };
     if (selfchecks.length > 0) {
       await copyDir(snapshot, dirs.dir);
       await fsp.mkdir(dirs.dataDir, { recursive: true });
@@ -484,8 +472,8 @@ export function createCapabilityRegistry({ db, clock, paths, logger, getServices
       await run(`selfcheck ${i + 1}: ${tool}`, async () => {
         const spec = findTool(manifest, tool);
         const result = await callHost({
-          ...dirs, entry: entry ?? '', tool, input: prepareInput(spec, input, tool), workspace: dirs.dir,
-          label: `cap.${manifest.name}.${tool}`, timeoutMs: spec.timeoutMs ?? TOOL_TIMEOUT_MS, signal,
+          ...dirs, entry: entry ?? '', tool, input: prepareInput(spec, input, tool), ...rightsOf(spec, dirs.dir),
+          label: `cap.${manifest.name}.${tool}`, timeoutMs: timeLimitOf(spec), signal,
         });
         if (expect) assertValid(expect, result, `result of ${tool}`);
         return expect ? 'the result matches the expectation' : 'the tool returned a result';
@@ -568,8 +556,8 @@ export function createCapabilityRegistry({ db, clock, paths, logger, getServices
     await fsp.mkdir(dataDir, { recursive: true, mode: PRIVATE_DIR });
     return callHost({
       dir: record.dir, entry: record.manifest.entry ?? '', label, tool, input: value, dataDir,
-      workspace: options.workspace ? path.resolve(options.workspace) : null,
-      timeoutMs: options.timeoutMs ?? spec.timeoutMs ?? TOOL_TIMEOUT_MS,
+      ...rightsOf(spec, options.workspace ? path.resolve(options.workspace) : null),
+      timeoutMs: options.timeoutMs ?? timeLimitOf(spec),
       signal: options.signal,
     });
   }
@@ -746,77 +734,6 @@ export function createCapabilityRegistry({ db, clock, paths, logger, getServices
 }
 
 /* ------------------------------------------------------------------------------------------------
- * Child process
- * ---------------------------------------------------------------------------------------------- */
-
-/**
- * Run host.js once and return the result of the tool.
- * @param {HostRequest} request
- * @returns {Promise<unknown>}
- */
-async function callHost({ dir, entry, label, tool, probe, input, workspace, dataDir, timeoutMs, signal }) {
-  let stdin;
-  try {
-    stdin = JSON.stringify({ dir, entry, tool, probe, input, context: { workspace, dataDir } });
-  } catch (err) {
-    throw new ValidationError(`The input for ${label} cannot be sent as JSON: ${errorMessage(err)}`);
-  }
-  // Collected here instead of by runCommand: a chatty tool must not use up the room for the result line.
-  let stdout = '';
-  let stderr = '';
-  const run = await runCommand({
-    cmd: process.execPath,
-    args: ['--max-old-space-size=512', HOST_FILE],
-    cwd: dir,
-    stdin,
-    timeoutMs,
-    signal,
-    maxOutputBytes: 1_000,
-    onOutput(chunk, stream) {
-      if (stream === 'stderr') stderr = (stderr + chunk).slice(-STDERR_TAIL_CHARS);
-      else stdout += chunk;
-      if (stdout.length > MAX_RESULT_CHARS) {
-        throw new ForgeError(`${label} produced more than ${MAX_RESULT_CHARS / 1024 / 1024} MB of output.`, {
-          code: 'E_CAPABILITY_TOOL', details: { tool: label },
-        });
-      }
-    },
-  });
-  if (run.spawnFailed) stderr = run.stderr;
-  const details = { tool: label, exitCode: run.code, signal: run.signal, stderr };
-  if (run.timedOut) throw new TimeoutError(`${label} did not finish within ${timeoutMs} ms and was stopped.`, details);
-
-  const outcome = parseResult(stdout);
-  if (!outcome) {
-    const how = run.signal ? `was ended by ${run.signal}` : `exited with code ${run.code}`;
-    const last = tail(stderr.trim(), 600);
-    throw new ForgeError(`${label} ${how} without returning a result.${last ? ` Last output: ${last}` : ''}`, {
-      code: 'E_CAPABILITY_TOOL', details,
-    });
-  }
-  if (!outcome.ok) {
-    throw new ForgeError(`${label} failed: ${outcome.error.message}`, {
-      code: 'E_CAPABILITY_TOOL', details: { ...details, errorName: outcome.error.name },
-    });
-  }
-  return outcome.result;
-}
-
-/**
- * Find the result line. Native code or grandchildren may have written other text to stdout around it.
- * @param {string} stdout
- * @returns {{ ok: true, result: unknown } | { ok: false, error: { name: string, message: string } } | null}
- */
-function parseResult(stdout) {
-  const start = stdout.lastIndexOf(RESULT_MARKER);
-  if (start === -1) return null;
-  const [line] = stdout.slice(start + RESULT_MARKER.length).split('\n', 1);
-  const outcome = safeJsonParse(line, /** @type {any} */ (null));
-  if (outcome?.ok === true) return outcome;
-  return typeof outcome?.error?.message === 'string' ? outcome : null;
-}
-
-/* ------------------------------------------------------------------------------------------------
  * Checks
  * ---------------------------------------------------------------------------------------------- */
 
@@ -848,12 +765,16 @@ async function checkEntry(dir, entry, scratch, signal) {
  * @param {string} scratch @param {string} snapshot @param {AbortSignal} [signal]
  */
 async function checkExports(manifest, entry, scratch, snapshot, signal) {
-  const dir = path.join(scratch, 'probe');
+  const [dir, dataDir] = ['probe', 'data-of-probe'].map((name) => path.join(scratch, name));
   await copyDir(snapshot, dir);
+  await fsp.mkdir(dataDir, { recursive: true });
+  const declared = manifest.tools ?? [];
+  // Loading runs code as well. When every tool has a role, that code gets no more rights than they do.
+  const hosts = declared.every(({ offers }) => offers) ? [] : undefined;
   const names = await callHost({
-    dir, entry, probe: true, label: entry, workspace: null, dataDir: scratch, timeoutMs: PROBE_TIMEOUT_MS, signal,
+    dir, entry, probe: true, label: entry, workspace: null, dataDir, timeoutMs: PROBE_TIMEOUT_MS, signal, hosts,
   });
-  const missing = (manifest.tools ?? []).filter((t) => !(/** @type {string[]} */ (names)).includes(t.name));
+  const missing = declared.filter((t) => !(/** @type {string[]} */ (names)).includes(t.name));
   if (missing.length > 0) {
     throw new ValidationError(`${entry} does not export the declared tools: ${missing.map((t) => t.name).join(', ')}.`);
   }
@@ -1014,6 +935,20 @@ function findTool(manifest, name) {
   return spec;
 }
 
+/** @param {CapabilityToolSpec} spec */
+function timeLimitOf({ timeoutMs, offers }) {
+  return timeoutMs ?? (offers ? ROLES[offers.role].maxTimeoutMs : TOOL_TIMEOUT_MS);
+}
+
+/**
+ * What a tool may reach. One with a role is used without a person watching: it gets its hosts, and never the folder of
+ * a project (decision R5).
+ * @param {CapabilityToolSpec} spec @param {string | null} workspace
+ */
+function rightsOf({ offers }, workspace) {
+  return offers ? { workspace: null, hosts: offers.hosts } : { workspace };
+}
+
 /** @param {CapabilityToolSpec} spec @param {unknown} input @param {string} label @returns {unknown} */
 function prepareInput(spec, input, label) {
   const value = applyDefaults(spec.inputSchema, input === undefined ? {} : input);
@@ -1029,11 +964,6 @@ function originKey(origin) {
 
 /** @param {string} name */
 const sourceOf = (name) => `capability:${name}`;
-
-/** @param {string} text @param {number} max */
-function tail(text, max) {
-  return text.length <= max ? text : `…${text.slice(-max)}`;
-}
 
 /** @param {AbortSignal} [signal] */
 function throwIfAborted(signal) {

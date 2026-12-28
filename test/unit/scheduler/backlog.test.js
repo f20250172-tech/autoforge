@@ -1,15 +1,18 @@
 // @ts-check
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { createBacklogStore } from '../../../src/scheduler/backlog.js';
 import { createFakeClock } from '../../../src/core/clock.js';
 import { NotFoundError, ValidationError } from '../../../src/core/errors.js';
-import { createTestDb } from '../../helpers/db.js';
+import { createTestDb, createTestDbFile } from '../../helpers/db.js';
+import { installCapability } from '../../helpers/roadmap.js';
+import { useTempDir } from '../../helpers/tmp.js';
 
-/** @param {import('node:test').TestContext} t */
-function setup(t) {
+/** @param {import('node:test').TestContext} t @param {string} [dir] for a database that a second connection can open */
+function setup(t, dir) {
   const clock = createFakeClock(1_800_000_000_000);
-  const db = createTestDb(clock);
+  const db = dir ? createTestDbFile(dir, clock) : createTestDb(clock);
   t.after(() => db.close());
   return { clock, db, backlog: createBacklogStore({ db, clock }) };
 }
@@ -88,4 +91,68 @@ test('remove deletes one item; an unknown id is an error', (t) => {
   backlog.remove(a.id);
   assert.deepEqual(backlog.list(), [b]);
   assert.throws(() => backlog.remove(a.id), NotFoundError);
+});
+
+test('an item of a roadmap carries its attempts; an ordinary one does not', (t) => {
+  const { backlog } = setup(t);
+  const roadmap = { name: 'tools', key: 'one', maxAttempts: 3 };
+  const item = backlog.add({ title: 'One', input: { name: 'one-tool' }, roadmap });
+  assert.deepEqual(item.roadmap, { ...roadmap, attempts: 0, notBefore: null });
+  const changed = backlog.update(item.id, { attempts: 2, notBefore: 5 });
+  assert.deepEqual(changed.roadmap, { ...roadmap, attempts: 2, notBefore: 5 });
+  assert.deepEqual(backlog.update(item.id, { note: 'x' }).roadmap, changed.roadmap, 'what is not named stays');
+  assert.equal('roadmap' in backlog.add({ title: 'mine', input: {} }), false);
+});
+
+test('next passes over an item whose time has not come', (t) => {
+  const { backlog, clock } = setup(t);
+  const later = backlog.add({ title: 'later', input: {}, priority: 9 });
+  const now = backlog.add({ title: 'now', input: {} });
+  backlog.update(later.id, { notBefore: clock.now() + 1000 });
+  assert.equal(backlog.next()?.id, now.id);
+  clock.advance(1000);
+  assert.equal(backlog.next()?.id, later.id);
+});
+
+test('begin starts a waiting item exactly once and links its run', (t) => {
+  const { backlog, clock } = setup(t);
+  const item = backlog.add({ title: 'a', input: {}, roadmap: { name: 'tools', key: 'a', maxAttempts: 3 } });
+  backlog.update(item.id, { note: 'old', notBefore: clock.now() });
+  /** @type {any} */
+  let seen;
+  const run = backlog.begin(item.id, (taken) => (seen = taken, /** @type {any} */ ({ id: 'run_1' })));
+  assert.equal(run?.id, 'run_1');
+  assert.equal(seen.id, item.id);
+  const started = backlog.get(item.id);
+  assert.deepEqual([started?.status, started?.runId, started?.note], ['started', 'run_1', '']);
+  assert.deepEqual([started?.roadmap?.attempts, started?.roadmap?.notBefore], [1, null]);
+  assert.equal(backlog.begin(item.id, () => assert.fail('a second run')), undefined);
+});
+
+test('when the run cannot be created, the item waits as before and has lost no attempt', (t) => {
+  const { backlog } = setup(t);
+  const item = backlog.add({ title: 'a', input: {}, roadmap: { name: 'tools', key: 'a', maxAttempts: 3 } });
+  assert.throws(() => backlog.begin(item.id, () => { throw new ValidationError('no'); }), ValidationError);
+  assert.deepEqual(backlog.get(item.id), item);
+});
+
+test('two processes that want the same item start it once', (t) => {
+  const { backlog, db } = setup(t, useTempDir(t));
+  const other = createTestDbFile(path.dirname(db.file));
+  t.after(() => other.close());
+  const second = createBacklogStore({ db: other, clock: createFakeClock() });
+  const item = backlog.add({ title: 'a', input: {} });
+  assert.equal(second.next()?.id, item.id, 'both have seen it waiting');
+  assert.ok(backlog.begin(item.id, () => /** @type {any} */ ({ id: 'run_1' })));
+  assert.equal(second.begin(item.id, () => assert.fail('a second run')), undefined);
+  assert.equal(second.get(item.id)?.runId, 'run_1');
+});
+
+test('only a capability that is in use counts as installed', (t) => {
+  const { backlog, db } = setup(t);
+  assert.equal(backlog.isInstalled('one-tool'), false);
+  installCapability(db, 'one-tool', 'disabled');
+  assert.equal(backlog.isInstalled('one-tool'), false);
+  installCapability(db, 'one-tool');
+  assert.equal(backlog.isInstalled('one-tool'), true);
 });

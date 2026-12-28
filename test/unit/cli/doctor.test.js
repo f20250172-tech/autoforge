@@ -59,7 +59,8 @@ test('what AutoForge cannot work without fails', async (t) => {
 });
 
 test('supported Node versions', () => {
-  assert.deepEqual(['v22.13.0', '22.24.1', '23.0.0', '24.1.0'].map(isNodeSupported), [true, true, true, true]);
+  assert.deepEqual(['v22.16.0', '22.24.1', '24.0.0', '25.1.0'].map(isNodeSupported), [true, true, true, true]);
+  assert.deepEqual(['v22.15.1', '23.11.0'].map(isNodeSupported), [false, false], 'their SQLite has no full-text search');
   assert.deepEqual(['22.12.9', '20.19.0', '18.0.0'].map(isNodeSupported), [false, false, false]);
 });
 

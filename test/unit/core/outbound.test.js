@@ -1,5 +1,6 @@
 // @ts-check
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import dns from 'node:dns';
 import dnsPromises from 'node:dns/promises';
 import http from 'node:http';
@@ -7,7 +8,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import zlib from 'node:zlib';
 import { createFakeClock } from '../../../src/core/clock.js';
-import { createPinnedFetch } from '../../../src/core/outbound.js';
+import { createGuardedFetch, createPinnedFetch, usesProxy } from '../../../src/core/outbound.js';
 import { createSecretStore } from '../../../src/core/secrets.js';
 import { createSettingsStore } from '../../../src/core/settings.js';
 import { createWebClient } from '../../../src/research/web.js';
@@ -219,4 +220,126 @@ test('ending the reading of a compressed answer ends the connection, also while 
   const started = Date.now();
   while (!isClosed && Date.now() - started < 5_000) await new Promise((resolve) => setTimeout(resolve, 5));
   assert.ok(isClosed);
+});
+
+/* ───────────── behind a proxy ───────────── */
+
+/** Older versions of Node, such as 22.13, send everything directly whatever the variables say. */
+const KNOWS_PROXY = process.allowedNodeEnvironmentFlags.has('--use-env-proxy');
+const PROXY = { NODE_USE_ENV_PROXY: '1', HTTPS_PROXY: 'http://proxy.example:8080' };
+
+test('usesProxy reads the variables as Node does', () => {
+  /** @type {Array<[string, Record<string, string>, boolean]>} */
+  const cases = [
+    ['https://a.example/', PROXY, true],
+    ['https://a.example/', { ...PROXY, NODE_USE_ENV_PROXY: '' }, false],
+    ['https://a.example/', { HTTPS_PROXY: 'http://proxy.example' }, false],
+    ['https://a.example/', { NODE_USE_ENV_PROXY: '1' }, false],
+    ['http://a.example/', PROXY, false],
+    ['http://a.example/', { NODE_USE_ENV_PROXY: '1', HTTP_PROXY: 'http://p' }, true],
+    ['https://a.example/', { NODE_USE_ENV_PROXY: '1', http_proxy: 'http://p' }, true],
+    ['https://a.example/', { ...PROXY, https_proxy: '' }, false],
+  ];
+  /** @type {Array<[string, string, boolean]>} */
+  const exempt = [
+    ['https://a.example/', 'a.example', false], ['https://b.a.example/', 'a.example', true], ['https://a.example/', 'localhost, A.example', false],
+    ['https://a.example/', '*', false], ['https://b.a.example/', '.a.example', false], ['https://b.a.example/', '*.a.example', false],
+    ['https://a.example/', '.a.example', true], ['https://a.example/', 'a.example:443', false], ['https://a.example/', 'a.example:0443', false],
+    ['https://a.example/', 'a.example:0', false], ['https://a.example/', 'a.example:8443', true], ['https://a.example:8443/', 'a.example:8443', false],
+    ['https://[2606::1]/', '[2606::1]', false], ['https://a.example/', '::1,127.0.0.0/8 b.example', true], ['https://a.example/', '', true],
+  ];
+  for (const [url, env, want] of cases) assert.equal(usesProxy(new URL(url), env), want && KNOWS_PROXY, `${url} ${JSON.stringify(env)}`);
+  for (const [url, noProxy, want] of exempt) {
+    assert.equal(usesProxy(new URL(url), { ...PROXY, NO_PROXY: noProxy }), want && KNOWS_PROXY, `${url} NO_PROXY=${noProxy}`);
+  }
+});
+
+/** Sets variables for one test. @param {import('node:test').TestContext} t @param {Record<string, string>} values */
+function setEnv(t, values) {
+  const names = ['NODE_USE_ENV_PROXY', 'HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'https_proxy', 'NO_PROXY', 'no_proxy'];
+  const before = names.map((name) => process.env[name]);
+  const put = (/** @type {string} */ name, /** @type {string | undefined} */ value) => {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  };
+  for (const name of names) put(name, values[name]);
+  t.after(() => names.forEach((name, i) => put(name, before[i])));
+}
+
+test('behind a proxy global fetch is used, and only for what is not local as written', { skip: !KNOWS_PROXY }, async (t) => {
+  setEnv(t, { ...PROXY, NO_PROXY: 'direct.example' });
+  /** @type {Array<{ url: string, init: any }>} */
+  const sent = [];
+  t.mock.method(globalThis, 'fetch', async (/** @type {string} */ url, /** @type {any} */ init) => {
+    sent.push({ url, init });
+    return new Response('', { status: 302, headers: { location: 'https://127.0.0.1/' } });
+  });
+  // The proxy looks names up. Asking here would fail where only the proxy may ask.
+  const lookup = t.mock.method(dnsPromises, 'lookup', async () => [{ address: '10.0.0.1', family: 4 }]);
+  const guarded = createGuardedFetch({ allowLocal: false });
+  const answer = await guarded('https://a.example/x', { method: 'POST', body: 'b', headers: { Accept: 'text/plain' } });
+  assert.deepEqual([answer.status, answer.headers.get('location')], [302, 'https://127.0.0.1/']);
+  const { url, init } = sent[0];
+  assert.deepEqual([url, init.method, init.body, init.redirect, init.headers.accept, init.headers['user-agent']],
+    ['https://a.example/x', 'POST', 'b', 'manual', 'text/plain', 'AutoForge']);
+  for (const local of ['https://127.0.0.1/', 'https://localhost/', 'https://nas.local/', 'https://db.internal/', 'https://intranet/', 'https://[::1]/']) {
+    await assert.rejects(guarded(local), { code: 'E_POLICY', message: /private or local/ }, local);
+  }
+  await assert.rejects(guarded('https://a.example/', { headers: { 'Proxy-Authorization': 'x' } }), { code: 'E_VALIDATION' });
+  assert.equal(lookup.mock.callCount(), 0);
+  await assert.rejects(guarded('https://direct.example/'), { code: 'E_POLICY' }, 'a direct connection gets the full check');
+  assert.deepEqual([sent.length, lookup.mock.callCount()], [1, 1]);
+});
+
+test('an address on this computer that is allowed is asked directly, also behind a proxy', async (t) => {
+  setEnv(t, { NODE_USE_ENV_PROXY: '1', HTTP_PROXY: 'http://proxy.example:8080' });
+  const port = await serve(t, (_req, res) => res.end('mine'));
+  const answer = await createGuardedFetch({ allowLocal: true })(`http://127.0.0.1:${port}/`);
+  assert.equal(await new Response(/** @type {any} */ (answer.body)).text(), 'mine');
+});
+
+test('with a list of hosts only https to exactly these is asked', async (t) => {
+  setEnv(t, {});
+  const lookup = t.mock.method(dnsPromises, 'lookup', async () => [{ address: '127.0.0.1', family: 4 }]);
+  const guarded = createGuardedFetch({ allowLocal: false, hosts: ['api.example', 'www.example'] });
+  for (const url of [
+    'http://api.example/', 'https://api.example:8443/', 'https://other.example/', 'https://x.api.example/', 'https://api.example./',
+    'https://api.example.evil.example/', 'https://api.example@evil.example/', 'ftp://api.example/', 'api.example',
+  ]) await assert.rejects(guarded(url), { code: 'E_POLICY' }, url);
+  assert.equal(lookup.mock.callCount(), 0);
+  await assert.rejects(guarded('https://other.example/a?b=c'), {
+    message: 'Only these addresses may be asked here: https://api.example/, https://www.example/ (got https://other.example)',
+  });
+  await assert.rejects(guarded('https://API.example:443/'), { message: /private or local/ }, 'a listed name still gets the full check');
+  assert.equal(lookup.mock.callCount(), 1);
+});
+
+test('requests really pass through the proxy, and a redirect is handed back', { skip: !KNOWS_PROXY }, async (t) => {
+  /** @type {string[]} */
+  const tunnels = [];
+  const origin = http.createServer((req, res) => res.writeHead(302, { location: 'http://10.0.0.1/' }).end(`${req.headers.host}${req.url}`));
+  const proxy = http.createServer().on('connect', (req, socket) => {
+    tunnels.push(req.url ?? '');
+    socket.write('HTTP/1.1 200 OK\r\n\r\n');
+    origin.emit('connection', socket);
+  });
+  await new Promise((resolve) => proxy.listen(0, '127.0.0.1', () => resolve(undefined)));
+  t.after(() => {
+    origin.closeAllConnections();
+    proxy.close();
+  });
+  const { port } = /** @type {import('node:net').AddressInfo} */ (proxy.address());
+  const module = new URL('../../../src/core/outbound.js', import.meta.url).href;
+  // Node reads the variables when it starts, so this needs a process of its own.
+  const child = spawn(process.execPath, ['--no-warnings', '--input-type=module', '-e', `
+    import { createGuardedFetch } from ${JSON.stringify(module)};
+    const answer = await createGuardedFetch({ allowLocal: false })('http://public.example/page');
+    console.log(answer.status, answer.headers.get('location'), await new Response(answer.body).text());
+  `], { env: { PATH: process.env.PATH, NODE_USE_ENV_PROXY: '1', HTTP_PROXY: `http://127.0.0.1:${port}` } });
+  t.after(() => child.kill());
+  let output = '';
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk) => (output += chunk));
+  await new Promise((resolve) => child.on('close', resolve));
+  assert.equal(output, '302 http://10.0.0.1/ public.example/page\n');
+  assert.deepEqual(tunnels, ['public.example:80']);
 });

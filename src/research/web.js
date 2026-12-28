@@ -4,10 +4,11 @@
  *
  * Everything that comes back is untrusted data. Page addresses may come from a model or from another page, so each
  * one, including every redirect target, is checked against the network guard, and again when the connection is made
- * (core/outbound.js). Search engine addresses come from the program or from the person's settings and are not
+ * (core/outbound.js, also about what is possible behind a proxy). Search engine addresses come from the program or from the person's settings and are not
  * restricted.
  */
 import dns from 'node:dns/promises';
+import { decodeText } from '../core/charset.js';
 import {
   CancelledError,
   ConfigError,
@@ -17,8 +18,8 @@ import {
   errorMessage,
 } from '../core/errors.js';
 import { isProbablyBinary } from '../core/fsx.js';
-import { assertSafeUrl } from '../core/netguard.js';
-import { createPinnedFetch } from '../core/outbound.js';
+import { assertSafeUrl, parseWebUrl } from '../core/netguard.js';
+import { createGuardedFetch, usesProxy } from '../core/outbound.js';
 import { getSetting } from '../core/settings.js';
 import { clamp, safeJsonParse } from '../core/util.js';
 import { search as searchFreeLlmApi } from '../llm/freellmapi.js';
@@ -42,6 +43,8 @@ const MAX_QUERY_CHARS = 400;
 const SEARCH_TIMEOUT_MS = 15_000;
 const PAGE_TIMEOUT_MS = 20_000;
 const MAX_BYTES = 2 * 1024 * 1024;
+/** Enough for the head of a page, where it says when it was published. */
+const MAX_HTML_CHARS = 200_000;
 const MAX_REDIRECTS = 5;
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 const USER_AGENT = 'Mozilla/5.0 (compatible; AutoForge/1.0)';
@@ -201,12 +204,19 @@ export function createWebClient({ settings, secrets, providers, fetchImpl, logge
       }
       const maxBytes = Math.max(1, options.maxBytes ?? MAX_BYTES);
       const timeoutMs = options.timeoutMs ?? PAGE_TIMEOUT_MS;
-      const pageFetch = fetchImpl ?? createPinnedFetch({ allowLocal: allowLocal === true });
+      const pageFetch = fetchImpl ?? createGuardedFetch({ allowLocal: allowLocal === true });
       return withDeadline(timeoutMs, options.signal, `Reading ${short(url)}`, async (deadline) => {
-        let current = await guard(url, allowLocal === true, lookup, deadline);
+        /** @param {string} href */
+        const check = async (href) => {
+          const target = parseWebUrl(href);
+          // Only the proxy can look the name up. What is local as written is refused by `pageFetch`.
+          if (!fetchImpl && usesProxy(target)) return target;
+          return guard(href, allowLocal === true, lookup, deadline);
+        };
+        let current = await check(url);
         for (let hop = 0; ; hop++) {
           const response = await send(pageFetch, current, deadline);
-          if (!REDIRECTS.has(response.status)) return await readPage(response, current, maxBytes);
+          if (!REDIRECTS.has(response.status)) return await readPage(response, current, maxBytes, options.withHtml === true);
           const location = response.headers.get('location');
           discard(response);
           if (!location) throw httpError(current, response.status, 'a redirect without a target');
@@ -217,7 +227,7 @@ export function createWebClient({ settings, secrets, providers, fetchImpl, logge
             });
           }
           const target = URL.canParse(location, current.href) ? new URL(location, current.href).href : location;
-          current = await guard(target, allowLocal === true, lookup, deadline);
+          current = await check(target);
         }
       });
     },
@@ -264,7 +274,7 @@ async function systemLookup(host) {
 }
 
 /**
- * @param {typeof fetch | ReturnType<typeof createPinnedFetch>} pageFetch @param {URL} url @param {AbortSignal} signal
+ * @param {typeof fetch | ReturnType<typeof createGuardedFetch>} pageFetch @param {URL} url @param {AbortSignal} signal
  * @returns {Promise<PinnedResponse>}
  */
 async function send(pageFetch, url, signal) {
@@ -284,8 +294,9 @@ async function send(pageFetch, url, signal) {
   }
 }
 
-/** @param {PinnedResponse} response @param {URL} url @param {number} maxBytes @returns {Promise<WebPage>} */
-async function readPage(response, url, maxBytes) {
+/** @param {PinnedResponse} response @param {URL} url @param {number} maxBytes @param {boolean} withHtml
+ * @returns {Promise<WebPage>} */
+async function readPage(response, url, maxBytes, withHtml) {
   if (response.status < 200 || response.status > 299) {
     discard(response);
     throw httpError(url, response.status, 'instead of a page');
@@ -310,7 +321,10 @@ async function readPage(response, url, maxBytes) {
   const isHtml = HTML_TYPES.has(contentType);
   const decoded = decode(data, header, isHtml, body.truncated);
   const page = isHtml ? htmlToText(decoded) : { title: '', text: decoded.replace(/\r\n?/g, '\n').trim() };
-  return { url: url.href, title: page.title || fallbackTitle(url), text: page.text, contentType, bytes: data.length };
+  return {
+    url: url.href, title: page.title || fallbackTitle(url), text: page.text, contentType, bytes: data.length,
+    ...(withHtml && isHtml ? { html: decoded.slice(0, MAX_HTML_CHARS) } : {}),
+  };
 }
 
 /** @param {Buffer} data @param {string} header @param {boolean} isHtml @param {boolean} truncated @returns {string} */
@@ -318,14 +332,7 @@ function decode(data, header, isHtml, truncated) {
   const inHeader = /charset\s*=\s*["']?([^\s"';]+)/i.exec(header)?.[1];
   const head = isHtml ? data.toString('latin1', 0, 4096) : '';
   const inPage = /<meta[^>]{0,200}?charset\s*=\s*["']?([^\s"'/>]+)/i.exec(head)?.[1];
-  let decoder = new TextDecoder();
-  try {
-    decoder = new TextDecoder(inHeader ?? inPage ?? 'utf-8');
-  } catch {
-    // An encoding name nobody knows: UTF-8 is the best guess.
-  }
-  // `stream` leaves out a character that the size limit cut in half.
-  return decoder.decode(data, { stream: truncated });
+  return decodeText(data, inHeader ?? inPage, { cut: truncated });
 }
 
 /** @param {URL} url */
