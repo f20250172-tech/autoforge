@@ -128,3 +128,13 @@ planted order; code and model together caught 20 of 20 wrong claims. Small numbe
 - Names, numbers and years in a query that stand nowhere in the question, the plan or a page that was read are cut out.
 - A checked claim that speaks against the others and that no sentence uses is put back into its section by code.
 - Models: the small ones for everything. A thinking model needs an answer limit of 12,000 tokens or more.
+
+## R11. The guard is a first filter, not a proof
+
+On 24 pairs of claim and quote that nobody had used to correct it, the guard caught 7 of 12 wrong claims and refused 2 of
+12 right ones. On the sets it was corrected with it looks nearly perfect; those numbers say nothing. Therefore:
+
+- **Every claim that gets into a report is checked by a fresh model call**, also when the guard noticed nothing.
+- What the guard is not sure about goes to that call as a question ("the quote says 'up to'. Is it lost in the claim?").
+- The misses of these 24 pairs stay listed in `test/unit/research/deep/guard-pairs.test.js` and are not tuned away. Who
+  improves the guard writes new pairs first and measures with those, once.

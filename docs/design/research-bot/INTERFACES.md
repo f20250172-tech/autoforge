@@ -12,23 +12,28 @@ models only through `ctx.services`. No generated code ever runs in the main proc
 
 ```ts
 // roadmaps/<roadmap>/<item>/item.json
-interface KitItem { form: 'search' | 'read' | 'check' | 'data' | 'date'; manifest: CapabilityManifest; spec: Omit<Spec, 'stack'>; plan: Plan; facts: string }
+interface KitItem { form: 'search' | 'read' | 'check' | 'data' | 'date' | 'package'; manifest: CapabilityManifest; spec: Omit<Spec, 'stack'>; plan: Plan; facts: string }
+// form: the rules for the model in roadmaps/<roadmap>/rules/<form>.md
 // recorded.json (copied into the project as recorded/cases.json) and held-back.json (never copied): { cases: ReplayCase[] }
 interface ReplayCase { name: string; input: Record<string, unknown>; exchanges: ReplayExchange[];
-  expect?: unknown; expectError?: 'RateLimited' | 'SourceError' }
+  expect?: unknown; expectError?: 'RateLimited' | 'SourceError'; note?: string }   // note: real, or made in the real form
 interface ReplayExchange {
-  request: { method?: 'GET' | 'POST'; url: string; query?: Record<string, string>; optional?: string[]; body?: unknown };
+  request: { method?: 'GET' | 'POST'; url: string; query?: Record<string, string | number | { $set: string }>; optional?: string[]; body?: unknown };
   response: { status?: number; headers?: Record<string, string>; body: string | object };
   times?: number }                                                   // default 1
 // In `expect`: { "$any": "text" } any text that is not empty (wording is free). In `query`: a value { "$set": "a,b,c" } means
-// these names in any order. A failure names the kind of mistake: cut off, not escaped, escaped twice, too much, missing.
+// these names
+// in any order, none missing and none added. A failure names the kind of mistake: cut off, not escaped, escaped twice, too much, missing.
 interface BuildInput { /* … */ kit?: string }                        // "<roadmap>/<item>", never from the public API
 
-// src/builder/kits.js
-loadKit(root: string, id: string): Stack                             // id "kit:deep-research/wikipedia-search"
-listKits(root: string, roadmap: string): Array<{ key: string; title: string; capability: string }>
+// src/builder/kits.js; root: the folder that holds roadmaps/ (the installation of AutoForge)
+readKit(root, roadmap: string, key: string): { file: string; item }   // the only reader of item.json
+listKits(root, roadmap: string): Array<{ key: string; title: string; capability: string }>
+loadKit(root, id: string): Stack                                     // id "kit:deep-research/wikipedia-search"; for one build
 // src/builder/held-back.js
-checkHeldBack(env, stack, signal): Promise<Check>                    // name "answers that are not in the project"
+checkHeldBack({ projectDir, plan, stack, signal? }): Promise<{ check: CheckResult; failures: Failure[] }>
+// name of the check: "answers that are not in the project"; a failure holds no value of any hidden case
+// src/builder/review.js: reviewProject(…, { remarksOnly: true }) is one request that changes and blocks nothing (R10)
 ```
 
 ## Tools with a role (package T)
@@ -50,11 +55,13 @@ interface DateAnswer { date: string | null; from?: string }             // asked
 
 // src/capabilities/replay.js (imports nothing: every kit gets a copy as lib/replay.js)
 createReplay(exchanges, { reveal? }): { fetch; calls: string[]; problems: string[]; unused(): ReplayExchange[] }
-differencesOf(want, got): Array<{ at: string; want: string; got: string }>
+differencesOf(want, got): Array<{ at: string; want: string; got: string; why: string }>
+linesOf(differences, reveal?): string[]                              // one line for each field; no value when reveal is false
 // src/capabilities/roles.js
 ROLES: Record<ResearchRole, { input: JsonSchema; output: JsonSchema; risks: ToolRisk[]; maxTimeoutMs: number }>
 // src/capabilities/contract.js, used by checkHeldBack and at installation
 runContract({ dir, entry, tool, role, cases, reveal, signal? }): Promise<{ ok: boolean; problems: string[] }>
+readCases(dir, file, spec): ReplayCase[]                             // complete cases that fit the manifest
 checkContract(…): string                                              // the check "contract" at installation, at least 5 cases
 // roles.js: formProblems(role, answer): string[]. invokeTool does not check the form of an answer: the caller drops bad entries
 // host.js, on stdin: { dir, entry, tool, probe?, input, context, replay?: { exchanges, reveal }, hosts?: string[] }
@@ -93,12 +100,15 @@ Read from the output of a build: `status`, `capability?.installed`, `projectId`.
 network, no clock but the one passed in.
 
 ```ts
-splitSentences(page): Unit[]                                         // sentences.js, from the trial
+splitSentences(text): Unit[]                                         // sentences.js; Unit has n, kind, text, start, end, head?, under?
 numbered(units, { from?, maxChars? }): { text; next }                // what the model reads
-quoteOf(page, units, numbers): { quote; passages; heading; numbers; unknown }
-contextOf(units, numbers, title?): string
-guard(claim, quote, { context?, page?, lang?, claimLang? }): { ok; problems: Array<{ hard; … }> }                // guard.js; ok: nothing hard
-bindClaims({ items, page, sentences, brief, nextId, guard }): { claims; refused: Array<{ why; item }>; replaced }          // claims.js
+quoteOf(text, units, numbers): { quote; text; heading; numbers; unknown }   // quote: word for word, " [...] " at a gap; text: as the model read it
+contextOf(units, numbers, title?): string                            // shown beside a quote, never inside it
+guard(claim, quote, { context?, page?, lang?, claimLang? }): { ok; problems: Array<{ kind; words; hard }> }   // guard.js; ok: nothing hard
+signsOf(problems): string[]                                          // what is not hard, as questions for the checking call
+bindClaims({ items, page, text, sentences, brief, nextId, guard? }): { claims; refused: Array<{ why; item }>; replaced }   // claims.js
+// text: of the page, as stored; sentences: splitSentences(text), all of them. Something hard makes the claim its quote (isQuote).
+// Every claim that is used gets the checking call, with text, quote, context and signs: the guard misses about half of the wrong ones.
 mergeClaims(claims, pages, brief): ClaimGroup[]                      // same slot and same statement; counts origins
 conflictsOf(groups, pages, claims, brief): Conflict[]
 groupCopies(documents: Array<{ id; url; text; date? }>): Record<id, originId>                              // copies.js, also independentOrigins
