@@ -521,3 +521,23 @@ test('switching to WAL is tried again while another process is doing the same', 
   errcode = 10; // an I/O error does not go away by waiting
   assert.throws(() => openDb(path.join(dir, 'broken.db')), { code: 'E_DB_OPEN' });
 });
+
+test('version 3 keeps the backlog that is there, and a roadmap holds an item only once', (t) => {
+  const db = openDb(':memory:');
+  t.after(() => db.close());
+  migrate(db, MIGRATIONS.filter((m) => m.version < 3));
+  const add = (id, more = '') => db.run(
+    `INSERT INTO backlog (id, title, kind, input, status, priority, created_at, updated_at${more ? ', roadmap, item_key' : ''})
+     VALUES (?, 'An old wish', 'build', '{}', 'pending', 0, 1, 1${more})`, [id]);
+  add('old');
+  migrate(db, MIGRATIONS);
+  const old = db.get('SELECT * FROM backlog WHERE id = ?', ['old']);
+  assert.deepEqual(
+    [old.title, old.roadmap, old.item_key, old.attempts, old.max_attempts, old.not_before],
+    ['An old wish', null, null, 0, 1, null],
+  );
+  add('old2'); // items of no roadmap never collide
+  add('one', ", 'deep-research', 'wikipedia-search'");
+  assert.throws(() => add('two', ", 'deep-research', 'wikipedia-search'"), /UNIQUE/);
+  assert.equal(db.get('SELECT count(*) AS n FROM research_sources').n, 0);
+});

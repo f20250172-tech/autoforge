@@ -16,7 +16,7 @@
  *   scheduler backlog
  *   workflows workflows, trigger_state
  *   capabilities  capabilities
- *   research  kb_sources, kb_chunks, kb_fts, kb_notes
+ *   research  kb_sources, kb_chunks, kb_fts, kb_notes, research_sources
  *   lessons   lessons (LESSONS_TABLE_SQL in src/lessons/store.js)
  *   server    dashboard_sessions (created by src/server/sessions.js itself, not by a migration: nothing else reads
  *             it, and losing it only means signing in again)
@@ -292,6 +292,34 @@ CREATE INDEX kb_notes_created ON kb_notes (created_at);
 `,
   },
   { version: 2, name: 'lessons', sql: LESSONS_TABLE_SQL },
+  {
+    version: 3,
+    name: 'roadmaps and research sources',
+    sql: /* sql */ `
+-- An item of a roadmap: which one, how often it was tried, and when the next attempt may begin.
+ALTER TABLE backlog ADD COLUMN roadmap TEXT;
+ALTER TABLE backlog ADD COLUMN item_key TEXT;
+ALTER TABLE backlog ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE backlog ADD COLUMN max_attempts INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE backlog ADD COLUMN not_before INTEGER;
+CREATE UNIQUE INDEX backlog_roadmap ON backlog (roadmap, item_key) WHERE roadmap IS NOT NULL;
+
+-- A tool forgets everything between two calls, so its pauses, limits and results are remembered here.
+CREATE TABLE research_sources (
+  tool         TEXT PRIMARY KEY,           -- "builtin.web" or "cap.<capability>.<tool>"
+  last_call_at INTEGER,
+  day          TEXT,                       -- UTC date that calls_today belongs to
+  calls_today  INTEGER NOT NULL DEFAULT 0,
+  rest_until   INTEGER,
+  failures     INTEGER NOT NULL DEFAULT 0, -- in a row
+  last_error   TEXT,
+  last_ok_at   INTEGER,
+  calls        INTEGER NOT NULL DEFAULT 0,
+  results      INTEGER NOT NULL DEFAULT 0,
+  claims       INTEGER NOT NULL DEFAULT 0  -- checked claims in reports that rest on this source
+);
+`,
+  },
 ];
 
 /** Run statuses that will never change again. */

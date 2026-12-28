@@ -692,7 +692,11 @@ export interface KbNote {
   topic: string;
   question: string;
   answerMd: string;
-  citations: Array<{ n: number; title: string; uri: string; sourceId?: string }>;
+  /** `quote`, `date`, `kind` and `tool` (where it was found) come from the deep research bot. */
+  citations: Array<{
+    n: number; title: string; uri: string; sourceId?: string;
+    quote?: string; date?: string; kind?: string; tool?: string;
+  }>;
   collection: string;
   runId: string | null;
   createdAt: number;
@@ -729,13 +733,17 @@ export interface WebPage {
   bytes: number;
   /** True when the page was larger than the size cap and `text` is only its beginning. */
   truncated?: boolean;
+  /** The beginning of the page as it was sent; only when asked for with `withHtml`, and only for HTML. */
+  html?: string;
 }
 
 export interface WebClient {
   /** Tries the configured engines in order; returns [] when none is usable. Never throws for "no results". */
   search(query: string, options?: { limit?: number; signal?: AbortSignal }): Promise<WebSearchResult[]>;
   /** @throws PolicyError for blocked URLs, ForgeError for fetch problems */
-  fetchPage(url: string, options?: { maxBytes?: number; timeoutMs?: number; signal?: AbortSignal }): Promise<WebPage>;
+  fetchPage(
+    url: string, options?: { maxBytes?: number; timeoutMs?: number; signal?: AbortSignal; withHtml?: boolean },
+  ): Promise<WebPage>;
 }
 
 /* ────────────────────────────────────────────────────────────────────────────────────────────
@@ -749,6 +757,62 @@ export interface CapabilityToolSpec {
   inputSchema: JsonSchema;
   risk?: ToolRisk;
   timeoutMs?: number;
+  /** What the tool is for. The contract of the role is checked when the capability is installed. */
+  offers?: ToolOffer;
+}
+
+/** What the deep research bot can use a tool for (src/capabilities/roles.js). */
+export type ResearchRole = 'research.search' | 'research.read' | 'research.check' | 'research.date';
+
+export type ResearchField =
+  'general' | 'science' | 'medicine' | 'software' | 'experience' | 'numbers' | 'law' | 'books' | 'news' | 'archive';
+
+export interface ToolOffer {
+  role: ResearchRole;
+  goodFor: ResearchField[];
+  /** The only hosts the tool may ask, over https. Empty for a tool that needs no network. */
+  hosts: string[];
+  /** Relative path of the recorded cases, `{ cases: ReplayCase[] }`, that the tool has to pass. */
+  contract: string;
+  limits?: {
+    /** Shortest time between two calls. */
+    pauseMs?: number;
+    perDay?: number;
+  };
+}
+
+/** One request and its recorded answer. Parameters are compared by name and value, never by order. */
+export interface ReplayExchange {
+  request: {
+    method?: 'GET' | 'POST';
+    /** Address without a query. */
+    url: string;
+    query?: Record<string, string>;
+    /** Parameters that may be sent or left out. */
+    optional?: string[];
+    body?: unknown;
+  };
+  response: { status?: number; headers?: Record<string, string>; body: string | object };
+  /** How often this request may be made. Default 1. */
+  times?: number;
+}
+
+export interface ReplayCase {
+  name: string;
+  input: Record<string, unknown>;
+  exchanges: ReplayExchange[];
+  expect?: unknown;
+  /** Name of the error the tool has to throw instead of answering. */
+  expectError?: 'RateLimited' | 'SourceError';
+}
+
+/** `item.json` of a kit: everything about a small program except its code. */
+export interface KitItem {
+  manifest: CapabilityManifest;
+  spec: Omit<Spec, 'stack'>;
+  plan: Plan;
+  /** What the source's interface is, for the model that writes the program. */
+  facts: string;
 }
 
 /** `capability.json` at the root of a capability directory. */
@@ -904,6 +968,11 @@ export interface BuildInput {
   config?: Record<string, unknown>;
   /** kind `capability`: install into the registry after verification. Default true. */
   install?: boolean;
+  /**
+   * Build from a kit, `<roadmap>/<item>`: specification, plan and tests are fixed, the model writes the code. Only a
+   * roadmap or a person at the command line sets this; the API refuses it.
+   */
+  kit?: string;
   /**
    * Add to a project that was built in steps: one wish, or what is still missing (`missing`). `yes`: ask nobody. The
    * `request` is not read then.
@@ -1379,10 +1448,49 @@ export interface BacklogItem {
   note: string;
   createdAt: number;
   updatedAt: number;
+  /** Only on items of a roadmap. */
+  roadmap?: {
+    name: string; key: string; attempts: number; maxAttempts: number;
+    /** Epoch ms before which no further attempt begins. */
+    notBefore: number | null;
+  };
+}
+
+/** `roadmaps/<name>/roadmap.json`: small programs that are built one after the other. */
+export interface Roadmap {
+  name: string;
+  title: string;
+  description?: string;
+  maxAttempts: number;
+  retryAfterHours: number;
+  /** Folder names of the kits, in the order in which they are built. */
+  items: string[];
+}
+
+export interface RoadmapStatus {
+  name: string;
+  title: string;
+  installed: number;
+  total: number;
+  items: Array<{
+    key: string;
+    title: string;
+    state: 'not started' | 'waiting' | 'building' | 'installed' | 'given up' | 'skipped';
+    attempts: number;
+    maxAttempts: number;
+    notBefore: number | null;
+    runId: string | null;
+    projectId: string | null;
+    /** Why it is not installed, in one sentence; '' when there is nothing to say. */
+    why: string;
+  }>;
 }
 
 export interface BacklogStore {
-  add(item: { title: string; kind?: string; input: unknown; priority?: number }): BacklogItem;
+  add(item: {
+    title: string; kind?: string; input: unknown; priority?: number;
+    roadmap?: { name: string; key: string; maxAttempts: number };
+  }): BacklogItem;
   list(filter?: { status?: BacklogItem['status'][] }): BacklogItem[];
   get(id: string): BacklogItem | undefined;
   update(id: string, patch: Partial<Pick<BacklogItem, 'title' | 'status' | 'priority' | 'note' | 'runId' | 'input'>>): BacklogItem;
