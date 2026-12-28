@@ -14,7 +14,7 @@ A web service where visitors sign up for one of three pottery workshop dates (up
 
 ## Requirements
 
-Node.js 22.13 or newer. No packages to install.
+Node.js 22.16 or newer (but not 23). No packages to install.
 
 ## Run
 

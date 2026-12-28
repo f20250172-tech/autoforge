@@ -28,7 +28,7 @@ function loadSqlite() {
   });
   try {
     const sqlite = process.getBuiltinModule('node:sqlite');
-    if (!sqlite) throw new Error('This Node.js has no built-in SQLite. Please install Node.js 22.13 or newer.');
+    if (!sqlite) throw new Error('This Node.js has no built-in SQLite. Please install Node.js 22.16 or newer (but not 23).');
     return sqlite;
   } finally {
     process.emitWarning = original;
