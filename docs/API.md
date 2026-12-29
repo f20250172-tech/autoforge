@@ -108,7 +108,7 @@ part of this; they are changed together with the provider.
 | Method + path | Body → response |
 |---|---|
 | `GET /api/runs?status=a,b&kind=&projectId=&limit=&offset=` | → `{ runs: Run[] }` newest first |
-| `POST /api/runs` | `{ kind: "build" \| "research", title?, input, priority?, ignoreWindow? }` → `{ run }`. `build`: `input` is a `BuildInput`. `research`: `{ question, depth?, collection?, urls? }`. A missing title is derived from the input. |
+| `POST /api/runs` | `{ kind: "build" \| "research", title?, input, priority?, ignoreWindow? }` → `{ run }`. `build`: `input` is a `BuildInput`. `research`: `{ question, depth?, size?, collection?, urls? }`, see *Research base*. A missing title is derived from the input. |
 | `GET /api/runs/:id` | → `{ run, steps: Array<{ key, status, attempt, startedAt, finishedAt }>, humanTasks: HumanTask[], children: Run[], project: Project \| null }` |
 | `GET /api/runs/:id/events?after=<eventId>&limit=` | → `{ events: RunEvent[] }` oldest first (default limit 500) |
 | `POST /api/runs/:id/cancel` \| `pause` \| `resume` \| `retry` | → `{ run }`. `409` when the state of the run does not allow it. `retry` also: `409` with `details.runId` while another run works on the same project |
@@ -191,7 +191,28 @@ workflows that are not kept, are named in `validation.checks`, name `automatic w
 | `POST /api/research/sources` | `{ url }` or `{ title, text, collection? }` → `{ source }` |
 | `DELETE /api/research/sources/:id` | → `{ ok: true }` |
 | `GET /api/research/notes` | → `{ notes: KbNote[] }` |
-| `POST /api/research/ask` | `{ question, depth?, collection?, urls? }` → `{ run }` (a research run; its output has `answerMd` and `citations`) |
+| `POST /api/research/ask` | `{ question, depth?, size?, collection?, urls? }` → `{ run }` (a research run; its output has `answerMd` and `citations`) |
+| `GET /api/research/runs/:id` | → `{ run, progress: Progress \| null }`. `404` when it is no research run |
+| `GET /api/research/tools` | → `{ webEnabled, sources: SourceState[] }`: where a deep research searches |
+| `POST /api/research/tools/:id/wake` | → `{ source: SourceState }`: ends the rest of a source. `409` when its requests of the day are used up |
+
+`depth` is `quick`, `standard` or `deep`. Only a deep research has a `size`: `small`, `medium` (when it is left out) or
+`large`, with at most 15, 40 or 100 questions to the language model. `size` with another depth is refused with `400`.
+
+The output of a deep research also has `size` and `report`: `points` (what had to be found; `state` is `filled`, `thin`
+for not certain, or `empty`), `open` (the points that were not found), `claims`, `sources`, `modelCalls` and `models`.
+Its `citations` also hold `quote`, `date`, `kind` and `tool`. `pages` are all pages whose text the run had in its hands,
+also those that the report does not use: `url`, `sourceId` (the text in the research base), `tool` and `readAt`.
+
+`Progress` is `{ pagesRead, points: { asked, found } | null, calls: { used, most } }`; it is null for the other depths, and
+`points` is null until the plan stands. A point counts as found when a page says something about it. The check
+that follows can still refuse that, so the number in the report can be smaller.
+
+`SourceState` (`src/research/deep/source-states.js`) is one source: `id`, `title`, `role`, `does`, `hosts`, `from`
+(`built` by AutoForge, `added` by a person, `own` part of AutoForge), `state` (`ready` or `resting`), `restUntil`, `why`,
+`canWake`, `callsToday`, `perDay`, `calls`, `results`, `claims`, `lastOkAt` and `lastError`. A source rests after three
+failures in a row, after "too many requests", and when it has used up its requests of the day. Only the last of these
+cannot be ended by `wake`. `/api/research/sources` is something else: the texts of the research base.
 
 ### Backlog (continuous production)
 

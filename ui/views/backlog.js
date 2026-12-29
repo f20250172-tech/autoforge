@@ -107,12 +107,18 @@ export function backlogView(ctx) {
     }
   }
 
+  // The tools stand below the queue. Who comes for them from the research page should not have to look for them.
+  let isAtTools = ctx.query.show !== 'tools';
+
   /** @param {Awaited<ReturnType<typeof loadRoadmaps>>} plans */
   function drawRoadmaps({ roadmaps: list, problem }) {
     const shown = problem ? notice('bad', h('p', null, problem)) : list.map((roadmap) => roadmapCard(ctx, roadmap, () => live.refresh()));
     replace(roadmaps, problem || list.length > 0
-      ? section('Tools for AutoForge itself', { intro: 'They wait for their turn like the items of the queue. One that does not get finished is tried again later and holds up none of the others.' }, shown)
+      ? section('Tools for AutoForge itself', { intro: 'Small programs that AutoForge builds, tests and then uses itself. After "Start" they wait for their turn like the items of the queue. One that does not get finished is tried again later and holds up none of the others.' }, shown)
       : null);
+    if (isAtTools) return;
+    isAtTools = true;
+    requestAnimationFrame(() => roadmaps.scrollIntoView({ block: 'start' }));
   }
 
   /** @param {any} item @param {number} index */

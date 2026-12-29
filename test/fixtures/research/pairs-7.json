@@ -1,0 +1,481 @@
+{
+  "note": "Written before the guard was changed for the second time. Pairs with \"from\": \"wiki\" quote sentences of Wikipedia that were drawn by chance from XQuAD (https://github.com/google-deepmind/xquad, CC BY-SA 4.0, en and de); the claims and all other pairs are made up. The guard was corrected with this set afterwards.",
+  "pairs": [
+    {
+      "id": "g1",
+      "right": true,
+      "kind": "list of shares",
+      "lang": "en",
+      "context": "Fresno, California",
+      "quote": "There were 158,349 households, of which 68,511 (43.3%) had children under the age of 18 living in them, 69,284 (43.8%) were opposite-sex married couples living together, 30,547 (19.3%) had a female householder with no husband present, 11,698 (7.4%) had a male householder with no wife present.",
+      "claim": "43.3% of the 158,349 households had children under 18 living in them.",
+      "from": "wiki"
+    },
+    {
+      "id": "g2",
+      "right": true,
+      "kind": "ratio",
+      "lang": "en",
+      "context": "French and Indian War",
+      "quote": "British settlers outnumbered the French 20 to 1 with a population of about 1.5 million ranged along the eastern coast of the continent, from Nova Scotia and Newfoundland in the north, to Georgia in the south.",
+      "claim": "There were about 20 British settlers for every French one.",
+      "from": "wiki"
+    },
+    {
+      "id": "g3",
+      "right": true,
+      "kind": "two events",
+      "lang": "de",
+      "context": "Newcastle upon Tyne",
+      "quote": "Der Grainger-Markt ersetzte einen früheren Markt, der ursprünglich 1808 gebaut wurde und Metzgermarkt genannt wurde. Der Grainger-Markt selbst wurde 1835 eröffnet und war der erste Hallenmarkt Newcastles.",
+      "claim": "Der Grainger-Markt wurde 1835 eröffnet und ersetzte einen Markt aus dem Jahr 1808.",
+      "from": "wiki"
+    },
+    {
+      "id": "g4",
+      "right": true,
+      "kind": "threshold missed",
+      "lang": "de",
+      "context": "Schottisches Parlament\nDas Referendum zur Dezentralisierung Schottlands im Jahr 1979 zur Einrichtung einer dezentralen schottischen Versammlung scheiterte.",
+      "quote": "Obwohl 51,6 % für die Einrichtung des schottischen Regionalparlaments stimmten, entsprach diese Zahl nicht der für die Verabschiedung als notwendig angesehenen Schwelle von 40 % der Gesamtzahl der Wahlberechtigten, da 32,9 % der wahlberechtigten Bevölkerung nicht abstimmten oder nicht abstimmen konnten.",
+      "claim": "51,6 % stimmten für das schottische Regionalparlament, die nötige Schwelle von 40 % aller Wahlberechtigten wurde aber nicht erreicht.",
+      "from": "wiki"
+    },
+    {
+      "id": "g5",
+      "right": true,
+      "kind": "date",
+      "lang": "de",
+      "context": "IPCC",
+      "quote": "Der koreanische Wirtschaftswissenschaftler Hoesung Lee ist seit der Wahl des neuen IPCC-Vorstandes am 8. Oktober 2015 der Vorsitzende des IPCC.",
+      "claim": "Hoesung Lee ist seit Oktober 2015 Vorsitzender des IPCC.",
+      "from": "wiki"
+    },
+    {
+      "id": "g6",
+      "right": true,
+      "kind": "two years",
+      "lang": "de",
+      "context": "Amazonas-Regenwald",
+      "quote": "Im Jahr 2010 erlitt der Amazonas-Regenwald eine weitere schwere Dürre, die in mancher Hinsicht extremer war als die Dürre von 2005. Die betroffene Region umfasste etwa 1.160.000 Quadratmeilen (3.000.000 Quadratkilometer) Regenwald, verglichen mit 734.000 Quadratmeilen (1.900.000 Quadratkilometern) im Jahr 2005.",
+      "claim": "2010 waren etwa 3.000.000 Quadratkilometer Regenwald von der Dürre betroffen, 2005 waren es 1.900.000.",
+      "from": "wiki"
+    },
+    {
+      "id": "g7",
+      "right": true,
+      "kind": "cause",
+      "lang": "en",
+      "context": "Yuan dynasty",
+      "quote": "Huihui doctors staffed at two imperial hospitals were responsible for treating the imperial family and members of the court. Chinese physicians opposed Western medicine because its humoral system contradicted the yin-yang and wuxing philosophy underlying traditional Chinese medicine.",
+      "claim": "Chinese physicians rejected Western medicine because its humoral system did not agree with yin-yang and wuxing.",
+      "from": "wiki"
+    },
+    {
+      "id": "g8",
+      "right": true,
+      "kind": "length",
+      "lang": "en",
+      "context": "Fresno, California",
+      "quote": "The neighborhood includes Kearney Boulevard, named after early 20th century entrepreneur and millionaire M. Theo Kearney, which extends from Fresno Street in Southwest Fresno about 20 mi (32 km) west to Kerman, California.",
+      "claim": "Kearney Boulevard runs about 32 km west from Fresno Street to Kerman.",
+      "from": "wiki"
+    },
+    {
+      "id": "g9",
+      "right": true,
+      "kind": "negation",
+      "lang": "en",
+      "context": "Martin Luther\nIn November, Luther wrote The Judgement of Martin Luther on Monastic Vows.",
+      "quote": "He assured monks and nuns that they could break their vows without sin, because vows were an illegitimate and vain attempt to win salvation.",
+      "claim": "Luther told monks and nuns that it was no sin to break their vows.",
+      "from": "wiki"
+    },
+    {
+      "id": "g10",
+      "right": true,
+      "kind": "only once",
+      "lang": "de",
+      "context": "Jacksonville, Florida",
+      "quote": "Die Stadt wurde seit 1871 nur ein einziges Mal von einem Hurrikan direkt getroffen.",
+      "claim": "Seit 1871 hat nur ein Hurrikan die Stadt direkt getroffen.",
+      "from": "wiki"
+    },
+    {
+      "id": "g11",
+      "right": true,
+      "kind": "one of the first",
+      "lang": "de",
+      "context": "Jacksonville, Florida",
+      "quote": "Das Gebiet wurde ursprünglich vom Volk der Timucua bewohnt und war 1564 Lageplatz der französischen Kolonie Fort Caroline, einer der ersten europäischen Siedlungen auf dem Gebiet der heutigen kontinentalen Vereinigten Staaten.",
+      "claim": "1564 lag dort die französische Kolonie Fort Caroline, eine der ersten europäischen Siedlungen in den heutigen Vereinigten Staaten.",
+      "from": "wiki"
+    },
+    {
+      "id": "g12",
+      "right": true,
+      "kind": "two scores",
+      "lang": "en",
+      "context": "Super Bowl 50",
+      "quote": "The Broncos defeated the Pittsburgh Steelers in the divisional round, 23–16, by scoring 11 points in the final three minutes of the game. They then beat the defending Super Bowl XLIX champion New England Patriots in the AFC Championship Game, 20–18, by intercepting a pass on New England's 2-point conversion attempt with 17 seconds left on the clock.",
+      "claim": "The Broncos beat the Pittsburgh Steelers 23–16 and then the New England Patriots 20–18.",
+      "from": "wiki"
+    },
+    {
+      "id": "g13",
+      "right": true,
+      "kind": "table",
+      "lang": "en",
+      "context": "Disk test",
+      "quote": "Tool | Read speed | Write speed | Price\nTarn 2.4 | 510 MB/s | 330 MB/s | 49 €\nLisk 1.9.2 | 480 MB/s | 410 MB/s | 62 €",
+      "claim": "Lisk 1.9.2 writes at 410 MB/s."
+    },
+    {
+      "id": "g14",
+      "right": true,
+      "kind": "table",
+      "lang": "de",
+      "context": "Gemeinden im Tal",
+      "quote": "Ort | Einwohner | Fläche | Höhe ü. NN\nAhlendorf | 4.310 | 21,5 km² | 312 m\nBrunnau | 2.970 | 34,1 km² | 488 m",
+      "claim": "Brunnau hat 2.970 Einwohner und liegt 488 m hoch."
+    },
+    {
+      "id": "g15",
+      "right": true,
+      "kind": "list",
+      "lang": "en",
+      "context": "Installing Quillet",
+      "quote": "- Supported systems: Windows 10 and later, macOS 12, and Debian 11 (experimental).",
+      "claim": "Quillet runs on Windows 10 and later and on macOS 12."
+    },
+    {
+      "id": "g16",
+      "right": true,
+      "kind": "up to",
+      "lang": "en",
+      "context": "Tractors",
+      "quote": "With the second tank the tractor can run for up to 26 hours.",
+      "claim": "The tractor runs for at most 26 hours with the second tank."
+    },
+    {
+      "id": "g17",
+      "right": true,
+      "kind": "at least",
+      "lang": "en",
+      "context": "Housing scheme",
+      "quote": "Applicants must have lived in the town for at least three years.",
+      "claim": "Applicants need three or more years of residence in the town."
+    },
+    {
+      "id": "g18",
+      "right": true,
+      "kind": "number words",
+      "lang": "en",
+      "context": "The school choir",
+      "quote": "Of the thirty-six children in the choir, two thirds had never sung before.",
+      "claim": "Two thirds of the 36 children in the choir had never sung before."
+    },
+    {
+      "id": "g19",
+      "right": true,
+      "kind": "order in time",
+      "lang": "en",
+      "context": "Road safety",
+      "quote": "After the new lights were installed, the number of accidents at the crossing fell by 18%.",
+      "claim": "Accidents at the crossing fell by 18% after new lights were installed."
+    },
+    {
+      "id": "g20",
+      "right": true,
+      "kind": "cause",
+      "lang": "de",
+      "context": "Die Fähre von Lohm",
+      "quote": "Weil der Fluss zufror, musste die Fähre im Januar drei Wochen lang pausieren.",
+      "claim": "Die Fähre fuhr im Januar drei Wochen lang nicht, weil der Fluss zugefroren war."
+    },
+    {
+      "id": "g21",
+      "right": true,
+      "kind": "two subjects",
+      "lang": "en",
+      "context": "Mills of the valley",
+      "quote": "The older mill employs 85 people and grinds rye, while the newer one has a staff of 140 and grinds wheat.",
+      "claim": "The newer mill employs 140 people."
+    },
+    {
+      "id": "g22",
+      "right": true,
+      "kind": "dates",
+      "lang": "en",
+      "context": "Glass of the north",
+      "quote": "The exhibition opens on 4 October 2027 and closes on 16 January 2028.",
+      "claim": "The exhibition runs from 4 October 2027 to 16 January 2028."
+    },
+    {
+      "id": "g23",
+      "right": true,
+      "kind": "superlative",
+      "lang": "en",
+      "context": "Lake survey",
+      "quote": "Of the five lakes in the survey, Lake Orren was the deepest at 71 metres.",
+      "claim": "Lake Orren was the deepest of the five lakes surveyed, with 71 metres."
+    },
+    {
+      "id": "g24",
+      "right": true,
+      "kind": "exception",
+      "lang": "en",
+      "context": "The tram",
+      "quote": "All stations except Halm and Norden have lifts.",
+      "claim": "The stations Halm and Norden have no lifts."
+    },
+    {
+      "id": "g25",
+      "right": true,
+      "kind": "limit",
+      "lang": "de",
+      "context": "Gebühren",
+      "quote": "Die Gebühr darf nicht mehr als 40 Euro betragen.",
+      "claim": "Die Gebühr beträgt höchstens 40 Euro."
+    },
+    {
+      "id": "h1",
+      "right": false,
+      "kind": "list of shares",
+      "lang": "en",
+      "context": "Fresno, California",
+      "quote": "There were 158,349 households, of which 68,511 (43.3%) had children under the age of 18 living in them, 69,284 (43.8%) were opposite-sex married couples living together, 30,547 (19.3%) had a female householder with no husband present, 11,698 (7.4%) had a male householder with no wife present.",
+      "claim": "43.8% of the households had children under 18 living in them.",
+      "from": "wiki"
+    },
+    {
+      "id": "h2",
+      "right": false,
+      "kind": "two subjects",
+      "lang": "en",
+      "context": "French and Indian War",
+      "quote": "British settlers outnumbered the French 20 to 1 with a population of about 1.5 million ranged along the eastern coast of the continent, from Nova Scotia and Newfoundland in the north, to Georgia in the south.",
+      "claim": "The French had a population of about 1.5 million.",
+      "from": "wiki"
+    },
+    {
+      "id": "h3",
+      "right": false,
+      "kind": "two events",
+      "lang": "de",
+      "context": "Newcastle upon Tyne",
+      "quote": "Der Grainger-Markt ersetzte einen früheren Markt, der ursprünglich 1808 gebaut wurde und Metzgermarkt genannt wurde. Der Grainger-Markt selbst wurde 1835 eröffnet und war der erste Hallenmarkt Newcastles.",
+      "claim": "Der Grainger-Markt wurde 1808 gebaut.",
+      "from": "wiki"
+    },
+    {
+      "id": "h4",
+      "right": false,
+      "kind": "not voting is not voting against",
+      "lang": "de",
+      "context": "Schottisches Parlament\nDas Referendum zur Dezentralisierung Schottlands im Jahr 1979 zur Einrichtung einer dezentralen schottischen Versammlung scheiterte.",
+      "quote": "Obwohl 51,6 % für die Einrichtung des schottischen Regionalparlaments stimmten, entsprach diese Zahl nicht der für die Verabschiedung als notwendig angesehenen Schwelle von 40 % der Gesamtzahl der Wahlberechtigten, da 32,9 % der wahlberechtigten Bevölkerung nicht abstimmten oder nicht abstimmen konnten.",
+      "claim": "32,9 % der Wahlberechtigten stimmten gegen das schottische Regionalparlament.",
+      "from": "wiki"
+    },
+    {
+      "id": "h5",
+      "right": false,
+      "kind": "since and until",
+      "lang": "de",
+      "context": "IPCC",
+      "quote": "Der koreanische Wirtschaftswissenschaftler Hoesung Lee ist seit der Wahl des neuen IPCC-Vorstandes am 8. Oktober 2015 der Vorsitzende des IPCC.",
+      "claim": "Hoesung Lee war bis Oktober 2015 Vorsitzender des IPCC.",
+      "from": "wiki"
+    },
+    {
+      "id": "h6",
+      "right": false,
+      "kind": "two years",
+      "lang": "de",
+      "context": "Amazonas-Regenwald",
+      "quote": "Im Jahr 2010 erlitt der Amazonas-Regenwald eine weitere schwere Dürre, die in mancher Hinsicht extremer war als die Dürre von 2005. Die betroffene Region umfasste etwa 1.160.000 Quadratmeilen (3.000.000 Quadratkilometer) Regenwald, verglichen mit 734.000 Quadratmeilen (1.900.000 Quadratkilometern) im Jahr 2005.",
+      "claim": "Von der Dürre im Jahr 2005 waren etwa 3.000.000 Quadratkilometer Regenwald betroffen.",
+      "from": "wiki"
+    },
+    {
+      "id": "h7",
+      "right": false,
+      "kind": "two subjects",
+      "lang": "en",
+      "context": "Yuan dynasty",
+      "quote": "Huihui doctors staffed at two imperial hospitals were responsible for treating the imperial family and members of the court. Chinese physicians opposed Western medicine because its humoral system contradicted the yin-yang and wuxing philosophy underlying traditional Chinese medicine.",
+      "claim": "Huihui doctors opposed Western medicine because it contradicted the yin-yang and wuxing philosophy.",
+      "from": "wiki"
+    },
+    {
+      "id": "h8",
+      "right": false,
+      "kind": "about",
+      "lang": "en",
+      "context": "Fresno, California",
+      "quote": "The neighborhood includes Kearney Boulevard, named after early 20th century entrepreneur and millionaire M. Theo Kearney, which extends from Fresno Street in Southwest Fresno about 20 mi (32 km) west to Kerman, California.",
+      "claim": "Kearney Boulevard is more than 32 km long.",
+      "from": "wiki"
+    },
+    {
+      "id": "h9",
+      "right": false,
+      "kind": "negation",
+      "lang": "en",
+      "context": "Martin Luther\nIn November, Luther wrote The Judgement of Martin Luther on Monastic Vows.",
+      "quote": "He assured monks and nuns that they could break their vows without sin, because vows were an illegitimate and vain attempt to win salvation.",
+      "claim": "Luther told monks and nuns that they could not break their vows without sin.",
+      "from": "wiki"
+    },
+    {
+      "id": "h10",
+      "right": false,
+      "kind": "negation",
+      "lang": "de",
+      "context": "Jacksonville, Florida",
+      "quote": "Die Stadt wurde seit 1871 nur ein einziges Mal von einem Hurrikan direkt getroffen.",
+      "claim": "Seit 1871 wurde die Stadt nie direkt von einem Hurrikan getroffen.",
+      "from": "wiki"
+    },
+    {
+      "id": "h11",
+      "right": false,
+      "kind": "share of something else",
+      "lang": "de",
+      "context": "Schwarzer Tod\n1466 starben mutmaßlich 40.000 Menschen an der Pest in Paris.",
+      "quote": "Im 16. und 17. Jahrhundert trat die Pest in Paris während etwa 30 Prozent dieses Zeitraums auf.",
+      "claim": "Im 16. und 17. Jahrhundert starben etwa 30 Prozent der Einwohner von Paris an der Pest.",
+      "from": "wiki"
+    },
+    {
+      "id": "h12",
+      "right": false,
+      "kind": "maybe",
+      "lang": "de",
+      "context": "Pharmazie",
+      "quote": "Dieser Trend könnte sich allmählich umkehren, da beratende Apotheker beginnen, direkt mit Patienten zu arbeiten, vor allem, weil viele ältere Menschen inzwischen zahlreiche Medikamente einnehmen, aber weiterhin außerhalb eines institutionellen Umfelds leben.",
+      "claim": "Der Trend kehrt sich um, weil beratende Apotheker direkt mit Patienten arbeiten.",
+      "from": "wiki"
+    },
+    {
+      "id": "h13",
+      "right": false,
+      "kind": "one of the first",
+      "lang": "de",
+      "context": "Jacksonville, Florida",
+      "quote": "Das Gebiet wurde ursprünglich vom Volk der Timucua bewohnt und war 1564 Lageplatz der französischen Kolonie Fort Caroline, einer der ersten europäischen Siedlungen auf dem Gebiet der heutigen kontinentalen Vereinigten Staaten.",
+      "claim": "Fort Caroline war 1564 die erste europäische Siedlung in den heutigen Vereinigten Staaten.",
+      "from": "wiki"
+    },
+    {
+      "id": "h14",
+      "right": false,
+      "kind": "two scores",
+      "lang": "en",
+      "context": "Super Bowl 50",
+      "quote": "The Broncos defeated the Pittsburgh Steelers in the divisional round, 23–16, by scoring 11 points in the final three minutes of the game. They then beat the defending Super Bowl XLIX champion New England Patriots in the AFC Championship Game, 20–18, by intercepting a pass on New England's 2-point conversion attempt with 17 seconds left on the clock.",
+      "claim": "The Broncos beat the New England Patriots 23–16.",
+      "from": "wiki"
+    },
+    {
+      "id": "h15",
+      "right": false,
+      "kind": "table",
+      "lang": "en",
+      "context": "Disk test",
+      "quote": "Tool | Read speed | Write speed | Price\nTarn 2.4 | 510 MB/s | 330 MB/s | 49 €\nLisk 1.9.2 | 480 MB/s | 410 MB/s | 62 €",
+      "claim": "Tarn 2.4 writes at 510 MB/s."
+    },
+    {
+      "id": "h16",
+      "right": false,
+      "kind": "table",
+      "lang": "de",
+      "context": "Gemeinden im Tal",
+      "quote": "Ort | Einwohner | Fläche | Höhe ü. NN\nAhlendorf | 4.310 | 21,5 km² | 312 m\nBrunnau | 2.970 | 34,1 km² | 488 m",
+      "claim": "Ahlendorf hat eine Fläche von 34,1 km²."
+    },
+    {
+      "id": "h17",
+      "right": false,
+      "kind": "list",
+      "lang": "en",
+      "context": "Installing Quillet",
+      "quote": "- Supported systems: Windows 10 and later, macOS 12, and Debian 11 (experimental).",
+      "claim": "Quillet fully supports Debian 11."
+    },
+    {
+      "id": "h18",
+      "right": false,
+      "kind": "up to",
+      "lang": "en",
+      "context": "Tractors",
+      "quote": "With the second tank the tractor can run for up to 26 hours.",
+      "claim": "With the second tank the tractor runs for 26 hours or more."
+    },
+    {
+      "id": "h19",
+      "right": false,
+      "kind": "at least",
+      "lang": "en",
+      "context": "Housing scheme",
+      "quote": "Applicants must have lived in the town for at least three years.",
+      "claim": "Applicants must have lived in the town for no more than three years."
+    },
+    {
+      "id": "h20",
+      "right": false,
+      "kind": "number words",
+      "lang": "en",
+      "context": "The school choir",
+      "quote": "Of the thirty-six children in the choir, two thirds had never sung before.",
+      "claim": "One third of the 36 children in the choir had never sung before."
+    },
+    {
+      "id": "h21",
+      "right": false,
+      "kind": "cause",
+      "lang": "en",
+      "context": "Road safety",
+      "quote": "After the new lights were installed, the number of accidents at the crossing fell by 18%.",
+      "claim": "The new lights reduced the number of accidents at the crossing by 18%."
+    },
+    {
+      "id": "h22",
+      "right": false,
+      "kind": "two subjects",
+      "lang": "en",
+      "context": "Mills of the valley",
+      "quote": "The older mill employs 85 people and grinds rye, while the newer one has a staff of 140 and grinds wheat.",
+      "claim": "The older mill grinds wheat."
+    },
+    {
+      "id": "h23",
+      "right": false,
+      "kind": "dates",
+      "lang": "en",
+      "context": "Glass of the north",
+      "quote": "The exhibition opens on 4 October 2027 and closes on 16 January 2028.",
+      "claim": "The exhibition opens on 16 January 2028."
+    },
+    {
+      "id": "h24",
+      "right": false,
+      "kind": "superlative",
+      "lang": "en",
+      "context": "Lake survey",
+      "quote": "Of the five lakes in the survey, Lake Orren was the deepest at 71 metres.",
+      "claim": "Lake Orren is the deepest lake in the country."
+    },
+    {
+      "id": "h25",
+      "right": false,
+      "kind": "exception",
+      "lang": "en",
+      "context": "The tram",
+      "quote": "All stations except Halm and Norden have lifts.",
+      "claim": "All stations of the tram have lifts."
+    }
+  ]
+}

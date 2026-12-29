@@ -1,0 +1,221 @@
+{
+  "note": "Made-up pairs, written after the last change of the guard and before it was run on them. Not used to correct it.",
+  "pairs": [
+    {
+      "id": "e1",
+      "right": true,
+      "kind": "two things",
+      "lang": "en",
+      "context": "",
+      "quote": "The museum lent 14 paintings to Arlen and 9 sculptures to Corby.",
+      "claim": "Nine sculptures went to Corby."
+    },
+    {
+      "id": "e2",
+      "right": true,
+      "kind": "record since lost",
+      "lang": "en",
+      "context": "",
+      "quote": "Completed in 1962, the Varn Dam was the highest in the country until the Ister Dam overtook it in 1978.",
+      "claim": "Until 1978 the Varn Dam was the highest dam in the country."
+    },
+    {
+      "id": "e3",
+      "right": true,
+      "kind": "table",
+      "lang": "en",
+      "context": "",
+      "quote": "Model | Range (km) | Charging time (min)\nKite S | 310 | 42\nKite L | 455 | 58",
+      "claim": "The Kite L has a range of 455 km and charges in 58 minutes."
+    },
+    {
+      "id": "e4",
+      "right": true,
+      "kind": "percentage points",
+      "lang": "en",
+      "context": "",
+      "quote": "Turnout rose from 61% to 66%, an increase of five percentage points.",
+      "claim": "Turnout went up by 5 percentage points to 66%."
+    },
+    {
+      "id": "e5",
+      "right": true,
+      "kind": "up to",
+      "lang": "en",
+      "context": "",
+      "quote": "The battery lasts for up to 18 hours.",
+      "claim": "The battery lasts 18 hours at most."
+    },
+    {
+      "id": "e6",
+      "right": true,
+      "kind": "more than doubled",
+      "lang": "en",
+      "context": "",
+      "quote": "The number of visitors more than doubled, from 21,000 to 47,500 a year.",
+      "claim": "Visitor numbers rose from 21,000 to 47,500 per year."
+    },
+    {
+      "id": "e7",
+      "right": true,
+      "kind": "range",
+      "lang": "en",
+      "context": "",
+      "quote": "Most of the nests lie between 3 and 8 metres above the ground.",
+      "claim": "Most nests are 3 to 8 metres above the ground."
+    },
+    {
+      "id": "e8",
+      "right": true,
+      "kind": "date",
+      "lang": "en",
+      "context": "",
+      "quote": "The ferry service ended on 30/09/2016.",
+      "claim": "The ferry service ended on 30 September 2016."
+    },
+    {
+      "id": "e9",
+      "right": true,
+      "kind": "negation",
+      "lang": "en",
+      "context": "",
+      "quote": "None of the 26 samples contained lead.",
+      "claim": "Lead was not found in any of the 26 samples."
+    },
+    {
+      "id": "e10",
+      "right": true,
+      "kind": "number",
+      "lang": "de",
+      "context": "",
+      "quote": "Das Werk beschäftigt rund 1.350 Menschen, ein Fünftel davon in Teilzeit.",
+      "claim": "Rund 1350 Menschen arbeiten in dem Werk."
+    },
+    {
+      "id": "e11",
+      "right": true,
+      "kind": "date",
+      "lang": "de",
+      "context": "",
+      "quote": "Die Brücke wurde am 12. Juni 1997 für den Verkehr freigegeben.",
+      "claim": "Seit Juni 1997 ist die Brücke für den Verkehr frei."
+    },
+    {
+      "id": "e12",
+      "right": true,
+      "kind": "part",
+      "lang": "de",
+      "context": "",
+      "quote": "Nur zwei der elf Quellen führen das ganze Jahr Wasser.",
+      "claim": "Zwei der elf Quellen führen ganzjährig Wasser."
+    },
+    {
+      "id": "f1",
+      "right": false,
+      "kind": "two things",
+      "lang": "en",
+      "context": "",
+      "quote": "The library lent 14 maps to Arlen and 9 atlases to Corby.",
+      "claim": "The library lent 14 atlases to Corby."
+    },
+    {
+      "id": "f2",
+      "right": false,
+      "kind": "record since lost",
+      "lang": "en",
+      "context": "",
+      "quote": "At its launch in 2004 the Perrin was the fastest ferry in the strait; two faster ships have entered service since.",
+      "claim": "The Perrin is the fastest ferry in the strait."
+    },
+    {
+      "id": "f3",
+      "right": false,
+      "kind": "table",
+      "lang": "en",
+      "context": "",
+      "quote": "City | Rain (mm) | Sunny days\nTolmin | 1,120 | 96\nBresk | 640 | 171",
+      "claim": "Tolmin has 171 sunny days."
+    },
+    {
+      "id": "f4",
+      "right": false,
+      "kind": "percentage points",
+      "lang": "en",
+      "context": "",
+      "quote": "The share of renters fell by 4 percentage points to 38 percent.",
+      "claim": "The share of renters fell by 4 percent."
+    },
+    {
+      "id": "f5",
+      "right": false,
+      "kind": "at least",
+      "lang": "en",
+      "context": "",
+      "quote": "At least 70 of the houses were damaged.",
+      "claim": "No more than 70 houses were damaged."
+    },
+    {
+      "id": "f6",
+      "right": false,
+      "kind": "more than doubled",
+      "lang": "en",
+      "context": "",
+      "quote": "Exports more than doubled while imports grew by a third.",
+      "claim": "Imports more than doubled."
+    },
+    {
+      "id": "f7",
+      "right": false,
+      "kind": "range",
+      "lang": "en",
+      "context": "",
+      "quote": "The trail takes between 4 and 6 hours.",
+      "claim": "The trail takes at least 6 hours."
+    },
+    {
+      "id": "f8",
+      "right": false,
+      "kind": "date",
+      "lang": "en",
+      "context": "",
+      "quote": "The mine closed in October 1989 after the flood of 2 March 1988.",
+      "claim": "The mine was flooded in October 1989."
+    },
+    {
+      "id": "f9",
+      "right": false,
+      "kind": "negation",
+      "lang": "en",
+      "context": "",
+      "quote": "The coating protects against salt water, but it does not protect against acids.",
+      "claim": "The coating protects against acids."
+    },
+    {
+      "id": "f10",
+      "right": false,
+      "kind": "two years",
+      "lang": "de",
+      "context": "",
+      "quote": "Im Jahr 2015 zählte der Verein 840 Mitglieder, 2023 waren es nur noch 515.",
+      "claim": "2023 hatte der Verein 840 Mitglieder."
+    },
+    {
+      "id": "f11",
+      "right": false,
+      "kind": "other places",
+      "lang": "de",
+      "context": "",
+      "quote": "Neben der Zentrale in Lindau betreibt die Firma drei weitere Standorte.",
+      "claim": "Die Firma hat insgesamt drei Standorte."
+    },
+    {
+      "id": "f12",
+      "right": false,
+      "kind": "plan",
+      "lang": "de",
+      "context": "",
+      "quote": "Der Umbau soll frühestens 2027 beginnen.",
+      "claim": "Der Umbau beginnt spätestens 2027."
+    }
+  ]
+}

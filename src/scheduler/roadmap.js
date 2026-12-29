@@ -9,6 +9,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { readKit } from '../builder/kits.js';
 import { ConflictError, NotFoundError, ValidationError, errorMessage } from '../core/errors.js';
 import { assertValid } from '../core/schema-validate.js';
 import { TERMINAL_RUN_STATUSES } from '../core/schema.js';
@@ -45,36 +46,8 @@ const ROADMAP_SCHEMA = {
   required: ['name', 'title', 'maxAttempts', 'retryAfterHours', 'items'],
   additionalProperties: false,
 };
-/** What a roadmap needs to know about a kit; the builder checks the rest when it builds from it. @type {JsonSchema} */
-const ITEM_SCHEMA = {
-  type: 'object',
-  properties: {
-    manifest: {
-      type: 'object',
-      properties: {
-        name: { type: 'string', pattern: SLUG },
-        title: { type: 'string' },
-        description: { type: 'string', minLength: 1 },
-      },
-      required: ['name', 'description'],
-    },
-  },
-  required: ['manifest'],
-};
 
 /* ───────────── the files ───────────── */
-
-/** @param {string} file @param {JsonSchema} schema @returns {any} */
-function readJson(file, schema) {
-  let value;
-  try {
-    value = JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch (err) {
-    throw new ValidationError(`${file} cannot be read: ${errorMessage(err)}`);
-  }
-  assertValid(schema, value, file);
-  return value;
-}
 
 /** @param {string} root @returns {string[]} */
 function roadmapNames(root) {
@@ -88,7 +61,14 @@ function readRoadmap(root, name) {
   // Compared with what is there and never made part of a path before that: the name may come from a request.
   if (!roadmapNames(root).includes(name)) throw new NotFoundError(`roadmap "${name.slice(0, 60)}"`);
   const file = path.join(root, 'roadmaps', name, 'roadmap.json');
-  const roadmap = /** @type {Roadmap} */ (readJson(file, ROADMAP_SCHEMA));
+  /** @type {Roadmap} */
+  let roadmap;
+  try {
+    roadmap = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (err) {
+    throw new ValidationError(`${file} cannot be read: ${errorMessage(err)}`);
+  }
+  assertValid(ROADMAP_SCHEMA, roadmap, file);
   if (roadmap.name !== name) {
     throw new ValidationError(`${file} has the name "${roadmap.name}", but its folder is "${name}".`);
   }
@@ -99,17 +79,18 @@ function readRoadmap(root, name) {
 /**
  * What an item is in the backlog.
  * @param {string} root @param {Roadmap} roadmap @param {string} key
- * @returns {{ title: string, input: BuildInput & { name: string } }} `name` is the capability that the item stands for
+ * @returns {{ title: string, input: BuildInput & { name: string, kit: string, kitVersion: string } }} `name` is the
+ *   capability that the item stands for
  */
 function readItem(root, { name, items }, key) {
   if (!items.includes(key)) throw new NotFoundError(`item "${key.slice(0, 60)}" of the roadmap "${name}"`);
-  const { manifest } = readJson(path.join(root, 'roadmaps', name, key, 'item.json'), ITEM_SCHEMA);
+  const { manifest } = readKit(root, name, key).item;
   const title = manifest.title || manifest.name;
   return {
     title,
     input: {
-      kind: 'capability', kit: `${name}/${key}`, name: manifest.name, request: `${title}: ${manifest.description}`,
-      research: 'off',
+      kind: 'capability', kit: `${name}/${key}`, kitVersion: manifest.version, name: manifest.name,
+      request: `${title}: ${manifest.description}`, research: 'off',
     },
   };
 }
@@ -118,6 +99,13 @@ function readItem(root, { name, items }, key) {
 export function listRoadmaps({ paths }) {
   return roadmapNames(paths.root).map((name) => readRoadmap(paths.root, name));
 }
+
+/**
+ * Whether the tool of an item is in use, and not one of an older version of its kit.
+ * @param {Pick<Services, 'backlog'>['backlog']} backlog @param {BuildInput} input of the item
+ */
+export const isDone = (backlog, { name = '', kit, kitVersion }) =>
+  backlog.isInstalled(name, kit && kitVersion ? { kit, version: kitVersion } : undefined);
 
 /**
  * How long an item rests between two attempts. A roadmap that is gone or broken must not stop the scheduler.
@@ -156,9 +144,10 @@ export function reasonOf(run) {
   if (!run) return 'The run of its build no longer exists.';
   if (run.status === 'failed') return firstSentence(run.error?.message || 'The build failed without a message.');
   /** @type {Partial<import('../types.js').BuildOutput>} */
-  const { verify, notReviewed, releaseRefused } = run.output ?? {};
+  const { verify, notReviewed, releaseRefused, capability } = run.output ?? {};
   if (releaseRefused) return 'You did not approve the release.';
   if (verify?.failures?.length) return firstSentence(`A check did not pass: ${verify.failures[0].title}`);
+  if (capability?.why) return firstSentence(capability.why);
   if (notReviewed) return firstSentence(`No second model has checked the code: ${notReviewed}`);
   return 'The build ended, but the tool was not installed. The report of the project says why.';
 }
@@ -185,6 +174,12 @@ export function changeOf(item, { run, installed, retryAfterMs: pause, now }) {
 /** @type {Record<BacklogItem['status'], ItemStatus['state']>} */
 const STATES = { pending: 'waiting', started: 'building', failed: 'given up', skipped: 'skipped', done: 'not started' };
 
+/** @param {BacklogItem | undefined} item @param {boolean} isInUse an older version of its tool @param {string} version */
+function whyMissing(item, isInUse, version) {
+  if (isInUse) return `An older version of the tool is in use. Its kit is better now: version ${version} can be built.`;
+  return item ? 'It was installed before and is not in use any more.' : '';
+}
+
 /**
  * Every item as it is now, with its place in the backlog if it has one.
  * @param {Services} services @param {Roadmap} roadmap
@@ -197,7 +192,7 @@ function lookAt(services, roadmap) {
   const about = { retryAfterMs: roadmap.retryAfterHours * HOUR_MS, now: clock.now() };
   return roadmap.items.map((key) => {
     const { title, input } = readItem(paths.root, roadmap, key);
-    const installed = backlog.isInstalled(input.name);
+    const installed = isDone(backlog, input);
     const item = queued.find((candidate) => candidate.roadmap?.key === key);
     const run = item?.runId ? engine.findRun(item.runId) : undefined;
     const { attempts = 0, maxAttempts = roadmap.maxAttempts, notBefore = null } = item?.roadmap ?? {};
@@ -207,11 +202,12 @@ function lookAt(services, roadmap) {
     return {
       item,
       status: {
-        key, title, state, attempts, maxAttempts,
+        // What is not started begins anew: the attempts were those of an older version of the kit.
+        key, title, state, attempts: state === 'not started' ? 0 : attempts, maxAttempts,
         notBefore: state === 'waiting' ? now.notBefore : null,
         runId: item?.runId ?? null,
         projectId: run?.projectId ?? null,
-        why: item && state === 'not started' ? 'It was installed before and is not in use any more.' : now.note,
+        why: state === 'not started' ? whyMissing(item, backlog.isInstalled(input.name), input.kitVersion) : now.note,
       },
     };
   });
@@ -283,7 +279,8 @@ function enqueueAgain(services, roadmap, key, change) {
   if (status.state === 'building') {
     throw new ConflictError(`"${title}" is being built right now.`, { runId: status.runId });
   }
-  return enqueue(services, roadmap, key, item, change);
+  const anew = status.state === 'not started' ? { attempts: 0, notBefore: null } : {};
+  return enqueue(services, roadmap, key, item, { ...anew, ...change });
 }
 
 /**

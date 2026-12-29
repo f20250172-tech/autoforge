@@ -7,8 +7,6 @@
  * Suspensions (human gate, exhausted LLM quota, timers, pause, end of the production hours, waiting for a child run)
  * are SuspendSignals, not failures. See docs/ARCHITECTURE.md §6.
  */
-import { hostname } from 'node:os';
-import { randomBytes } from 'node:crypto';
 import {
   CancelledError,
   ConfigError,
@@ -24,6 +22,7 @@ import {
 } from '../core/errors.js';
 import { validate } from '../core/schema-validate.js';
 import { newId, safeJsonParse, sleep } from '../core/util.js';
+import { newWorkerName, workerOf } from './worker.js';
 
 /**
  * @typedef {import('../types.js').Db} Db
@@ -111,7 +110,7 @@ export function createEngine(deps) {
   const heartbeatMs = deps.heartbeatMs ?? 10_000;
   const orphanAfterMs = deps.orphanAfterMs ?? 60_000;
   const sleepFn = deps.sleepFn ?? sleep;
-  const workerId = `${hostname()}:${process.pid}:${randomBytes(4).toString('hex')}`;
+  const workerId = newWorkerName();
   /** @type {Map<string, RunHandler>} */
   const kinds = new Map();
   /** @type {Map<string, { controller: AbortController, promise: Promise<void> }>} */
@@ -749,16 +748,22 @@ export function createEngine(deps) {
     return getHumanTask(id);
   }
 
+  const notWorkedOnHere = () => db.all("SELECT id, heartbeat_at, locked_by FROM runs WHERE status = 'running'")
+    .filter(({ id }) => !active.has(String(id)));
+
+  /** @type {Engine['listInterrupted']} */
+  function listInterrupted() {
+    const oldest = clock.now() - orphanAfterMs;
+    return notWorkedOnHere()
+      .filter((row) => Number(row.heartbeat_at ?? 0) < oldest || workerOf(row.locked_by)?.isAlive === false)
+      .map(({ id }) => String(id));
+  }
+
   /** @param {{ force?: boolean }} [options] `force` re-queues every run this process is not executing (use when holding the daemon lock) */
   function recoverOrphans(options = {}) {
     const now = clock.now();
-    const rows = db.all("SELECT id, heartbeat_at FROM runs WHERE status = 'running'");
     let count = 0;
-    for (const row of rows) {
-      const id = /** @type {string} */ (row.id);
-      if (active.has(id)) continue;
-      const stale = row.heartbeat_at == null || Number(row.heartbeat_at) < now - orphanAfterMs;
-      if (!options.force && !stale) continue;
+    for (const id of options.force ? notWorkedOnHere().map((row) => String(row.id)) : listInterrupted()) {
       db.run("UPDATE runs SET status = 'queued', locked_by = NULL, updated_at = ? WHERE id = ? AND status = 'running'", [now, id]);
       announce(id, 'queued', 'recovered after an interrupted worker');
       count++;
@@ -784,6 +789,7 @@ export function createEngine(deps) {
     listHumanTasks,
     getHumanTask,
     answerHumanTask,
+    listInterrupted,
     recoverOrphans,
     tick,
     activeCount: () => active.size,

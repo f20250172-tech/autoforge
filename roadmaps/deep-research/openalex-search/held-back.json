@@ -1,0 +1,2587 @@
+{
+ "cases": [
+  {
+   "name": "three works, two with long abstracts",
+   "input": {
+    "query": "isotope effect H2O & CO2",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.openalex.org/works",
+      "query": {
+       "search": "isotope effect H2O & CO2",
+       "per_page": 3,
+       "select": {
+        "$set": "id,doi,display_name,publication_year,publication_date,type,is_retracted,primary_location,abstract_inverted_index"
+       }
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "meta": {
+        "count": 4962,
+        "db_response_time_ms": 170,
+        "page": 1,
+        "per_page": 3,
+        "groups_count": null,
+        "x_query": {
+         "oql": "get works with (isotope effect H2O CO2 in vitro) in the title, abstract, or full text",
+         "x_new_oql": "get works with (isotope effect H2O CO2 in vitro) in the title, abstract, or full text",
+         "oqo": {
+          "get_rows": "works",
+          "filter_rows": [
+           {
+            "column_id": "fulltext.search",
+            "value": "isotope effect H2O CO2 in vitro",
+            "operator": "has"
+           }
+          ]
+         },
+         "url": "/works?filter=fulltext.search:isotope effect H2O CO2 in vitro&per_page=3",
+         "order": "best matches first",
+         "order_default": true
+        },
+        "cost_usd": 0.001
+       },
+       "results": [
+        {
+         "id": "https://openalex.org/W4393327674",
+         "doi": "https://doi.org/10.1016/j.chemgeo.2024.122059",
+         "display_name": "Triple oxygen isotope systematics of CO2 hydroxylation",
+         "publication_year": 2024,
+         "publication_date": "2024-03-23",
+         "type": "article",
+         "cited_by_count": 7,
+         "is_retracted": false,
+         "open_access": {
+          "is_oa": true,
+          "oa_status": "hybrid",
+          "oa_url": "https://www.sciencedirect.com/science/article/pii/S0009254124001396/pdf",
+          "any_repository_has_fulltext": false
+         },
+         "primary_location": {
+          "is_oa": true,
+          "landing_page_url": "https://doi.org/10.1016/j.chemgeo.2024.122059",
+          "pdf_url": "https://www.sciencedirect.com/science/article/pii/S0009254124001396/pdf"
+         },
+         "abstract_inverted_index": {
+          "25": [
+           110,
+           231
+          ],
+          "Kinetic": [
+           0
+          ],
+          "isotope": [
+           1,
+           44,
+           62,
+           86,
+           118,
+           146,
+           169,
+           192,
+           197,
+           210
+          ],
+          "effects": [
+           2,
+           63,
+           170,
+           193
+          ],
+          "occurring": [
+           3,
+           180
+          ],
+          "during": [
+           4,
+           71,
+           181
+          ],
+          "carbonate": [
+           5
+          ],
+          "precipitation": [
+           6,
+           75
+          ],
+          "impact": [
+           7
+          ],
+          "the": [
+           8,
+           41,
+           51,
+           57,
+           60,
+           66,
+           82,
+           102,
+           122,
+           126,
+           133,
+           151,
+           156,
+           178,
+           200,
+           209,
+           213,
+           218
+          ],
+          "accuracy": [
+           9
+          ],
+          "of": [
+           10,
+           59,
+           107,
+           129,
+           135,
+           141,
+           190,
+           202,
+           212
+          ],
+          "paleoclimate": [
+           11
+          ],
+          "records.": [
+           12
+          ],
+          "One": [
+           13
+          ],
+          "rate-limiting": [
+           14
+          ],
+          "process": [
+           15
+          ],
+          "is": [
+           16,
+           159,
+           174,
+           206,
+           224
+          ],
+          "CO2": [
+           17,
+           29,
+           68
+          ],
+          "absorption,": [
+           18
+          ],
+          "which,": [
+           19
+          ],
+          "at": [
+           20,
+           109
+          ],
+          "high": [
+           21
+          ],
+          "pH,": [
+           22
+          ],
+          "primarily": [
+           23
+          ],
+          "proceeds": [
+           24
+          ],
+          "through": [
+           25
+          ],
+          "hydroxylation,": [
+           26,
+           72
+          ],
+          "where": [
+           27
+          ],
+          "aqueous": [
+           28
+          ],
+          "and": [
+           30,
+           47,
+           69,
+           90,
+           137,
+           155,
+           165,
+           217
+          ],
+          "OH−": [
+           31,
+           70,
+           91,
+           123,
+           158
+          ],
+          "react": [
+           32
+          ],
+          "to": [
+           33,
+           81,
+           163,
+           176
+          ],
+          "form": [
+           34
+          ],
+          "HCO3−.": [
+           35
+          ],
+          "In": [
+           36,
+           161
+          ],
+          "this": [
+           37
+          ],
+          "study,": [
+           38
+          ],
+          "we": [
+           39
+          ],
+          "investigated": [
+           40
+          ],
+          "triple": [
+           42,
+           84,
+           144,
+           195
+          ],
+          "oxygen": [
+           43,
+           85,
+           145,
+           196
+          ],
+          "fractionation": [
+           45,
+           87,
+           134,
+           152
+          ],
+          "(18O/16O": [
+           46
+          ],
+          "17O/16O)": [
+           48
+          ],
+          "associated": [
+           49
+          ],
+          "with": [
+           50
+          ],
+          "hydroxylation": [
+           52,
+           127
+          ],
+          "reaction.": [
+           53
+          ],
+          "We": [
+           54,
+           220
+          ],
+          "experimentally": [
+           55
+          ],
+          "determined": [
+           56
+          ],
+          "extent": [
+           58
+          ],
+          "kinetic": [
+           61,
+           117,
+           168,
+           191
+          ],
+          "superimposed": [
+           64,
+           120
+          ],
+          "on": [
+           65,
+           121,
+           208
+          ],
+          "reacting": [
+           67,
+           157
+          ],
+          "using": [
+           73,
+           93
+          ],
+          "high-pH": [
+           74
+          ],
+          "reactions.": [
+           76
+          ],
+          "These": [
+           77
+          ],
+          "results": [
+           78,
+           184
+          ],
+          "were": [
+           79
+          ],
+          "compared": [
+           80
+          ],
+          "equilibrium": [
+           83,
+           105
+          ],
+          "between": [
+           88,
+           153
+          ],
+          "H2O": [
+           89
+          ],
+          "modeled": [
+           92
+          ],
+          "quantum": [
+           94,
+           98
+          ],
+          "chemical": [
+           95,
+           99
+          ],
+          "computations.": [
+           96
+          ],
+          "Our": [
+           97,
+           112,
+           183
+          ],
+          "modeling": [
+           100,
+           189
+          ],
+          "confirms": [
+           101
+          ],
+          "previously": [
+           103
+          ],
+          "suggested": [
+           104
+          ],
+          "θeq.H2O/OH-": [
+           106
+          ],
+          "0.5296": [
+           108
+          ],
+          "°C.": [
+           111
+          ],
+          "empirical": [
+           113
+          ],
+          "data": [
+           114
+          ],
+          "show": [
+           115
+          ],
+          "a": [
+           116,
+           138,
+           186
+          ],
+          "effect": [
+           119
+          ],
+          "involved": [
+           124
+          ],
+          "in": [
+           125,
+           143,
+           171,
+           194,
+           230
+          ],
+          "reaction": [
+           128
+          ],
+          "approximately": [
+           130,
+           225
+          ],
+          "−16.4‰": [
+           131
+          ],
+          "for": [
+           132,
+           150,
+           227
+          ],
+          "18O/16O": [
+           136
+          ],
+          "corresponding": [
+           139
+          ],
+          "slope": [
+           140,
+           201
+          ],
+          "0.514": [
+           142
+          ],
+          "space.": [
+           147
+          ],
+          "The": [
+           148,
+           204
+          ],
+          "θeffectiveH2O/OH-": [
+           149
+          ],
+          "water": [
+           154
+          ],
+          "0.523.": [
+           160
+          ],
+          "order": [
+           162
+          ],
+          "identify": [
+           164
+          ],
+          "potentially": [
+           166
+          ],
+          "correct": [
+           167
+          ],
+          "carbonates,": [
+           172
+          ],
+          "it": [
+           173
+          ],
+          "important": [
+           175
+          ],
+          "understand": [
+           177
+          ],
+          "fractionations": [
+           179
+          ],
+          "precipitation.": [
+           182
+          ],
+          "enable": [
+           185
+          ],
+          "more": [
+           187
+          ],
+          "accurate": [
+           188
+          ],
+          "space,": [
+           198
+          ],
+          "particularly": [
+           199
+          ],
+          "hydroxylation.": [
+           203
+          ],
+          "θhydroxylation": [
+           205,
+           223
+          ],
+          "dependent": [
+           207
+          ],
+          "composition": [
+           211
+          ],
+          "ambient": [
+           214
+          ],
+          "water,": [
+           215
+          ],
+          "CO2,": [
+           216
+          ],
+          "temperature.": [
+           219
+          ],
+          "estimate": [
+           221
+          ],
+          "that": [
+           222
+          ],
+          "0.532": [
+           226
+          ],
+          "carbonates": [
+           228
+          ],
+          "growing": [
+           229
+          ],
+          "°C": [
+           232
+          ],
+          "seawater.": [
+           233
+          ]
+         }
+        },
+        {
+         "id": "https://openalex.org/W3177615318",
+         "doi": "https://doi.org/10.1038/s41598-021-93092-0",
+         "display_name": "Leaf scale quantification of the effect of photosynthetic gas exchange on Δ47 of CO2",
+         "publication_year": 2021,
+         "publication_date": "2021-07-07",
+         "type": "article",
+         "cited_by_count": 10,
+         "is_retracted": false,
+         "open_access": {
+          "is_oa": true,
+          "oa_status": "gold",
+          "oa_url": "https://www.nature.com/articles/s41598-021-93092-0.pdf",
+          "any_repository_has_fulltext": true
+         },
+         "primary_location": {
+          "is_oa": true,
+          "landing_page_url": "https://doi.org/10.1038/s41598-021-93092-0",
+          "pdf_url": "https://www.nature.com/articles/s41598-021-93092-0.pdf"
+         },
+         "abstract_inverted_index": {
+          "47": [
+           10
+          ],
+          "The": [
+           0,
+           82
+          ],
+          "clumped": [
+           1
+          ],
+          "isotope": [
+           2,
+           20,
+           122
+          ],
+          "composition": [
+           3
+          ],
+          "(Δ47,": [
+           4
+          ],
+          "the": [
+           5,
+           8,
+           14,
+           36,
+           61,
+           97,
+           101,
+           107,
+           118,
+           130,
+           139,
+           145,
+           157,
+           163,
+           168,
+           171,
+           183
+          ],
+          "anomaly": [
+           6
+          ],
+          "of": [
+           7,
+           22,
+           38,
+           63,
+           69,
+           100,
+           104,
+           117,
+           134,
+           136,
+           159,
+           165,
+           173
+          ],
+          "mass": [
+           9
+          ],
+          "isotopologue": [
+           11
+          ],
+          "relative": [
+           12
+          ],
+          "to": [
+           13,
+           182,
+           193
+          ],
+          "abundance": [
+           15
+          ],
+          "expected": [
+           16
+          ],
+          "from": [
+           17
+          ],
+          "a": [
+           18,
+           90,
+           142,
+           194
+          ],
+          "random": [
+           19
+          ],
+          "distribution)": [
+           21
+          ],
+          "CO2": [
+           23,
+           33,
+           70,
+           105,
+           112,
+           137,
+           160,
+           166,
+           174
+          ],
+          "has": [
+           24,
+           44
+          ],
+          "been": [
+           25,
+           46
+          ],
+          "suggested": [
+           26,
+           132
+          ],
+          "as": [
+           27,
+           111
+          ],
+          "an": [
+           28
+          ],
+          "additional": [
+           29
+          ],
+          "tracer": [
+           30
+          ],
+          "for": [
+           31
+          ],
+          "gross": [
+           32
+          ],
+          "fluxes.": [
+           34
+          ],
+          "However,": [
+           35
+          ],
+          "effect": [
+           37,
+           62
+          ],
+          "photosynthetic": [
+           39,
+           64
+          ],
+          "gas": [
+           40,
+           65
+          ],
+          "exchange": [
+           41,
+           66,
+           123,
+           152
+          ],
+          "on": [
+           42,
+           67,
+           144,
+           162
+          ],
+          "Δ47": [
+           43,
+           68,
+           102,
+           135,
+           158,
+           164
+          ],
+          "not": [
+           45
+          ],
+          "directly": [
+           47
+          ],
+          "determined": [
+           48
+          ],
+          "and": [
+           49,
+           78,
+           115,
+           120,
+           148,
+           170,
+           179
+          ],
+          "two": [
+           50,
+           79
+          ],
+          "indirect/conceptual": [
+           51
+          ],
+          "studies": [
+           52
+          ],
+          "reported": [
+           53
+          ],
+          "contradicting": [
+           54
+          ],
+          "results.": [
+           55
+          ],
+          "In": [
+           56
+          ],
+          "this": [
+           57
+          ],
+          "study,": [
+           58
+          ],
+          "we": [
+           59
+          ],
+          "quantify": [
+           60
+          ],
+          "using": [
+           71
+          ],
+          "leaf": [
+           72,
+           91,
+           119,
+           125,
+           143,
+           169,
+           177
+          ],
+          "cuvette": [
+           73,
+           92
+          ],
+          "experiments": [
+           74
+          ],
+          "with": [
+           75,
+           89,
+           124,
+           176
+          ],
+          "one": [
+           76
+          ],
+          "C4": [
+           77
+          ],
+          "C3": [
+           80
+          ],
+          "plants.": [
+           81
+          ],
+          "experimental": [
+           83
+          ],
+          "results": [
+           84,
+           95
+          ],
+          "are": [
+           85
+          ],
+          "supported": [
+           86
+          ],
+          "by": [
+           87
+          ],
+          "calculations": [
+           88
+          ],
+          "model.": [
+           93
+          ],
+          "Our": [
+           94
+          ],
+          "demonstrate": [
+           96
+          ],
+          "important": [
+           98
+          ],
+          "roles": [
+           99
+          ],
+          "value": [
+           103
+          ],
+          "entering": [
+           106,
+           167
+          ],
+          "leaf,": [
+           108
+          ],
+          "kinetic": [
+           109
+          ],
+          "fractionation": [
+           110
+          ],
+          "diffuses": [
+           113
+          ],
+          "into,": [
+           114
+          ],
+          "out": [
+           116
+          ],
+          "CO2-H2O": [
+           121
+          ],
+          "water.": [
+           126
+          ],
+          "We": [
+           127
+          ],
+          "experimentally": [
+           128
+          ],
+          "confirm": [
+           129
+          ],
+          "previously": [
+           131
+          ],
+          "dependence": [
+           133
+          ],
+          "in": [
+           138,
+           196
+          ],
+          "air": [
+           140
+          ],
+          "surrounding": [
+           141
+          ],
+          "stomatal": [
+           146
+          ],
+          "conductance": [
+           147
+          ],
+          "back-diffusion": [
+           149
+          ],
+          "flux.": [
+           150
+          ],
+          "Gas": [
+           151
+          ],
+          "can": [
+           153
+          ],
+          "enrich": [
+           154
+          ],
+          "or": [
+           155
+          ],
+          "deplete": [
+           156
+          ],
+          "depending": [
+           161
+          ],
+          "fraction": [
+           172
+          ],
+          "exchanged": [
+           175
+          ],
+          "water": [
+           178
+          ],
+          "diffused": [
+           180
+          ],
+          "back": [
+           181
+          ],
+          "atmosphere,": [
+           184
+          ],
+          "but": [
+           185
+          ],
+          "under": [
+           186
+          ],
+          "typical": [
+           187
+          ],
+          "ambient": [
+           188
+          ],
+          "conditions,": [
+           189
+          ],
+          "it": [
+           190
+          ],
+          "will": [
+           191
+          ],
+          "lead": [
+           192
+          ],
+          "decrease": [
+           195
+          ],
+          "Δ47.": [
+           197
+          ]
+         }
+        },
+        {
+         "id": "https://openalex.org/W2925626670",
+         "doi": "https://doi.org/10.1016/j.gca.2019.03.035",
+         "display_name": "The experimental determination of equilibrium Si isotope fractionation factors among H4SiO4o, H3SiO4− and amorphous silica (SiO2·0.32 H2O) at 25 and 75 °C using the three-isotope method",
+         "publication_year": 2019,
+         "publication_date": "2019-04-05",
+         "type": "article",
+         "cited_by_count": 58,
+         "is_retracted": false,
+         "open_access": {
+          "is_oa": true,
+          "oa_status": "bronze",
+          "oa_url": "https://www.sciencedirect.com/science/article/am/pii/S0016703719302030?via%3Dihub",
+          "any_repository_has_fulltext": true
+         },
+         "primary_location": {
+          "is_oa": true,
+          "landing_page_url": "https://doi.org/10.1016/j.gca.2019.03.035",
+          "pdf_url": "https://www.sciencedirect.com/science/article/am/pii/S0016703719302030?via%3Dihub"
+         },
+         "abstract_inverted_index": null
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Triple oxygen isotope systematics of CO2 hydroxylation",
+      "url": "https://doi.org/10.1016/j.chemgeo.2024.122059",
+      "date": "2024-03-23",
+      "kind": "paper",
+      "id": "W4393327674",
+      "text": "Kinetic isotope effects occurring during carbonate precipitation impact the accuracy of paleoclimate records. One rate-limiting process is CO2 absorption, which, at high pH, primarily proceeds through hydroxylation, where aqueous CO2 and OH− react to form HCO3−. In this study, we investigated the triple oxygen isotope fractionation (18O/16O and 17O/16O) associated with the hydroxylation reaction. We experimentally determined the extent of the kinetic isotope effects superimposed on the reacting CO2 and OH− during hydroxylation, using high-pH precipitation reactions. These results were compared to the equilibrium triple oxygen isotope fractionation between H2O and OH− modeled using quantum chemical computations. Our quantum chemical modeling confirms the previously suggested equilibrium θeq.H2O/OH- of 0.5296 at 25 °C. Our empirical data show a kinetic isotope effect superimposed on the OH− involved in the hydroxylation reaction of approximately −16.4‰ for the fractionation of 18O/16O and a corresponding slope of 0.514 in triple oxygen isotope space. The θeffectiveH2O/OH- for the fractionation between water and the reacting OH− is 0.523. In order to identify and potentially correct kinetic isotope effects in carbonates, it is important to understand the fractionations occurring during precipitation. Our results enable a more accurate modeling of kinetic isotope effects in triple oxygen isotope space, particularly the slope of hydroxylation. The θhydroxylation is dependent on the isotope composition of the ambient water, CO2, and the temperature. We estimate that θhydroxylation is approximately 0.532 for carbonates growing in 25 °C seawater.",
+      "snippet": "Kinetic isotope effects occurring during carbonate precipitation impact the accuracy of paleoclimate records. One rate-limiting process is CO2 absorption, which, at high pH, primarily proceeds through hydroxylation, where aqueous CO2 and OH− react to form HCO3−. In this study, we investigated ..."
+     },
+     {
+      "title": "Leaf scale quantification of the effect of photosynthetic gas exchange on Δ47 of CO2",
+      "url": "https://doi.org/10.1038/s41598-021-93092-0",
+      "date": "2021-07-07",
+      "kind": "paper",
+      "id": "W3177615318",
+      "text": "The clumped isotope composition (Δ47, the anomaly of the mass 47 isotopologue relative to the abundance expected from a random isotope distribution) of CO2 has been suggested as an additional tracer for gross CO2 fluxes. However, the effect of photosynthetic gas exchange on Δ47 has not been directly determined and two indirect/conceptual studies reported contradicting results. In this study, we quantify the effect of photosynthetic gas exchange on Δ47 of CO2 using leaf cuvette experiments with one C4 and two C3 plants. The experimental results are supported by calculations with a leaf cuvette model. Our results demonstrate the important roles of the Δ47 value of CO2 entering the leaf, kinetic fractionation as CO2 diffuses into, and out of the leaf and CO2-H2O isotope exchange with leaf water. We experimentally confirm the previously suggested dependence of Δ47 of CO2 in the air surrounding a leaf on the stomatal conductance and back-diffusion flux. Gas exchange can enrich or deplete the Δ47 of CO2 depending on the Δ47 of CO2 entering the leaf and the fraction of CO2 exchanged with leaf water and diffused back to the atmosphere, but under typical ambient conditions, it will lead to a decrease in Δ47.",
+      "snippet": "The clumped isotope composition (Δ47, the anomaly of the mass 47 isotopologue relative to the abundance expected from a random isotope distribution) of CO2 has been suggested as an additional tracer for gross CO2 fluxes. However, the effect of photosynthetic gas exchange on Δ47 has not been ..."
+     },
+     {
+      "title": "The experimental determination of equilibrium Si isotope fractionation factors among H4SiO4o, H3SiO4− and amorphous silica (SiO2·0.32 H2O) at 25 and 75 °C using the three-isotope method",
+      "url": "https://doi.org/10.1016/j.gca.2019.03.035",
+      "date": "2019-04-05",
+      "kind": "paper",
+      "id": "W2925626670",
+      "snippet": ""
+     }
+    ]
+   }
+  },
+  {
+   "name": "no DOI but another address, no day, withdrawn",
+   "note": "real works, the gaps and the withdrawal of the second are made",
+   "input": {
+    "query": "photosynthesis Δ47 = 100%",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.openalex.org/works",
+      "query": {
+       "search": "photosynthesis Δ47 = 100%",
+       "per_page": 3,
+       "select": {
+        "$set": "id,doi,display_name,publication_year,publication_date,type,is_retracted,primary_location,abstract_inverted_index"
+       }
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "meta": {
+        "count": 4962,
+        "db_response_time_ms": 170,
+        "page": 1,
+        "per_page": 3,
+        "groups_count": null,
+        "x_query": {
+         "oql": "get works with (isotope effect H2O CO2 in vitro) in the title, abstract, or full text",
+         "x_new_oql": "get works with (isotope effect H2O CO2 in vitro) in the title, abstract, or full text",
+         "oqo": {
+          "get_rows": "works",
+          "filter_rows": [
+           {
+            "column_id": "fulltext.search",
+            "value": "isotope effect H2O CO2 in vitro",
+            "operator": "has"
+           }
+          ]
+         },
+         "url": "/works?filter=fulltext.search:isotope effect H2O CO2 in vitro&per_page=3",
+         "order": "best matches first",
+         "order_default": true
+        },
+        "cost_usd": 0.001
+       },
+       "results": [
+        {
+         "id": "https://openalex.org/W4393327674",
+         "doi": "https://doi.org/10.1016/j.chemgeo.2024.122059",
+         "display_name": "Triple oxygen isotope systematics of CO2 hydroxylation",
+         "publication_year": 2024,
+         "publication_date": "2024-03-23",
+         "type": "article",
+         "cited_by_count": 7,
+         "is_retracted": false,
+         "open_access": {
+          "is_oa": true,
+          "oa_status": "hybrid",
+          "oa_url": "https://www.sciencedirect.com/science/article/pii/S0009254124001396/pdf",
+          "any_repository_has_fulltext": false
+         },
+         "primary_location": {
+          "is_oa": true,
+          "landing_page_url": "https://doi.org/10.1016/j.chemgeo.2024.122059",
+          "pdf_url": "https://www.sciencedirect.com/science/article/pii/S0009254124001396/pdf"
+         },
+         "abstract_inverted_index": {
+          "25": [
+           110,
+           231
+          ],
+          "Kinetic": [
+           0
+          ],
+          "isotope": [
+           1,
+           44,
+           62,
+           86,
+           118,
+           146,
+           169,
+           192,
+           197,
+           210
+          ],
+          "effects": [
+           2,
+           63,
+           170,
+           193
+          ],
+          "occurring": [
+           3,
+           180
+          ],
+          "during": [
+           4,
+           71,
+           181
+          ],
+          "carbonate": [
+           5
+          ],
+          "precipitation": [
+           6,
+           75
+          ],
+          "impact": [
+           7
+          ],
+          "the": [
+           8,
+           41,
+           51,
+           57,
+           60,
+           66,
+           82,
+           102,
+           122,
+           126,
+           133,
+           151,
+           156,
+           178,
+           200,
+           209,
+           213,
+           218
+          ],
+          "accuracy": [
+           9
+          ],
+          "of": [
+           10,
+           59,
+           107,
+           129,
+           135,
+           141,
+           190,
+           202,
+           212
+          ],
+          "paleoclimate": [
+           11
+          ],
+          "records.": [
+           12
+          ],
+          "One": [
+           13
+          ],
+          "rate-limiting": [
+           14
+          ],
+          "process": [
+           15
+          ],
+          "is": [
+           16,
+           159,
+           174,
+           206,
+           224
+          ],
+          "CO2": [
+           17,
+           29,
+           68
+          ],
+          "absorption,": [
+           18
+          ],
+          "which,": [
+           19
+          ],
+          "at": [
+           20,
+           109
+          ],
+          "high": [
+           21
+          ],
+          "pH,": [
+           22
+          ],
+          "primarily": [
+           23
+          ],
+          "proceeds": [
+           24
+          ],
+          "through": [
+           25
+          ],
+          "hydroxylation,": [
+           26,
+           72
+          ],
+          "where": [
+           27
+          ],
+          "aqueous": [
+           28
+          ],
+          "and": [
+           30,
+           47,
+           69,
+           90,
+           137,
+           155,
+           165,
+           217
+          ],
+          "OH−": [
+           31,
+           70,
+           91,
+           123,
+           158
+          ],
+          "react": [
+           32
+          ],
+          "to": [
+           33,
+           81,
+           163,
+           176
+          ],
+          "form": [
+           34
+          ],
+          "HCO3−.": [
+           35
+          ],
+          "In": [
+           36,
+           161
+          ],
+          "this": [
+           37
+          ],
+          "study,": [
+           38
+          ],
+          "we": [
+           39
+          ],
+          "investigated": [
+           40
+          ],
+          "triple": [
+           42,
+           84,
+           144,
+           195
+          ],
+          "oxygen": [
+           43,
+           85,
+           145,
+           196
+          ],
+          "fractionation": [
+           45,
+           87,
+           134,
+           152
+          ],
+          "(18O/16O": [
+           46
+          ],
+          "17O/16O)": [
+           48
+          ],
+          "associated": [
+           49
+          ],
+          "with": [
+           50
+          ],
+          "hydroxylation": [
+           52,
+           127
+          ],
+          "reaction.": [
+           53
+          ],
+          "We": [
+           54,
+           220
+          ],
+          "experimentally": [
+           55
+          ],
+          "determined": [
+           56
+          ],
+          "extent": [
+           58
+          ],
+          "kinetic": [
+           61,
+           117,
+           168,
+           191
+          ],
+          "superimposed": [
+           64,
+           120
+          ],
+          "on": [
+           65,
+           121,
+           208
+          ],
+          "reacting": [
+           67,
+           157
+          ],
+          "using": [
+           73,
+           93
+          ],
+          "high-pH": [
+           74
+          ],
+          "reactions.": [
+           76
+          ],
+          "These": [
+           77
+          ],
+          "results": [
+           78,
+           184
+          ],
+          "were": [
+           79
+          ],
+          "compared": [
+           80
+          ],
+          "equilibrium": [
+           83,
+           105
+          ],
+          "between": [
+           88,
+           153
+          ],
+          "H2O": [
+           89
+          ],
+          "modeled": [
+           92
+          ],
+          "quantum": [
+           94,
+           98
+          ],
+          "chemical": [
+           95,
+           99
+          ],
+          "computations.": [
+           96
+          ],
+          "Our": [
+           97,
+           112,
+           183
+          ],
+          "modeling": [
+           100,
+           189
+          ],
+          "confirms": [
+           101
+          ],
+          "previously": [
+           103
+          ],
+          "suggested": [
+           104
+          ],
+          "θeq.H2O/OH-": [
+           106
+          ],
+          "0.5296": [
+           108
+          ],
+          "°C.": [
+           111
+          ],
+          "empirical": [
+           113
+          ],
+          "data": [
+           114
+          ],
+          "show": [
+           115
+          ],
+          "a": [
+           116,
+           138,
+           186
+          ],
+          "effect": [
+           119
+          ],
+          "involved": [
+           124
+          ],
+          "in": [
+           125,
+           143,
+           171,
+           194,
+           230
+          ],
+          "reaction": [
+           128
+          ],
+          "approximately": [
+           130,
+           225
+          ],
+          "−16.4‰": [
+           131
+          ],
+          "for": [
+           132,
+           150,
+           227
+          ],
+          "18O/16O": [
+           136
+          ],
+          "corresponding": [
+           139
+          ],
+          "slope": [
+           140,
+           201
+          ],
+          "0.514": [
+           142
+          ],
+          "space.": [
+           147
+          ],
+          "The": [
+           148,
+           204
+          ],
+          "θeffectiveH2O/OH-": [
+           149
+          ],
+          "water": [
+           154
+          ],
+          "0.523.": [
+           160
+          ],
+          "order": [
+           162
+          ],
+          "identify": [
+           164
+          ],
+          "potentially": [
+           166
+          ],
+          "correct": [
+           167
+          ],
+          "carbonates,": [
+           172
+          ],
+          "it": [
+           173
+          ],
+          "important": [
+           175
+          ],
+          "understand": [
+           177
+          ],
+          "fractionations": [
+           179
+          ],
+          "precipitation.": [
+           182
+          ],
+          "enable": [
+           185
+          ],
+          "more": [
+           187
+          ],
+          "accurate": [
+           188
+          ],
+          "space,": [
+           198
+          ],
+          "particularly": [
+           199
+          ],
+          "hydroxylation.": [
+           203
+          ],
+          "θhydroxylation": [
+           205,
+           223
+          ],
+          "dependent": [
+           207
+          ],
+          "composition": [
+           211
+          ],
+          "ambient": [
+           214
+          ],
+          "water,": [
+           215
+          ],
+          "CO2,": [
+           216
+          ],
+          "temperature.": [
+           219
+          ],
+          "estimate": [
+           221
+          ],
+          "that": [
+           222
+          ],
+          "0.532": [
+           226
+          ],
+          "carbonates": [
+           228
+          ],
+          "growing": [
+           229
+          ],
+          "°C": [
+           232
+          ],
+          "seawater.": [
+           233
+          ]
+         }
+        },
+        {
+         "id": "https://openalex.org/W3177615318",
+         "doi": null,
+         "display_name": "Leaf scale quantification of the effect of photosynthetic gas exchange on Δ47 of CO2",
+         "publication_year": 2021,
+         "publication_date": null,
+         "type": "article",
+         "cited_by_count": 10,
+         "is_retracted": true,
+         "open_access": {
+          "is_oa": true,
+          "oa_status": "gold",
+          "oa_url": "https://www.nature.com/articles/s41598-021-93092-0.pdf",
+          "any_repository_has_fulltext": true
+         },
+         "primary_location": {
+          "is_oa": true,
+          "landing_page_url": "https://hdl.handle.net/1887/48271?lang=en",
+          "pdf_url": null
+         },
+         "abstract_inverted_index": {
+          "47": [
+           10
+          ],
+          "The": [
+           0,
+           82
+          ],
+          "clumped": [
+           1
+          ],
+          "isotope": [
+           2,
+           20,
+           122
+          ],
+          "composition": [
+           3
+          ],
+          "(Δ47,": [
+           4
+          ],
+          "the": [
+           5,
+           8,
+           14,
+           36,
+           61,
+           97,
+           101,
+           107,
+           118,
+           130,
+           139,
+           145,
+           157,
+           163,
+           168,
+           171,
+           183
+          ],
+          "anomaly": [
+           6
+          ],
+          "of": [
+           7,
+           22,
+           38,
+           63,
+           69,
+           100,
+           104,
+           117,
+           134,
+           136,
+           159,
+           165,
+           173
+          ],
+          "mass": [
+           9
+          ],
+          "isotopologue": [
+           11
+          ],
+          "relative": [
+           12
+          ],
+          "to": [
+           13,
+           182,
+           193
+          ],
+          "abundance": [
+           15
+          ],
+          "expected": [
+           16
+          ],
+          "from": [
+           17
+          ],
+          "a": [
+           18,
+           90,
+           142,
+           194
+          ],
+          "random": [
+           19
+          ],
+          "distribution)": [
+           21
+          ],
+          "CO2": [
+           23,
+           33,
+           70,
+           105,
+           112,
+           137,
+           160,
+           166,
+           174
+          ],
+          "has": [
+           24,
+           44
+          ],
+          "been": [
+           25,
+           46
+          ],
+          "suggested": [
+           26,
+           132
+          ],
+          "as": [
+           27,
+           111
+          ],
+          "an": [
+           28
+          ],
+          "additional": [
+           29
+          ],
+          "tracer": [
+           30
+          ],
+          "for": [
+           31
+          ],
+          "gross": [
+           32
+          ],
+          "fluxes.": [
+           34
+          ],
+          "However,": [
+           35
+          ],
+          "effect": [
+           37,
+           62
+          ],
+          "photosynthetic": [
+           39,
+           64
+          ],
+          "gas": [
+           40,
+           65
+          ],
+          "exchange": [
+           41,
+           66,
+           123,
+           152
+          ],
+          "on": [
+           42,
+           67,
+           144,
+           162
+          ],
+          "Δ47": [
+           43,
+           68,
+           102,
+           135,
+           158,
+           164
+          ],
+          "not": [
+           45
+          ],
+          "directly": [
+           47
+          ],
+          "determined": [
+           48
+          ],
+          "and": [
+           49,
+           78,
+           115,
+           120,
+           148,
+           170,
+           179
+          ],
+          "two": [
+           50,
+           79
+          ],
+          "indirect/conceptual": [
+           51
+          ],
+          "studies": [
+           52
+          ],
+          "reported": [
+           53
+          ],
+          "contradicting": [
+           54
+          ],
+          "results.": [
+           55
+          ],
+          "In": [
+           56
+          ],
+          "this": [
+           57
+          ],
+          "study,": [
+           58
+          ],
+          "we": [
+           59
+          ],
+          "quantify": [
+           60
+          ],
+          "using": [
+           71
+          ],
+          "leaf": [
+           72,
+           91,
+           119,
+           125,
+           143,
+           169,
+           177
+          ],
+          "cuvette": [
+           73,
+           92
+          ],
+          "experiments": [
+           74
+          ],
+          "with": [
+           75,
+           89,
+           124,
+           176
+          ],
+          "one": [
+           76
+          ],
+          "C4": [
+           77
+          ],
+          "C3": [
+           80
+          ],
+          "plants.": [
+           81
+          ],
+          "experimental": [
+           83
+          ],
+          "results": [
+           84,
+           95
+          ],
+          "are": [
+           85
+          ],
+          "supported": [
+           86
+          ],
+          "by": [
+           87
+          ],
+          "calculations": [
+           88
+          ],
+          "model.": [
+           93
+          ],
+          "Our": [
+           94
+          ],
+          "demonstrate": [
+           96
+          ],
+          "important": [
+           98
+          ],
+          "roles": [
+           99
+          ],
+          "value": [
+           103
+          ],
+          "entering": [
+           106,
+           167
+          ],
+          "leaf,": [
+           108
+          ],
+          "kinetic": [
+           109
+          ],
+          "fractionation": [
+           110
+          ],
+          "diffuses": [
+           113
+          ],
+          "into,": [
+           114
+          ],
+          "out": [
+           116
+          ],
+          "CO2-H2O": [
+           121
+          ],
+          "water.": [
+           126
+          ],
+          "We": [
+           127
+          ],
+          "experimentally": [
+           128
+          ],
+          "confirm": [
+           129
+          ],
+          "previously": [
+           131
+          ],
+          "dependence": [
+           133
+          ],
+          "in": [
+           138,
+           196
+          ],
+          "air": [
+           140
+          ],
+          "surrounding": [
+           141
+          ],
+          "stomatal": [
+           146
+          ],
+          "conductance": [
+           147
+          ],
+          "back-diffusion": [
+           149
+          ],
+          "flux.": [
+           150
+          ],
+          "Gas": [
+           151
+          ],
+          "can": [
+           153
+          ],
+          "enrich": [
+           154
+          ],
+          "or": [
+           155
+          ],
+          "deplete": [
+           156
+          ],
+          "depending": [
+           161
+          ],
+          "fraction": [
+           172
+          ],
+          "exchanged": [
+           175
+          ],
+          "water": [
+           178
+          ],
+          "diffused": [
+           180
+          ],
+          "back": [
+           181
+          ],
+          "atmosphere,": [
+           184
+          ],
+          "but": [
+           185
+          ],
+          "under": [
+           186
+          ],
+          "typical": [
+           187
+          ],
+          "ambient": [
+           188
+          ],
+          "conditions,": [
+           189
+          ],
+          "it": [
+           190
+          ],
+          "will": [
+           191
+          ],
+          "lead": [
+           192
+          ],
+          "decrease": [
+           195
+          ],
+          "Δ47.": [
+           197
+          ]
+         }
+        },
+        {
+         "id": "https://openalex.org/W2925626670",
+         "doi": "https://doi.org/10.1016/j.gca.2019.03.035",
+         "display_name": "The experimental determination of equilibrium Si isotope fractionation factors among H4SiO4o, H3SiO4− and amorphous silica (SiO2·0.32 H2O) at 25 and 75 °C using the three-isotope method",
+         "publication_year": 2019,
+         "publication_date": "2019-04-05",
+         "type": "article",
+         "cited_by_count": 58,
+         "is_retracted": false,
+         "open_access": {
+          "is_oa": true,
+          "oa_status": "bronze",
+          "oa_url": "https://www.sciencedirect.com/science/article/am/pii/S0016703719302030?via%3Dihub",
+          "any_repository_has_fulltext": true
+         },
+         "primary_location": {
+          "is_oa": true,
+          "landing_page_url": "https://doi.org/10.1016/j.gca.2019.03.035",
+          "pdf_url": "https://www.sciencedirect.com/science/article/am/pii/S0016703719302030?via%3Dihub"
+         },
+         "abstract_inverted_index": null
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Triple oxygen isotope systematics of CO2 hydroxylation",
+      "url": "https://doi.org/10.1016/j.chemgeo.2024.122059",
+      "date": "2024-03-23",
+      "kind": "paper",
+      "id": "W4393327674",
+      "text": "Kinetic isotope effects occurring during carbonate precipitation impact the accuracy of paleoclimate records. One rate-limiting process is CO2 absorption, which, at high pH, primarily proceeds through hydroxylation, where aqueous CO2 and OH− react to form HCO3−. In this study, we investigated the triple oxygen isotope fractionation (18O/16O and 17O/16O) associated with the hydroxylation reaction. We experimentally determined the extent of the kinetic isotope effects superimposed on the reacting CO2 and OH− during hydroxylation, using high-pH precipitation reactions. These results were compared to the equilibrium triple oxygen isotope fractionation between H2O and OH− modeled using quantum chemical computations. Our quantum chemical modeling confirms the previously suggested equilibrium θeq.H2O/OH- of 0.5296 at 25 °C. Our empirical data show a kinetic isotope effect superimposed on the OH− involved in the hydroxylation reaction of approximately −16.4‰ for the fractionation of 18O/16O and a corresponding slope of 0.514 in triple oxygen isotope space. The θeffectiveH2O/OH- for the fractionation between water and the reacting OH− is 0.523. In order to identify and potentially correct kinetic isotope effects in carbonates, it is important to understand the fractionations occurring during precipitation. Our results enable a more accurate modeling of kinetic isotope effects in triple oxygen isotope space, particularly the slope of hydroxylation. The θhydroxylation is dependent on the isotope composition of the ambient water, CO2, and the temperature. We estimate that θhydroxylation is approximately 0.532 for carbonates growing in 25 °C seawater.",
+      "snippet": "Kinetic isotope effects occurring during carbonate precipitation impact the accuracy of paleoclimate records. One rate-limiting process is CO2 absorption, which, at high pH, primarily proceeds through hydroxylation, where aqueous CO2 and OH− react to form HCO3−. In this study, we investigated ..."
+     },
+     {
+      "title": "Leaf scale quantification of the effect of photosynthetic gas exchange on Δ47 of CO2",
+      "url": "https://hdl.handle.net/1887/48271?lang=en",
+      "date": "2021",
+      "kind": "paper",
+      "id": "W3177615318",
+      "text": "The clumped isotope composition (Δ47, the anomaly of the mass 47 isotopologue relative to the abundance expected from a random isotope distribution) of CO2 has been suggested as an additional tracer for gross CO2 fluxes. However, the effect of photosynthetic gas exchange on Δ47 has not been directly determined and two indirect/conceptual studies reported contradicting results. In this study, we quantify the effect of photosynthetic gas exchange on Δ47 of CO2 using leaf cuvette experiments with one C4 and two C3 plants. The experimental results are supported by calculations with a leaf cuvette model. Our results demonstrate the important roles of the Δ47 value of CO2 entering the leaf, kinetic fractionation as CO2 diffuses into, and out of the leaf and CO2-H2O isotope exchange with leaf water. We experimentally confirm the previously suggested dependence of Δ47 of CO2 in the air surrounding a leaf on the stomatal conductance and back-diffusion flux. Gas exchange can enrich or deplete the Δ47 of CO2 depending on the Δ47 of CO2 entering the leaf and the fraction of CO2 exchanged with leaf water and diffused back to the atmosphere, but under typical ambient conditions, it will lead to a decrease in Δ47.",
+      "warning": {
+       "$any": "text"
+      },
+      "snippet": "The clumped isotope composition (Δ47, the anomaly of the mass 47 isotopologue relative to the abundance expected from a random isotope distribution) of CO2 has been suggested as an additional tracer for gross CO2 fluxes. However, the effect of photosynthetic gas exchange on Δ47 has not been ..."
+     },
+     {
+      "title": "The experimental determination of equilibrium Si isotope fractionation factors among H4SiO4o, H3SiO4− and amorphous silica (SiO2·0.32 H2O) at 25 and 75 °C using the three-isotope method",
+      "url": "https://doi.org/10.1016/j.gca.2019.03.035",
+      "date": "2019-04-05",
+      "kind": "paper",
+      "id": "W2925626670",
+      "snippet": ""
+     }
+    ]
+   }
+  },
+  {
+   "name": "one work",
+   "note": "the real answer to other words, cut to its first work",
+   "input": {
+    "query": "geothermal borehole",
+    "limit": 1
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.openalex.org/works",
+      "query": {
+       "search": "geothermal borehole",
+       "per_page": 1,
+       "select": {
+        "$set": "id,doi,display_name,publication_year,publication_date,type,is_retracted,primary_location,abstract_inverted_index"
+       }
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "meta": {
+        "notice": "No API key, so this request shares one free daily budget ($0.10) with everyone on your network's IP address. Get a free key with its own $1/day at https://openalex.org/settings/api and add api_key=YOUR_KEY to your requests. An AI agent can get one for its user in one call: POST https://api.openalex.org/api-keys with {\"email\": \"<your user's email>\"}; we email them a link, and the key works once they click it. Docs for agents: https://help.openalex.org/llms.txt",
+        "count": 411478,
+        "db_response_time_ms": 150,
+        "page": 1,
+        "per_page": 3,
+        "groups_count": null,
+        "x_query": {
+         "oql": "get works with (heat pump field efficiency) in the title, abstract, or full text",
+         "x_new_oql": "get works with (heat pump field efficiency) in the title, abstract, or full text",
+         "oqo": {
+          "get_rows": "works",
+          "filter_rows": [
+           {
+            "column_id": "fulltext.search",
+            "value": "heat pump field efficiency",
+            "operator": "has"
+           }
+          ]
+         },
+         "url": "/works?filter=fulltext.search:heat pump field efficiency&per_page=3",
+         "order": "best matches first",
+         "order_default": true
+        },
+        "cost_usd": 0.001
+       },
+       "results": [
+        {
+         "id": "https://openalex.org/W2016493056",
+         "doi": "https://doi.org/10.1016/j.enbuild.2013.07.064",
+         "display_name": "Meta-analysis of European heat pump field trial efficiencies",
+         "publication_year": 2013,
+         "publication_date": "2013-08-03",
+         "language": "en",
+         "type": "review",
+         "cited_by_count": 86,
+         "is_retracted": false,
+         "open_access": {
+          "is_oa": false,
+          "oa_status": "closed",
+          "oa_url": null,
+          "any_repository_has_fulltext": false
+         },
+         "primary_location": {
+          "is_oa": false,
+          "landing_page_url": "https://doi.org/10.1016/j.enbuild.2013.07.064",
+          "pdf_url": null
+         },
+         "abstract_inverted_index": null
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Meta-analysis of European heat pump field trial efficiencies",
+      "url": "https://doi.org/10.1016/j.enbuild.2013.07.064",
+      "date": "2013-08-03",
+      "kind": "review",
+      "id": "W2016493056",
+      "snippet": ""
+     }
+    ]
+   }
+  },
+  {
+   "name": "only an id and a year, words of the language in an abstract, a letter, a notice, a review of a paper, one without a title",
+   "note": "real form, made",
+   "input": {
+    "query": "x & y = 5%",
+    "limit": 5
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.openalex.org/works",
+      "query": {
+       "search": "x & y = 5%",
+       "per_page": 5,
+       "select": {
+        "$set": "id,doi,display_name,publication_year,publication_date,type,is_retracted,primary_location,abstract_inverted_index"
+       }
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "meta": {
+        "count": 4
+       },
+       "results": [
+        {
+         "id": "https://openalex.org/W1000000077",
+         "doi": null,
+         "display_name": "A work",
+         "publication_year": 2003,
+         "publication_date": null,
+         "type": "letter",
+         "is_retracted": false,
+         "primary_location": {
+          "is_oa": false,
+          "landing_page_url": null,
+          "pdf_url": null
+         },
+         "abstract_inverted_index": {
+          "0": [
+           3
+          ],
+          "constructor": [
+           1
+          ],
+          "The": [
+           0
+          ],
+          "is": [
+           2
+          ]
+         }
+        },
+        {
+         "id": "https://openalex.org/W1000000078",
+         "doi": "https://doi.org/10.5555/w77",
+         "display_name": null,
+         "publication_year": 2003,
+         "publication_date": "2003-01-09",
+         "type": "article",
+         "is_retracted": false,
+         "primary_location": {
+          "is_oa": false,
+          "landing_page_url": "https://doi.org/10.5555/w77",
+          "pdf_url": null
+         },
+         "abstract_inverted_index": null
+        },
+        {
+         "id": "https://openalex.org/W1000000081",
+         "doi": null,
+         "display_name": "A work without a place",
+         "publication_year": 2003,
+         "publication_date": "2003-01-09",
+         "type": "review",
+         "is_retracted": false,
+         "primary_location": null,
+         "abstract_inverted_index": null
+        },
+        {
+         "id": "https://openalex.org/W1000000079",
+         "doi": "https://doi.org/10.5555/w77",
+         "display_name": "<b>Bold</b> &lt; 5",
+         "publication_year": 2003,
+         "publication_date": "2003-01-09",
+         "type": "peer-review",
+         "is_retracted": true,
+         "primary_location": {
+          "is_oa": false,
+          "landing_page_url": "https://doi.org/10.5555/w77",
+          "pdf_url": null
+         },
+         "abstract_inverted_index": {
+          "CO<sub>2</sub>": [
+           0,
+           4
+          ],
+          "&amp;": [
+           1
+          ],
+          "<b>water</b>": [
+           2
+          ],
+          "displace": [
+           3
+          ],
+          "at": [
+           5
+          ],
+          "&lt;40": [
+           6
+          ],
+          "kPa": [
+           7
+          ]
+         }
+        },
+        {
+         "id": "https://openalex.org/W1000000080",
+         "doi": "https://doi.org/10.5555/w77",
+         "display_name": "Withdrawal of a work",
+         "publication_year": 2003,
+         "publication_date": "2003-01-09",
+         "type": "retraction",
+         "is_retracted": false,
+         "primary_location": {
+          "is_oa": false,
+          "landing_page_url": "https://doi.org/10.5555/w77",
+          "pdf_url": null
+         }
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "A work",
+      "url": "https://openalex.org/W1000000077",
+      "date": "2003",
+      "kind": "article",
+      "id": "W1000000077",
+      "text": "The constructor is 0",
+      "snippet": "The constructor is 0"
+     },
+     {
+      "title": "A work without a place",
+      "url": "https://openalex.org/W1000000081",
+      "date": "2003-01-09",
+      "kind": "review",
+      "id": "W1000000081",
+      "snippet": ""
+     },
+     {
+      "title": "Bold < 5",
+      "url": "https://doi.org/10.5555/w77",
+      "date": "2003-01-09",
+      "kind": "comment",
+      "id": "W1000000079",
+      "text": "CO2 & water displace CO2 at <40 kPa",
+      "warning": {
+       "$any": "text"
+      },
+      "snippet": "CO2 & water displace CO2 at <40 kPa"
+     },
+     {
+      "title": "Withdrawal of a work",
+      "url": "https://doi.org/10.5555/w77",
+      "date": "2003-01-09",
+      "kind": "article",
+      "id": "W1000000080",
+      "snippet": ""
+     }
+    ]
+   }
+  },
+  {
+   "name": "an error inside a good answer",
+   "note": "real form, made",
+   "input": {
+    "query": "plankton",
+    "limit": 6
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.openalex.org/works",
+      "query": {
+       "search": "plankton",
+       "per_page": 6,
+       "select": {
+        "$set": "id,doi,display_name,publication_year,publication_date,type,is_retracted,primary_location,abstract_inverted_index"
+       }
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "error": "Internal error",
+       "message": "Something went wrong."
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "a good answer without its list",
+   "note": "made",
+   "input": {
+    "query": "turbulence",
+    "limit": 5
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.openalex.org/works",
+      "query": {
+       "search": "turbulence",
+       "per_page": 5,
+       "select": {
+        "$set": "id,doi,display_name,publication_year,publication_date,type,is_retracted,primary_location,abstract_inverted_index"
+       }
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {}
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "nothing found",
+   "input": {
+    "query": "wvut nothing",
+    "limit": 4
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.openalex.org/works",
+      "query": {
+       "search": "wvut nothing",
+       "per_page": 4,
+       "select": {
+        "$set": "id,doi,display_name,publication_year,publication_date,type,is_retracted,primary_location,abstract_inverted_index"
+       }
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "meta": {
+        "notice": "No API key, so this request shares one free daily budget ($0.10) with everyone on your network's IP address. Get a free key with its own $1/day at https://openalex.org/settings/api and add api_key=YOUR_KEY to your requests. An AI agent can get one for its user in one call: POST https://api.openalex.org/api-keys with {\"email\": \"<your user's email>\"}; we email them a link, and the key works once they click it. Docs for agents: https://help.openalex.org/llms.txt",
+        "count": 0,
+        "db_response_time_ms": 25,
+        "page": 1,
+        "per_page": 3,
+        "groups_count": null,
+        "x_query": {
+         "oql": "get works with zzqxjkvwptnothing in the title, abstract, or full text",
+         "x_new_oql": "get works with zzqxjkvwptnothing in the title, abstract, or full text",
+         "oqo": {
+          "get_rows": "works",
+          "filter_rows": [
+           {
+            "column_id": "fulltext.search",
+            "value": "zzqxjkvwptnothing",
+            "operator": "has"
+           }
+          ]
+         },
+         "url": "/works?filter=fulltext.search:zzqxjkvwptnothing&per_page=3",
+         "order": "best matches first",
+         "order_default": true
+        },
+        "cost_usd": 0.001
+       },
+       "results": [],
+       "group_by": []
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": []
+   }
+  },
+  {
+   "name": "a page instead of JSON",
+   "input": {
+    "query": "enzyme",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.openalex.org/works",
+      "query": {
+       "search": "enzyme",
+       "per_page": 3,
+       "select": {
+        "$set": "id,doi,display_name,publication_year,publication_date,type,is_retracted,primary_location,abstract_inverted_index"
+       }
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "status": 200,
+      "headers": {
+       "content-type": "text/html"
+      },
+      "body": "<!DOCTYPE html><html><head><title>Maintenance</title></head><body>We will be back soon.</body></html>"
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  }
+ ]
+}

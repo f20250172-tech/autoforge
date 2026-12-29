@@ -370,6 +370,7 @@ function passOn(env, err) {
 /** One line for the report. @param {ReviewIssue} issue @returns {string} */
 export function endOfFinding(issue) {
   const why = issue.why ? `: ${issue.why.replace(/\s+/g, ' ').slice(0, 400)}` : '';
+  if (issue.remark) return `remark only: ${issue.remark}`;
   // Without code that is really there nobody knows what was wrong, so nothing can be called fixed either.
   if (!issue.confirmed) {
     const what = 'remark only: the code it talks about was not found in that file';

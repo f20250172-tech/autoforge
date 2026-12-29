@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import test from 'node:test';
 import { newBudget } from '../../../../src/research/deep/budget.js';
+import { LANGUAGES, phrasesOf } from '../../../../src/research/deep/phrases.js';
 import { renderReport } from '../../../../src/research/deep/report.js';
 import { parseMarkdown } from '../../../../ui/markdown.js';
 import * as examples from './examples.js';
@@ -60,6 +61,20 @@ test('every sentence ends with the numbers of its quotations, and one quotation 
   ]);
 });
 
+test('"as quoted" stands alone: beside another wording of the same quotation it says nothing', () => {
+  const input = small();
+  const [first, ...others] = input.claims;
+  const rest = others.map((claim) => ({ ...claim, quote: `Quote of ${claim.id}.` }));
+  const twin = { ...first, id: 'C9', text: 'It says so in other words.' };
+  const groups = input.groups.map((group) =>
+    (group.claims.includes('C1') ? { ...group, claims: ['C1', 'C9'] } : group));
+  const same = { ...first, text: first.quote };
+  const cells = (/** @type {any[]} */ claims) => renderReport({ ...input, groups, claims }).answerMd
+    .split('\n').filter((line) => line.includes('“Quote of C1.”')).map((line) => line.split(' | ')[1]);
+  assert.deepEqual(cells([same, ...rest]), ['(as quoted)']);
+  assert.deepEqual(cells([same, ...rest, twin]), ['It says so in other words.']);
+});
+
 test('what was refused or cannot be traced back is not in the report', () => {
   const answer = [{ text: 'Hidden one.', claims: ['C4'] }, { text: 'Hidden two.', claims: ['C99'] }, { text: 'It is so.', claims: ['C2', 'C4'] }];
   const { answerMd } = renderReport(small({ answer }));
@@ -83,6 +98,49 @@ test('without written sentences the statements stand there, and without statemen
   assert.match(none.answerMd, /^## Answer\n\nWe did not find an answer\./);
   assert.doesNotMatch(none.answerMd, /The evidence|\|/);
   assert.deepEqual(none.citations, []);
+});
+
+/** @param {string} tool @param {object} [more] */
+const use = (tool, more = {}) =>
+  ({ tool, title: `The ${tool}`, calls: 1, results: 0, problem: '', built: false, ...more });
+
+test('when nothing could be asked, the report says "could not search" and not "found nothing"', () => {
+  const nothing = (/** @type {any[]} */ sources) => {
+    const empty = { slot: 'S1.1', state: 'empty', why: 'Nothing was found.', groups: [], key: true, claims: 0,
+      origins: 0 };
+    const input = small({ answer: [], sections: [], claims: [], groups: [], pages: [], coverage: [empty] });
+    input.run.sources = sources;
+    const { answerMd, report } = renderReport(input);
+    return { answer: part(answerMd, 'Answer'), missing: part(answerMd, 'What we did not find'), report };
+  };
+  const down = use('web', { problem: 'could not be used: No search engine answered' });
+  // The reader of pages and the own collection were not asked to search the web.
+  const idle = [use('builtin.page'), use('builtin.base')];
+  const all = nothing([down, use('code', { calls: 0, problem: 'rests until 06:32 UTC' }), ...idle]);
+  assert.match(all.answer,
+    /^We could not search: there was no answer from The web and The code\. So this does not mean/);
+  assert.doesNotMatch(all.answer, /did not find/);
+  assert.equal(all.missing, '- **First point:** We could not search for it, because no source answered.');
+  assert.equal(all.report.points[0].why, 'We could not search for it, because no source answered.');
+
+  const some = nothing([down, use('code'), ...idle]);
+  assert.match(some.answer,
+    /^We did not find an answer\..* We could not search everywhere: there was no answer from The web, so there may/);
+  assert.equal(some.missing,
+    '- **First point:** We searched for “what”, “first”. There was no answer from The web.');
+
+  const none = nothing([use('web'), use('code'), ...idle]);
+  assert.match(none.answer, /^We did not find an answer\./);
+  assert.doesNotMatch(none.answer, /could not search/);
+});
+
+test('an answer with a gap says as well which source could not be asked', () => {
+  const input = small();
+  input.run.sources = [use('web', { problem: 'could not be used' }), use('code', { results: 3 })];
+  assert.match(part(renderReport(input).answerMd, 'Answer'),
+    /found nothing about “Third point”.*no answer from The web/);
+  input.coverage = input.coverage.slice(0, 2);
+  assert.doesNotMatch(part(renderReport(input).answerMd, 'Answer'), /The web/, 'nothing is missing');
 });
 
 test('what was not found is named with the searches that were tried for it', () => {
@@ -118,12 +176,12 @@ test('a disagreement names both sides, also when nobody knows the reason', () =>
 test('the last part tells how the run went', () => {
   const input = small();
   Object.assign(input.run, {
-    sources: [{ tool: 'a', title: 'Papers', calls: 1, results: 1, problem: '', built: true }, { tool: 'b', title: 'Law', calls: 0, results: 0, problem: 'resting until 14:00', built: true }],
+    sources: [{ tool: 'a', title: 'Papers', calls: 1, results: 1, problem: '', built: true }, { tool: 'b', title: 'Law', calls: 0, results: 0, problem: 'could not be used: no key', built: true }],
     dropped: ['the page does not say it', 'it is late', 'the page does not say it'], failed: [{ url: 'https://gone.example/a', why: 'not found' }],
   });
   const text = part(renderReport(input).answerMd, 'How this was made');
   assert.match(text, /\*\*Sources asked:\*\* Papers \(1 result\)\. The tools for these were built by AutoForge: Papers\n/);
-  assert.match(text, /\*\*Sources with problems:\*\* Law: resting until 14:00\n/);
+  assert.match(text, /\*\*Sources with problems:\*\* Law: could not be used: no key\n/);
   assert.match(text, /\*\*Statements left out:\*\* 3, because the page does not say it \(2\) or because it is late \(1\)\n/);
   assert.match(text, /1 could not be read: \[gone\.example\]\(https:\/\/gone\.example\/a\) \(not found\)/);
 });
@@ -134,6 +192,37 @@ test('programs get the same without Markdown', () => {
     points: [{ ask: 'First point', state: 'filled', why: 'Why S1.1.' }, { ask: 'Second point', state: 'thin', why: 'Why S1.2.' }, { ask: 'Third point', state: 'empty', why: 'Why S1.3.' }],
     open: ['Third point'], sources: [], modelCalls: 0, models: [],
   });
+});
+
+test('the whole frame of a report exists in every language', () => {
+  const shape = (/** @type {any} */ value) => {
+    if (typeof value !== 'object') return typeof value;
+    return Array.isArray(value) ? value.map(shape)
+      : Object.fromEntries(Object.entries(value).map(([key, one]) => [key, shape(one)]));
+  };
+  for (const phrases of Object.values(LANGUAGES)) {
+    // English is what is stored, so the other languages need words for more of it.
+    const own = { stored: {}, tools: {}, problems: [] };
+    assert.deepEqual({ ...shape(phrases), ...own }, { ...shape(phrasesOf('en')), ...own });
+  }
+  const conflicts = [{ slot: 'S1.1', groups: ['G1'], likely: 'open', sentence: '' }];
+  const { answerMd } = renderReport(small({ conflicts }), phrasesOf('de'));
+  assert.deepEqual([...answerMd.matchAll(/^## (.*)$/gm)].map(([, title]) => title), [
+    'Antwort', 'Wie sicher ist das?', 'More', 'Wo die Quellen sich widersprechen', 'Was wir nicht gefunden haben',
+    'Die Belege', 'Wie dieser Bericht entstand',
+  ]);
+  assert.match(answerMd, /\*\*Bitte beachten:\*\* Nichts gefunden haben wir zu “Third point”\./);
+  assert.match(answerMd, /Neueste Quelle: 6\. Mai 2024\. \[1\]\[2\]/);
+  assert.match(answerMd, /\| Nr\. \| Was es sagt \| Wort für Wort \| Quelle \| Art und Datum \|/);
+  assert.match(answerMd, /\| Nachrichten, 6\. Mai 2024 \|/);
+});
+
+test('a quoted row is shown with the names of its columns, and programs get it as the page has it', () => {
+  const input = small();
+  Object.assign(input.claims[0], { quote: 'Town | People [...] Lohm | 3,677', shown: 'Town: Lohm; People: 3,677' });
+  const { answerMd, citations } = renderReport(input);
+  assert.match(part(answerMd, 'The evidence'), /\| “Town: Lohm; People: 3,677” \|/);
+  assert.equal(citations[1].quote, 'Town | People [...] Lohm | 3,677');
 });
 
 test('nothing that a page or a model wrote can change the form of the report', () => {
@@ -157,4 +246,94 @@ test('nothing that a page or a model wrote can change the form of the report', (
     return { tags, links };
   };
   for (const input of [small(), examples.conflict, examples.good, examples.nothing]) assert.deepEqual(shape(poison(input)), shape(input));
+});
+
+test('a date in the form of a program is written as a person writes it, and nothing that only looks like one', () => {
+  const said = (/** @type {string} */ question, /** @type {string} */ text) => {
+    const input = small({ answer: [{ text, claims: ['C1'] }] });
+    input.brief.question = question;
+    return part(renderReport(input, phrasesOf('en')).answerMd, 'Answer').split(' [1]')[0];
+  };
+  assert.equal(said('Seit wann gibt es die neueste Version?', 'Die Version 2.2.0 gibt es seit dem 2026-11-24.'),
+    'Die Version 2.2.0 gibt es seit dem 24. November 2026');
+  assert.equal(said('When was moss changed?', 'It was changed on 2026-11-04.'), 'It was changed on 4 November 2026');
+  assert.equal(said('When was moss changed?', 'Moss-4o-2024-08-06 and 2024-13-06 stay.'),
+    'Moss-4o-2024-08-06 and 2024-13-06 stay');
+  assert.equal(said('Quand la mousse a-t-elle été modifiée dans la ville ?', 'La mousse date du 2026-11-24.'),
+    'La mousse date du 2026-11-24');
+});
+
+test('pages that could not be read are no "nothing found"', () => {
+  const failed = ['a', 'b'].map((name) => ({ url: `https://${name}.example/`, why: 'the site did not answer' }));
+  const run = { ...small().run, failed };
+  const none = { answer: [], sections: [], claims: [], groups: [], coverage: small().coverage.slice(2) };
+  const answer = (/** @type {object} */ more) => part(renderReport(small({ run, ...more })).answerMd, 'Answer');
+  assert.match(answer({ ...none, pages: [] }),
+    /^We could not read what we found: none of the 2 pages .* does not mean that there is no answer/);
+  assert.match(answer(none), /^We did not find an answer\. .* 2 pages that the search gave us could not be read/);
+  assert.match(answer({}), /We found nothing about “Third point”\. 2 pages that the search gave us could not be read/);
+  assert.match(part(renderReport(small({ run })).answerMd, 'What we did not find'),
+    /“third”\. 2 pages from these searches could not be read/);
+  // Where nothing is missing it is of no interest, and it stands in the last part.
+  assert.doesNotMatch(answer({ coverage: small().coverage.slice(0, 2) }), /could not be read/);
+  // One that was read from another address in the end is not lost.
+  const again = [{ url: 'https://p1.example/x', why: 'it has hardly any text' }];
+  assert.doesNotMatch(answer({ run: { ...run, failed: again } }), /could not be read/);
+});
+
+test('a question for the better choice gets the facts, and is told that they are no judgement', () => {
+  const question = 'Which is the better choice?';
+  const brief = { ...small().brief, question };
+  const answer = (/** @type {object} */ more = {}) => part(renderReport(small({ brief, ...more })).answerMd, 'Answer');
+  assert.match(answer(),
+    /\n\nThe sources we found do not decide which is the better choice\. [^\n]*\n\n\*\*Please note/);
+  const claims = small().claims.map((claim) => ({ ...claim, text: 'The authors recommend the smaller one.' }));
+  assert.match(answer({ claims }), /\n\nThis report makes no choice of its own/);
+  assert.doesNotMatch(part(renderReport(small()).answerMd, 'Answer'), /choice/);
+});
+
+test('of a point with several parts the missing ones are named, and the rest is not called uncertain', () => {
+  const [first, second, third] = small().coverage;
+  const coverage = [first, { ...second, lacks: { parts: ['number of stars'], isSure: true } }, third];
+  const { answerMd } = renderReport(small({ coverage }));
+  assert.match(part(answerMd, 'Answer'), /We found nothing about “Third point” and “number of stars”\.$/);
+  assert.match(part(answerMd, 'What we did not find'), /- \*\*number of stars:\*\* We searched for/);
+});
+
+test('two answers of one page are no disagreement of sources', () => {
+  const conflicts = [{ slot: 'S1.1', groups: ['G1'], likely: 'one page', sentence: 'One page gives two answers.' }];
+  const { answerMd } = renderReport(small({ conflicts }));
+  assert.doesNotMatch(answerMd, /do not agree|Some say/);
+  assert.match(part(answerMd, 'How sure is this?'),
+    /First point:\*\* Why S1\.1\. But one page gives more than one answer, see below\./);
+});
+
+test('names that the language model suggested are listed with what became of them', () => {
+  const suggested = [{ name: 'bull[x](y)', state: 'used' }, { name: 'kue', state: 'nothing found' }];
+  const run = { ...small().run, suggested };
+  const made = part(renderReport(small({ run })).answerMd, 'How this was made');
+  assert.match(made,
+    /\*\*Names that the language model suggested:\*\* bull.* \(its page was read\), kue \(nothing was found\)$/);
+  assert.doesNotMatch(made, /\[x\]\(y\)/);
+});
+
+test('beside a statement without a short answer all sides are whole sentences', () => {
+  const conflicts = [{ slot: 'S1.1', groups: ['G1', 'G2'], likely: 'open', sentence: '' }];
+  const lines = (/** @type {object[]} */ values) => {
+    const claims = small().claims.map((claim, i) => ({ ...claim, text: `Text ${claim.id}.`, ...values[i] }));
+    return part(renderReport(small({ claims, conflicts })).answerMd, 'Where sources disagree');
+  };
+  assert.match(lines([{ value: 'yes' }, {}, { value: 'no' }]), /Some say yes \[\d\](?:\[\d\])?, others no \[\d\]\./);
+  assert.match(lines([{ value: 'yes' }, {}, {}]), /Some say “Text C1\.” \[.*\], others “Text C3\.” \[/);
+});
+
+test('no tool has its English name anywhere in a German report', () => {
+  const titles = Object.keys(LANGUAGES.de.tools);
+  const { brief, run } = small();
+  const sources = titles.map((title, i) => ({ tool: `t${i}`, title, calls: 1, results: i % 2, built: true, skipped: i % 3,
+    problem: i % 4 === 0 ? 'did not answer in time' : '' }));
+  const { answerMd } = renderReport(small({
+    brief: { ...brief, question: 'Wie hoch ist der Turm, und wer hat ihn gebaut?' }, run: { ...run, sources } }));
+  assert.match(answerMd, /Die Werkzeuge für diese hat AutoForge gebaut: /);
+  assert.deepEqual(titles.filter((title) => answerMd.includes(title)), []);
 });

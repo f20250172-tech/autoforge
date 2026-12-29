@@ -131,3 +131,30 @@ test('two studies in one journal are two, two pages of one project are one', () 
   assert.equal(independentOrigins([page({ url: 'https://a.co.uk/1' }), page({ url: 'https://b.co.uk/1' })]), 2);
   assert.equal(independentOrigins([page({ url: 'no address' }), page({ url: 'https://b.co.uk/1' })]), 2);
 });
+
+test('a stored copy is the work of the site that it was taken from, not of the archive', () => {
+  const stored = (url) => `https://web.archive.org/web/20240102030405/${url}`;
+  const page = (url, origin) => ({ url, origin, class: /** @type {const} */ ('unknown') });
+  assert.equal(independentOrigins([
+    page(stored('https://harbour.example/tides'), 'a'), page(stored('http://lighthouse.example/lamps'), 'b'),
+  ]), 2);
+  assert.equal(independentOrigins([
+    page(stored('https://harbour.example/tides'), 'a'), page('https://www.harbour.example/boats', 'b'),
+  ]), 1);
+  const groups = groupCopies([
+    { id: 'live', url: 'https://harbour.example/tides', text: 'New words.' },
+    { id: 'old', url: stored('https://harbour.example/tides'), text: 'Quite another text.' },
+  ]);
+  assert.equal(groups.live, groups.old);
+});
+
+test('the entry of a package and the repository that it names are one source', () => {
+  const page = (/** @type {string} */ url, /** @type {object} */ more = {}) => /** @type {any} */ ({ url, origin: url, class: 'maker', ...more });
+  const entry = page('https://www.npmjs.com/package/mossy', { class: 'data', home: 'anna/mossy' });
+  const code = page('https://github.com/Anna/mossy');
+  assert.equal(independentOrigins([entry, code]), 1);
+  assert.equal(independentOrigins([entry, page('https://codeberg.org/anna/mossy')]), 1);
+  assert.equal(independentOrigins([entry, page('https://github.com/bert/ferny')]), 2, 'another project');
+  assert.equal(independentOrigins([entry, page('https://github.com/anna/mossy/issues/7', { class: 'community' })]), 2,
+    'whoever reports a problem there is somebody else');
+});

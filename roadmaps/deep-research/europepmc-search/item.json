@@ -1,0 +1,114 @@
+{
+ "form": "search",
+ "facts": "Europe PMC, a free catalogue of works about medicine and biology. PubMed is a part of it.\n\nRequest: GET `https://www.ebi.ac.uk/europepmc/webservices/rest/search` with these parameters\n| name | value |\n|---|---|\n| query | the words |\n| pageSize | how many works at most |\n| resultType | core (without it there are no abstracts) |\n| format | json (without it the answer is XML) |\n\nAnswer (shortened):\n```json\n{ \"version\": \"6.9\", \"hitCount\": 48,\n  \"resultList\": { \"result\": [ {\n    \"id\": \"30000001\", \"source\": \"MED\", \"doi\": \"10.1000/abc\",\n    \"title\": \"Growth of <i>E. coli</i> at 4 &deg;C.\",\n    \"pubYear\": \"2019\", \"firstPublicationDate\": \"2019-04-11\",\n    \"pubTypeList\": { \"pubType\": [\"Journal Article\", \"Review\"] },\n    \"abstractText\": \"<h4>Background</h4>Cold slows growth.<h4>Results</h4>It stopped at 2 &deg;C.\" } ] } }\n```\n- The list of works is `resultList.result`. It is an empty array when nothing was found.\n- An error inside an answer is `{ \"errCode\": 404, \"errMsg\": \"a sentence\" }`, and then there is no `resultList`.\n- `title` and `abstractText` can hold tags and entities.\n- `doi`, `pubYear`, `firstPublicationDate`, `pubTypeList` and `abstractText` can each be missing. Leave out a work without a `title`.\n- `source` says which catalogue the work comes from. \"PPR\" means preprints: nobody has reviewed them yet.\n- `pubType` holds one or more types, the important one not always first, with small or capital letters.\n- The type \"Retracted Publication\" means that the work was withdrawn. The type \"Retraction of Publication\" is only the notice about another work: it needs no warning.\n\nThe result: title; url (`https://europepmc.org/article/`, then `source`, a slash and `id`); date (`firstPublicationDate`, else `pubYear`); kind; id (`doi`, else `id`); text (the abstract); warning (only for a withdrawn work: one sentence that says so). Europe PMC has no snippet.\nkind: \"preprint\" when `source` is \"PPR\". Otherwise ask `kindOfWork(type)` for every type: \"review\" when it says so for any of them, else the first answer that is not \"\".",
+ "manifest": {
+  "name": "europepmc-search",
+  "version": "1.0.0",
+  "kind": "tool",
+  "title": "Search in Europe PMC",
+  "description": "Finds works about medicine and biology in Europe PMC, which contains PubMed, with abstracts, and warns of withdrawn ones.",
+  "entry": "index.js",
+  "tools": [
+   {
+    "name": "search",
+    "description": "Finds works about medicine and biology for words.",
+    "inputSchema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "query"
+     ],
+     "properties": {
+      "query": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 300,
+       "description": "words to look for"
+      },
+      "limit": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 20,
+       "default": 5,
+       "description": "how many results at most"
+      }
+     }
+    },
+    "risk": "network",
+    "offers": {
+     "role": "research.search",
+     "goodFor": [
+      "medicine"
+     ],
+     "hosts": [
+      "www.ebi.ac.uk"
+     ],
+     "limits": {
+      "pauseMs": 1500,
+      "perDay": 300
+     },
+     "contract": "recorded/cases.json"
+    }
+   }
+  ],
+  "test": {
+   "cmd": "node",
+   "args": [
+    "--test",
+    "test/foundation/contract.test.js",
+    "test/foundation/source-rules.test.js"
+   ]
+  }
+ },
+ "spec": {
+  "title": "Europe PMC search",
+  "summary": "A tool that finds works about medicine and biology and returns title, address, day, kind, abstract and a warning when a work was withdrawn.",
+  "users": [
+   "the research bot"
+  ],
+  "features": [
+   {
+    "id": "F1",
+    "title": "Search",
+    "description": "Asks Europe PMC for works and returns them as results.",
+    "acceptance": [
+     "Every work that has a title becomes one result, in the same order; works without a title are left out",
+     "The abstract is plain text",
+     "A preprint is called a preprint, and a review a review, wherever its type stands in the list",
+     "A withdrawn work has a warning; the notice about a withdrawal and every other work have none",
+     "The id is the DOI when there is one, so that another tool can check it",
+     "No works give { results: [] }",
+     "An error inside the answer, and an answer without the list of works, leave the function as a SourceError"
+    ]
+   }
+  ],
+  "dataModel": [],
+  "interfaces": [],
+  "nonGoals": [
+   "No cache, no second source, no setting."
+  ],
+  "assumptions": [],
+  "risks": [
+   "Not tried against the real source: its host could not be reached when this kit was made. The kit rests on answers recorded on 2026-12-28 and on the documentation. No withdrawn work was recorded: its type is the one that PubMed uses."
+  ]
+ },
+ "plan": {
+  "overview": "One module that asks the source and turns its answer into the result.",
+  "testStrategy": "The contract tests of the kit run it against recorded answers.",
+  "files": [
+   {
+    "path": "src/search.js",
+    "kind": "source",
+    "purpose": "Asks Europe PMC for works and returns them as results: title, url, date, kind, id, text (the abstract) and warning (withdrawn works).",
+    "exports": [
+     "search({ query, limit }) → Promise<{ results: Array<object> }>"
+    ],
+    "dependsOn": [],
+    "approxLines": 40,
+    "covers": [
+     "F1"
+    ]
+   }
+  ]
+ }
+}

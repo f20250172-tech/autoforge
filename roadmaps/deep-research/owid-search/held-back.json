@@ -1,0 +1,315 @@
+{
+ "cases": [
+  {
+   "name": "a chart, and a view of another",
+   "note": "The first is real; it was recorded for a made-up word. The lists of countries and views are cut. The second has the real form and made values.",
+   "input": {
+    "query": "youth & work (15-24)",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://ourworldindata.org/api/search",
+      "query": {
+       "q": "youth & work (15-24)",
+       "type": "charts",
+       "hitsPerPage": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "query": "youth & work (15-24)",
+       "results": [
+        {
+         "title": "Share of young women vs. men who are not in education, employment or training",
+         "slug": "share-of-young-women-vs-men-who-are-not-in-education-employment-or-training",
+         "subtitle": "Share of youth not in education, employment, or training, refers to the percentage of young individuals, aged 15 to 24, who are not participating in any form of educational program, employment, or vocational training.",
+         "source": "ILO via World Bank; World Bank",
+         "type": "chart",
+         "availableEntities": [
+          "Bosnia and Herzegovina",
+          "Czechia",
+          "Democratic Republic of Congo"
+         ],
+         "originalAvailableEntities": [],
+         "availableTabs": [
+          "Table",
+          "ScatterPlot"
+         ],
+         "publishedAt": "2024-01-10T14:20:59.000Z",
+         "updatedAt": "2026-11-06T10:25:51.000Z",
+         "url": "https://ourworldindata.org/grapher/share-of-young-women-vs-men-who-are-not-in-education-employment-or-training"
+        },
+        {
+         "title": "Hours of work",
+         "slug": "working-hours",
+         "type": "multiDimView",
+         "availableEntities": [
+          "Chile",
+          "Kenya"
+         ],
+         "url": "https://ourworldindata.org/grapher/working-hours?sex=all&unit=week",
+         "queryParams": "?sex=all&unit=week",
+         "subtitle": "Hours of paid work in a <b>usual</b> week.",
+         "variantName": "ages 25+",
+         "source": "ILO &amp; OECD (2023)",
+         "publishedAt": "2023-03-01T00:00:00.000Z",
+         "updatedAt": "2026-01-31T00:00:01.000Z"
+        }
+       ],
+       "nbHits": 2,
+       "page": 0,
+       "nbPages": 1,
+       "hitsPerPage": 2
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Share of young women vs. men who are not in education, employment or training",
+      "url": "https://ourworldindata.org/grapher/share-of-young-women-vs-men-who-are-not-in-education-employment-or-training",
+      "snippet": "Share of youth not in education, employment, or training, refers to the percentage of young individuals, aged 15 to 24, who are not participating in any form of educational program, employment, or vocational training. Source: ILO via World Bank; World Bank",
+      "date": "2026-11-06",
+      "kind": "data",
+      "id": "share-of-young-women-vs-men-who-are-not-in-education-employment-or-training"
+     },
+     {
+      "title": "Hours of work (ages 25+)",
+      "url": "https://ourworldindata.org/grapher/working-hours?sex=all&unit=week",
+      "snippet": "Hours of paid work in a usual week. Source: ILO & OECD (2023)",
+      "date": "2026-01-31",
+      "kind": "data",
+      "id": "working-hours"
+     }
+    ]
+   }
+  },
+  {
+   "name": "gaps",
+   "note": "Real form, made values; the gaps too.",
+   "input": {
+    "query": "fish stocks",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://ourworldindata.org/api/search",
+      "query": {
+       "q": "fish stocks",
+       "type": "charts",
+       "hitsPerPage": 3
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "query": "fish stocks",
+       "results": [
+        {
+         "title": "Caught fish",
+         "slug": "caught-fish",
+         "type": "chart",
+         "availableEntities": [
+          "Chile",
+          "Kenya"
+         ],
+         "url": "https://ourworldindata.org/grapher/caught-fish",
+         "subtitle": "Tonnes landed in ports.",
+         "publishedAt": "2019-09-09T00:00:00.000Z"
+        },
+        {
+         "title": "Farmed fish",
+         "slug": "farmed-fish",
+         "type": "chart",
+         "availableEntities": [
+          "Chile",
+          "Kenya"
+         ],
+         "url": "https://ourworldindata.org/grapher/farmed-fish",
+         "source": "FAO (2025)",
+         "updatedAt": "2025-06-07T08:09:10.000Z"
+        },
+        {
+         "title": "Coral",
+         "slug": "coral",
+         "type": "chart",
+         "availableEntities": [
+          "Chile",
+          "Kenya"
+         ],
+         "url": "https://ourworldindata.org/grapher/coral"
+        }
+       ],
+       "nbHits": 3,
+       "page": 0,
+       "nbPages": 1,
+       "hitsPerPage": 3
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Caught fish",
+      "url": "https://ourworldindata.org/grapher/caught-fish",
+      "snippet": "Tonnes landed in ports.",
+      "kind": "data",
+      "id": "caught-fish"
+     },
+     {
+      "title": "Farmed fish",
+      "url": "https://ourworldindata.org/grapher/farmed-fish",
+      "snippet": "Source: FAO (2025)",
+      "date": "2025-06-07",
+      "kind": "data",
+      "id": "farmed-fish"
+     },
+     {
+      "title": "Coral",
+      "url": "https://ourworldindata.org/grapher/coral",
+      "snippet": "",
+      "kind": "data",
+      "id": "coral"
+     }
+    ]
+   }
+  },
+  {
+   "name": "an error inside a good answer",
+   "note": "Real form, made values.",
+   "input": {
+    "query": "malaria nets",
+    "limit": 6
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://ourworldindata.org/api/search",
+      "query": {
+       "q": "malaria nets",
+       "type": "charts",
+       "hitsPerPage": 6
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "error": "Search failed",
+       "details": "The index is not available at the moment."
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "a good answer without its list",
+   "note": "Made.",
+   "input": {
+    "query": "forest area",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://ourworldindata.org/api/search",
+      "query": {
+       "q": "forest area",
+       "type": "charts",
+       "hitsPerPage": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "query": "forest area",
+       "results": null,
+       "nbHits": 3
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "nothing found",
+   "note": "Real form.",
+   "input": {
+    "query": "qqzzxjkv wptlmn",
+    "limit": 7
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://ourworldindata.org/api/search",
+      "query": {
+       "q": "qqzzxjkv wptlmn",
+       "type": "charts",
+       "hitsPerPage": 7
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "query": "qqzzxjkv wptlmn",
+       "results": [],
+       "nbHits": 0,
+       "page": 0,
+       "nbPages": 0,
+       "hitsPerPage": 7
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": []
+   }
+  },
+  {
+   "name": "a page instead of JSON",
+   "input": {
+    "query": "battery prices",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://ourworldindata.org/api/search",
+      "query": {
+       "q": "battery prices",
+       "type": "charts",
+       "hitsPerPage": 3
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "status": 200,
+      "headers": {
+       "content-type": "text/html"
+      },
+      "body": "<!DOCTYPE html><html><head><title>Maintenance</title></head><body>We will be back soon.</body></html>"
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  }
+ ]
+}

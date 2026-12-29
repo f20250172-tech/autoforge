@@ -74,6 +74,8 @@ const INVALID = [
   ['foreach over rendered text', flow([{ id: 'a', type: 'foreach', items: '{{ inputs.x | json }}', steps: [ok] }]), 'steps.0.items', /array or a single template/],
   ['foreach with too many literal items', flow([{ id: 'a', type: 'foreach', items: [1, 2], maxItems: 1, steps: [ok] }]), 'steps.0.items', /maxItems is 1/],
   ['foreach with a reserved name', flow([{ id: 'a', type: 'foreach', items: [1], as: 'steps', steps: [ok] }]), 'steps.0.as', /reserved/],
+  ['research of an unknown size', flow([{ id: 'a', type: 'research', question: 'q', depth: 'deep', size: 'huge' }]), 'steps.0.size', /must be one of/],
+  ['research with a size that is not deep', flow([{ id: 'a', type: 'research', question: 'q', size: 'small' }]), 'steps.0.size', /only .* "deep" has a size/],
   ['build from scratch with a blueprint', flow([{ id: 'a', type: 'build', request: 'x', mode: 'scratch', blueprint: 'shop' }]), 'steps.0.mode', /blueprint/],
   ['unknown workflow', flow([{ id: 'a', type: 'workflow', workflow: 'other' }]), 'steps.0.workflow', /unknown workflow "other"/],
   ['negative wait', flow([{ id: 'a', type: 'wait', ms: -1 }]), 'steps.0.ms', /at least 0/],
@@ -143,7 +145,10 @@ test('a definition that uses everything is valid', () => {
         {
           id: 'choice', type: 'branch', condition: { and: [{ gt: ['{{ vars.total }}', 1] }, { not: { exists: '{{ steps.inner.output }}' } }] },
           then: [{ id: 'x', type: 'build', request: 'r', kind: 'app', gates: { spec: true } }],
-          else: [{ id: 'y', type: 'research', question: 'q', depth: 'quick' }],
+          else: [
+            { id: 'y', type: 'research', question: 'q', depth: 'quick' },
+            { id: 'z', type: 'research', question: 'q', depth: 'deep', size: 'small' },
+          ],
         },
         { id: 'http', type: 'http', url: '{{ steps.x.output.url }}', method: 'post', body: { y: '{{ steps.y.output }}' } },
         { id: 'child', type: 'workflow', workflow: 'known', input: { a: 1 } },

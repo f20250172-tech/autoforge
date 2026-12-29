@@ -8,7 +8,7 @@ import { currentWindowEnd, isWithinWindows, nextWindowStart } from '../core/cron
 import { ValidationError, errorMessage } from '../core/errors.js';
 import { RUN_STATUSES, TERMINAL_RUN_STATUSES } from '../core/schema.js';
 import { DEFAULT_SETTINGS, getSetting } from '../core/settings.js';
-import { changeOf, retryAfterMs } from './roadmap.js';
+import { changeOf, isDone, retryAfterMs } from './roadmap.js';
 
 /** @typedef {import('../types.js').BacklogItem} BacklogItem */
 /** @typedef {import('../types.js').Run} Run */
@@ -155,7 +155,7 @@ export function createScheduler(deps) {
   function reconcileTool(item, roadmap) {
     const change = changeOf(item, {
       run: item.runId ? engine.findRun(item.runId) : undefined,
-      installed: backlog.isInstalled(/** @type {{ name: string }} */ (item.input).name),
+      installed: isDone(backlog, /** @type {import('../types.js').BuildInput} */ (item.input)),
       retryAfterMs: retryAfterMs(paths?.root, roadmap),
       now: clock.now(),
     });

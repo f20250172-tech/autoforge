@@ -1,0 +1,354 @@
+{
+ "cases": [
+  {
+   "name": "three papers",
+   "note": "Real papers, recorded for other words about the same thing. Names of authors are left out, the abstracts are cut.",
+   "input": {
+    "query": "What is the citation problem of retrieval augmented generation?",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://export.arxiv.org/api/query",
+      "query": {
+       "search_query": "all:citation AND all:problem AND all:retrieval AND all:augmented AND all:generation",
+       "max_results": 3
+      },
+      "optional": [
+       "start",
+       "sortBy",
+       "sortOrder"
+      ]
+     },
+     "response": {
+      "headers": {
+       "content-type": "application/atom+xml"
+      },
+      "body": "<?xml version='1.0' encoding='UTF-8'?>\n<feed xmlns:opensearch=\"http://a9.com/-/spec/opensearch/1.1/\" xmlns:arxiv=\"http://arxiv.org/schemas/atom\" xmlns=\"http://www.w3.org/2005/Atom\">\n  <id>https://arxiv.org/api/NxVIHVPLmxJI1gxjl9r4tEWXeCI</id>\n  <title>arXiv Query: search_query=...</title>\n  <updated>2026-12-28T01:58:16Z</updated>\n  <opensearch:totalResults>196</opensearch:totalResults>\n  <opensearch:startIndex>0</opensearch:startIndex>\n  <entry>\n    <id>http://arxiv.org/abs/2510.11394v1</id>\n    <title>VeriCite: Towards Reliable Citations in Retrieval-Augmented Generation via Rigorous Verification</title>\n    <updated>2025-10-13T13:38:54Z</updated>\n    <link href=\"https://arxiv.org/abs/2510.11394v1\" rel=\"alternate\" type=\"text/html\"/>\n    <link href=\"https://arxiv.org/pdf/2510.11394v1\" rel=\"related\" type=\"application/pdf\" title=\"pdf\"/>\n    <summary>Retrieval-Augmented Generation (RAG) has emerged as a crucial approach for enhancing the responses of large language models (LLMs) with external knowledge sources. Despite the impressive performance in complex question-answering tasks, RAG still struggles with hallucinations.</summary>\n    <published>2025-10-13T13:38:54Z</published>\n    <arxiv:journal_ref>In Proceedings of the 2025 Annual International ACM SIGIR Conference on Research and Development in Information Retrieval in the Asia Pacific Region (SIGIR-AP 2025)</arxiv:journal_ref>\n    <arxiv:doi>10.1145/3767695.3769505</arxiv:doi>\n  </entry>\n  <entry>\n    <id>http://arxiv.org/abs/2612.01130v2</id>\n    <title>Benchmarking Small Language Models for Legal Retrieval-Augmented Generation: Structural Validity, Citation Compliance, and Inference Efficiency</title>\n    <updated>2026-12-02T13:54:53Z</updated>\n    <link href=\"https://arxiv.org/abs/2612.01130v2\" rel=\"alternate\" type=\"text/html\"/>\n    <link href=\"https://arxiv.org/pdf/2612.01130v2\" rel=\"related\" type=\"application/pdf\" title=\"pdf\"/>\n    <summary>Retrieval-augmented generation (RAG) can condition language-model responses on external evidence, but its usefulness in legal settings depends on more than fluent text generation. This study benchmarks five small language models (SLMs) in a local legal RAG pipeline using BM25 retrieval over the FIRE 2019 Artificial Intelligence for Legal Assistance (AILA) corpus and inference through llama$.$cpp.</summary>\n    <published>2026-12-01T06:57:58Z</published>\n    <arxiv:comment>13 pages, 4 tables, 2 figures</arxiv:comment>\n  </entry>\n  <entry>\n    <id>http://arxiv.org/abs/2501.11929v1</id>\n    <title>ALoFTRAG: Automatic Local Fine Tuning for Retrieval Augmented Generation</title>\n    <updated>2025-01-21T07:07:58Z</updated>\n    <link href=\"https://arxiv.org/abs/2501.11929v1\" rel=\"alternate\" type=\"text/html\"/>\n    <link href=\"https://arxiv.org/pdf/2501.11929v1\" rel=\"related\" type=\"application/pdf\" title=\"pdf\"/>\n    <summary>Retrieval Augmented Generation (RAG) systems have been shown to improve the accuracy of Large Language Model (LLM) outputs. However, these models can often achieve low accuracy when applied to new data domains.\n  We introduce the Automatic Local Fine Tuning of Retrieval Augmented Generation models (ALoFTRAG) framework, designed to improve the accuracy of RAG systems on a given domain by training LLMs without manually labeled data or using larger teacher models.</summary>\n    <published>2025-01-21T07:07:58Z</published>\n  </entry>\n</feed>\n"
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "VeriCite: Towards Reliable Citations in Retrieval-Augmented Generation via Rigorous Verification",
+      "url": "https://arxiv.org/abs/2510.11394v1",
+      "snippet": "Retrieval-Augmented Generation (RAG) has emerged as a crucial approach for enhancing the responses of large language models (LLMs) with external knowledge sources. Despite the impressive performance in complex question-answering tasks, RAG still struggles with hallucinations.",
+      "date": "2025-10-13",
+      "kind": "preprint",
+      "id": "2510.11394v1",
+      "text": "Retrieval-Augmented Generation (RAG) has emerged as a crucial approach for enhancing the responses of large language models (LLMs) with external knowledge sources. Despite the impressive performance in complex question-answering tasks, RAG still struggles with hallucinations."
+     },
+     {
+      "title": "Benchmarking Small Language Models for Legal Retrieval-Augmented Generation: Structural Validity, Citation Compliance, and Inference Efficiency",
+      "url": "https://arxiv.org/abs/2612.01130v2",
+      "snippet": "Retrieval-augmented generation (RAG) can condition language-model responses on external evidence, but its usefulness in legal settings depends on more than fluent text generation. This study benchmarks five small language models (SLMs) in a local legal RAG pipeline using BM25 retrieval over the ...",
+      "date": "2026-12-01",
+      "kind": "preprint",
+      "id": "2612.01130v2",
+      "text": "Retrieval-augmented generation (RAG) can condition language-model responses on external evidence, but its usefulness in legal settings depends on more than fluent text generation. This study benchmarks five small language models (SLMs) in a local legal RAG pipeline using BM25 retrieval over the FIRE 2019 Artificial Intelligence for Legal Assistance (AILA) corpus and inference through llama$.$cpp."
+     },
+     {
+      "title": "ALoFTRAG: Automatic Local Fine Tuning for Retrieval Augmented Generation",
+      "url": "https://arxiv.org/abs/2501.11929v1",
+      "snippet": "Retrieval Augmented Generation (RAG) systems have been shown to improve the accuracy of Large Language Model (LLM) outputs. However, these models can often achieve low accuracy when applied to new data domains. We introduce the Automatic Local Fine Tuning of Retrieval Augmented Generation ...",
+      "date": "2025-01-21",
+      "kind": "preprint",
+      "id": "2501.11929v1",
+      "text": "Retrieval Augmented Generation (RAG) systems have been shown to improve the accuracy of Large Language Model (LLM) outputs. However, these models can often achieve low accuracy when applied to new data domains. We introduce the Automatic Local Fine Tuning of Retrieval Augmented Generation models (ALoFTRAG) framework, designed to improve the accuracy of RAG systems on a given domain by training LLMs without manually labeled data or using larger teacher models."
+     }
+    ]
+   }
+  },
+  {
+   "name": "nothing found, and no limit given",
+   "note": "The real answer.",
+   "input": {
+    "query": "zzqxjkvwptnothing"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://export.arxiv.org/api/query",
+      "query": {
+       "search_query": "all:zzqxjkvwptnothing",
+       "max_results": 5
+      },
+      "optional": [
+       "start",
+       "sortBy",
+       "sortOrder"
+      ]
+     },
+     "response": {
+      "body": "<?xml version='1.0' encoding='UTF-8'?>\n<feed xmlns:opensearch=\"http://a9.com/-/spec/opensearch/1.1/\" xmlns:arxiv=\"http://arxiv.org/schemas/atom\" xmlns=\"http://www.w3.org/2005/Atom\">\n  <id>https://arxiv.org/api/5+81OgTfz71KAesU8HL/ETGthc0</id>\n  <title>arXiv Query: search_query=all:zzqxjkvwptnothing&amp;id_list=&amp;start=0&amp;max_results=3</title>\n  <updated>2026-12-28T02:03:10Z</updated>\n  <link href=\"https://arxiv.org/api/query?search_query=all:zzqxjkvwptnothing&amp;start=0&amp;max_results=3&amp;id_list=\" type=\"application/atom+xml\"/>\n  <opensearch:itemsPerPage>3</opensearch:itemsPerPage>\n  <opensearch:totalResults>0</opensearch:totalResults>\n  <opensearch:startIndex>0</opensearch:startIndex>\n</feed>\n"
+     }
+    }
+   ],
+   "expect": {
+    "results": []
+   }
+  },
+  {
+   "name": "special characters in the words, an old number of a paper",
+   "note": "Real form, made values.",
+   "input": {
+    "query": "\"Is C(60) K-doped?\" - Schrödinger AND T_c: 19 K",
+    "limit": 1
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://export.arxiv.org/api/query",
+      "query": {
+       "search_query": "all:60 AND all:k-doped AND all:schrödinger AND all:19",
+       "max_results": 1
+      },
+      "optional": [
+       "start",
+       "sortBy",
+       "sortOrder"
+      ]
+     },
+     "response": {
+      "headers": {
+       "content-type": "application/atom+xml"
+      },
+      "body": "<?xml version='1.0' encoding='UTF-8'?>\n<feed xmlns:opensearch=\"http://a9.com/-/spec/opensearch/1.1/\" xmlns:arxiv=\"http://arxiv.org/schemas/atom\" xmlns=\"http://www.w3.org/2005/Atom\">\n  <id>https://arxiv.org/api/NxVIHVPLmxJI1gxjl9r4tEWXeCI</id>\n  <title>arXiv Query: search_query=...</title>\n  <updated>2026-12-28T01:58:16Z</updated>\n  <opensearch:totalResults>1</opensearch:totalResults>\n  <opensearch:startIndex>0</opensearch:startIndex>\n  <entry>\n    <id>http://arxiv.org/abs/cond-mat/9301001v1</id>\n    <title>Superconductivity at 19 K in\n  K-doped C$_{60}$</title>\n    <updated>1993-01-04T20:15:00Z</updated>\n    <link href=\"https://arxiv.org/abs/cond-mat/9301001v1\" rel=\"alternate\" type=\"text/html\"/>\n    <link href=\"https://arxiv.org/pdf/cond-mat/9301001v1\" rel=\"related\" type=\"application/pdf\" title=\"pdf\"/>\n    <summary>  We find T$_c$ &lt; 20 K &amp; no Schr&#246;dinger cat, if $a&lt;b$ and $b&gt;c$.\n</summary>\n    <published>1993-01-04T20:15:00Z</published>\n  </entry>\n</feed>\n"
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Superconductivity at 19 K in K-doped C$_{60}$",
+      "url": "https://arxiv.org/abs/cond-mat/9301001v1",
+      "snippet": "We find T$_c$ < 20 K & no Schrödinger cat, if $a< b$ and $b>c$.",
+      "date": "1993-01-04",
+      "kind": "preprint",
+      "id": "cond-mat/9301001v1",
+      "text": "We find T$_c$ < 20 K & no Schrödinger cat, if $a< b$ and $b>c$."
+     }
+    ]
+   }
+  },
+  {
+   "name": "a paper that was withdrawn, beside one that was not",
+   "note": "Real form, made values. The documentation says that the reason for a withdrawal stands in the comment.",
+   "input": {
+    "query": "twin primes",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://export.arxiv.org/api/query",
+      "query": {
+       "search_query": "all:twin AND all:primes",
+       "max_results": 2
+      },
+      "optional": [
+       "start",
+       "sortBy",
+       "sortOrder"
+      ]
+     },
+     "response": {
+      "headers": {
+       "content-type": "application/atom+xml"
+      },
+      "body": "<?xml version='1.0' encoding='UTF-8'?>\n<feed xmlns:opensearch=\"http://a9.com/-/spec/opensearch/1.1/\" xmlns:arxiv=\"http://arxiv.org/schemas/atom\" xmlns=\"http://www.w3.org/2005/Atom\">\n  <id>https://arxiv.org/api/NxVIHVPLmxJI1gxjl9r4tEWXeCI</id>\n  <title>arXiv Query: search_query=...</title>\n  <updated>2026-12-28T01:58:16Z</updated>\n  <opensearch:totalResults>2</opensearch:totalResults>\n  <opensearch:startIndex>0</opensearch:startIndex>\n  <entry>\n    <id>http://arxiv.org/abs/0911.00011v3</id>\n    <title>A proof about twin primes</title>\n    <updated>2010-01-15T09:30:00Z</updated>\n    <link href=\"https://arxiv.org/abs/0911.00011v3\" rel=\"alternate\" type=\"text/html\"/>\n    <link href=\"https://arxiv.org/pdf/0911.00011v3\" rel=\"related\" type=\"application/pdf\" title=\"pdf\"/>\n    <summary>We prove it.</summary>\n    <published>2009-11-02T08:00:00Z</published>\n    <arxiv:comment>This paper has been withdrawn by the author due to an error in Lemma 3</arxiv:comment>\n  </entry>\n  <entry>\n    <id>http://arxiv.org/abs/1205.00012v1</id>\n    <title>Tables of twin primes</title>\n    <updated>2012-05-06T08:00:00Z</updated>\n    <link href=\"https://arxiv.org/abs/1205.00012v1\" rel=\"alternate\" type=\"text/html\"/>\n    <link href=\"https://arxiv.org/pdf/1205.00012v1\" rel=\"related\" type=\"application/pdf\" title=\"pdf\"/>\n    <summary>We list them.</summary>\n    <published>2012-05-06T08:00:00Z</published>\n    <arxiv:comment>24 pages, 3 tables</arxiv:comment>\n  </entry>\n</feed>\n"
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "A proof about twin primes",
+      "url": "https://arxiv.org/abs/0911.00011v3",
+      "snippet": "We prove it.",
+      "date": "2009-11-02",
+      "kind": "preprint",
+      "id": "0911.00011v3",
+      "text": "We prove it.",
+      "warning": {
+       "$any": "text"
+      }
+     },
+     {
+      "title": "Tables of twin primes",
+      "url": "https://arxiv.org/abs/1205.00012v1",
+      "snippet": "We list them.",
+      "date": "2012-05-06",
+      "kind": "preprint",
+      "id": "1205.00012v1",
+      "text": "We list them."
+     }
+    ]
+   }
+  },
+  {
+   "name": "a paper without an abstract",
+   "note": "Real form, made values; the gap too.",
+   "input": {
+    "query": "neutrino mass",
+    "limit": 4
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://export.arxiv.org/api/query",
+      "query": {
+       "search_query": "all:neutrino AND all:mass",
+       "max_results": 4
+      },
+      "optional": [
+       "start",
+       "sortBy",
+       "sortOrder"
+      ]
+     },
+     "response": {
+      "headers": {
+       "content-type": "application/atom+xml"
+      },
+      "body": "<?xml version='1.0' encoding='UTF-8'?>\n<feed xmlns:opensearch=\"http://a9.com/-/spec/opensearch/1.1/\" xmlns:arxiv=\"http://arxiv.org/schemas/atom\" xmlns=\"http://www.w3.org/2005/Atom\">\n  <id>https://arxiv.org/api/NxVIHVPLmxJI1gxjl9r4tEWXeCI</id>\n  <title>arXiv Query: search_query=...</title>\n  <updated>2026-12-28T01:58:16Z</updated>\n  <opensearch:totalResults>1</opensearch:totalResults>\n  <opensearch:startIndex>0</opensearch:startIndex>\n  <entry>\n    <id>http://arxiv.org/abs/hep-ph/0002003v2</id>\n    <title>Neutrino mass: m &lt; 1 eV</title>\n    <updated>2001-03-04T00:00:00Z</updated>\n    <link href=\"https://arxiv.org/abs/hep-ph/0002003v2\" rel=\"alternate\" type=\"text/html\"/>\n    <link href=\"https://arxiv.org/pdf/hep-ph/0002003v2\" rel=\"related\" type=\"application/pdf\" title=\"pdf\"/>\n    <published>2000-02-01T00:00:00Z</published>\n  </entry>\n</feed>\n"
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Neutrino mass: m < 1 eV",
+      "url": "https://arxiv.org/abs/hep-ph/0002003v2",
+      "snippet": "",
+      "date": "2000-02-01",
+      "kind": "preprint",
+      "id": "hep-ph/0002003v2"
+     }
+    ]
+   }
+  },
+  {
+   "name": "an error inside a good answer",
+   "note": "The real error answer, which came with the status 400. The status 200 is made: the documentation shows such an answer without a status.",
+   "input": {
+    "query": "dark matter",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://export.arxiv.org/api/query",
+      "query": {
+       "search_query": "all:dark AND all:matter",
+       "max_results": 2
+      },
+      "optional": [
+       "start",
+       "sortBy",
+       "sortOrder"
+      ]
+     },
+     "response": {
+      "body": "<?xml version='1.0' encoding='UTF-8'?>\n<feed xmlns:opensearch=\"http://a9.com/-/spec/opensearch/1.1/\" xmlns:arxiv=\"http://arxiv.org/schemas/atom\" xmlns=\"http://www.w3.org/2005/Atom\">\n  <id>https://arxiv.org/</id>\n  <title>arXiv Search Results</title>\n  <updated>2026-12-28T02:03:42Z</updated>\n  <opensearch:itemsPerPage>1</opensearch:itemsPerPage>\n  <opensearch:totalResults>1</opensearch:totalResults>\n  <opensearch:startIndex>0</opensearch:startIndex>\n  <entry>\n    <id>https://arxiv.org/api/errors#start_must_be_non-negative</id>\n    <title>Error</title>\n    <updated>2026-12-28T02:03:42Z</updated>\n    <link href=\"https://arxiv.org/api/errors#start_must_be_non-negative\" rel=\"alternate\" type=\"text/html\"/>\n    <summary>start must be non-negative</summary>\n    <author>\n      <name>arXiv api core</name>\n    </author>\n  </entry>\n</feed>\n"
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "a good answer without its papers",
+   "note": "Real form, made: 196 papers, and none of them is there.",
+   "input": {
+    "query": "quantum dots",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://export.arxiv.org/api/query",
+      "query": {
+       "search_query": "all:quantum AND all:dots",
+       "max_results": 3
+      },
+      "optional": [
+       "start",
+       "sortBy",
+       "sortOrder"
+      ]
+     },
+     "response": {
+      "body": "<?xml version='1.0' encoding='UTF-8'?>\n<feed xmlns:opensearch=\"http://a9.com/-/spec/opensearch/1.1/\" xmlns:arxiv=\"http://arxiv.org/schemas/atom\" xmlns=\"http://www.w3.org/2005/Atom\">\n  <id>https://arxiv.org/api/NxVIHVPLmxJI1gxjl9r4tEWXeCI</id>\n  <title>arXiv Query: search_query=...</title>\n  <updated>2026-12-28T01:58:16Z</updated>\n  <opensearch:totalResults>196</opensearch:totalResults>\n  <opensearch:startIndex>0</opensearch:startIndex>\n</feed>\n"
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "a page instead of a feed",
+   "note": "Made.",
+   "input": {
+    "query": "graph colouring",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://export.arxiv.org/api/query",
+      "query": {
+       "search_query": "all:graph AND all:colouring",
+       "max_results": 3
+      },
+      "optional": [
+       "start",
+       "sortBy",
+       "sortOrder"
+      ]
+     },
+     "response": {
+      "status": 200,
+      "headers": {
+       "content-type": "text/html"
+      },
+      "body": "<!DOCTYPE html><html><head><title>Maintenance</title></head><body>We will be back soon.</body></html>"
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "too many requests",
+   "note": "The real answer to a request that came 35 seconds after the one before.",
+   "input": {
+    "query": "sparse attention",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://export.arxiv.org/api/query",
+      "query": {
+       "search_query": "all:sparse AND all:attention",
+       "max_results": 2
+      },
+      "optional": [
+       "start",
+       "sortBy",
+       "sortOrder"
+      ]
+     },
+     "response": {
+      "status": 429,
+      "headers": {
+       "content-type": "text/html"
+      },
+      "body": "Rate exceeded."
+     }
+    }
+   ],
+   "expectError": "RateLimited"
+  }
+ ]
+}

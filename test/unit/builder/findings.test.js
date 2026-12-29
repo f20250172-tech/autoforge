@@ -49,7 +49,8 @@ test('only open and upheld findings that quote real code block', () => {
   assert.equal(isBlocking(finding({ end: 'open', confirmed: false })), false);
   assert.equal(isBlocking(finding({ end: 'open', severity: 'medium' })), false);
   assert.equal(endOfFinding(finding({ end: 'upheld', why: 'confirmed\nindependently' })), 'upheld, not fixed: confirmed independently');
-  assert.match(endOfFinding(finding({ confirmed: false, end: 'open' })), /remark only/);
+  assert.equal(endOfFinding(finding({ confirmed: false, end: 'open' })), 'remark only: the code it talks about was not found in that file');
+  assert.equal(endOfFinding(finding({ confirmed: false, end: 'open', remark: 'tests decide' })), 'remark only: tests decide', 'nothing is said that was not looked at');
   assert.equal(endOfFinding(finding({ severity: 'low', end: 'open' })), 'noted');
 });
 

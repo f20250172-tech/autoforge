@@ -68,6 +68,22 @@ export function fit(text, width) {
   return `${out.trimEnd()}...`;
 }
 
+/** Lines that end between two words. @param {string} text @param {number} width @returns {string[]} */
+export function wrap(text, width) {
+  /** @type {string[]} */
+  const lines = [];
+  let line = '';
+  for (const word of text.split(' ')) {
+    if (line !== '' && displayWidth(line) + 1 + displayWidth(word) > width) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = line === '' ? word : `${line} ${word}`;
+    }
+  }
+  return [...lines, line];
+}
+
 /** @param {string} text @param {number} width */
 const pad = (text, width) => text + ' '.repeat(Math.max(0, width - displayWidth(text)));
 

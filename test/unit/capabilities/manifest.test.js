@@ -171,6 +171,9 @@ describe('a tool with a role', () => {
     const right = [
       (tool) => { delete tool.offers.limits; delete tool.timeoutMs; delete tool.inputSchema.required; },
       (tool) => { tool.offers.hosts = []; tool.risk = 'safe'; },
+      (tool) => { tool.offers.asks = 'words'; },
+      (tool) => { tool.offers.asks = 'few words'; },
+      (tool) => { tool.offers.asks = 'name'; },
       (tool) => { tool.offers.role = 'research.check'; tool.inputSchema.required = ['id']; },
       (tool) => { tool.offers.role = 'research.date'; tool.inputSchema.required = ['url', 'html']; },
       (tool) => { tool.offers.hosts = ['a-b.example.co.uk', 'export.arxiv.org', 'r2.example', '1a.example', 'internal.example.org']; },
@@ -191,6 +194,8 @@ describe('a tool with a role', () => {
       ['tools.0.offers.goodFor.0', tool((x) => { x.offers.goodFor = ['cooking']; })],
       ['tools.0.offers.hosts', tool((x) => { delete x.offers.hosts; })],
       ['tools.0.offers.keys', tool((x) => { x.offers.keys = ['API_KEY']; })],
+      ['tools.0.offers.asks', tool((x) => { x.offers.asks = 'names'; })],
+      ['tools.0.offers.asks', tool((x) => { Object.assign(x.offers, { role: 'research.check', asks: 'name' }); x.inputSchema.required = ['id']; })],
       ['tools.0.offers.contract', tool((x) => { x.offers.contract = '../contract.json'; })],
       ['tools.0.offers.contract', tool((x) => { x.offers.contract = '/etc/contract.json'; })],
       ['tools.0.offers.contract', tool((x) => { x.offers.contract = 'test/contract.js'; })],

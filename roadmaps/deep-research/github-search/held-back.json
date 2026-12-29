@@ -1,0 +1,1202 @@
+{
+ "cases": [
+  {
+   "name": "three",
+   "note": "real answer without the owners; names of private persons are made",
+   "input": {
+    "query": "web archive crawler",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/repositories",
+      "query": {
+       "q": "web archive crawler",
+       "per_page": 3
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 140,
+       "incomplete_results": false,
+       "items": [
+        {
+         "id": 2623406,
+         "name": "heritrix3",
+         "full_name": "internetarchive/heritrix3",
+         "private": false,
+         "html_url": "https://github.com/internetarchive/heritrix3",
+         "description": "Heritrix is the Internet Archive's open-source, extensible, web-scale, archival-quality web crawler project.  ",
+         "fork": false,
+         "url": "https://api.github.com/repos/internetarchive/heritrix3",
+         "created_at": "2011-10-21T22:00:17Z",
+         "updated_at": "2026-12-22T07:50:30Z",
+         "pushed_at": "2026-12-23T08:17:12Z",
+         "homepage": "https://heritrix.readthedocs.io/",
+         "size": 13149,
+         "stargazers_count": 3364,
+         "watchers_count": 3364,
+         "language": "Java",
+         "forks_count": 797,
+         "archived": false,
+         "disabled": false,
+         "open_issues_count": 31,
+         "license": {
+          "key": "other",
+          "name": "Other",
+          "spdx_id": "NOASSERTION",
+          "url": null,
+          "node_id": "MDc6TGljZW5zZTA="
+         },
+         "topics": [
+          "heritrix",
+          "java",
+          "warc",
+          "webcrawling"
+         ],
+         "visibility": "public",
+         "default_branch": "master",
+         "score": 1
+        },
+        {
+         "id": 309258998,
+         "name": "browsertrix-crawler",
+         "full_name": "webrecorder/browsertrix-crawler",
+         "private": false,
+         "html_url": "https://github.com/webrecorder/browsertrix-crawler",
+         "description": "Run a high-fidelity browser-based web archiving crawler in a single Docker container",
+         "fork": false,
+         "url": "https://api.github.com/repos/webrecorder/browsertrix-crawler",
+         "created_at": "2020-11-02T04:37:14Z",
+         "updated_at": "2026-12-27T19:14:25Z",
+         "pushed_at": "2026-12-19T01:12:57Z",
+         "homepage": "https://crawler.docs.browsertrix.com",
+         "size": 57766,
+         "stargazers_count": 1222,
+         "watchers_count": 1222,
+         "language": "TypeScript",
+         "forks_count": 163,
+         "archived": false,
+         "disabled": false,
+         "open_issues_count": 150,
+         "license": {
+          "key": "agpl-3.0",
+          "name": "GNU Affero General Public License v3.0",
+          "spdx_id": "AGPL-3.0",
+          "url": "https://api.github.com/licenses/agpl-3.0",
+          "node_id": "MDc6TGljZW5zZTE="
+         },
+         "topics": [
+          "crawler",
+          "crawling",
+          "wacz",
+          "warc",
+          "web-archiving",
+          "web-crawler",
+          "webrecorder"
+         ],
+         "visibility": "public",
+         "default_branch": "main",
+         "score": 1
+        },
+        {
+         "id": 955091193,
+         "name": "mcp-server-webcrawl",
+         "full_name": "example-5/mcp-server-webcrawl",
+         "private": false,
+         "html_url": "https://github.com/example-5/mcp-server-webcrawl",
+         "description": "MCP server tailored to connecting web crawler data and archives",
+         "fork": false,
+         "url": "https://api.github.com/repos/example-5/mcp-server-webcrawl",
+         "created_at": "2025-03-26T05:04:57Z",
+         "updated_at": "2026-11-21T09:22:57Z",
+         "pushed_at": "2026-09-28T02:35:33Z",
+         "homepage": null,
+         "size": 14566,
+         "stargazers_count": 47,
+         "watchers_count": 47,
+         "language": "Python",
+         "forks_count": 17,
+         "archived": false,
+         "disabled": false,
+         "open_issues_count": 0,
+         "license": {
+          "key": "other",
+          "name": "Other",
+          "spdx_id": "NOASSERTION",
+          "url": null,
+          "node_id": "MDc6TGljZW5zZTA="
+         },
+         "topics": [
+          "archivebox",
+          "httrack",
+          "interrobot",
+          "katana",
+          "knowledgebase",
+          "mcp",
+          "mcp-server",
+          "mcp-servers",
+          "siteone",
+          "warc",
+          "wget"
+         ],
+         "visibility": "public",
+         "default_branch": "master",
+         "score": 1
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "internetarchive/heritrix3",
+      "url": "https://github.com/internetarchive/heritrix3",
+      "date": "2026-12-23",
+      "kind": "repository",
+      "id": "internetarchive/heritrix3",
+      "text": "The description of internetarchive/heritrix3 on GitHub is \"Heritrix is the Internet Archive's open-source, extensible, web-scale, archival-quality web crawler project.\". The makers of internetarchive/heritrix3 gave it the topics \"heritrix, java, warc, webcrawling\". The code of internetarchive/heritrix3 was last changed on 2026-12-23. The repository internetarchive/heritrix3 was created on 2011-10-21. The repository internetarchive/heritrix3 has 3364 stars on GitHub. The main language of internetarchive/heritrix3 is Java.",
+      "snippet": "Heritrix is the Internet Archive's open-source, extensible, web-scale, archival-quality web crawler project."
+     },
+     {
+      "title": "webrecorder/browsertrix-crawler",
+      "url": "https://github.com/webrecorder/browsertrix-crawler",
+      "date": "2026-12-19",
+      "kind": "repository",
+      "id": "webrecorder/browsertrix-crawler",
+      "text": "The description of webrecorder/browsertrix-crawler on GitHub is \"Run a high-fidelity browser-based web archiving crawler in a single Docker container\". The makers of webrecorder/browsertrix-crawler gave it the topics \"crawler, crawling, wacz, warc, web-archiving, web-crawler, webrecorder\". The code of webrecorder/browsertrix-crawler was last changed on 2026-12-19. The repository webrecorder/browsertrix-crawler was created on 2020-11-02. The repository webrecorder/browsertrix-crawler has 1222 stars on GitHub. The main language of webrecorder/browsertrix-crawler is TypeScript. The licence of webrecorder/browsertrix-crawler is AGPL-3.0.",
+      "snippet": "Run a high-fidelity browser-based web archiving crawler in a single Docker container"
+     },
+     {
+      "title": "example-5/mcp-server-webcrawl",
+      "url": "https://github.com/example-5/mcp-server-webcrawl",
+      "date": "2026-09-28",
+      "kind": "repository",
+      "id": "example-5/mcp-server-webcrawl",
+      "text": "The description of example-5/mcp-server-webcrawl on GitHub is \"MCP server tailored to connecting web crawler data and archives\". The makers of example-5/mcp-server-webcrawl gave it the topics \"archivebox, httrack, interrobot, katana, knowledgebase, mcp, mcp-server, mcp-servers, siteone, warc, wget\". The code of example-5/mcp-server-webcrawl was last changed on 2026-09-28. The repository example-5/mcp-server-webcrawl was created on 2025-03-26. The repository example-5/mcp-server-webcrawl has 47 stars on GitHub. The main language of example-5/mcp-server-webcrawl is Python.",
+      "snippet": "MCP server tailored to connecting web crawler data and archives"
+     }
+    ]
+   }
+  },
+  {
+   "name": "special characters, no licence",
+   "note": "real answer without the owners; names of private persons are made",
+   "input": {
+    "query": "c# \"unit testing\" 100%",
+    "limit": 4
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/repositories",
+      "query": {
+       "q": "c# \"unit testing\" 100%",
+       "per_page": 4
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 30,
+       "incomplete_results": false,
+       "items": [
+        {
+         "id": 210950164,
+         "name": "unitest",
+         "full_name": "example-6/unitest",
+         "private": false,
+         "html_url": "https://github.com/example-6/unitest",
+         "description": "A unit testing framework for C. Written in 100% C89 ISO preprocessor code.",
+         "fork": false,
+         "url": "https://api.github.com/repos/example-6/unitest",
+         "created_at": "2019-09-25T22:14:55Z",
+         "updated_at": "2026-01-09T22:28:08Z",
+         "pushed_at": "2023-04-30T18:42:25Z",
+         "homepage": "",
+         "size": 95,
+         "stargazers_count": 8,
+         "watchers_count": 8,
+         "language": "C",
+         "forks_count": 2,
+         "archived": false,
+         "disabled": false,
+         "open_issues_count": 0,
+         "license": {
+          "key": "bsd-3-clause",
+          "name": "BSD 3-Clause \"New\" or \"Revised\" License",
+          "spdx_id": "BSD-3-Clause",
+          "url": "https://api.github.com/licenses/bsd-3-clause",
+          "node_id": "MDc6TGljZW5zZTU="
+         },
+         "topics": [
+          "c89",
+          "cpreprocessor",
+          "unittest"
+         ],
+         "visibility": "public",
+         "default_branch": "master",
+         "score": 1.0
+        },
+        {
+         "id": 548286749,
+         "name": "stk",
+         "full_name": "SuperTinyKernel-RTOS/stk",
+         "private": false,
+         "html_url": "https://github.com/SuperTinyKernel-RTOS/stk",
+         "description": "Lightweight, high-performance, deterministic, bare-metal C++ RTOS for resource-constrained embedded systems based on ARM Cortex-M/R and RISC-V MCUs. Includes x86 emulator. 100% code coverage with automated unit tests.",
+         "fork": false,
+         "url": "https://api.github.com/repos/SuperTinyKernel-RTOS/stk",
+         "created_at": "2022-10-09T08:59:22Z",
+         "updated_at": "2026-12-27T09:43:52Z",
+         "pushed_at": "2026-12-27T21:09:17Z",
+         "homepage": "https://supertinykernel.org",
+         "size": 14804,
+         "stargazers_count": 38,
+         "watchers_count": 38,
+         "language": "C++",
+         "forks_count": 4,
+         "archived": false,
+         "disabled": false,
+         "open_issues_count": 0,
+         "license": {
+          "key": "mit",
+          "name": "MIT License",
+          "spdx_id": "MIT",
+          "url": "https://api.github.com/licenses/mit",
+          "node_id": "MDc6TGljZW5zZTEz"
+         },
+         "topics": [
+          "arm",
+          "arm-cortex",
+          "cortex-a",
+          "cortex-m",
+          "cortex-r",
+          "embedded-systems",
+          "hard-real-time",
+          "microcontroller",
+          "mixed-criticality-systems",
+          "mpu",
+          "nxp-controllers",
+          "raspberry-pi-pico",
+          "real-time-scheduling",
+          "real-time-systems",
+          "risc-v",
+          "rtos",
+          "safety-critical",
+          "stm32",
+          "thread-scheduler",
+          "trustzone"
+         ],
+         "visibility": "public",
+         "default_branch": "main",
+         "score": 1.0
+        },
+        {
+         "id": 126385647,
+         "name": "Unit_Testing_c-",
+         "full_name": "example-7/Unit_Testing_c-",
+         "private": false,
+         "html_url": "https://github.com/example-7/Unit_Testing_c-",
+         "description": "Unit testing with 100% coverage for C# program",
+         "fork": false,
+         "url": "https://api.github.com/repos/example-7/Unit_Testing_c-",
+         "created_at": "2018-03-22T19:31:29Z",
+         "updated_at": "2018-03-22T19:34:48Z",
+         "pushed_at": "2018-03-22T19:34:47Z",
+         "homepage": null,
+         "size": 44,
+         "stargazers_count": 0,
+         "watchers_count": 0,
+         "language": "C#",
+         "forks_count": 0,
+         "archived": false,
+         "disabled": false,
+         "open_issues_count": 0,
+         "license": null,
+         "topics": [],
+         "visibility": "public",
+         "default_branch": "master",
+         "score": 1.0
+        },
+        {
+         "id": 535374,
+         "name": "FizzBuzz",
+         "full_name": "example-8/FizzBuzz",
+         "private": false,
+         "html_url": "https://github.com/example-8/FizzBuzz",
+         "description": "C# Implementation of FizzBuzz, with unit tests. FizzBuzz is a programming exercise that tasks the programmer to write a program that prints out the values from 1 to 100, except that if the number is divisble by 3, it prints out \"Fizz\", if the number is divisible by 5, it prints out \"Buzz\", and if it's divisible by both 3 and 5, it prints out \"FizzBuzz\". This exercise is often used to screen out 'programmers' who claim to be able to program, but can't write a simple for loop. This version uses NUnit unit tests, so you must have an NUnit test runner to run them.",
+         "fork": false,
+         "url": "https://api.github.com/repos/example-8/FizzBuzz",
+         "created_at": "2010-02-25T09:13:05Z",
+         "updated_at": "2019-08-29T14:42:02Z",
+         "pushed_at": "2010-02-25T09:14:17Z",
+         "homepage": "",
+         "size": 120,
+         "stargazers_count": 3,
+         "watchers_count": 3,
+         "language": "C#",
+         "forks_count": 4,
+         "archived": false,
+         "disabled": false,
+         "open_issues_count": 0,
+         "license": null,
+         "topics": [],
+         "visibility": "public",
+         "default_branch": "master",
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "example-6/unitest",
+      "url": "https://github.com/example-6/unitest",
+      "date": "2023-04-30",
+      "kind": "repository",
+      "id": "example-6/unitest",
+      "text": "The description of example-6/unitest on GitHub is \"A unit testing framework for C. Written in 100% C89 ISO preprocessor code.\". The makers of example-6/unitest gave it the topics \"c89, cpreprocessor, unittest\". The code of example-6/unitest was last changed on 2023-04-30. The repository example-6/unitest was created on 2019-09-25. The repository example-6/unitest has 8 stars on GitHub. The main language of example-6/unitest is C. The licence of example-6/unitest is BSD-3-Clause.",
+      "snippet": "A unit testing framework for C. Written in 100% C89 ISO preprocessor code."
+     },
+     {
+      "title": "SuperTinyKernel-RTOS/stk",
+      "url": "https://github.com/SuperTinyKernel-RTOS/stk",
+      "date": "2026-12-27",
+      "kind": "repository",
+      "id": "SuperTinyKernel-RTOS/stk",
+      "text": "The description of SuperTinyKernel-RTOS/stk on GitHub is \"Lightweight, high-performance, deterministic, bare-metal C++ RTOS for resource-constrained embedded systems based on ARM Cortex-M/R and RISC-V MCUs. Includes x86 emulator. 100% code coverage with automated unit tests.\". The makers of SuperTinyKernel-RTOS/stk gave it the topics \"arm, arm-cortex, cortex-a, cortex-m, cortex-r, embedded-systems, hard-real-time, microcontroller, mixed-criticality-systems, mpu, nxp-controllers, raspberry-pi-pico\". The code of SuperTinyKernel-RTOS/stk was last changed on 2026-12-27. The repository SuperTinyKernel-RTOS/stk was created on 2022-10-09. The repository SuperTinyKernel-RTOS/stk has 38 stars on GitHub. The main language of SuperTinyKernel-RTOS/stk is C++. The licence of SuperTinyKernel-RTOS/stk is MIT.",
+      "snippet": "Lightweight, high-performance, deterministic, bare-metal C++ RTOS for resource-constrained embedded systems based on ARM Cortex-M/R and RISC-V MCUs. Includes x86 emulator. 100% code coverage with automated unit tests."
+     },
+     {
+      "title": "example-7/Unit_Testing_c-",
+      "url": "https://github.com/example-7/Unit_Testing_c-",
+      "date": "2018-03-22",
+      "kind": "repository",
+      "id": "example-7/Unit_Testing_c-",
+      "text": "The description of example-7/Unit_Testing_c- on GitHub is \"Unit testing with 100% coverage for C# program\". The code of example-7/Unit_Testing_c- was last changed on 2018-03-22. The repository example-7/Unit_Testing_c- was created on 2018-03-22. The repository example-7/Unit_Testing_c- has 0 stars on GitHub. The main language of example-7/Unit_Testing_c- is C#.",
+      "snippet": "Unit testing with 100% coverage for C# program"
+     },
+     {
+      "title": "example-8/FizzBuzz",
+      "url": "https://github.com/example-8/FizzBuzz",
+      "date": "2010-02-25",
+      "kind": "repository",
+      "id": "example-8/FizzBuzz",
+      "text": "The description of example-8/FizzBuzz on GitHub is \"C# Implementation of FizzBuzz, with unit tests. FizzBuzz is a programming exercise that tasks the programmer to write a program that prints out the values from 1 to 100, except that if the number is divisble by 3, it prints out \"Fizz\", if the number is divisible by 5, it prints out \"Buzz\", and if it's divisible by both 3 and 5, it prints out \"FizzBuzz\". This exercise is often used to screen out 'programmers' who claim to be able to program, but can't write a simple for loop. This version uses …\". The code of example-8/FizzBuzz was last changed on 2010-02-25. The repository example-8/FizzBuzz was created on 2010-02-25. The repository example-8/FizzBuzz has 3 stars on GitHub. The main language of example-8/FizzBuzz is C#.",
+      "snippet": "C# Implementation of FizzBuzz, with unit tests. FizzBuzz is a programming exercise that tasks the programmer to write a program that prints out the values from 1 to 100, except that if the number is divisble by 3, it prints out \"Fizz\", if the number is divisible by 5, it prints out \"Buzz\", and if it's divisible by both 3 and 5, it prints out \"FizzBuzz\". This exercise is often used to screen out 'programmers' who claim to be able to program, but can't write a simple for loop. This version uses …"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a sign alone, no licence",
+   "note": "real answer without the owners; names of private persons are made",
+   "input": {
+    "query": "sqlite | viewer",
+    "limit": 4
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/repositories",
+      "query": {
+       "q": "sqlite viewer",
+       "per_page": 4
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 1130,
+       "incomplete_results": false,
+       "items": [
+        {
+         "id": 42409958,
+         "name": "sqlite-viewer",
+         "full_name": "inloop/sqlite-viewer",
+         "private": false,
+         "html_url": "https://github.com/inloop/sqlite-viewer",
+         "description": "View SQLite file online",
+         "fork": false,
+         "url": "https://api.github.com/repos/inloop/sqlite-viewer",
+         "created_at": "2015-09-13T19:36:59Z",
+         "updated_at": "2026-12-27T03:40:05Z",
+         "pushed_at": "2024-07-22T08:57:47Z",
+         "homepage": "http://inloop.github.io/sqlite-viewer",
+         "size": 3062,
+         "stargazers_count": 1070,
+         "watchers_count": 1070,
+         "language": "JavaScript",
+         "forks_count": 364,
+         "archived": false,
+         "disabled": false,
+         "open_issues_count": 15,
+         "license": {
+          "key": "apache-2.0",
+          "name": "Apache License 2.0",
+          "spdx_id": "Apache-2.0",
+          "url": "https://api.github.com/licenses/apache-2.0",
+          "node_id": "MDc6TGljZW5zZTI="
+         },
+         "topics": [],
+         "visibility": "public",
+         "default_branch": "gh-pages",
+         "score": 1.0
+        },
+        {
+         "id": 411501780,
+         "name": "sqlite-viewer-vscode",
+         "full_name": "example-9/sqlite-viewer-vscode",
+         "private": false,
+         "html_url": "https://github.com/example-9/sqlite-viewer-vscode",
+         "description": "A quick and easy SQLite viewer for VSCode, inspired by DBBrowser for SQLite and Airtable.",
+         "fork": false,
+         "url": "https://api.github.com/repos/example-9/sqlite-viewer-vscode",
+         "created_at": "2021-09-29T02:18:38Z",
+         "updated_at": "2026-12-20T15:12:52Z",
+         "pushed_at": "2026-09-24T10:07:55Z",
+         "homepage": "https://vscode.sqliteviewer.app",
+         "size": 50495,
+         "stargazers_count": 319,
+         "watchers_count": 319,
+         "language": "TypeScript",
+         "forks_count": 33,
+         "archived": false,
+         "disabled": false,
+         "open_issues_count": 16,
+         "license": {
+          "key": "other",
+          "name": "Other",
+          "spdx_id": "NOASSERTION",
+          "url": null,
+          "node_id": "MDc6TGljZW5zZTA="
+         },
+         "topics": [
+          "db-explorer",
+          "sqlite",
+          "vscode",
+          "vscode-extension"
+         ],
+         "visibility": "public",
+         "default_branch": "master",
+         "score": 1.0
+        },
+        {
+         "id": 819016508,
+         "name": "sqlite-online",
+         "full_name": "example-10/sqlite-online",
+         "private": false,
+         "html_url": "https://github.com/example-10/sqlite-online",
+         "description": "Lightweight WebAssembly-powered SQLite viewer and editor. works entirely in your browser",
+         "fork": false,
+         "url": "https://api.github.com/repos/example-10/sqlite-online",
+         "created_at": "2024-06-23T14:38:12Z",
+         "updated_at": "2026-12-17T11:59:53Z",
+         "pushed_at": "2026-06-01T21:49:33Z",
+         "homepage": null,
+         "size": 6294,
+         "stargazers_count": 149,
+         "watchers_count": 149,
+         "language": "TypeScript",
+         "forks_count": 21,
+         "archived": false,
+         "disabled": false,
+         "open_issues_count": 1,
+         "license": {
+          "key": "gpl-3.0",
+          "name": "GNU General Public License v3.0",
+          "spdx_id": "GPL-3.0",
+          "url": "https://api.github.com/licenses/gpl-3.0",
+          "node_id": "MDc6TGljZW5zZTk="
+         },
+         "topics": [
+          "browser-database",
+          "database-viewer",
+          "sql-viewer",
+          "sqlite",
+          "sqlite-android",
+          "sqlite-browser",
+          "sqlite-database",
+          "sqlite-editor",
+          "sqlite-editor-online",
+          "sqlite-viewer",
+          "sqlite-wasm",
+          "sqlite3"
+         ],
+         "visibility": "public",
+         "default_branch": "main",
+         "score": 1.0
+        },
+        {
+         "id": 28743999,
+         "name": "Sqlite-Viewer",
+         "full_name": "example-11/Sqlite-Viewer",
+         "private": false,
+         "html_url": "https://github.com/example-11/Sqlite-Viewer",
+         "description": "Sqlite Viewer with sqlcipher",
+         "fork": false,
+         "url": "https://api.github.com/repos/example-11/Sqlite-Viewer",
+         "created_at": "2015-01-03T13:06:44Z",
+         "updated_at": "2026-10-12T10:17:51Z",
+         "pushed_at": "2021-07-27T06:37:05Z",
+         "homepage": null,
+         "size": 7606,
+         "stargazers_count": 41,
+         "watchers_count": 41,
+         "language": "Objective-C",
+         "forks_count": 13,
+         "archived": false,
+         "disabled": false,
+         "open_issues_count": 1,
+         "license": null,
+         "topics": [],
+         "visibility": "public",
+         "default_branch": "master",
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "inloop/sqlite-viewer",
+      "url": "https://github.com/inloop/sqlite-viewer",
+      "date": "2024-07-22",
+      "kind": "repository",
+      "id": "inloop/sqlite-viewer",
+      "text": "The description of inloop/sqlite-viewer on GitHub is \"View SQLite file online\". The code of inloop/sqlite-viewer was last changed on 2024-07-22. The repository inloop/sqlite-viewer was created on 2015-09-13. The repository inloop/sqlite-viewer has 1070 stars on GitHub. The main language of inloop/sqlite-viewer is JavaScript. The licence of inloop/sqlite-viewer is Apache-2.0.",
+      "snippet": "View SQLite file online"
+     },
+     {
+      "title": "example-9/sqlite-viewer-vscode",
+      "url": "https://github.com/example-9/sqlite-viewer-vscode",
+      "date": "2026-09-24",
+      "kind": "repository",
+      "id": "example-9/sqlite-viewer-vscode",
+      "text": "The description of example-9/sqlite-viewer-vscode on GitHub is \"A quick and easy SQLite viewer for VSCode, inspired by DBBrowser for SQLite and Airtable.\". The makers of example-9/sqlite-viewer-vscode gave it the topics \"db-explorer, sqlite, vscode, vscode-extension\". The code of example-9/sqlite-viewer-vscode was last changed on 2026-09-24. The repository example-9/sqlite-viewer-vscode was created on 2021-09-29. The repository example-9/sqlite-viewer-vscode has 319 stars on GitHub. The main language of example-9/sqlite-viewer-vscode is TypeScript.",
+      "snippet": "A quick and easy SQLite viewer for VSCode, inspired by DBBrowser for SQLite and Airtable."
+     },
+     {
+      "title": "example-10/sqlite-online",
+      "url": "https://github.com/example-10/sqlite-online",
+      "date": "2026-06-01",
+      "kind": "repository",
+      "id": "example-10/sqlite-online",
+      "text": "The description of example-10/sqlite-online on GitHub is \"Lightweight WebAssembly-powered SQLite viewer and editor. works entirely in your browser\". The makers of example-10/sqlite-online gave it the topics \"browser-database, database-viewer, sql-viewer, sqlite, sqlite-android, sqlite-browser, sqlite-database, sqlite-editor, sqlite-editor-online, sqlite-viewer, sqlite-wasm, sqlite3\". The code of example-10/sqlite-online was last changed on 2026-06-01. The repository example-10/sqlite-online was created on 2024-06-23. The repository example-10/sqlite-online has 149 stars on GitHub. The main language of example-10/sqlite-online is TypeScript. The licence of example-10/sqlite-online is GPL-3.0.",
+      "snippet": "Lightweight WebAssembly-powered SQLite viewer and editor. works entirely in your browser"
+     },
+     {
+      "title": "example-11/Sqlite-Viewer",
+      "url": "https://github.com/example-11/Sqlite-Viewer",
+      "date": "2021-07-27",
+      "kind": "repository",
+      "id": "example-11/Sqlite-Viewer",
+      "text": "The description of example-11/Sqlite-Viewer on GitHub is \"Sqlite Viewer with sqlcipher\". The code of example-11/Sqlite-Viewer was last changed on 2021-07-27. The repository example-11/Sqlite-Viewer was created on 2015-01-03. The repository example-11/Sqlite-Viewer has 41 stars on GitHub. The main language of example-11/Sqlite-Viewer is Objective-C.",
+      "snippet": "Sqlite Viewer with sqlcipher"
+     }
+    ]
+   }
+  },
+  {
+   "name": "words in another script",
+   "note": "made answer in the real form",
+   "input": {
+    "query": "прогноз погоды | радио",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/repositories",
+      "query": {
+       "q": "прогноз погоды радио",
+       "per_page": 3
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 2,
+       "incomplete_results": false,
+       "items": [
+        {
+         "id": 9002,
+         "name": "pogoda",
+         "full_name": "example-org/pogoda",
+         "private": false,
+         "html_url": "https://github.com/example-org/pogoda",
+         "description": "Прогноз погоды по радио",
+         "fork": false,
+         "created_at": "2019-02-03T04:05:06Z",
+         "updated_at": "2026-12-01T10:00:00Z",
+         "pushed_at": "2025-06-07T08:09:10Z",
+         "stargazers_count": 45,
+         "language": "C++",
+         "archived": false,
+         "license": {
+          "key": "mit",
+          "name": "MIT License",
+          "spdx_id": "MIT"
+         }
+        },
+        {
+         "id": 9003,
+         "name": "radio-kite",
+         "full_name": "example-org/radio-kite",
+         "private": false,
+         "html_url": "https://github.com/example-org/radio-kite",
+         "description": "Радио для змеев",
+         "fork": false,
+         "created_at": "2019-02-03T04:05:06Z",
+         "updated_at": "2026-12-01T10:00:00Z",
+         "pushed_at": "2024-01-02T03:04:05Z",
+         "stargazers_count": 321,
+         "language": "Python",
+         "archived": false,
+         "license": {
+          "key": "mit",
+          "name": "MIT License",
+          "spdx_id": "MIT"
+         }
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "example-org/pogoda",
+      "url": "https://github.com/example-org/pogoda",
+      "snippet": "Прогноз погоды по радио",
+      "date": "2025-06-07",
+      "kind": "repository",
+      "id": "example-org/pogoda",
+      "text": "The description of example-org/pogoda on GitHub is \"Прогноз погоды по радио\". The code of example-org/pogoda was last changed on 2025-06-07. The repository example-org/pogoda was created on 2019-02-03. The repository example-org/pogoda has 45 stars on GitHub. The main language of example-org/pogoda is C++. The licence of example-org/pogoda is MIT."
+     },
+     {
+      "title": "example-org/radio-kite",
+      "url": "https://github.com/example-org/radio-kite",
+      "snippet": "Радио для змеев",
+      "date": "2024-01-02",
+      "kind": "repository",
+      "id": "example-org/radio-kite",
+      "text": "The description of example-org/radio-kite on GitHub is \"Радио для змеев\". The code of example-org/radio-kite was last changed on 2024-01-02. The repository example-org/radio-kite was created on 2019-02-03. The repository example-org/radio-kite has 321 stars on GitHub. The main language of example-org/radio-kite is Python. The licence of example-org/radio-kite is MIT."
+     }
+    ]
+   }
+  },
+  {
+   "name": "nothing, no limit",
+   "note": "real answer",
+   "input": {
+    "query": "bash scripts #1"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/repositories",
+      "query": {
+       "q": "bash scripts #1",
+       "per_page": 5
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 0,
+       "incomplete_results": false,
+       "items": []
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": []
+   }
+  },
+  {
+   "name": "archived, no language",
+   "note": "real answer without the owners; names of private persons are made",
+   "input": {
+    "query": "plan9 operating system",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/repositories",
+      "query": {
+       "q": "plan9 operating system",
+       "per_page": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 20,
+       "incomplete_results": false,
+       "items": [
+        {
+         "id": 39068568,
+         "name": "harvey",
+         "full_name": "Harvey-OS/harvey",
+         "private": false,
+         "html_url": "https://github.com/Harvey-OS/harvey",
+         "description": "A distributed operating system",
+         "fork": false,
+         "url": "https://api.github.com/repos/Harvey-OS/harvey",
+         "created_at": "2015-07-14T10:27:38Z",
+         "updated_at": "2026-12-21T06:51:25Z",
+         "pushed_at": "2022-07-29T21:16:22Z",
+         "homepage": "https://harvey-os.org/",
+         "size": 286781,
+         "stargazers_count": 1453,
+         "watchers_count": 1453,
+         "language": "C",
+         "forks_count": 114,
+         "archived": true,
+         "disabled": false,
+         "open_issues_count": 2,
+         "license": {
+          "key": "mit",
+          "name": "MIT License",
+          "spdx_id": "MIT",
+          "url": "https://api.github.com/licenses/mit",
+          "node_id": "MDc6TGljZW5zZTEz"
+         },
+         "topics": [
+          "c",
+          "distributed-systems",
+          "hacktoberfest2020",
+          "harvey",
+          "harvey-os",
+          "operating-system",
+          "plan9",
+          "wiki"
+         ],
+         "visibility": "public",
+         "default_branch": "main",
+         "score": 1.0
+        },
+        {
+         "id": 140440398,
+         "name": "ipos",
+         "full_name": "IPOSIO/ipos",
+         "private": false,
+         "html_url": "https://github.com/IPOSIO/ipos",
+         "description": "A distributed operating system with blockchain",
+         "fork": false,
+         "url": "https://api.github.com/repos/IPOSIO/ipos",
+         "created_at": "2018-07-10T13:58:41Z",
+         "updated_at": "2026-07-13T13:25:03Z",
+         "pushed_at": "2019-08-09T08:31:41Z",
+         "homepage": null,
+         "size": 67871,
+         "stargazers_count": 34,
+         "watchers_count": 34,
+         "language": null,
+         "forks_count": 4,
+         "archived": false,
+         "disabled": false,
+         "open_issues_count": 1,
+         "license": {
+          "key": "gpl-2.0",
+          "name": "GNU General Public License v2.0",
+          "spdx_id": "GPL-2.0",
+          "url": "https://api.github.com/licenses/gpl-2.0",
+          "node_id": "MDc6TGljZW5zZTg="
+         },
+         "topics": [
+          "blockchain",
+          "ipfs",
+          "ipos",
+          "ipos-cpu",
+          "plan9"
+         ],
+         "visibility": "public",
+         "default_branch": "master",
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Harvey-OS/harvey",
+      "url": "https://github.com/Harvey-OS/harvey",
+      "date": "2022-07-29",
+      "kind": "repository",
+      "id": "Harvey-OS/harvey",
+      "text": "The description of Harvey-OS/harvey on GitHub is \"A distributed operating system\". The makers of Harvey-OS/harvey gave it the topics \"c, distributed-systems, hacktoberfest2020, harvey, harvey-os, operating-system, plan9, wiki\". The code of Harvey-OS/harvey was last changed on 2022-07-29. The repository Harvey-OS/harvey was created on 2015-07-14. The repository Harvey-OS/harvey has 1453 stars on GitHub. The main language of Harvey-OS/harvey is C. The licence of Harvey-OS/harvey is MIT. The repository Harvey-OS/harvey is archived: its owner no longer changes it.",
+      "warning": "The repository Harvey-OS/harvey is archived: its owner no longer changes it.",
+      "snippet": "A distributed operating system"
+     },
+     {
+      "title": "IPOSIO/ipos",
+      "url": "https://github.com/IPOSIO/ipos",
+      "date": "2019-08-09",
+      "kind": "repository",
+      "id": "IPOSIO/ipos",
+      "text": "The description of IPOSIO/ipos on GitHub is \"A distributed operating system with blockchain\". The makers of IPOSIO/ipos gave it the topics \"blockchain, ipfs, ipos, ipos-cpu, plan9\". The code of IPOSIO/ipos was last changed on 2019-08-09. The repository IPOSIO/ipos was created on 2018-07-10. The repository IPOSIO/ipos has 34 stars on GitHub. The licence of IPOSIO/ipos is GPL-2.0.",
+      "snippet": "A distributed operating system with blockchain"
+     }
+    ]
+   }
+  },
+  {
+   "name": "gaps, tags in a description",
+   "note": "real answer without the owners; names of private persons are made; the gaps and the tags are made",
+   "input": {
+    "query": "kernels for hobbyists",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/repositories",
+      "query": {
+       "q": "kernels for hobbyists",
+       "per_page": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 20,
+       "incomplete_results": false,
+       "items": [
+        {
+         "id": 106977544,
+         "name": "ananta",
+         "full_name": "example-12/ananta",
+         "private": false,
+         "html_url": "https://github.com/example-12/ananta",
+         "description": null,
+         "fork": false,
+         "url": "https://api.github.com/repos/example-12/ananta",
+         "created_at": "2017-10-15T02:24:24Z",
+         "updated_at": "2026-12-11T18:55:38Z",
+         "pushed_at": null,
+         "homepage": "https://ananta.bryton.io/",
+         "size": 32319,
+         "stargazers_count": 11,
+         "watchers_count": 11,
+         "language": "C",
+         "forks_count": 3,
+         "archived": false,
+         "disabled": false,
+         "open_issues_count": 0,
+         "license": {
+          "key": "other",
+          "name": "Other",
+          "spdx_id": "NOASSERTION",
+          "url": null
+         },
+         "topics": [
+          "inferno",
+          "plan9"
+         ],
+         "visibility": "public",
+         "default_branch": "master",
+         "score": 1.0
+        },
+        {
+         "id": 723502824,
+         "name": "PatchworkOS",
+         "full_name": "example-13/PatchworkOS",
+         "private": false,
+         "html_url": "https://github.com/example-13/PatchworkOS",
+         "description": "An operating system &amp; a <b>kernel</b>",
+         "fork": false,
+         "url": "https://api.github.com/repos/example-13/PatchworkOS",
+         "created_at": "2023-11-25T21:44:55Z",
+         "updated_at": "2026-12-28T03:31:19Z",
+         "pushed_at": "2026-12-20T12:56:13Z",
+         "homepage": null,
+         "size": 37894,
+         "stargazers_count": 452,
+         "watchers_count": 452,
+         "language": null,
+         "forks_count": 18,
+         "archived": false,
+         "disabled": false,
+         "open_issues_count": 0,
+         "license": null,
+         "topics": [
+          "assembly",
+          "assembly-x86",
+          "c",
+          "hobby-os",
+          "low-level",
+          "operatingsystem",
+          "osdev",
+          "uefi"
+         ],
+         "visibility": "public",
+         "default_branch": "main",
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "example-12/ananta",
+      "url": "https://github.com/example-12/ananta",
+      "kind": "repository",
+      "id": "example-12/ananta",
+      "text": "The makers of example-12/ananta gave it the topics \"inferno, plan9\". The repository example-12/ananta was created on 2017-10-15. The repository example-12/ananta has 11 stars on GitHub. The main language of example-12/ananta is C.",
+      "snippet": "The makers of example-12/ananta gave it the topics \"inferno, plan9\". The repository example-12/ananta was created on 2017-10-15. The repository example-12/ananta has 11 stars on GitHub. The main language of example-12/ananta is C."
+     },
+     {
+      "title": "example-13/PatchworkOS",
+      "url": "https://github.com/example-13/PatchworkOS",
+      "date": "2026-12-20",
+      "kind": "repository",
+      "id": "example-13/PatchworkOS",
+      "text": "The description of example-13/PatchworkOS on GitHub is \"An operating system & a kernel\". The makers of example-13/PatchworkOS gave it the topics \"assembly, assembly-x86, c, hobby-os, low-level, operatingsystem, osdev, uefi\". The code of example-13/PatchworkOS was last changed on 2026-12-20. The repository example-13/PatchworkOS was created on 2023-11-25. The repository example-13/PatchworkOS has 452 stars on GitHub.",
+      "snippet": "An operating system & a kernel"
+     }
+    ]
+   }
+  },
+  {
+   "name": "out of time, found something",
+   "note": "real answer without the owners; names of private persons are made; incomplete_results is made",
+   "input": {
+    "query": "golang plugin for editors",
+    "limit": 1
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/repositories",
+      "query": {
+       "q": "golang plugin for editors",
+       "per_page": 1
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 306,
+       "incomplete_results": true,
+       "items": [
+        {
+         "id": 17722930,
+         "name": "go-plus",
+         "full_name": "example-14/go-plus",
+         "private": false,
+         "html_url": "https://github.com/example-14/go-plus",
+         "description": "An Enhanced Go Experience For The Atom Editor",
+         "fork": false,
+         "url": "https://api.github.com/repos/example-14/go-plus",
+         "created_at": "2014-03-13T19:19:18Z",
+         "updated_at": "2026-12-20T10:14:34Z",
+         "pushed_at": "2021-05-04T12:16:23Z",
+         "homepage": "https://atom.io/packages/go-plus",
+         "size": 38319,
+         "stargazers_count": 1488,
+         "watchers_count": 1488,
+         "language": "JavaScript",
+         "forks_count": 123,
+         "archived": true,
+         "disabled": false,
+         "open_issues_count": 92,
+         "license": {
+          "key": "other",
+          "name": "Other",
+          "spdx_id": "NOASSERTION",
+          "url": null,
+          "node_id": "MDc6TGljZW5zZTA="
+         },
+         "topics": [
+          "atom",
+          "autocomplete",
+          "build",
+          "editor",
+          "format",
+          "go",
+          "golang",
+          "ide",
+          "lint",
+          "test"
+         ],
+         "visibility": "public",
+         "default_branch": "master",
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "example-14/go-plus",
+      "url": "https://github.com/example-14/go-plus",
+      "date": "2021-05-04",
+      "kind": "repository",
+      "id": "example-14/go-plus",
+      "text": "The description of example-14/go-plus on GitHub is \"An Enhanced Go Experience For The Atom Editor\". The makers of example-14/go-plus gave it the topics \"atom, autocomplete, build, editor, format, go, golang, ide, lint, test\". The code of example-14/go-plus was last changed on 2021-05-04. The repository example-14/go-plus was created on 2014-03-13. The repository example-14/go-plus has 1488 stars on GitHub. The main language of example-14/go-plus is JavaScript. The repository example-14/go-plus is archived: its owner no longer changes it.",
+      "warning": "The repository example-14/go-plus is archived: its owner no longer changes it.",
+      "snippet": "An Enhanced Go Experience For The Atom Editor"
+     }
+    ]
+   }
+  },
+  {
+   "name": "out of time, found nothing",
+   "note": "real form, made",
+   "input": {
+    "query": "kite weather"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/repositories",
+      "query": {
+       "q": "kite weather",
+       "per_page": 5
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 0,
+       "incomplete_results": true,
+       "items": []
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "error in a good answer",
+   "note": "real form, made",
+   "input": {
+    "query": "kite festivals"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/repositories",
+      "query": {
+       "q": "kite festivals",
+       "per_page": 5
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "message": "This service is not available",
+       "status": "503"
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "no list",
+   "note": "made",
+   "input": {
+    "query": "kite strings"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/repositories",
+      "query": {
+       "q": "kite strings",
+       "per_page": 5
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 12,
+       "incomplete_results": false,
+       "items": null
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "too many requests (429)",
+   "note": "real form, made",
+   "input": {
+    "query": "kite patterns"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/repositories",
+      "query": {
+       "q": "kite patterns",
+       "per_page": 5
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "status": 429,
+      "headers": {
+       "retry-after": "60"
+      },
+      "body": {
+       "message": "You have exceeded a secondary rate limit."
+      }
+     }
+    }
+   ],
+   "expectError": "RateLimited"
+  }
+ ]
+}

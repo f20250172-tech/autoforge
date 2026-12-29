@@ -1,0 +1,2157 @@
+{
+ "cases": [
+  {
+   "name": "no version is asked for",
+   "note": "real answer, cut to a few versions and files",
+   "input": {
+    "query": "boto3",
+    "limit": 1
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/boto3/json"
+     },
+     "response": {
+      "body": {
+       "info": {
+        "classifiers": [
+         "Development Status :: 5 - Production/Stable",
+         "Intended Audience :: Developers",
+         "Programming Language :: Python :: 3 :: Only"
+        ],
+        "home_page": "https://github.com/boto/boto3",
+        "keywords": null,
+        "license": "Apache-2.0",
+        "license_expression": null,
+        "name": "boto3",
+        "package_url": "https://pypi.org/project/boto3/",
+        "project_urls": {
+         "Documentation": "https://docs.aws.amazon.com/boto3/latest/",
+         "Homepage": "https://github.com/boto/boto3",
+         "Source": "https://github.com/boto/boto3"
+        },
+        "release_url": "https://pypi.org/project/boto3/1.45.8/",
+        "requires_python": ">=3.10",
+        "summary": "The AWS SDK for Python (Boto3)",
+        "version": "1.45.8",
+        "yanked": false,
+        "yanked_reason": null,
+        "project_url": "https://pypi.org/project/boto3/"
+       },
+       "last_serial": 45614466,
+       "releases": {
+        "0.0.1": [
+         {
+          "filename": "boto3-0.0.1-py2.py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2014-11-11T20:30:49",
+          "upload_time_iso_8601": "2014-11-11T20:30:49.562183Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         },
+         {
+          "filename": "boto3-0.0.1.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2014-11-11T20:30:40",
+          "upload_time_iso_8601": "2014-11-11T20:30:40.057636Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         }
+        ],
+        "0.0.15": [],
+        "1.45.3": [
+         {
+          "filename": "boto3-1.45.3-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-12-17T20:29:23",
+          "upload_time_iso_8601": "2026-12-17T20:29:23.432736Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         },
+         {
+          "filename": "boto3-1.45.3.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-12-17T20:29:24",
+          "upload_time_iso_8601": "2026-12-17T20:29:24.885313Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         }
+        ],
+        "1.45.4": [
+         {
+          "filename": "boto3-1.45.4-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-12-18T20:30:13",
+          "upload_time_iso_8601": "2026-12-18T20:30:13.367122Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         },
+         {
+          "filename": "boto3-1.45.4.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-12-18T20:30:14",
+          "upload_time_iso_8601": "2026-12-18T20:30:14.738696Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         }
+        ],
+        "1.45.5": [
+         {
+          "filename": "boto3-1.45.5-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-12-18T23:23:45",
+          "upload_time_iso_8601": "2026-12-18T23:23:45.935600Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         },
+         {
+          "filename": "boto3-1.45.5.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-12-18T23:23:48",
+          "upload_time_iso_8601": "2026-12-18T23:23:48.185763Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         }
+        ],
+        "1.45.6": [
+         {
+          "filename": "boto3-1.45.6-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-12-21T20:15:57",
+          "upload_time_iso_8601": "2026-12-21T20:15:57.052686Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         },
+         {
+          "filename": "boto3-1.45.6.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-12-21T20:15:58",
+          "upload_time_iso_8601": "2026-12-21T20:15:58.331650Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         }
+        ],
+        "1.45.7": [
+         {
+          "filename": "boto3-1.45.7-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-12-22T20:25:36",
+          "upload_time_iso_8601": "2026-12-22T20:25:36.412056Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         },
+         {
+          "filename": "boto3-1.45.7.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-12-22T20:25:37",
+          "upload_time_iso_8601": "2026-12-22T20:25:37.606920Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         }
+        ],
+        "1.45.8": [
+         {
+          "filename": "boto3-1.45.8-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-12-23T20:24:34",
+          "upload_time_iso_8601": "2026-12-23T20:24:34.588512Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         },
+         {
+          "filename": "boto3-1.45.8.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-12-23T20:24:36",
+          "upload_time_iso_8601": "2026-12-23T20:24:36.050872Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         }
+        ],
+        "1.9.99": [
+         {
+          "filename": "boto3-1.9.99-py2.py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2019-02-20T19:49:46",
+          "upload_time_iso_8601": "2019-02-20T19:49:46.804649Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         },
+         {
+          "filename": "boto3-1.9.99.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2019-02-20T19:49:43",
+          "upload_time_iso_8601": "2019-02-20T19:49:43.982181Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "boto3 1.45.8",
+      "url": "https://pypi.org/project/boto3/",
+      "date": "2026-12-23",
+      "kind": "package",
+      "id": "boto3@1.45.8",
+      "text": "The newest version of boto3 on PyPI is 1.45.8, published on 2026-12-23. The first day of boto3 on PyPI was 2014-11-11. The number of versions of boto3 on PyPI is 9. The last versions of boto3 on PyPI: 1.45.8 (2026-12-23), 1.45.7 (2026-12-22), 1.45.6 (2026-12-21), 1.45.5 (2026-12-18), 1.45.4 (2026-12-18). The licence of boto3 1.45.8 is Apache-2.0. Version 1.45.8 of boto3 needs Python >=3.10. The address https://github.com/boto/boto3 holds the source code of boto3. The description of boto3 on PyPI is \"The AWS SDK for Python (Boto3)\".",
+      "snippet": "The newest version of boto3 on PyPI is 1.45.8, published on 2026-12-23. The first day of boto3 on PyPI was 2014-11-11. The number of versions of boto3 on PyPI is 9. The last versions of boto3 on PyPI: 1.45.8 (2026-12-23), 1.45.7 (2026-12-22), 1.45.6 (2026-12-21), 1.45.5 (2026-12-18), 1.45.4 ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "a version that was withdrawn; there are trial versions; the answer writes the name with a capital letter",
+   "note": "real answer, cut to a few versions and files",
+   "input": {
+    "query": "django==5.0.5",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/django/json"
+     },
+     "response": {
+      "body": {
+       "info": {
+        "classifiers": [
+         "Development Status :: 5 - Production/Stable",
+         "Intended Audience :: Developers",
+         "Programming Language :: Python :: 3 :: Only"
+        ],
+        "home_page": null,
+        "keywords": null,
+        "license": null,
+        "license_expression": "BSD-3-Clause",
+        "name": "Django",
+        "package_url": "https://pypi.org/project/Django/",
+        "project_urls": {
+         "Documentation": "https://docs.djangoproject.com/",
+         "Funding": "https://www.djangoproject.com/fundraising/",
+         "Homepage": "https://www.djangoproject.com/",
+         "Release notes": "https://docs.djangoproject.com/en/stable/releases/",
+         "Source": "https://github.com/django/django",
+         "Tracker": "https://code.djangoproject.com/"
+        },
+        "release_url": "https://pypi.org/project/Django/6.1.4/",
+        "requires_python": ">=3.12",
+        "summary": "A high-level Python web framework that encourages rapid development and clean, pragmatic design.",
+        "version": "6.1.4",
+        "yanked": false,
+        "yanked_reason": null,
+        "project_url": "https://pypi.org/project/Django/"
+       },
+       "last_serial": 44478314,
+       "releases": {
+        "1.1": [],
+        "1.1.3": [
+         {
+          "filename": "Django-1.1.3.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2010-12-23T05:14:23",
+          "upload_time_iso_8601": "2010-12-23T05:14:23.509436Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         }
+        ],
+        "5.0": [
+         {
+          "filename": "Django-5.0-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2023-12-04T13:12:41",
+          "upload_time_iso_8601": "2023-12-04T13:12:41.502020Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         },
+         {
+          "filename": "Django-5.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2023-12-04T13:12:50",
+          "upload_time_iso_8601": "2023-12-04T13:12:50.251293Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         }
+        ],
+        "5.0.5": [
+         {
+          "filename": "Django-5.0.5-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2024-05-06T16:46:37",
+          "upload_time_iso_8601": "2024-05-06T16:46:37.863615Z",
+          "yanked": true,
+          "yanked_reason": "Release files have Windows end-of-line characters and are missing executable bits.",
+          "requires_python": ">=3.10"
+         },
+         {
+          "filename": "Django-5.0.5.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2024-05-06T16:46:43",
+          "upload_time_iso_8601": "2024-05-06T16:46:43.884324Z",
+          "yanked": true,
+          "yanked_reason": "Release files have Windows end-of-line characters and are missing executable bits.",
+          "requires_python": ">=3.10"
+         }
+        ],
+        "5.0.6": [
+         {
+          "filename": "Django-5.0.6-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2024-05-07T16:55:41",
+          "upload_time_iso_8601": "2024-05-07T16:55:41.136018Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         },
+         {
+          "filename": "Django-5.0.6.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2024-05-07T16:55:48",
+          "upload_time_iso_8601": "2024-05-07T16:55:48.753934Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         }
+        ],
+        "5.2.20": [
+         {
+          "filename": "django-5.2.20-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-12-02T12:55:05",
+          "upload_time_iso_8601": "2026-12-02T12:55:05.219701Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         },
+         {
+          "filename": "django-5.2.20.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-12-02T12:55:10",
+          "upload_time_iso_8601": "2026-12-02T12:55:10.943119Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         }
+        ],
+        "6.0.11": [
+         {
+          "filename": "django-6.0.11-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-12-02T12:54:43",
+          "upload_time_iso_8601": "2026-12-02T12:54:43.842544Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.12"
+         },
+         {
+          "filename": "django-6.0.11.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-12-02T12:54:49",
+          "upload_time_iso_8601": "2026-12-02T12:54:49.499354Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.12"
+         }
+        ],
+        "6.1.4": [
+         {
+          "filename": "django-6.1.4-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-12-02T12:54:11",
+          "upload_time_iso_8601": "2026-12-02T12:54:11.868432Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.12"
+         },
+         {
+          "filename": "django-6.1.4.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-12-02T12:54:18",
+          "upload_time_iso_8601": "2026-12-02T12:54:18.173509Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.12"
+         }
+        ],
+        "6.1b1": [
+         {
+          "filename": "django-6.1b1-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-06-24T17:34:04",
+          "upload_time_iso_8601": "2026-06-24T17:34:04.435675Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.12"
+         },
+         {
+          "filename": "django-6.1b1.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-06-24T17:34:10",
+          "upload_time_iso_8601": "2026-06-24T17:34:10.989029Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.12"
+         }
+        ],
+        "6.1rc1": [
+         {
+          "filename": "django-6.1rc1-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-07-22T20:07:43",
+          "upload_time_iso_8601": "2026-07-22T20:07:43.766076Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.12"
+         },
+         {
+          "filename": "django-6.1rc1.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-07-22T20:07:51",
+          "upload_time_iso_8601": "2026-07-22T20:07:51.603498Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.12"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Django 5.0.5",
+      "url": "https://pypi.org/project/Django/5.0.5/",
+      "date": "2024-05-06",
+      "kind": "package",
+      "id": "Django@5.0.5",
+      "text": "Version 5.0.5 of Django was published on PyPI on 2024-05-06. The newest version of Django on PyPI is 6.1.4, published on 2026-12-02. The first day of Django on PyPI was 2010-12-23. The number of versions of Django on PyPI is 10. The last versions of Django on PyPI: 5.2.20 (2026-12-02), 6.0.11 (2026-12-02), 6.1.4 (2026-12-02), 5.0.6 (2024-05-07), 5.0.5 (2024-05-06). The licence of Django 6.1.4 is BSD-3-Clause. Version 6.1.4 of Django needs Python >=3.12. The address https://github.com/django/django holds the source code of Django. The description of Django on PyPI is \"A high-level Python web framework that encourages rapid development and clean, pragmatic design.\". Version 5.0.5 of Django was withdrawn (yanked) on PyPI: \"Release files have Windows end-of-line characters and are missing executable bits.\".",
+      "warning": "Version 5.0.5 of Django was withdrawn (yanked) on PyPI: \"Release files have Windows end-of-line characters and are missing executable bits.\".",
+      "snippet": "Version 5.0.5 of Django was published on PyPI on 2024-05-06. The newest version of Django on PyPI is 6.1.4, published on 2026-12-02. The first day of Django on PyPI was 2010-12-23. The number of versions of Django on PyPI is 10. The last versions of Django on PyPI: 5.2.20 (2026-12-02), 6.0.11 ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "the first file is not the earliest one",
+   "note": "real answer, cut to a few versions and files",
+   "input": {
+    "query": "pillow version 9.3"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/pillow/json"
+     },
+     "response": {
+      "body": {
+       "info": {
+        "classifiers": [
+         "Development Status :: 6 - Mature",
+         "Programming Language :: Python :: 3 :: Only"
+        ],
+        "home_page": null,
+        "keywords": "Imaging",
+        "license": null,
+        "license_expression": "MIT-CMU",
+        "name": "pillow",
+        "package_url": "https://pypi.org/project/pillow/",
+        "project_urls": {
+         "Changelog": "https://github.com/python-pillow/Pillow/releases",
+         "Documentation": "https://pillow.readthedocs.io",
+         "Funding": "https://tidelift.com/lifter/search/pypi/pillow",
+         "Homepage": "https://python-pillow.org",
+         "Mastodon": "https://fosstodon.org/@pillow",
+         "Release notes": "https://pillow.readthedocs.io/en/stable/releasenotes/index.html",
+         "Security": "https://pillow.readthedocs.io/en/stable/handbook/security.html",
+         "Source": "https://github.com/python-pillow/Pillow"
+        },
+        "release_url": "https://pypi.org/project/pillow/13.0.0/",
+        "requires_python": ">=3.11",
+        "summary": "Python Imaging Library (fork)",
+        "version": "13.0.0",
+        "yanked": false,
+        "yanked_reason": null,
+        "project_url": "https://pypi.org/project/pillow/"
+       },
+       "last_serial": 42342064,
+       "releases": {
+        "1.0": [
+         {
+          "filename": "Pillow-1.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2010-07-31T06:23:55",
+          "upload_time_iso_8601": "2010-07-31T06:23:55.860541Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         }
+        ],
+        "12.0.0": [
+         {
+          "filename": "pillow-12.0.0-cp310-cp310-macosx_10_10_x86_64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2025-10-15T18:21:27",
+          "upload_time_iso_8601": "2025-10-15T18:21:27.791040Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         },
+         {
+          "filename": "pillow-12.0.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2025-10-15T18:24:14",
+          "upload_time_iso_8601": "2025-10-15T18:24:14.008427Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         }
+        ],
+        "13.0.0": [
+         {
+          "filename": "pillow-13.0.0-cp311-cp311-macosx_10_10_x86_64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-10-16T22:15:24",
+          "upload_time_iso_8601": "2026-10-16T22:15:24.672561Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.11"
+         },
+         {
+          "filename": "pillow-13.0.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-10-16T22:18:09",
+          "upload_time_iso_8601": "2026-10-16T22:18:09.718711Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.11"
+         }
+        ],
+        "9.2.0": [
+         {
+          "filename": "Pillow-9.2.0-cp310-cp310-macosx_10_10_x86_64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2022-07-01T18:28:52",
+          "upload_time_iso_8601": "2022-07-01T18:28:52.815507Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.7"
+         },
+         {
+          "filename": "Pillow-9.2.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2022-07-01T18:31:16",
+          "upload_time_iso_8601": "2022-07-01T18:31:16.936930Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.7"
+         }
+        ],
+        "9.3.0": [
+         {
+          "filename": "Pillow-9.3.0-1-cp37-cp37m-win32.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2022-11-05T03:57:50",
+          "upload_time_iso_8601": "2022-11-05T03:57:50.453474Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.7"
+         },
+         {
+          "filename": "Pillow-9.3.0-cp310-cp310-macosx_10_10_x86_64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2022-10-29T14:13:27",
+          "upload_time_iso_8601": "2022-10-29T14:13:27.347996Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.7"
+         },
+         {
+          "filename": "Pillow-9.3.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2022-10-29T14:15:57",
+          "upload_time_iso_8601": "2022-10-29T14:15:57.755859Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.7"
+         }
+        ],
+        "9.5.0": [
+         {
+          "filename": "Pillow-9.5.0-cp310-cp310-macosx_10_10_x86_64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2023-04-01T09:28:03",
+          "upload_time_iso_8601": "2023-04-01T09:28:03.251098Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.7"
+         },
+         {
+          "filename": "Pillow-9.5.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2023-04-01T09:31:37",
+          "upload_time_iso_8601": "2023-04-01T09:31:37.159804Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.7"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "pillow 9.3.0",
+      "url": "https://pypi.org/project/pillow/9.3.0/",
+      "date": "2022-10-29",
+      "kind": "package",
+      "id": "pillow@9.3.0",
+      "text": "Version 9.3.0 of pillow was published on PyPI on 2022-10-29. The newest version of pillow on PyPI is 13.0.0, published on 2026-10-16. The first day of pillow on PyPI was 2010-07-31. The number of versions of pillow on PyPI is 6. The last versions of pillow on PyPI: 13.0.0 (2026-10-16), 12.0.0 (2025-10-15), 9.5.0 (2023-04-01), 9.3.0 (2022-10-29), 9.2.0 (2022-07-01). The licence of pillow 13.0.0 is MIT-CMU. Version 13.0.0 of pillow needs Python >=3.11. The address https://github.com/python-pillow/Pillow holds the source code of pillow. The description of pillow on PyPI is \"Python Imaging Library (fork)\". The makers of pillow gave it the keywords \"Imaging\".",
+      "snippet": "Version 9.3.0 of pillow was published on PyPI on 2022-10-29. The newest version of pillow on PyPI is 13.0.0, published on 2026-10-16. The first day of pillow on PyPI was 2010-07-31. The number of versions of pillow on PyPI is 6. The last versions of pillow on PyPI: 13.0.0 (2026-10-16), 12.0.0 ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "the licence is called UNKNOWN, but the classifiers name it",
+   "note": "real answer, cut to a few versions and files",
+   "input": {
+    "query": "docker-py"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/docker-py/json"
+     },
+     "response": {
+      "body": {
+       "info": {
+        "classifiers": [
+         "Development Status :: 4 - Beta",
+         "License :: OSI Approved :: Apache Software License"
+        ],
+        "home_page": "https://github.com/docker/docker-py/",
+        "keywords": null,
+        "license": "UNKNOWN",
+        "license_expression": null,
+        "name": "docker-py",
+        "package_url": "https://pypi.org/project/docker-py/",
+        "project_urls": {
+         "Download": "UNKNOWN",
+         "Homepage": "https://github.com/docker/docker-py/"
+        },
+        "release_url": "https://pypi.org/project/docker-py/1.10.6/",
+        "requires_python": null,
+        "summary": "Python client for Docker.",
+        "version": "1.10.6",
+        "yanked": false,
+        "yanked_reason": null,
+        "project_url": "https://pypi.org/project/docker-py/"
+       },
+       "last_serial": 3808285,
+       "releases": {
+        "1.10.4": [
+         {
+          "filename": "docker_py-1.10.4-py2.py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2016-10-17T20:30:24",
+          "upload_time_iso_8601": "2016-10-17T20:30:24.148425Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         },
+         {
+          "filename": "docker-py-1.10.4.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2016-10-17T20:30:21",
+          "upload_time_iso_8601": "2016-10-17T20:30:21.518580Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         }
+        ],
+        "1.10.5": [
+         {
+          "filename": "docker_py-1.10.5-py2.py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2016-10-27T19:18:23",
+          "upload_time_iso_8601": "2016-10-27T19:18:23.027691Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         },
+         {
+          "filename": "docker-py-1.10.5.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2016-10-27T19:18:20",
+          "upload_time_iso_8601": "2016-10-27T19:18:20.360712Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         }
+        ],
+        "1.10.6": [
+         {
+          "filename": "docker_py-1.10.6-py2.py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2016-11-02T23:49:07",
+          "upload_time_iso_8601": "2016-11-02T23:49:07.683635Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         },
+         {
+          "filename": "docker-py-1.10.6.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2016-11-02T23:49:04",
+          "upload_time_iso_8601": "2016-11-02T23:49:04.907833Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         }
+        ],
+        "1.10.6a1": [
+         {
+          "filename": "docker_py-1.10.6a1-py2.py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2018-02-01T02:14:00",
+          "upload_time_iso_8601": "2018-02-01T02:14:00.647952Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         },
+         {
+          "filename": "docker-py-1.10.6a1.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2018-02-01T02:13:58",
+          "upload_time_iso_8601": "2018-02-01T02:13:58.731911Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "docker-py 1.10.6",
+      "url": "https://pypi.org/project/docker-py/",
+      "date": "2016-11-02",
+      "kind": "package",
+      "id": "docker-py@1.10.6",
+      "text": "The newest version of docker-py on PyPI is 1.10.6, published on 2016-11-02. The first day of docker-py on PyPI was 2016-10-17. The number of versions of docker-py on PyPI is 4. The last versions of docker-py on PyPI: 1.10.6 (2016-11-02), 1.10.5 (2016-10-27), 1.10.4 (2016-10-17). The licence of docker-py 1.10.6 is Apache Software License. The description of docker-py on PyPI is \"Python client for Docker.\".",
+      "snippet": "The newest version of docker-py on PyPI is 1.10.6, published on 2016-11-02. The first day of docker-py on PyPI was 2016-10-17. The number of versions of docker-py on PyPI is 4. The last versions of docker-py on PyPI: 1.10.6 (2016-11-02), 1.10.5 (2016-10-27), 1.10.4 (2016-10-17). The licence of ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "the licence is called UNKNOWN, and nothing else names one",
+   "note": "real answer, cut to a few versions and files; the owner of the code is a made name",
+   "input": {
+    "query": "SOAPpy"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/SOAPpy/json"
+     },
+     "response": {
+      "body": {
+       "info": {
+        "classifiers": [],
+        "description": "SOAPpy provides tools for building SOAP clients and servers.",
+        "home_page": "https://github.com/example-4/SOAPpy.git",
+        "keywords": null,
+        "license": "UNKNOWN",
+        "license_expression": null,
+        "name": "SOAPpy",
+        "package_url": "https://pypi.org/project/SOAPpy/",
+        "project_url": "https://pypi.org/project/SOAPpy/",
+        "project_urls": {
+         "Download": "UNKNOWN",
+         "Homepage": "https://github.com/example-4/SOAPpy.git"
+        },
+        "release_url": "https://pypi.org/project/SOAPpy/0.12.22/",
+        "requires_python": null,
+        "summary": "SOAP Services for Python",
+        "version": "0.12.22",
+        "yanked": false,
+        "yanked_reason": null
+       },
+       "last_serial": 27340751,
+       "releases": {
+        "0.12.1": [
+         {
+          "filename": "SOAPpy-0.12.1.tar.gz",
+          "packagetype": "sdist",
+          "requires_python": null,
+          "upload_time": "2011-02-21T21:57:43",
+          "upload_time_iso_8601": "2011-02-21T21:57:43.887674Z",
+          "yanked": false,
+          "yanked_reason": null
+         }
+        ],
+        "0.12.6": [
+         {
+          "filename": "SOAPpy-0.12.6.zip",
+          "packagetype": "sdist",
+          "requires_python": null,
+          "upload_time": "2014-05-15T10:41:03",
+          "upload_time_iso_8601": "2014-05-15T10:41:03.499157Z",
+          "yanked": false,
+          "yanked_reason": null
+         }
+        ],
+        "0.12.21": [
+         {
+          "filename": "SOAPpy-0.12.21.zip",
+          "packagetype": "sdist",
+          "requires_python": null,
+          "upload_time": "2014-05-27T08:20:32",
+          "upload_time_iso_8601": "2014-05-27T08:20:32.780582Z",
+          "yanked": false,
+          "yanked_reason": null
+         }
+        ],
+        "0.12.22": [
+         {
+          "filename": "SOAPpy-0.12.22.zip",
+          "packagetype": "sdist",
+          "requires_python": null,
+          "upload_time": "2014-06-20T09:25:32",
+          "upload_time_iso_8601": "2014-06-20T09:25:32.886010Z",
+          "yanked": false,
+          "yanked_reason": null
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "SOAPpy 0.12.22",
+      "url": "https://pypi.org/project/SOAPpy/",
+      "date": "2014-06-20",
+      "kind": "package",
+      "id": "SOAPpy@0.12.22",
+      "text": "The newest version of SOAPpy on PyPI is 0.12.22, published on 2014-06-20. The first day of SOAPpy on PyPI was 2011-02-21. The number of versions of SOAPpy on PyPI is 4. The last versions of SOAPpy on PyPI: 0.12.22 (2014-06-20), 0.12.21 (2014-05-27), 0.12.6 (2014-05-15), 0.12.1 (2011-02-21). The description of SOAPpy on PyPI is \"SOAP Services for Python\".",
+      "snippet": "The newest version of SOAPpy on PyPI is 0.12.22, published on 2014-06-20. The first day of SOAPpy on PyPI was 2011-02-21. The number of versions of SOAPpy on PyPI is 4. The last versions of SOAPpy on PyPI: 0.12.22 (2014-06-20), 0.12.21 (2014-05-27), 0.12.6 (2014-05-15), 0.12.1 (2011-02-21). The ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "the text of the licence is empty, but the classifiers name it",
+   "note": "real answer, cut to a few versions and files; the owner of the code is a made name",
+   "input": {
+    "query": "PyPDF4==1.27.0"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/PyPDF4/json"
+     },
+     "response": {
+      "body": {
+       "info": {
+        "classifiers": [
+         "Development Status :: 5 - Production/Stable",
+         "License :: OSI Approved :: BSD License"
+        ],
+        "home_page": "http://example-2.github.com/PyPDF4",
+        "keywords": "",
+        "license": "",
+        "license_expression": null,
+        "name": "PyPDF4",
+        "package_url": "https://pypi.org/project/PyPDF4/",
+        "project_urls": {
+         "Homepage": "http://example-2.github.com/PyPDF4"
+        },
+        "release_url": "https://pypi.org/project/PyPDF4/1.27.0/",
+        "requires_python": "",
+        "summary": "PDF toolkit",
+        "version": "1.27.0",
+        "yanked": false,
+        "yanked_reason": null,
+        "project_url": "https://pypi.org/project/PyPDF4/"
+       },
+       "last_serial": 4145737,
+       "releases": {
+        "1.27.0": [
+         {
+          "filename": "PyPDF4-1.27.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2018-08-07T20:07:55",
+          "upload_time_iso_8601": "2018-08-07T20:07:55.922635Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "PyPDF4 1.27.0",
+      "url": "https://pypi.org/project/PyPDF4/1.27.0/",
+      "date": "2018-08-07",
+      "kind": "package",
+      "id": "PyPDF4@1.27.0",
+      "text": "Version 1.27.0 of PyPDF4 was published on PyPI on 2018-08-07. The newest version of PyPDF4 on PyPI is 1.27.0, published on 2018-08-07. The first day of PyPDF4 on PyPI was 2018-08-07. The number of versions of PyPDF4 on PyPI is 1. The last versions of PyPDF4 on PyPI: 1.27.0 (2018-08-07). The licence of PyPDF4 1.27.0 is BSD License. The description of PyPDF4 on PyPI is \"PDF toolkit\".",
+      "snippet": "Version 1.27.0 of PyPDF4 was published on PyPI on 2018-08-07. The newest version of PyPDF4 on PyPI is 1.27.0, published on 2018-08-07. The first day of PyPDF4 on PyPI was 2018-08-07. The number of versions of PyPDF4 on PyPI is 1. The last versions of PyPDF4 on PyPI: 1.27.0 (2018-08-07). The ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "two licences; many links have GitHub in their name, one of them leads to the code",
+   "note": "real answer, cut to a few versions and files",
+   "input": {
+    "query": "cherrypy"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/cherrypy/json"
+     },
+     "response": {
+      "body": {
+       "info": {
+        "classifiers": [
+         "Development Status :: 5 - Production/Stable",
+         "License :: Freely Distributable",
+         "License :: OSI Approved :: BSD License"
+        ],
+        "home_page": "https://www.cherrypy.dev",
+        "keywords": null,
+        "license": null,
+        "license_expression": null,
+        "name": "CherryPy",
+        "package_url": "https://pypi.org/project/CherryPy/",
+        "project_urls": {
+         "CI: AppVeyor": "https://ci.appveyor.com/project/cherrypy/cherrypy",
+         "CI: Circle": "https://circleci.com/gh/cherrypy/cherrypy",
+         "CI: GitHub": "https://github.com/cherrypy/cherrypy/actions",
+         "CI: Travis": "https://travis-ci.org/cherrypy/cherrypy",
+         "Docs: RTD": "https://docs.cherrypy.dev",
+         "GitHub: issues": "https://github.com/cherrypy/cherrypy/issues",
+         "GitHub: repo": "https://github.com/cherrypy/cherrypy",
+         "Homepage": "https://www.cherrypy.dev",
+         "Tidelift: funding": "https://tidelift.com/subscription/pkg/pypi-cherrypy?utm_source=pypi-cherrypy&utm_medium=referral&utm_campaign=pypi"
+        },
+        "release_url": "https://pypi.org/project/CherryPy/18.10.0/",
+        "requires_python": ">=3.6",
+        "summary": "Object-Oriented HTTP framework",
+        "version": "18.10.0",
+        "yanked": false,
+        "yanked_reason": null,
+        "project_url": "https://pypi.org/project/CherryPy/"
+       },
+       "last_serial": 32180907,
+       "releases": {
+        "18.8.0": [
+         {
+          "filename": "CherryPy-18.8.0-py2.py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2022-07-17T20:40:52",
+          "upload_time_iso_8601": "2022-07-17T20:40:52.222146Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.6"
+         },
+         {
+          "filename": "CherryPy-18.8.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2022-07-17T20:40:54",
+          "upload_time_iso_8601": "2022-07-17T20:40:54.535346Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.6"
+         }
+        ],
+        "18.9.0": [
+         {
+          "filename": "CherryPy-18.9.0-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2023-12-13T14:33:25",
+          "upload_time_iso_8601": "2023-12-13T14:33:25.305075Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.6"
+         },
+         {
+          "filename": "CherryPy-18.9.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2023-12-13T14:33:28",
+          "upload_time_iso_8601": "2023-12-13T14:33:28.132281Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.6"
+         }
+        ],
+        "18.10.0": [
+         {
+          "filename": "CherryPy-18.10.0-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2024-06-14T15:25:34",
+          "upload_time_iso_8601": "2024-06-14T15:25:34.812003Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.6"
+         },
+         {
+          "filename": "cherrypy-18.10.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2024-06-14T15:25:37",
+          "upload_time_iso_8601": "2024-06-14T15:25:37.192114Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.6"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "CherryPy 18.10.0",
+      "url": "https://pypi.org/project/CherryPy/",
+      "date": "2024-06-14",
+      "kind": "package",
+      "id": "CherryPy@18.10.0",
+      "text": "The newest version of CherryPy on PyPI is 18.10.0, published on 2024-06-14. The first day of CherryPy on PyPI was 2022-07-17. The number of versions of CherryPy on PyPI is 3. The last versions of CherryPy on PyPI: 18.10.0 (2024-06-14), 18.9.0 (2023-12-13), 18.8.0 (2022-07-17). The licence of CherryPy 18.10.0 is BSD License, Freely Distributable. Version 18.10.0 of CherryPy needs Python >=3.6. The address https://github.com/cherrypy/cherrypy holds the source code of CherryPy. The description of CherryPy on PyPI is \"Object-Oriented HTTP framework\".",
+      "snippet": "The newest version of CherryPy on PyPI is 18.10.0, published on 2024-06-14. The first day of CherryPy on PyPI was 2022-07-17. The number of versions of CherryPy on PyPI is 3. The last versions of CherryPy on PyPI: 18.10.0 (2024-06-14), 18.9.0 (2023-12-13), 18.8.0 (2022-07-17). The licence of ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "license holds the whole text in one line",
+   "note": "real answer, cut to a few versions and files; the text of the licence is shortened",
+   "input": {
+    "query": "luigi"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/luigi/json"
+     },
+     "response": {
+      "body": {
+       "info": {
+        "classifiers": [
+         "Development Status :: 5 - Production/Stable",
+         "License :: OSI Approved :: Apache Software License"
+        ],
+        "home_page": null,
+        "keywords": null,
+        "license": "Apache License Version 2.0, January 2004 http://www.apache.org/licenses/  TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION  1. Definitions.  \"License\" shall mean the terms and conditions for use, reproduction, and distribution as defined by Sections 1 through 9 of this document.  \"Licensor\" shall mean the copyright owner or entity authorized by the copyright owner that is granting the License.  \"Legal Ent",
+        "license_expression": null,
+        "name": "luigi",
+        "package_url": "https://pypi.org/project/luigi/",
+        "project_urls": {
+         "Homepage": "https://github.com/spotify/luigi"
+        },
+        "release_url": "https://pypi.org/project/luigi/3.8.1/",
+        "requires_python": "<3.14,>=3.10",
+        "summary": "Workflow mgmgt + task scheduling + dependency resolution.",
+        "version": "3.8.1",
+        "yanked": false,
+        "yanked_reason": null,
+        "project_url": "https://pypi.org/project/luigi/"
+       },
+       "last_serial": 40108539,
+       "releases": {
+        "1.0": [
+         {
+          "filename": "luigi-1.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2012-10-21T18:51:38",
+          "upload_time_iso_8601": "2012-10-21T18:51:38.209973Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         }
+        ],
+        "3.8.0": [
+         {
+          "filename": "luigi-3.8.0-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-03-06T17:00:29",
+          "upload_time_iso_8601": "2026-03-06T17:00:29.089790Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": "<3.14,>=3.10"
+         },
+         {
+          "filename": "luigi-3.8.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-03-06T17:00:22",
+          "upload_time_iso_8601": "2026-03-06T17:00:22.517727Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": "<3.14,>=3.10"
+         }
+        ],
+        "3.8.1": [
+         {
+          "filename": "luigi-3.8.1-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-05-07T13:32:23",
+          "upload_time_iso_8601": "2026-05-07T13:32:23.316424Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": "<3.14,>=3.10"
+         },
+         {
+          "filename": "luigi-3.8.1.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-05-07T13:32:20",
+          "upload_time_iso_8601": "2026-05-07T13:32:20.442529Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": "<3.14,>=3.10"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "luigi 3.8.1",
+      "url": "https://pypi.org/project/luigi/",
+      "date": "2026-05-07",
+      "kind": "package",
+      "id": "luigi@3.8.1",
+      "text": "The newest version of luigi on PyPI is 3.8.1, published on 2026-05-07. The first day of luigi on PyPI was 2012-10-21. The number of versions of luigi on PyPI is 3. The last versions of luigi on PyPI: 3.8.1 (2026-05-07), 3.8.0 (2026-03-06), 1.0 (2012-10-21). The licence of luigi 3.8.1 is Apache Software License. Version 3.8.1 of luigi needs Python <3.14,>=3.10. The description of luigi on PyPI is \"Workflow mgmgt + task scheduling + dependency resolution.\".",
+      "snippet": "The newest version of luigi on PyPI is 3.8.1, published on 2026-05-07. The first day of luigi on PyPI was 2012-10-21. The number of versions of luigi on PyPI is 3. The last versions of luigi on PyPI: 3.8.1 (2026-05-07), 3.8.0 (2026-03-06), 1.0 (2012-10-21). The licence of luigi 3.8.1 is Apache ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "a notice stands behind the name of the licence",
+   "note": "real answer, cut to a few versions and files",
+   "input": {
+    "query": "reportlab"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/reportlab/json"
+     },
+     "response": {
+      "body": {
+       "info": {
+        "classifiers": [
+         "Development Status :: 5 - Production/Stable",
+         "License :: OSI Approved :: BSD License"
+        ],
+        "home_page": "https://www.reportlab.com/",
+        "keywords": null,
+        "license": "BSD license (see license.txt for details), Copyright (c) 2000-2025, ReportLab Inc.",
+        "license_expression": null,
+        "name": "reportlab",
+        "package_url": "https://pypi.org/project/reportlab/",
+        "project_urls": {
+         "Homepage": "https://www.reportlab.com/"
+        },
+        "release_url": "https://pypi.org/project/reportlab/5.2.0/",
+        "requires_python": "<4,>=3.10",
+        "summary": "The Reportlab Toolkit",
+        "version": "5.2.0",
+        "yanked": false,
+        "yanked_reason": null,
+        "project_url": "https://pypi.org/project/reportlab/"
+       },
+       "last_serial": 45526124,
+       "releases": {
+        "5.1.0": [
+         {
+          "filename": "reportlab-5.1.0-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-10-22T07:26:40",
+          "upload_time_iso_8601": "2026-10-22T07:26:40.754265Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": "<4,>=3.9"
+         },
+         {
+          "filename": "reportlab-5.1.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-10-22T07:26:43",
+          "upload_time_iso_8601": "2026-10-22T07:26:43.307669Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": "<4,>=3.9"
+         }
+        ],
+        "5.2.0": [
+         {
+          "filename": "reportlab-5.2.0-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-12-22T12:24:46",
+          "upload_time_iso_8601": "2026-12-22T12:24:46.576912Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": "<4,>=3.10"
+         },
+         {
+          "filename": "reportlab-5.2.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-12-22T12:24:48",
+          "upload_time_iso_8601": "2026-12-22T12:24:48.456242Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": "<4,>=3.10"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "reportlab 5.2.0",
+      "url": "https://pypi.org/project/reportlab/",
+      "date": "2026-12-22",
+      "kind": "package",
+      "id": "reportlab@5.2.0",
+      "text": "The newest version of reportlab on PyPI is 5.2.0, published on 2026-12-22. The first day of reportlab on PyPI was 2026-10-22. The number of versions of reportlab on PyPI is 2. The last versions of reportlab on PyPI: 5.2.0 (2026-12-22), 5.1.0 (2026-10-22). The licence of reportlab 5.2.0 is BSD license (see license.txt for details). Version 5.2.0 of reportlab needs Python <4,>=3.10. The description of reportlab on PyPI is \"The Reportlab Toolkit\".",
+      "snippet": "The newest version of reportlab on PyPI is 5.2.0, published on 2026-12-22. The first day of reportlab on PyPI was 2026-10-22. The number of versions of reportlab on PyPI is 2. The last versions of reportlab on PyPI: 5.2.0 (2026-12-22), 5.1.0 (2026-10-22). The licence of reportlab 5.2.0 is BSD ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "the description says little, the keywords say what it is for",
+   "note": "real answer, cut to a few versions and files",
+   "input": {
+    "query": "weasyprint"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/weasyprint/json"
+     },
+     "response": {
+      "body": {
+       "info": {
+        "classifiers": [
+         "Development Status :: 5 - Production/Stable",
+         "License :: OSI Approved :: BSD License"
+        ],
+        "home_page": null,
+        "keywords": "html, css, pdf, converter",
+        "license": null,
+        "license_expression": null,
+        "name": "weasyprint",
+        "package_url": "https://pypi.org/project/weasyprint/",
+        "project_urls": {
+         "Changelog": "https://github.com/Kozea/WeasyPrint/releases",
+         "Code": "https://github.com/Kozea/WeasyPrint",
+         "Documentation": "https://doc.courtbouillon.org/weasyprint/",
+         "Donation": "https://opencollective.com/courtbouillon",
+         "Homepage": "https://weasyprint.org/",
+         "Issues": "https://github.com/Kozea/WeasyPrint/issues"
+        },
+        "release_url": "https://pypi.org/project/weasyprint/70.0/",
+        "requires_python": ">=3.10",
+        "summary": "The Awesome Document Factory",
+        "version": "70.0",
+        "yanked": false,
+        "yanked_reason": null,
+        "project_url": "https://pypi.org/project/weasyprint/"
+       },
+       "last_serial": 40854602,
+       "releases": {
+        "0.1": [
+         {
+          "filename": "WeasyPrint-0.1.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2011-10-28T17:48:31",
+          "upload_time_iso_8601": "2011-10-28T17:48:31.476224Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         }
+        ],
+        "69.0": [
+         {
+          "filename": "weasyprint-69.0-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-06-02T14:42:15",
+          "upload_time_iso_8601": "2026-06-02T14:42:15.871545Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         },
+         {
+          "filename": "weasyprint-69.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-06-02T14:42:17",
+          "upload_time_iso_8601": "2026-06-02T14:42:17.765299Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         }
+        ],
+        "70.0": [
+         {
+          "filename": "weasyprint-70.0-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-09-08T12:25:39",
+          "upload_time_iso_8601": "2026-09-08T12:25:39.796742Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         },
+         {
+          "filename": "weasyprint-70.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-09-08T12:25:41",
+          "upload_time_iso_8601": "2026-09-08T12:25:41.484073Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "weasyprint 70.0",
+      "url": "https://pypi.org/project/weasyprint/",
+      "date": "2026-09-08",
+      "kind": "package",
+      "id": "weasyprint@70.0",
+      "text": "The newest version of weasyprint on PyPI is 70.0, published on 2026-09-08. The first day of weasyprint on PyPI was 2011-10-28. The number of versions of weasyprint on PyPI is 3. The last versions of weasyprint on PyPI: 70.0 (2026-09-08), 69.0 (2026-06-02), 0.1 (2011-10-28). The licence of weasyprint 70.0 is BSD License. Version 70.0 of weasyprint needs Python >=3.10. The address https://github.com/Kozea/WeasyPrint holds the source code of weasyprint. The description of weasyprint on PyPI is \"The Awesome Document Factory\". The makers of weasyprint gave it the keywords \"html, css, pdf, converter\".",
+      "snippet": "The newest version of weasyprint on PyPI is 70.0, published on 2026-09-08. The first day of weasyprint on PyPI was 2011-10-28. The number of versions of weasyprint on PyPI is 3. The last versions of weasyprint on PyPI: 70.0 (2026-09-08), 69.0 (2026-06-02), 0.1 (2011-10-28). The licence of ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "no version has files",
+   "note": "real answer",
+   "input": {
+    "query": "PIL"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/PIL/json"
+     },
+     "response": {
+      "body": {
+       "info": {
+        "classifiers": [
+         "Development Status :: 6 - Mature"
+        ],
+        "home_page": "http://www.pythonware.com/products/pil",
+        "keywords": null,
+        "license": "Python (MIT style)",
+        "license_expression": null,
+        "name": "PIL",
+        "package_url": "https://pypi.org/project/PIL/",
+        "project_urls": {
+         "Download": "http://effbot.org/downloads/#Imaging",
+         "Homepage": "http://www.pythonware.com/products/pil"
+        },
+        "release_url": "https://pypi.org/project/PIL/1.1.6/",
+        "requires_python": null,
+        "summary": "Python Imaging Library",
+        "version": "1.1.6",
+        "yanked": false,
+        "yanked_reason": null,
+        "project_url": "https://pypi.org/project/PIL/"
+       },
+       "last_serial": 22222086,
+       "releases": {
+        "1.1.3": [],
+        "1.1.4": [],
+        "1.1.5": [],
+        "1.1.5a1": [],
+        "1.1.5a2": [],
+        "1.1.6": []
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "PIL 1.1.6",
+      "url": "https://pypi.org/project/PIL/",
+      "kind": "package",
+      "id": "PIL@1.1.6",
+      "text": "The number of versions of PIL on PyPI is 6. The licence of PIL 1.1.6 is Python (MIT style). The description of PIL on PyPI is \"Python Imaging Library\". PyPI has no files of version 1.1.6 of PIL, so its day is not known.",
+      "warning": "PyPI has no files of version 1.1.6 of PIL, so its day is not known.",
+      "snippet": "The number of versions of PIL on PyPI is 6. The licence of PIL 1.1.6 is Python (MIT style). The description of PIL on PyPI is \"Python Imaging Library\". PyPI has no files of version 1.1.6 of PIL, so its day is not known."
+     }
+    ]
+   }
+  },
+  {
+   "name": "license holds the whole text; the asked version does not exist",
+   "note": "real answer, cut to a few versions and files; the text of the licence is cut",
+   "input": {
+    "query": "scipy 3.0"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/scipy/json"
+     },
+     "response": {
+      "body": {
+       "info": {
+        "classifiers": [
+         "Development Status :: 5 - Production/Stable",
+         "Intended Audience :: Developers",
+         "Intended Audience :: Science/Research",
+         "License :: OSI Approved :: BSD License"
+        ],
+        "home_page": null,
+        "keywords": null,
+        "license": "Copyright (c) 2001-2002 Enthought, Inc. 2003, SciPy Developers.\n         All rights reserved.\n         \n         Redistribution and use in source and binary forms, with or without\n         modification, are permitted provided that the following conditions\n         are met:\n         \n         1. Redistributions of source code must retain the above copyright\n            notice, this list of conditio",
+        "license_expression": null,
+        "name": "scipy",
+        "package_url": "https://pypi.org/project/scipy/",
+        "project_urls": {
+         "documentation": "https://docs.scipy.org/doc/scipy/",
+         "download": "https://github.com/scipy/scipy/releases",
+         "homepage": "https://scipy.org/",
+         "source": "https://github.com/scipy/scipy",
+         "tracker": "https://github.com/scipy/scipy/issues"
+        },
+        "release_url": "https://pypi.org/project/scipy/1.18.1/",
+        "requires_python": ">=3.12",
+        "summary": "Fundamental algorithms for scientific computing in Python",
+        "version": "1.18.1",
+        "yanked": false,
+        "yanked_reason": null,
+        "project_url": "https://pypi.org/project/scipy/"
+       },
+       "last_serial": 45419315,
+       "releases": {
+        "0.7.0": [],
+        "1.11.0": [
+         {
+          "filename": "scipy-1.11.0-cp310-cp310-macosx_10_9_x86_64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2023-06-25T18:27:23",
+          "upload_time_iso_8601": "2023-06-25T18:27:23.260541Z",
+          "yanked": true,
+          "yanked_reason": "License Violation",
+          "requires_python": "<3.13,>=3.9"
+         },
+         {
+          "filename": "scipy-1.11.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2023-06-25T19:26:39",
+          "upload_time_iso_8601": "2023-06-25T19:26:39.505965Z",
+          "yanked": true,
+          "yanked_reason": "License Violation",
+          "requires_python": "<3.13,>=3.9"
+         }
+        ],
+        "1.16.3": [
+         {
+          "filename": "scipy-1.16.3-cp311-cp311-macosx_10_14_x86_64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2025-10-28T17:31:47",
+          "upload_time_iso_8601": "2025-10-28T17:31:47.104260Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.11"
+         },
+         {
+          "filename": "scipy-1.16.3.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2025-10-28T17:38:54",
+          "upload_time_iso_8601": "2025-10-28T17:38:54.068091Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.11"
+         }
+        ],
+        "1.17.0": [
+         {
+          "filename": "scipy-1.17.0-cp311-cp311-macosx_10_14_x86_64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-01-10T21:24:33",
+          "upload_time_iso_8601": "2026-01-10T21:24:33.420988Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.11"
+         },
+         {
+          "filename": "scipy-1.17.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-01-10T21:34:23",
+          "upload_time_iso_8601": "2026-01-10T21:34:23.009514Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.11"
+         }
+        ],
+        "1.17.1": [
+         {
+          "filename": "scipy-1.17.1-cp311-cp311-macosx_10_14_x86_64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-02-23T00:16:00",
+          "upload_time_iso_8601": "2026-02-23T00:16:00.130909Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.11"
+         },
+         {
+          "filename": "scipy-1.17.1.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-02-23T00:26:24",
+          "upload_time_iso_8601": "2026-02-23T00:26:24.851890Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.11"
+         }
+        ],
+        "1.18.0": [
+         {
+          "filename": "scipy-1.18.0-cp312-cp312-macosx_10_15_x86_64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-06-19T14:59:45",
+          "upload_time_iso_8601": "2026-06-19T14:59:45.203789Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.12"
+         },
+         {
+          "filename": "scipy-1.18.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-06-19T15:01:43",
+          "upload_time_iso_8601": "2026-06-19T15:01:43.456512Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.12"
+         }
+        ],
+        "1.18.1": [
+         {
+          "filename": "scipy-1.18.1-cp312-cp312-macosx_10_15_x86_64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-08-21T23:23:44",
+          "upload_time_iso_8601": "2026-08-21T23:23:44.522812Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.12"
+         },
+         {
+          "filename": "scipy-1.18.1.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-08-21T23:28:50",
+          "upload_time_iso_8601": "2026-08-21T23:28:50.599285Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.12"
+         }
+        ],
+        "2.0.0rc1": [
+         {
+          "filename": "scipy-2.0.0rc1-cp312-cp312-macosx_10_15_x86_64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-12-20T14:40:30",
+          "upload_time_iso_8601": "2026-12-20T14:40:30.191988Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.12"
+         },
+         {
+          "filename": "scipy-2.0.0rc1.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-12-20T14:45:08",
+          "upload_time_iso_8601": "2026-12-20T14:45:08.470947Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.12"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "scipy 1.18.1",
+      "url": "https://pypi.org/project/scipy/",
+      "date": "2026-08-21",
+      "kind": "package",
+      "id": "scipy@1.18.1",
+      "text": "There is no version 3.0 of scipy on PyPI. The newest version of scipy on PyPI is 1.18.1, published on 2026-08-21. The first day of scipy on PyPI was 2023-06-25. The number of versions of scipy on PyPI is 8. The last versions of scipy on PyPI: 1.18.1 (2026-08-21), 1.18.0 (2026-06-19), 1.17.1 (2026-02-23), 1.17.0 (2026-01-10), 1.16.3 (2025-10-28). The licence of scipy 1.18.1 is BSD License. Version 1.18.1 of scipy needs Python >=3.12. The address https://github.com/scipy/scipy holds the source code of scipy. The description of scipy on PyPI is \"Fundamental algorithms for scientific computing in Python\".",
+      "snippet": "There is no version 3.0 of scipy on PyPI. The newest version of scipy on PyPI is 1.18.1, published on 2026-08-21. The first day of scipy on PyPI was 2023-06-25. The number of versions of scipy on PyPI is 8. The last versions of scipy on PyPI: 1.18.1 (2026-08-21), 1.18.0 (2026-06-19), 1.17.1 ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "no licence, no addresses, no need of Python; versions with \"post\"",
+   "note": "real answer, cut to a few versions and files",
+   "input": {
+    "query": "sklearn"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/sklearn/json"
+     },
+     "response": {
+      "body": {
+       "info": {
+        "classifiers": [],
+        "home_page": "",
+        "keywords": "",
+        "license": "",
+        "license_expression": null,
+        "name": "sklearn",
+        "package_url": "https://pypi.org/project/sklearn/",
+        "project_urls": null,
+        "release_url": "https://pypi.org/project/sklearn/0.0.post12/",
+        "requires_python": "",
+        "summary": "deprecated sklearn package, use scikit-learn instead",
+        "version": "0.0.post12",
+        "yanked": false,
+        "yanked_reason": null,
+        "project_url": "https://pypi.org/project/sklearn/"
+       },
+       "last_serial": 41684316,
+       "releases": {
+        "0.0": [
+         {
+          "filename": "sklearn-0.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2015-07-15T14:17:46",
+          "upload_time_iso_8601": "2015-07-15T14:17:46.609926Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         }
+        ],
+        "0.0.post1": [
+         {
+          "filename": "sklearn-0.0.post1.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2022-11-07T14:32:56",
+          "upload_time_iso_8601": "2022-11-07T14:32:56.766101Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         }
+        ],
+        "0.0.post10": [
+         {
+          "filename": "sklearn-0.0.post10.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2023-10-09T08:01:37",
+          "upload_time_iso_8601": "2023-10-09T08:01:37.577851Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         }
+        ],
+        "0.0.post11": [
+         {
+          "filename": "sklearn-0.0.post11.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2023-11-06T11:00:23",
+          "upload_time_iso_8601": "2023-11-06T11:00:23.186176Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         }
+        ],
+        "0.0.post12": [
+         {
+          "filename": "sklearn-0.0.post12.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2023-12-01T14:30:39",
+          "upload_time_iso_8601": "2023-12-01T14:30:39.945835Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         }
+        ],
+        "0.0.post2": [
+         {
+          "filename": "sklearn-0.0.post2.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2023-01-25T15:13:38",
+          "upload_time_iso_8601": "2023-01-25T15:13:38.289187Z",
+          "yanked": true,
+          "yanked_reason": "Breaks poetry install that needs wheel building and does not have a fall-back to legacy install",
+          "requires_python": null
+         }
+        ],
+        "0.0.post5": [
+         {
+          "filename": "sklearn-0.0.post5.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2023-05-10T10:18:04",
+          "upload_time_iso_8601": "2023-05-10T10:18:04.703858Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         }
+        ],
+        "0.0.post7": [
+         {
+          "filename": "sklearn-0.0.post7.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2023-07-18T13:00:39",
+          "upload_time_iso_8601": "2023-07-18T13:00:39.948380Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         }
+        ],
+        "0.0.post9": [
+         {
+          "filename": "sklearn-0.0.post9.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2023-09-06T14:44:33",
+          "upload_time_iso_8601": "2023-09-06T14:44:33.381898Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "sklearn 0.0.post12",
+      "url": "https://pypi.org/project/sklearn/",
+      "date": "2023-12-01",
+      "kind": "package",
+      "id": "sklearn@0.0.post12",
+      "text": "The newest version of sklearn on PyPI is 0.0.post12, published on 2023-12-01. The first day of sklearn on PyPI was 2015-07-15. The number of versions of sklearn on PyPI is 9. The last versions of sklearn on PyPI: 0.0.post12 (2023-12-01), 0.0.post11 (2023-11-06), 0.0.post10 (2023-10-09), 0.0.post9 (2023-09-06), 0.0.post7 (2023-07-18). The description of sklearn on PyPI is \"deprecated sklearn package, use scikit-learn instead\".",
+      "snippet": "The newest version of sklearn on PyPI is 0.0.post12, published on 2023-12-01. The first day of sklearn on PyPI was 2015-07-15. The number of versions of sklearn on PyPI is 9. The last versions of sklearn on PyPI: 0.0.post12 (2023-12-01), 0.0.post11 (2023-11-06), 0.0.post10 (2023-10-09), ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "the makers call it inactive; no description",
+   "note": "real form, made from the answer for another package",
+   "input": {
+    "query": "Tide_Nose"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/Tide_Nose/json"
+     },
+     "response": {
+      "body": {
+       "info": {
+        "classifiers": [
+         "Development Status :: 7 - Inactive",
+         "License :: OSI Approved :: BSD License"
+        ],
+        "home_page": null,
+        "keywords": "tide nose table",
+        "license": "MIT",
+        "license_expression": null,
+        "name": "tide-nose",
+        "package_url": "https://pypi.org/project/tide-nose/",
+        "project_urls": {
+         "Homepage": "https://tides.example/",
+         "CODE": "http://git.tides.example/nose.git"
+        },
+        "release_url": "https://pypi.org/project/tide-nose/1.3.7/",
+        "requires_python": null,
+        "summary": null,
+        "version": "1.3.7",
+        "yanked": false,
+        "yanked_reason": null,
+        "project_url": "https://pypi.org/project/tide-nose/",
+        "description": "The text of the whole page about this package.\n"
+       },
+       "last_serial": 1736893,
+       "releases": {
+        "1.3.4": [
+         {
+          "filename": "tide_nose-1.3.4-py2-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2015-01-08T09:36:28",
+          "upload_time_iso_8601": "2015-01-08T09:36:28.975856Z",
+          "yanked": false,
+          "yanked_reason": null
+         },
+         {
+          "filename": "tide_nose-1.3.4.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2014-08-24T11:10:36",
+          "upload_time_iso_8601": "2014-08-24T11:10:36.289824Z",
+          "yanked": false,
+          "yanked_reason": null
+         }
+        ],
+        "1.3.6": [
+         {
+          "filename": "tide_nose-1.3.6-py2-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2015-04-04T11:46:38",
+          "upload_time_iso_8601": "2015-04-04T11:46:38.914556Z",
+          "yanked": true,
+          "yanked_reason": null
+         },
+         {
+          "filename": "tide_nose-1.3.6.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2015-04-04T11:46:42",
+          "upload_time_iso_8601": "2015-04-04T11:46:42.262930Z",
+          "yanked": true,
+          "yanked_reason": null
+         }
+        ],
+        "1.3.7": [
+         {
+          "filename": "tide_nose-1.3.7-py2-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2015-06-02T09:12:36",
+          "upload_time_iso_8601": "2015-06-02T09:12:36.801799Z",
+          "yanked": false,
+          "yanked_reason": null
+         },
+         {
+          "filename": "tide_nose-1.3.7.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2015-06-02T09:12:32",
+          "upload_time_iso_8601": "2015-06-02T09:12:32.961855Z",
+          "yanked": false,
+          "yanked_reason": null
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "tide-nose 1.3.7",
+      "url": "https://pypi.org/project/tide-nose/",
+      "date": "2015-06-02",
+      "kind": "package",
+      "id": "tide-nose@1.3.7",
+      "text": "The newest version of tide-nose on PyPI is 1.3.7, published on 2015-06-02. The first day of tide-nose on PyPI was 2014-08-24. The number of versions of tide-nose on PyPI is 3. The last versions of tide-nose on PyPI: 1.3.7 (2015-06-02), 1.3.6 (2015-04-04), 1.3.4 (2014-08-24). The licence of tide-nose 1.3.7 is MIT. The address https://git.tides.example/nose holds the source code of tide-nose. The makers of tide-nose gave it the keywords \"tide, nose, table\". The makers of tide-nose call it inactive.",
+      "warning": "The makers of tide-nose call it inactive.",
+      "snippet": "The newest version of tide-nose on PyPI is 1.3.7, published on 2015-06-02. The first day of tide-nose on PyPI was 2014-08-24. The number of versions of tide-nose on PyPI is 3. The last versions of tide-nose on PyPI: 1.3.7 (2015-06-02), 1.3.6 (2015-04-04), 1.3.4 (2014-08-24). The licence of ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "withdrawn without a reason",
+   "note": "real form, made from the answer for another package",
+   "input": {
+    "query": "tide-nose 1.3.6"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/tide-nose/json"
+     },
+     "response": {
+      "body": {
+       "info": {
+        "classifiers": [
+         "Development Status :: 7 - Inactive",
+         "License :: OSI Approved :: BSD License"
+        ],
+        "home_page": null,
+        "keywords": "tides; tide tables; nose",
+        "license": "MIT",
+        "license_expression": null,
+        "name": "tide-nose",
+        "package_url": "https://pypi.org/project/tide-nose/",
+        "project_urls": {
+         "Homepage": "https://tides.example/",
+         "CODE": "http://git.tides.example/nose.git"
+        },
+        "release_url": "https://pypi.org/project/tide-nose/1.3.7/",
+        "requires_python": null,
+        "summary": null,
+        "version": "1.3.7",
+        "yanked": false,
+        "yanked_reason": null,
+        "project_url": "https://pypi.org/project/tide-nose/",
+        "description": "The text of the whole page about this package.\n"
+       },
+       "last_serial": 1736893,
+       "releases": {
+        "1.3.4": [
+         {
+          "filename": "tide_nose-1.3.4-py2-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2015-01-08T09:36:28",
+          "upload_time_iso_8601": "2015-01-08T09:36:28.975856Z",
+          "yanked": false,
+          "yanked_reason": null
+         },
+         {
+          "filename": "tide_nose-1.3.4.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2014-08-24T11:10:36",
+          "upload_time_iso_8601": "2014-08-24T11:10:36.289824Z",
+          "yanked": false,
+          "yanked_reason": null
+         }
+        ],
+        "1.3.6": [
+         {
+          "filename": "tide_nose-1.3.6-py2-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2015-04-04T11:46:38",
+          "upload_time_iso_8601": "2015-04-04T11:46:38.914556Z",
+          "yanked": true,
+          "yanked_reason": null
+         },
+         {
+          "filename": "tide_nose-1.3.6.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2015-04-04T11:46:42",
+          "upload_time_iso_8601": "2015-04-04T11:46:42.262930Z",
+          "yanked": true,
+          "yanked_reason": null
+         }
+        ],
+        "1.3.7": [
+         {
+          "filename": "tide_nose-1.3.7-py2-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2015-06-02T09:12:36",
+          "upload_time_iso_8601": "2015-06-02T09:12:36.801799Z",
+          "yanked": false,
+          "yanked_reason": null
+         },
+         {
+          "filename": "tide_nose-1.3.7.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2015-06-02T09:12:32",
+          "upload_time_iso_8601": "2015-06-02T09:12:32.961855Z",
+          "yanked": false,
+          "yanked_reason": null
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "tide-nose 1.3.6",
+      "url": "https://pypi.org/project/tide-nose/1.3.6/",
+      "date": "2015-04-04",
+      "kind": "package",
+      "id": "tide-nose@1.3.6",
+      "text": "Version 1.3.6 of tide-nose was published on PyPI on 2015-04-04. The newest version of tide-nose on PyPI is 1.3.7, published on 2015-06-02. The first day of tide-nose on PyPI was 2014-08-24. The number of versions of tide-nose on PyPI is 3. The last versions of tide-nose on PyPI: 1.3.7 (2015-06-02), 1.3.6 (2015-04-04), 1.3.4 (2014-08-24). The licence of tide-nose 1.3.7 is MIT. The address https://git.tides.example/nose holds the source code of tide-nose. The makers of tide-nose gave it the keywords \"tides, tide tables, nose\". Version 1.3.6 of tide-nose was withdrawn (yanked) on PyPI.",
+      "warning": "Version 1.3.6 of tide-nose was withdrawn (yanked) on PyPI.",
+      "snippet": "Version 1.3.6 of tide-nose was published on PyPI on 2015-04-04. The newest version of tide-nose on PyPI is 1.3.7, published on 2015-06-02. The first day of tide-nose on PyPI was 2014-08-24. The number of versions of tide-nose on PyPI is 3. The last versions of tide-nose on PyPI: 1.3.7 ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "a package that does not exist",
+   "note": "real answer",
+   "input": {
+    "query": "tide-table-of-a-harbour"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/tide-table-of-a-harbour/json"
+     },
+     "response": {
+      "status": 404,
+      "body": {
+       "message": "Not Found"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": []
+   }
+  },
+  {
+   "name": "special characters in the name",
+   "note": "the answer is the real one for an unknown name",
+   "input": {
+    "query": "a&b#c%d/é?"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/a%26b%23c%25d%2F%C3%A9%3F/json"
+     },
+     "response": {
+      "status": 404,
+      "body": {
+       "message": "Not Found"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": []
+   }
+  },
+  {
+   "name": "a page says 404, not the register: nobody knows whether the package exists",
+   "note": "made; a server in between that is out of order answers like this, not the register itself",
+   "input": {
+    "query": "flask-caching"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/flask-caching/json"
+     },
+     "response": {
+      "status": 404,
+      "body": "<html><head><title>404 Not Found</title></head><body><h1>404 Not Found</h1><hr>nginx</body></html>"
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "an error inside a good answer",
+   "note": "real form, made",
+   "input": {
+    "query": "flask-login"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/flask-login/json"
+     },
+     "response": {
+      "body": {
+       "message": "PyPI is being repaired"
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "a good answer without the versions",
+   "note": "real answer, changed",
+   "input": {
+    "query": "boto3-stubs"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/boto3-stubs/json"
+     },
+     "response": {
+      "body": {
+       "info": {
+        "classifiers": [
+         "Development Status :: 5 - Production/Stable",
+         "Intended Audience :: Developers",
+         "Programming Language :: Python :: 3 :: Only"
+        ],
+        "home_page": "https://github.com/boto/boto3",
+        "license": "Apache-2.0",
+        "license_expression": null,
+        "name": "boto3",
+        "package_url": "https://pypi.org/project/boto3/",
+        "project_urls": {
+         "Documentation": "https://docs.aws.amazon.com/boto3/latest/",
+         "Homepage": "https://github.com/boto/boto3",
+         "Source": "https://github.com/boto/boto3"
+        },
+        "release_url": "https://pypi.org/project/boto3/1.45.8/",
+        "requires_python": ">=3.10",
+        "summary": "The AWS SDK for Python (Boto3)",
+        "version": "1.45.8",
+        "yanked": false,
+        "yanked_reason": null,
+        "project_url": "https://pypi.org/project/boto3/"
+       },
+       "last_serial": 45614466
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  }
+ ]
+}

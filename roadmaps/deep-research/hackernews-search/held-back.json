@@ -1,0 +1,369 @@
+{
+ "cases": [
+  {
+   "name": "a comment, a question and a link",
+   "note": "Real form, made values.",
+   "input": {
+    "query": "postgres vacuum",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://hn.algolia.com/api/v1/search",
+      "query": {
+       "query": "postgres vacuum",
+       "tags": "(story,comment)",
+       "hitsPerPage": 3
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "exhaustive": {
+        "nbHits": false,
+        "typo": false
+       },
+       "hits": [
+        {
+         "_highlightResult": {
+          "comment_text": {
+           "value": "We tuned <em>vacuum</em>."
+          }
+         },
+         "comment_text": "&gt; it never ends<p>We tuned it, and it&#x27;s fine: <a href=\"https:&#x2F;&#x2F;db.example&#x2F;a?b=1&amp;c=2\">https:&#x2F;&#x2F;db.example&#x2F;a?b=1&amp;c=2</a>",
+         "created_at": "2022-12-31T23:59:59Z",
+         "objectID": "91000001",
+         "story_id": 91000000,
+         "story_title": "Bloat &amp; how to stop it",
+         "story_url": "https://db.example/bloat"
+        },
+        {
+         "created_at": "2022-11-01T00:00:00Z",
+         "num_comments": 14,
+         "objectID": "91000002",
+         "points": 40,
+         "story_text": "<p>Table grew to 3 TB.</p>",
+         "title": "Ask HN: Autovacuum settings?",
+         "url": null
+        },
+        {
+         "created_at": "2016-02-03T04:05:06Z",
+         "num_comments": 88,
+         "objectID": "91000003",
+         "points": 301,
+         "title": "Internals of the visibility map (2014)",
+         "url": "http://db.example/map"
+        }
+       ],
+       "hitsPerPage": 3,
+       "nbHits": 3,
+       "nbPages": 1,
+       "page": 0,
+       "processingTimeMS": 7,
+       "query": "postgres vacuum"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Comment on: Bloat & how to stop it",
+      "url": "https://news.ycombinator.com/item?id=91000001",
+      "snippet": "> it never ends We tuned it, and it's fine: https://db.example/a?b=1&c=2",
+      "date": "2022-12-31",
+      "kind": "comment",
+      "id": "91000001",
+      "text": "> it never ends We tuned it, and it's fine: https://db.example/a?b=1&c=2"
+     },
+     {
+      "title": "Ask HN: Autovacuum settings?",
+      "url": "https://news.ycombinator.com/item?id=91000002",
+      "snippet": "Table grew to 3 TB.",
+      "date": "2022-11-01",
+      "kind": "comment",
+      "id": "91000002",
+      "text": "Table grew to 3 TB."
+     },
+     {
+      "title": "Internals of the visibility map (2014)",
+      "url": "http://db.example/map",
+      "snippet": "Hacker News 2016-02-03: 301 points, 88 comments",
+      "kind": "page",
+      "id": "91000003"
+     }
+    ]
+   }
+  },
+  {
+   "name": "gaps",
+   "note": "Real form, made values; the gaps too.",
+   "input": {
+    "query": "F# vs. C#: <generics> & speed",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://hn.algolia.com/api/v1/search",
+      "query": {
+       "query": "F# vs. C#: <generics> & speed",
+       "tags": "(story,comment)",
+       "hitsPerPage": 3
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "exhaustive": {
+        "nbHits": false,
+        "typo": false
+       },
+       "hits": [
+        {
+         "created_at": "2019-07-08T09:10:11Z",
+         "num_comments": 3,
+         "objectID": "91000011",
+         "points": 6,
+         "story_text": "Here is why I wrote it.",
+         "title": "Show HN: Generics by hand",
+         "url": "https://net.example/generics"
+        },
+        {
+         "comment_text": "Nobody can tell what this belongs to.",
+         "created_at": "2019-07-09T09:10:11Z",
+         "objectID": "91000012"
+        },
+        {
+         "created_at": "2019-07-10T09:10:11Z",
+         "objectID": "91000013",
+         "title": "Benchmarks",
+         "url": "https://net.example/bench"
+        }
+       ],
+       "hitsPerPage": 3,
+       "nbHits": 3,
+       "nbPages": 1,
+       "page": 0,
+       "processingTimeMS": 7,
+       "query": "F# vs. C#: <generics> & speed"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Show HN: Generics by hand",
+      "url": "https://net.example/generics",
+      "snippet": "Hacker News 2019-07-08: 6 points, 3 comments",
+      "kind": "page",
+      "id": "91000011"
+     },
+     {
+      "title": "Benchmarks",
+      "url": "https://net.example/bench",
+      "snippet": "Hacker News 2019-07-10: 0 points, 0 comments",
+      "kind": "page",
+      "id": "91000013"
+     }
+    ]
+   }
+  },
+  {
+   "name": "an empty link",
+   "note": "Real form, made values.",
+   "input": {
+    "query": "erlang uptime",
+    "limit": 1
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://hn.algolia.com/api/v1/search",
+      "query": {
+       "query": "erlang uptime",
+       "tags": "(story,comment)",
+       "hitsPerPage": 1
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "exhaustive": {
+        "nbHits": false,
+        "typo": false
+       },
+       "hits": [
+        {
+         "created_at": "2008-07-11T09:10:11Z",
+         "num_comments": 0,
+         "objectID": "91000021",
+         "points": 2,
+         "title": "Nine nines?",
+         "url": ""
+        }
+       ],
+       "hitsPerPage": 1,
+       "nbHits": 1,
+       "nbPages": 1,
+       "page": 0,
+       "processingTimeMS": 7,
+       "query": "erlang uptime"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Nine nines?",
+      "url": "https://news.ycombinator.com/item?id=91000021",
+      "snippet": "",
+      "date": "2008-07-11",
+      "kind": "comment",
+      "id": "91000021"
+     }
+    ]
+   }
+  },
+  {
+   "name": "nothing found",
+   "note": "Real form.",
+   "input": {
+    "query": "qqzzxjkv wptlmn",
+    "limit": 7
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://hn.algolia.com/api/v1/search",
+      "query": {
+       "query": "qqzzxjkv wptlmn",
+       "tags": "(story,comment)",
+       "hitsPerPage": 7
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "exhaustive": {
+        "nbHits": false,
+        "typo": false
+       },
+       "hits": [],
+       "hitsPerPage": 7,
+       "nbHits": 0,
+       "nbPages": 0,
+       "page": 0,
+       "processingTimeMS": 7,
+       "query": "qqzzxjkv wptlmn"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": []
+   }
+  },
+  {
+   "name": "an error inside a good answer",
+   "note": "Real form, made values.",
+   "input": {
+    "query": "webassembly threads",
+    "limit": 6
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://hn.algolia.com/api/v1/search",
+      "query": {
+       "query": "webassembly threads",
+       "tags": "(story,comment)",
+       "hitsPerPage": 6
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "code": 503,
+       "message": "The index is not available at the moment."
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "a good answer without its list",
+   "note": "Made.",
+   "input": {
+    "query": "dns caching",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://hn.algolia.com/api/v1/search",
+      "query": {
+       "query": "dns caching",
+       "tags": "(story,comment)",
+       "hitsPerPage": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "hits": null,
+       "nbHits": 3
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "a page instead of JSON",
+   "input": {
+    "query": "laptop battery",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://hn.algolia.com/api/v1/search",
+      "query": {
+       "query": "laptop battery",
+       "tags": "(story,comment)",
+       "hitsPerPage": 3
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "status": 200,
+      "headers": {
+       "content-type": "text/html"
+      },
+      "body": "<!DOCTYPE html><html><head><title>Maintenance</title></head><body>We will be back soon.</body></html>"
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  }
+ ]
+}

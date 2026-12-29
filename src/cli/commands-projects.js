@@ -11,6 +11,7 @@ import { RUN_STATUSES, TERMINAL_RUN_STATUSES } from '../core/schema.js';
 import { sleep } from '../core/util.js';
 import { UsageError, didYouMean } from './args.js';
 import { SWITCHED_OFF_CHECK } from '../capabilities/workflows.js';
+import { titleFrom } from '../server/title.js';
 import { findDaemon } from './follow.js';
 import { handleRun, printProject, printStatements, warnRestart } from './outcome.js';
 import { formatTime, oneLine } from './output.js';
@@ -265,7 +266,7 @@ export const projectCommands = [
         }
         const listed = place === undefined ? undefined : requireWish(ctx, project, growth, place).quote;
         return {
-          title: `Step for ${project.name}: ${missing ? 'what is missing' : oneLine(listed ?? wish).slice(0, 80)}`,
+          title: `Step for ${project.name}: ${missing ? 'what is missing' : titleFrom(listed ?? wish)}`,
           input: { step: { project: project.id, ...(missing ? { missing: true } : { wish: listed ?? wish }), ...(listed ? { unmet: place - 1 } : {}), ...(yes ? { yes: true } : {}) } },
         };
       });

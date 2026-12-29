@@ -221,8 +221,7 @@ test('page limits: depth, setting, given addresses first, one page per host befo
   };
   assert.deepEqual(await fetched({ depth: 'quick', urls: ['https://own.example/x'] }), ['own/x', 'h1/a', 'h2/a']);
   assert.deepEqual(await fetched({}), ['h1/a', 'h2/a', 'h3/a', 'h4/a', 'h5/a', 'h1/b']);
-  assert.equal((await fetched({ depth: 'deep' }, { maxPagesPerQuestion: 20 })).length, 7);
-  assert.equal((await fetched({ depth: 'deep' }, { maxPagesPerQuestion: 2 })).length, 2);
+  assert.equal((await fetched({}, { maxPagesPerQuestion: 2 })).length, 2);
   assert.deepEqual(await fetched({}, { maxPagesPerQuestion: 0 }), []);
 });
 

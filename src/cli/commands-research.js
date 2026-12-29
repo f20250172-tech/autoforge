@@ -3,7 +3,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ConfigError, ConflictError, NotFoundError } from '../core/errors.js';
+import { SIZES } from '../research/deep/shapes.js';
+import { titleFrom } from '../server/title.js';
 import { checkRequest } from './commands-build.js';
+import { measureCommand } from './commands-measure.js';
+import { sourceCommands } from './commands-sources.js';
 import { findDaemon } from './follow.js';
 import { handleRun, printAnswer } from './outcome.js';
 import { formatTime, oneLine } from './output.js';
@@ -13,6 +17,7 @@ import { formatTime, oneLine } from './output.js';
 /** @typedef {import('./context.js').CommandContext} CommandContext */
 
 const DEPTHS = ['quick', 'standard', 'deep'];
+const SIZE_NAMES = Object.keys(SIZES);
 /** @type {import('./args.js').FlagSpec} */
 const COLLECTION = { type: 'string', value: 'name', help: 'collection to use (default "general")' };
 /** @type {import('./args.js').PositionalSpec[]} */
@@ -86,25 +91,42 @@ export const researchCommands = [
   },
   {
     name: 'research ask',
-    summary: 'Research a question and get an answer with sources',
+    summary: 'Research a question and get an answer with sources; --depth deep checks every statement',
+    details: 'With --depth deep, AutoForge makes a plan, asks all its sources, reads the pages, checks every statement '
+      + 'against the words of its page and says what it did not find.\n'
+      + '--size sets how much work a deep research may be:\n'
+      + `small    at most ${SIZES.small.calls} questions to the language model\n`
+      + `medium   at most ${SIZES.medium.calls} (default)\n`
+      + `large    at most ${SIZES.large.calls}\n`
+      + 'Many free models answer only about 20 questions a day. A large research may then take several days: it waits '
+      + 'and goes on by itself while AutoForge is running.',
     positionals: [{ name: 'question', required: true, rest: true }],
     flags: {
       depth: { type: 'string', choices: DEPTHS, value: 'depth', help: 'how thorough (default standard)' },
+      size: {
+        type: 'string', choices: SIZE_NAMES, value: 'size',
+        help: 'how much work a deep research may be (default medium)',
+      },
       collection: COLLECTION,
       wait: { type: 'boolean', help: 'show the progress and the answer' },
     },
     examples: [
       'research ask "Which permits does a home bakery need?" --wait',
-      'research ask "Compare SQLite and PostgreSQL for a small shop" --depth deep',
+      'research ask "Compare SQLite and PostgreSQL for a small shop" --depth deep --size small --wait',
     ],
     async run(ctx) {
       const question = (ctx.args.question ?? '').trim();
-      const { depth, collection, wait } = ctx.flags;
+      const { depth, size, collection, wait } = ctx.flags;
+      if (size && depth !== 'deep') {
+        throw new ConfigError('Only a deep research has a size. Add --depth deep, or leave --size out.');
+      }
       const app = await ctx.openApp();
       const run = app.services.engine.createRun({
         kind: 'research',
-        title: oneLine(question).slice(0, 80),
-        input: { question, ...(depth ? { depth } : {}), ...(collection ? { collection } : {}) },
+        title: titleFrom(question),
+        input: {
+          question, ...(depth ? { depth } : {}), ...(size ? { size } : {}), ...(collection ? { collection } : {}),
+        },
         trigger: 'cli',
       });
       return handleRun(ctx, app, run, wait === true);
@@ -129,6 +151,8 @@ export const researchCommands = [
       return 0;
     },
   },
+  ...sourceCommands,
+  measureCommand,
   {
     name: 'backlog add',
     summary: 'Queue something to be built during the production hours',
@@ -142,7 +166,7 @@ export const researchCommands = [
       const request = checkRequest(ctx.args.request ?? '');
       const { backlog } = (await ctx.openApp()).services;
       const item = backlog.add({
-        title: ctx.flags.title ?? oneLine(request).slice(0, 80),
+        title: ctx.flags.title ?? titleFrom(request),
         input: { request },
         priority: ctx.flags.priority ?? 0,
       });

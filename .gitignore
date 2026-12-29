@@ -15,3 +15,5 @@ coverage/
 tmp/
 .tmp/
 dist/
+# The questions that measure the research bot, unpacked by bin/measure-questions.js: the bot must not find them.
+/measure-unpacked/

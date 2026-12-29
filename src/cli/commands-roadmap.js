@@ -6,7 +6,7 @@ import {
 } from '../scheduler/roadmap.js';
 import { didYouMean } from './args.js';
 import { findDaemon, isFinished } from './follow.js';
-import { handleRun } from './outcome.js';
+import { handleRun, whatIsMissing } from './outcome.js';
 import { formatTime, oneLine } from './output.js';
 
 /** @typedef {import('../app.js').App} App */
@@ -60,8 +60,8 @@ function printItems(ctx, status, items = status.items) {
   for (const item of items) ctx.out.print(`  ${item.key.padEnd(width)}  ${stateText(item, ctx.now())}`);
 }
 
-/** @param {CommandContext} ctx @param {RoadmapStatus} status @returns {number} exit code */
-function show(ctx, status) {
+/** @param {CommandContext} ctx @param {App} app @param {RoadmapStatus} status @returns {number} exit code */
+function show(ctx, app, status) {
   const { out } = ctx;
   if (out.json({ roadmap: status })) return 0;
   const { name, title, installed, total, items } = status;
@@ -77,8 +77,7 @@ function show(ctx, status) {
     items.some((item) => item.state === 'not started' || (item.state === 'skipped' && !isUsedUp(item)))
       && `Build what is missing: ${ctx.cmd(`roadmap start ${name}`)}`,
     usedUp && `Try one again: ${ctx.cmd(`roadmap retry ${name} ${usedUp.key}`)}`,
-    items.some(({ state }) => state === 'waiting' || state === 'building') && !findDaemon(ctx)
-      && `Nothing is working on it. Start AutoForge with: ${ctx.cmd('start')}`,
+    items.some(({ state }) => state === 'waiting' || state === 'building') && whatIsMissing(ctx, app, true),
   ].filter(Boolean);
   if (hints.length > 0) out.info();
   for (const hint of hints) out.info(String(hint));
@@ -115,7 +114,7 @@ export const roadmapCommands = [
     examples: ['roadmap status deep-research'],
     async run(ctx) {
       const app = await ctx.openApp();
-      return show(ctx, roadmapStatus(app.services, requireRoadmap(ctx, app).name));
+      return show(ctx, app, roadmapStatus(app.services, requireRoadmap(ctx, app).name));
     },
   },
   {
@@ -128,7 +127,7 @@ export const roadmapCommands = [
     examples: ['roadmap start deep-research'],
     async run(ctx) {
       const app = await ctx.openApp();
-      return show(ctx, startRoadmap(app.services, requireRoadmap(ctx, app).name));
+      return show(ctx, app, startRoadmap(app.services, requireRoadmap(ctx, app).name));
     },
   },
   {
@@ -139,7 +138,7 @@ export const roadmapCommands = [
     examples: ['roadmap stop deep-research'],
     async run(ctx) {
       const app = await ctx.openApp();
-      return show(ctx, stopRoadmap(app.services, requireRoadmap(ctx, app).name));
+      return show(ctx, app, stopRoadmap(app.services, requireRoadmap(ctx, app).name));
     },
   },
   {
@@ -151,7 +150,7 @@ export const roadmapCommands = [
     async run(ctx) {
       const app = await ctx.openApp();
       const roadmap = requireRoadmap(ctx, app);
-      return show(ctx, retryItem(app.services, roadmap.name, requireItem(ctx, roadmap)));
+      return show(ctx, app, retryItem(app.services, roadmap.name, requireItem(ctx, roadmap)));
     },
   },
   {

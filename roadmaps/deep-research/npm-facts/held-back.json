@@ -1,0 +1,1463 @@
+{
+ "cases": [
+  {
+   "name": "newest version",
+   "note": "real answer, cut to a few versions",
+   "input": {
+    "query": "lodash"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/lodash"
+     },
+     "response": {
+      "body": {
+       "_id": "lodash",
+       "name": "lodash",
+       "dist-tags": {
+        "latest": "4.18.1"
+       },
+       "versions": {
+        "4.17.18": {
+         "name": "lodash",
+         "version": "4.17.18",
+         "license": "MIT"
+        },
+        "4.17.19": {
+         "name": "lodash",
+         "version": "4.17.19",
+         "license": "MIT"
+        },
+        "4.17.20": {
+         "name": "lodash",
+         "version": "4.17.20",
+         "license": "MIT"
+        },
+        "4.17.21": {
+         "name": "lodash",
+         "version": "4.17.21",
+         "license": "MIT"
+        },
+        "4.17.23": {
+         "name": "lodash",
+         "version": "4.17.23",
+         "license": "MIT"
+        },
+        "4.18.0": {
+         "name": "lodash",
+         "version": "4.18.0",
+         "license": "MIT",
+         "deprecated": "Bad release. Please use lodash@4.17.21 instead."
+        },
+        "4.18.1": {
+         "name": "lodash",
+         "version": "4.18.1",
+         "license": "MIT"
+        }
+       },
+       "time": {
+        "created": "2012-04-23T16:37:11.912Z",
+        "modified": "2026-12-28T00:36:12.409Z",
+        "4.17.18": "2020-07-08T16:07:27.110Z",
+        "4.17.19": "2020-07-08T17:14:40.866Z",
+        "4.17.20": "2020-08-13T16:53:54.152Z",
+        "4.17.21": "2021-02-20T15:42:16.891Z",
+        "4.17.23": "2026-01-21T17:29:52.831Z",
+        "4.18.0": "2026-03-31T18:18:42.717Z",
+        "4.18.1": "2026-04-01T21:01:20.458Z"
+       },
+       "bugs": {
+        "url": "https://github.com/lodash/lodash/issues"
+       },
+       "license": "MIT",
+       "homepage": "https://lodash.com/",
+       "keywords": [
+        "modules",
+        "stdlib",
+        "util"
+       ],
+       "repository": {
+        "url": "git+https://github.com/lodash/lodash.git",
+        "type": "git"
+       },
+       "description": "Lodash modular utilities."
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "lodash 4.18.1",
+      "url": "https://www.npmjs.com/package/lodash",
+      "date": "2026-04-01",
+      "kind": "package",
+      "id": "lodash@4.18.1",
+      "text": "The newest version of lodash on npm is 4.18.1, published on 2026-04-01. The first day of lodash on npm was 2012-04-23. The number of versions of lodash on npm is 7. The last versions of lodash on npm: 4.18.1 (2026-04-01), 4.18.0 (2026-03-31), 4.17.23 (2026-01-21), 4.17.21 (2021-02-20), 4.17.20 (2020-08-13). The licence of lodash 4.18.1 is MIT. The address https://github.com/lodash/lodash holds the source code of lodash. The description of lodash on npm is \"Lodash modular utilities.\". The makers of lodash gave it the keywords \"modules, stdlib, util\".",
+      "snippet": "The newest version of lodash on npm is 4.18.1, published on 2026-04-01. The first day of lodash on npm was 2012-04-23. The number of versions of lodash on npm is 7. The last versions of lodash on npm: 4.18.1 (2026-04-01), 4.18.0 (2026-03-31), 4.17.23 (2026-01-21), 4.17.21 (2021-02-20), 4.17.20 ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "one version, trial versions later than the newest",
+   "note": "real answer, cut to a few versions",
+   "input": {
+    "query": "prisma 8.0.1"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/prisma"
+     },
+     "response": {
+      "body": {
+       "_id": "prisma",
+       "name": "prisma",
+       "dist-tags": {
+        "prev": "7.10.1",
+        "prev-dev": "7.11.0-dev.19",
+        "next": "8.0.1",
+        "latest": "8.0.1",
+        "dev": "8.0.1-dev.290"
+       },
+       "versions": {
+        "7.8.0": {
+         "name": "prisma",
+         "version": "7.8.0",
+         "license": "Apache-2.0",
+         "engines": {
+          "node": "^20.19 || ^22.12 || >=24.0"
+         }
+        },
+        "7.9.0": {
+         "name": "prisma",
+         "version": "7.9.0",
+         "license": "Apache-2.0",
+         "engines": {
+          "node": "^20.19 || ^22.12 || >=24.0"
+         }
+        },
+        "7.9.1": {
+         "name": "prisma",
+         "version": "7.9.1",
+         "license": "Apache-2.0",
+         "engines": {
+          "node": "^20.19 || ^22.12 || >=24.0"
+         }
+        },
+        "7.10.0": {
+         "name": "prisma",
+         "version": "7.10.0",
+         "license": "Apache-2.0",
+         "engines": {
+          "node": "^20.19 || ^22.12 || >=24.0"
+         }
+        },
+        "7.10.1": {
+         "name": "prisma",
+         "version": "7.10.1",
+         "license": "Apache-2.0",
+         "engines": {
+          "node": "^20.19 || ^22.12 || >=24.0"
+         }
+        },
+        "8.0.1": {
+         "name": "prisma",
+         "version": "8.0.1",
+         "license": "Apache-2.0",
+         "engines": {
+          "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
+         }
+        },
+        "8.0.1-dev.290": {
+         "name": "prisma",
+         "version": "8.0.1-dev.290",
+         "license": "Apache-2.0",
+         "engines": {
+          "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
+         }
+        },
+        "7.11.0-dev.19": {
+         "name": "prisma",
+         "version": "7.11.0-dev.19",
+         "license": "Apache-2.0",
+         "engines": {
+          "node": "^20.19 || ^22.12 || >=24.0"
+         }
+        }
+       },
+       "time": {
+        "created": "2016-06-03T13:26:09.663Z",
+        "modified": "2026-12-27T06:44:54.308Z",
+        "7.8.0": "2026-04-22T14:16:58.268Z",
+        "7.9.0": "2026-07-20T18:30:50.409Z",
+        "7.9.1": "2026-07-27T13:49:09.253Z",
+        "7.10.0": "2026-08-25T12:47:51.307Z",
+        "7.10.1": "2026-10-15T19:25:15.682Z",
+        "8.0.1": "2026-12-22T20:09:29.068Z",
+        "8.0.1-dev.290": "2026-12-24T09:00:15.955Z",
+        "7.11.0-dev.19": "2026-12-27T06:44:54.143Z"
+       },
+       "bugs": {
+        "url": "https://github.com/prisma/prisma-cli/issues"
+       },
+       "license": "Apache-2.0",
+       "homepage": "https://github.com/prisma/prisma-cli#readme",
+       "keywords": [
+        "prisma",
+        "cli",
+        "orm",
+        "database",
+        "deployment"
+       ],
+       "repository": {
+        "url": "https://github.com/prisma/prisma-cli.git",
+        "type": "git",
+        "directory": "packages/prisma"
+       },
+       "description": "The Prisma CLI: one binary for the ORM, Composer, and the Prisma Developer Platform."
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "prisma 8.0.1",
+      "url": "https://www.npmjs.com/package/prisma/v/8.0.1",
+      "date": "2026-12-22",
+      "kind": "package",
+      "id": "prisma@8.0.1",
+      "text": "Version 8.0.1 of prisma was published on npm on 2026-12-22. The newest version of prisma on npm is 8.0.1, published on 2026-12-22. The first day of prisma on npm was 2016-06-03. The number of versions of prisma on npm is 8. The last versions of prisma on npm: 8.0.1 (2026-12-22), 7.10.1 (2026-10-15), 7.10.0 (2026-08-25), 7.9.1 (2026-07-27), 7.9.0 (2026-07-20). The licence of prisma 8.0.1 is Apache-2.0. Version 8.0.1 of prisma needs Node.js ^22.18.0 || ^24.11.0 || >=26.0.0. The address https://github.com/prisma/prisma-cli holds the source code of prisma. The description of prisma on npm is \"The Prisma CLI: one binary for the ORM, Composer, and the Prisma Developer Platform.\". The makers of prisma gave it the keywords \"prisma, cli, orm, database, deployment\".",
+      "snippet": "Version 8.0.1 of prisma was published on npm on 2026-12-22. The newest version of prisma on npm is 8.0.1, published on 2026-12-22. The first day of prisma on npm was 2016-06-03. The number of versions of prisma on npm is 8. The last versions of prisma on npm: 8.0.1 (2026-12-22), 7.10.1 ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "removed",
+   "note": "real answer, cut to a few versions; the owner of the code is a made name",
+   "input": {
+    "query": "colors@1.4.1"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/colors"
+     },
+     "response": {
+      "body": {
+       "_id": "colors",
+       "name": "colors",
+       "dist-tags": {
+        "next": "1.2.0-rc0",
+        "latest": "1.4.0"
+       },
+       "versions": {
+        "1.2.0-rc0": {
+         "name": "colors",
+         "version": "1.2.0-rc0",
+         "license": "MIT",
+         "engines": {
+          "node": ">=0.1.90"
+         }
+        },
+        "1.3.2": {
+         "name": "colors",
+         "version": "1.3.2",
+         "license": "MIT",
+         "engines": {
+          "node": ">=0.1.90"
+         }
+        },
+        "1.3.3": {
+         "name": "colors",
+         "version": "1.3.3",
+         "license": "MIT",
+         "engines": {
+          "node": ">=0.1.90"
+         }
+        },
+        "1.4.0": {
+         "name": "colors",
+         "version": "1.4.0",
+         "license": "MIT",
+         "engines": {
+          "node": ">=0.1.90"
+         }
+        }
+       },
+       "time": {
+        "created": "2011-03-15T10:12:18.245Z",
+        "modified": "2025-09-09T12:52:41.008Z",
+        "1.2.0-rc0": "2018-02-16T22:45:09.148Z",
+        "1.3.2": "2018-08-22T18:48:50.238Z",
+        "1.3.3": "2018-12-10T01:35:48.987Z",
+        "1.4.0": "2019-09-22T23:46:07.522Z",
+        "1.4.1": "2022-01-08T19:22:05.133Z",
+        "1.4.2": "2022-01-09T19:35:35.048Z"
+       },
+       "bugs": {
+        "url": "https://github.com/example/colors.js/issues"
+       },
+       "license": "MIT",
+       "homepage": "https://github.com/example/colors.js",
+       "keywords": [
+        "ansi",
+        "terminal",
+        "colors"
+       ],
+       "repository": {
+        "url": "git+ssh://git@github.com/example/colors.js.git",
+        "type": "git"
+       },
+       "description": "get colors in your node.js console"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "colors 1.4.1",
+      "url": "https://www.npmjs.com/package/colors",
+      "date": "2022-01-08",
+      "kind": "package",
+      "id": "colors@1.4.1",
+      "text": "Version 1.4.1 of colors was published on npm on 2022-01-08. The newest version of colors on npm is 1.4.0, published on 2019-09-22. The first day of colors on npm was 2011-03-15. The number of versions of colors on npm is 4. The last versions of colors on npm: 1.4.0 (2019-09-22), 1.3.3 (2018-12-10), 1.3.2 (2018-08-22). The licence of colors 1.4.0 is MIT. Version 1.4.0 of colors needs Node.js >=0.1.90. The address https://github.com/example/colors.js holds the source code of colors. The description of colors on npm is \"get colors in your node.js console\". The makers of colors gave it the keywords \"ansi, terminal, colors\". Version 1.4.1 of colors was removed from npm.",
+      "warning": "Version 1.4.1 of colors was removed from npm.",
+      "snippet": "Version 1.4.1 of colors was published on npm on 2022-01-08. The newest version of colors on npm is 1.4.0, published on 2019-09-22. The first day of colors on npm was 2011-03-15. The number of versions of colors on npm is 4. The last versions of colors on npm: 1.4.0 (2019-09-22), 1.3.3 ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "@ and /, missing version",
+   "note": "real answer, cut to a few versions",
+   "input": {
+    "query": "@babel/core 6.26.3"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/%40babel%2Fcore"
+     },
+     "response": {
+      "body": {
+       "_id": "@babel/core",
+       "name": "@babel/core",
+       "dist-tags": {
+        "next": "8.0.0-rc.6",
+        "latest": "8.1.9",
+        "latest-7": "7.29.21"
+       },
+       "versions": {
+        "7.0.0": {
+         "name": "@babel/core",
+         "version": "7.0.0",
+         "license": "MIT",
+         "engines": {
+          "node": ">=6.9.0"
+         }
+        },
+        "8.0.0-rc.6": {
+         "name": "@babel/core",
+         "version": "8.0.0-rc.6",
+         "license": "MIT",
+         "engines": {
+          "node": "^22.18.0 || >=24.11.0"
+         }
+        },
+        "7.29.19": {
+         "name": "@babel/core",
+         "version": "7.29.19",
+         "license": "MIT",
+         "engines": {
+          "node": ">=6.9.0"
+         }
+        },
+        "8.1.8": {
+         "name": "@babel/core",
+         "version": "8.1.8",
+         "license": "MIT",
+         "engines": {
+          "node": "^22.18.0 || >=24.11.0"
+         }
+        },
+        "7.29.20": {
+         "name": "@babel/core",
+         "version": "7.29.20",
+         "license": "MIT",
+         "engines": {
+          "node": ">=6.9.0"
+         }
+        },
+        "7.29.21": {
+         "name": "@babel/core",
+         "version": "7.29.21",
+         "license": "MIT",
+         "engines": {
+          "node": ">=6.9.0"
+         }
+        },
+        "8.1.9": {
+         "name": "@babel/core",
+         "version": "8.1.9",
+         "license": "MIT",
+         "engines": {
+          "node": "^22.18.0 || >=24.11.0"
+         }
+        }
+       },
+       "time": {
+        "created": "2017-10-30T18:36:15.121Z",
+        "modified": "2026-12-18T18:39:45.171Z",
+        "7.0.0": "2018-08-27T21:45:05.866Z",
+        "8.0.0-rc.6": "2026-05-25T10:23:41.230Z",
+        "7.29.19": "2026-12-11T15:10:59.477Z",
+        "8.1.8": "2026-12-15T15:07:51.344Z",
+        "7.29.20": "2026-12-15T15:11:16.076Z",
+        "7.29.21": "2026-12-18T18:39:24.631Z",
+        "8.1.9": "2026-12-18T18:39:44.876Z"
+       },
+       "bugs": {
+        "url": "https://github.com/babel/babel/issues?utf8=%E2%9C%93&q=is%3Aissue+label%3A%22pkg%3A%20core%22+is%3Aopen"
+       },
+       "license": "MIT",
+       "homepage": "https://babel.dev/docs/en/next/babel-core",
+       "keywords": [
+        "6to5",
+        "babel",
+        "classes",
+        "const",
+        "es6",
+        "harmony",
+        "let",
+        "modules",
+        "transpile",
+        "transpiler",
+        "var",
+        "babel-core",
+        "compiler"
+       ],
+       "repository": {
+        "url": "git+https://github.com/babel/babel.git",
+        "type": "git",
+        "directory": "packages/babel-core"
+       },
+       "description": "Babel compiler core."
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "@babel/core 8.1.9",
+      "url": "https://www.npmjs.com/package/@babel/core",
+      "date": "2026-12-18",
+      "kind": "package",
+      "id": "@babel/core@8.1.9",
+      "text": "There is no version 6.26.3 of @babel/core on npm. The newest version of @babel/core on npm is 8.1.9, published on 2026-12-18. The first day of @babel/core on npm was 2017-10-30. The number of versions of @babel/core on npm is 7. The last versions of @babel/core on npm: 8.1.9 (2026-12-18), 7.29.21 (2026-12-18), 7.29.20 (2026-12-15), 8.1.8 (2026-12-15), 7.29.19 (2026-12-11). The licence of @babel/core 8.1.9 is MIT. Version 8.1.9 of @babel/core needs Node.js ^22.18.0 || >=24.11.0. The address https://github.com/babel/babel holds the source code of @babel/core. The description of @babel/core on npm is \"Babel compiler core.\". The makers of @babel/core gave it the keywords \"6to5, babel, classes, const, es6, harmony, let, modules, transpile, transpiler, var, babel-core\".",
+      "snippet": "There is no version 6.26.3 of @babel/core on npm. The newest version of @babel/core on npm is 8.1.9, published on 2026-12-18. The first day of @babel/core on npm was 2017-10-30. The number of versions of @babel/core on npm is 7. The last versions of @babel/core on npm: 8.1.9 (2026-12-18), ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "capitals, half a version that was never published as such",
+   "note": "real answer, cut to a few versions",
+   "input": {
+    "query": "Electron v45.4",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/Electron"
+     },
+     "response": {
+      "status": 404,
+      "body": {
+       "error": "Not found"
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/electron"
+     },
+     "response": {
+      "body": {
+       "_id": "electron",
+       "name": "electron",
+       "dist-tags": {
+        "beta-46-x-y": "46.0.0-beta.7",
+        "beta": "46.0.0-beta.7",
+        "43-x-y": "43.10.1",
+        "latest": "45.8.2",
+        "45-x-y": "45.8.2",
+        "44-x-y": "44.13.3"
+       },
+       "versions": {
+        "45.4.1": {
+         "name": "electron",
+         "version": "45.4.1",
+         "license": "MIT",
+         "engines": {
+          "node": ">= 22.12.0"
+         }
+        },
+        "45.8.1": {
+         "name": "electron",
+         "version": "45.8.1",
+         "license": "MIT",
+         "engines": {
+          "node": ">= 22.12.0"
+         }
+        },
+        "46.0.0-beta.6": {
+         "name": "electron",
+         "version": "46.0.0-beta.6",
+         "license": "MIT",
+         "engines": {
+          "node": ">= 22.12.0"
+         }
+        },
+        "43.10.1": {
+         "name": "electron",
+         "version": "43.10.1",
+         "license": "MIT",
+         "engines": {
+          "node": ">= 22.12.0"
+         }
+        },
+        "45.8.2": {
+         "name": "electron",
+         "version": "45.8.2",
+         "license": "MIT",
+         "engines": {
+          "node": ">= 22.12.0"
+         }
+        },
+        "44.13.3": {
+         "name": "electron",
+         "version": "44.13.3",
+         "license": "MIT",
+         "engines": {
+          "node": ">= 22.12.0"
+         }
+        },
+        "46.0.0-beta.7": {
+         "name": "electron",
+         "version": "46.0.0-beta.7",
+         "license": "MIT",
+         "engines": {
+          "node": ">= 22.12.0"
+         }
+        }
+       },
+       "time": {
+        "created": "2012-05-18T23:11:55.741Z",
+        "modified": "2026-12-22T11:46:45.861Z",
+        "45.4.1": "2026-11-19T02:04:13.302Z",
+        "45.8.1": "2026-12-17T04:34:43.728Z",
+        "46.0.0-beta.6": "2026-12-17T22:32:17.070Z",
+        "43.10.1": "2026-12-18T03:36:45.008Z",
+        "45.8.2": "2026-12-18T04:13:53.593Z",
+        "44.13.3": "2026-12-18T07:54:44.841Z",
+        "46.0.0-beta.7": "2026-12-22T11:46:45.675Z"
+       },
+       "bugs": {
+        "url": "https://github.com/electron/electron/issues"
+       },
+       "license": "MIT",
+       "homepage": "https://github.com/electron/electron#readme",
+       "keywords": [
+        "electron"
+       ],
+       "repository": {
+        "url": "git+https://github.com/electron/electron.git",
+        "type": "git"
+       },
+       "description": "Build cross platform desktop apps with JavaScript, HTML, and CSS"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "electron 45.4.1",
+      "url": "https://www.npmjs.com/package/electron/v/45.4.1",
+      "date": "2026-11-19",
+      "kind": "package",
+      "id": "electron@45.4.1",
+      "text": "Version 45.4.1 of electron was published on npm on 2026-11-19. The newest version of electron on npm is 45.8.2, published on 2026-12-18. The first day of electron on npm was 2012-05-18. The number of versions of electron on npm is 7. The last versions of electron on npm: 44.13.3 (2026-12-18), 45.8.2 (2026-12-18), 43.10.1 (2026-12-18), 45.8.1 (2026-12-17), 45.4.1 (2026-11-19). The licence of electron 45.8.2 is MIT. Version 45.8.2 of electron needs Node.js >= 22.12.0. The address https://github.com/electron/electron holds the source code of electron. The description of electron on npm is \"Build cross platform desktop apps with JavaScript, HTML, and CSS\". The makers of electron gave it the keywords \"electron\".",
+      "snippet": "Version 45.4.1 of electron was published on npm on 2026-11-19. The newest version of electron on npm is 45.8.2, published on 2026-12-18. The first day of electron on npm was 2012-05-18. The number of versions of electron on npm is 7. The last versions of electron on npm: 44.13.3 (2026-12-18), ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "capitals that belong to the name",
+   "note": "real answer, cut to a few versions; the owner of the code is a made name; \"cssselect\" is another name",
+   "input": {
+    "query": "CSSselect"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/CSSselect"
+     },
+     "response": {
+      "body": {
+       "_id": "CSSselect",
+       "name": "CSSselect",
+       "dist-tags": {
+        "latest": "0.7.0"
+       },
+       "versions": {
+        "0.3.0": {
+         "name": "CSSselect",
+         "version": "0.3.0",
+         "deprecated": "the module is now available as 'css-select'"
+        },
+        "0.3.10": {
+         "name": "CSSselect",
+         "version": "0.3.10",
+         "license": "BSD-like",
+         "deprecated": "the module is now available as 'css-select'"
+        },
+        "0.3.11": {
+         "name": "CSSselect",
+         "version": "0.3.11",
+         "license": "BSD-like",
+         "deprecated": "the module is now available as 'css-select'"
+        },
+        "0.7.0": {
+         "name": "CSSselect",
+         "version": "0.7.0",
+         "license": "BSD-like",
+         "deprecated": "the module is now available as 'css-select'"
+        }
+       },
+       "time": {
+        "created": "2012-02-17T10:51:08.294Z",
+        "modified": "2026-02-21T19:30:36.988Z",
+        "0.3.0": "2012-09-23T10:28:30.865Z",
+        "0.3.10": "2013-09-05T22:18:11.355Z",
+        "0.3.11": "2013-09-23T13:45:57.274Z",
+        "0.7.0": "2014-03-05T17:05:37.325Z"
+       },
+       "keywords": [
+        "css",
+        "selector"
+       ],
+       "repository": {
+        "url": "git://github.com/example/CSSselect.git",
+        "type": "git"
+       },
+       "description": "a CSS selector compiler/engine"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "CSSselect 0.7.0",
+      "url": "https://www.npmjs.com/package/CSSselect",
+      "date": "2014-03-05",
+      "kind": "package",
+      "id": "CSSselect@0.7.0",
+      "text": "The newest version of CSSselect on npm is 0.7.0, published on 2014-03-05. The first day of CSSselect on npm was 2012-02-17. The number of versions of CSSselect on npm is 4. The last versions of CSSselect on npm: 0.7.0 (2014-03-05), 0.3.11 (2013-09-23), 0.3.10 (2013-09-05), 0.3.0 (2012-09-23). The licence of CSSselect 0.7.0 is BSD-like. The address https://github.com/example/CSSselect holds the source code of CSSselect. The description of CSSselect on npm is \"a CSS selector compiler/engine\". The makers of CSSselect gave it the keywords \"css, selector\". Version 0.7.0 of CSSselect is deprecated on npm: \"the module is now available as 'css-select'\".",
+      "warning": "Version 0.7.0 of CSSselect is deprecated on npm: \"the module is now available as 'css-select'\".",
+      "snippet": "The newest version of CSSselect on npm is 0.7.0, published on 2014-03-05. The first day of CSSselect on npm was 2012-02-17. The number of versions of CSSselect on npm is 4. The last versions of CSSselect on npm: 0.7.0 (2014-03-05), 0.3.11 (2013-09-23), 0.3.10 (2013-09-05), 0.3.0 (2012-09-23). ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "deprecated version",
+   "note": "real answer, cut to a few versions",
+   "input": {
+    "query": "lodash 4.18.0"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/lodash"
+     },
+     "response": {
+      "body": {
+       "_id": "lodash",
+       "name": "lodash",
+       "dist-tags": {
+        "latest": "4.18.1"
+       },
+       "versions": {
+        "4.17.20": {
+         "name": "lodash",
+         "version": "4.17.20",
+         "license": "MIT"
+        },
+        "4.17.21": {
+         "name": "lodash",
+         "version": "4.17.21",
+         "license": "MIT"
+        },
+        "4.17.23": {
+         "name": "lodash",
+         "version": "4.17.23",
+         "license": "MIT"
+        },
+        "4.18.0": {
+         "name": "lodash",
+         "version": "4.18.0",
+         "license": "MIT",
+         "deprecated": "Bad release. Please use lodash@4.17.21 instead."
+        },
+        "4.18.1": {
+         "name": "lodash",
+         "version": "4.18.1",
+         "license": "MIT"
+        }
+       },
+       "time": {
+        "created": "2012-04-23T16:37:11.912Z",
+        "modified": "2026-12-28T00:36:12.409Z",
+        "4.17.20": "2020-08-13T16:53:54.152Z",
+        "4.17.21": "2021-02-20T15:42:16.891Z",
+        "4.17.23": "2026-01-21T17:29:52.831Z",
+        "4.18.0": "2026-03-31T18:18:42.717Z",
+        "4.18.1": "2026-04-01T21:01:20.458Z"
+       },
+       "bugs": {
+        "url": "https://github.com/lodash/lodash/issues"
+       },
+       "license": "MIT",
+       "homepage": "https://lodash.com/",
+       "keywords": [
+        "modules",
+        "stdlib",
+        "util"
+       ],
+       "repository": {
+        "url": "git+https://github.com/lodash/lodash.git",
+        "type": "git"
+       },
+       "description": "Lodash modular utilities."
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "lodash 4.18.0",
+      "url": "https://www.npmjs.com/package/lodash/v/4.18.0",
+      "date": "2026-03-31",
+      "kind": "package",
+      "id": "lodash@4.18.0",
+      "text": "Version 4.18.0 of lodash was published on npm on 2026-03-31. The newest version of lodash on npm is 4.18.1, published on 2026-04-01. The first day of lodash on npm was 2012-04-23. The number of versions of lodash on npm is 5. The last versions of lodash on npm: 4.18.1 (2026-04-01), 4.18.0 (2026-03-31), 4.17.23 (2026-01-21), 4.17.21 (2021-02-20), 4.17.20 (2020-08-13). The licence of lodash 4.18.1 is MIT. The address https://github.com/lodash/lodash holds the source code of lodash. The description of lodash on npm is \"Lodash modular utilities.\". The makers of lodash gave it the keywords \"modules, stdlib, util\". Version 4.18.0 of lodash is deprecated on npm: \"Bad release. Please use lodash@4.17.21 instead.\".",
+      "warning": "Version 4.18.0 of lodash is deprecated on npm: \"Bad release. Please use lodash@4.17.21 instead.\".",
+      "snippet": "Version 4.18.0 of lodash was published on npm on 2026-03-31. The newest version of lodash on npm is 4.18.1, published on 2026-04-01. The first day of lodash on npm was 2012-04-23. The number of versions of lodash on npm is 5. The last versions of lodash on npm: 4.18.1 (2026-04-01), 4.18.0 ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "old forms",
+   "note": "real answer, changed: only the version 0.0.6 of long ago is left, the repository is a text",
+   "input": {
+    "query": "eslint 0.0.6"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/eslint"
+     },
+     "response": {
+      "body": {
+       "_id": "eslint",
+       "name": "eslint",
+       "dist-tags": {
+        "latest": "0.0.6"
+       },
+       "versions": {
+        "0.0.6": {
+         "name": "eslint",
+         "version": "0.0.6",
+         "license": {
+          "type": "MIT",
+          "url": "https://github.com/eslint/eslint/blob/master/LICENSE"
+         },
+         "deprecated": ""
+        }
+       },
+       "time": {
+        "created": "2013-07-04T17:01:29.347Z",
+        "modified": "2026-12-11T19:40:36.339Z",
+        "0.0.6": "2013-07-17T04:04:55.944Z"
+       },
+       "bugs": {
+        "url": "https://github.com/eslint/eslint/issues/"
+       },
+       "license": "MIT",
+       "homepage": "https://eslint.org",
+       "keywords": [
+        "ast",
+        "lint",
+        "javascript",
+        "ecmascript",
+        "espree"
+       ],
+       "repository": "https://github.com/eslint/eslint"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "eslint 0.0.6",
+      "url": "https://www.npmjs.com/package/eslint/v/0.0.6",
+      "date": "2013-07-17",
+      "kind": "package",
+      "id": "eslint@0.0.6",
+      "text": "Version 0.0.6 of eslint was published on npm on 2013-07-17. The newest version of eslint on npm is 0.0.6, published on 2013-07-17. The first day of eslint on npm was 2013-07-04. The number of versions of eslint on npm is 1. The last versions of eslint on npm: 0.0.6 (2013-07-17). The licence of eslint 0.0.6 is MIT. The address https://github.com/eslint/eslint holds the source code of eslint. The makers of eslint gave it the keywords \"ast, lint, javascript, ecmascript, espree\".",
+      "snippet": "Version 0.0.6 of eslint was published on npm on 2013-07-17. The newest version of eslint on npm is 0.0.6, published on 2013-07-17. The first day of eslint on npm was 2013-07-04. The number of versions of eslint on npm is 1. The last versions of eslint on npm: 0.0.6 (2013-07-17). The licence of ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "repository without a protocol",
+   "note": "real answer, cut to a few versions",
+   "input": {
+    "query": "tinybench"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/tinybench"
+     },
+     "response": {
+      "body": {
+       "_id": "tinybench",
+       "name": "tinybench",
+       "dist-tags": {
+        "latest": "6.2.6"
+       },
+       "versions": {
+        "6.2.5": {
+         "name": "tinybench",
+         "version": "6.2.5",
+         "keywords": [
+          "benchmark",
+          "tinylibs",
+          "tiny"
+         ],
+         "license": "MIT",
+         "repository": {
+          "url": "tinylibs/tinybench",
+          "type": "git"
+         },
+         "engines": {
+          "node": ">=20.0.0"
+         }
+        },
+        "6.2.6": {
+         "name": "tinybench",
+         "version": "6.2.6",
+         "keywords": [
+          "benchmark",
+          "tinylibs",
+          "tiny"
+         ],
+         "license": "MIT",
+         "repository": {
+          "url": "tinylibs/tinybench",
+          "type": "git"
+         },
+         "engines": {
+          "node": ">=20.0.0"
+         }
+        },
+        "1.0.0": {
+         "name": "tinybench",
+         "version": "1.0.0",
+         "keywords": [
+          "benchmark",
+          "performance",
+          "speed"
+         ],
+         "license": "MIT",
+         "repository": {
+          "url": "git+https://github.com/tinylibs/tinybench.git",
+          "type": "git"
+         }
+        }
+       },
+       "time": {
+        "created": "2022-04-29T11:34:05.073Z",
+        "modified": "2026-12-22T13:35:30.060Z",
+        "6.2.5": "2026-11-23T13:53:22.117Z",
+        "6.2.6": "2026-12-22T13:35:29.746Z",
+        "1.0.0": "2022-04-29T11:34:05.220Z"
+       },
+       "license": "MIT",
+       "keywords": [
+        "benchmark",
+        "tinylibs",
+        "tiny"
+       ],
+       "repository": {
+        "url": "tinylibs/tinybench",
+        "type": "git"
+       },
+       "description": "🔎 A simple, tiny and lightweight benchmarking library!"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "tinybench 6.2.6",
+      "url": "https://www.npmjs.com/package/tinybench",
+      "date": "2026-12-22",
+      "kind": "package",
+      "id": "tinybench@6.2.6",
+      "text": "The newest version of tinybench on npm is 6.2.6, published on 2026-12-22. The first day of tinybench on npm was 2022-04-29. The number of versions of tinybench on npm is 3. The last versions of tinybench on npm: 6.2.6 (2026-12-22), 6.2.5 (2026-11-23), 1.0.0 (2022-04-29). The licence of tinybench 6.2.6 is MIT. Version 6.2.6 of tinybench needs Node.js >=20.0.0. The address https://github.com/tinylibs/tinybench holds the source code of tinybench. The description of tinybench on npm is \"🔎 A simple, tiny and lightweight benchmarking library!\". The makers of tinybench gave it the keywords \"benchmark, tinylibs, tiny\".",
+      "snippet": "The newest version of tinybench on npm is 6.2.6, published on 2026-12-22. The first day of tinybench on npm was 2022-04-29. The number of versions of tinybench on npm is 3. The last versions of tinybench on npm: 6.2.6 (2026-12-22), 6.2.5 (2026-11-23), 1.0.0 (2022-04-29). The licence of ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "keywords of two words, more than twelve, a trial version later than the newest",
+   "note": "real answer, cut to a few versions",
+   "input": {
+    "query": "exceljs"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/exceljs"
+     },
+     "response": {
+      "body": {
+       "_id": "exceljs",
+       "name": "exceljs",
+       "dist-tags": {
+        "latest": "4.4.0"
+       },
+       "versions": {
+        "4.3.0": {
+         "name": "exceljs",
+         "version": "4.3.0",
+         "keywords": [
+          "xlsx",
+          "json",
+          "csv",
+          "excel",
+          "font",
+          "border",
+          "fill",
+          "number",
+          "format",
+          "number format",
+          "alignment",
+          "office",
+          "spreadsheet",
+          "workbook",
+          "defined names",
+          "data validations",
+          "rich text",
+          "in-cell format",
+          "outlineLevel",
+          "views",
+          "frozen",
+          "split",
+          "pageSetup"
+         ],
+         "license": "MIT",
+         "repository": {
+          "url": "git+https://github.com/exceljs/exceljs.git",
+          "type": "git"
+         },
+         "engines": {
+          "node": ">=8.3.0"
+         }
+        },
+        "4.4.0": {
+         "name": "exceljs",
+         "version": "4.4.0",
+         "keywords": [
+          "xlsx",
+          "json",
+          "csv",
+          "excel",
+          "font",
+          "border",
+          "fill",
+          "number",
+          "format",
+          "number format",
+          "alignment",
+          "office",
+          "spreadsheet",
+          "workbook",
+          "defined names",
+          "data validations",
+          "rich text",
+          "in-cell format",
+          "outlineLevel",
+          "views",
+          "frozen",
+          "split",
+          "pageSetup"
+         ],
+         "license": "MIT",
+         "repository": {
+          "url": "git+https://github.com/exceljs/exceljs.git",
+          "type": "git"
+         },
+         "engines": {
+          "node": ">=8.3.0"
+         }
+        },
+        "4.4.1-prerelease.0": {
+         "name": "exceljs",
+         "version": "4.4.1-prerelease.0",
+         "keywords": [
+          "xlsx",
+          "json",
+          "csv",
+          "excel",
+          "font",
+          "border",
+          "fill",
+          "number",
+          "format",
+          "number format",
+          "alignment",
+          "office",
+          "spreadsheet",
+          "workbook",
+          "defined names",
+          "data validations",
+          "rich text",
+          "in-cell format",
+          "outlineLevel",
+          "views",
+          "frozen",
+          "split",
+          "pageSetup"
+         ],
+         "license": "MIT",
+         "repository": {
+          "type": "git",
+          "url": "git+https://github.com/exceljs/exceljs.git"
+         },
+         "engines": {
+          "node": ">=8.3.0"
+         }
+        }
+       },
+       "time": {
+        "created": "2014-12-09T21:26:09.392Z",
+        "modified": "2024-12-20T09:47:37.162Z",
+        "4.3.0": "2021-08-21T13:47:31.290Z",
+        "4.4.0": "2023-10-19T19:49:55.669Z",
+        "4.4.1-prerelease.0": "2024-12-20T09:47:36.994Z"
+       },
+       "license": "MIT",
+       "keywords": [
+        "xlsx",
+        "json",
+        "csv",
+        "excel",
+        "font",
+        "border",
+        "fill",
+        "number",
+        "format",
+        "number format",
+        "alignment",
+        "office",
+        "spreadsheet",
+        "workbook",
+        "defined names",
+        "data validations",
+        "rich text",
+        "in-cell format",
+        "outlineLevel",
+        "views",
+        "frozen",
+        "split",
+        "pageSetup"
+       ],
+       "repository": {
+        "url": "git+https://github.com/exceljs/exceljs.git",
+        "type": "git"
+       },
+       "description": "Excel Workbook Manager - Read and Write xlsx and csv Files."
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "exceljs 4.4.0",
+      "url": "https://www.npmjs.com/package/exceljs",
+      "date": "2023-10-19",
+      "kind": "package",
+      "id": "exceljs@4.4.0",
+      "text": "The newest version of exceljs on npm is 4.4.0, published on 2023-10-19. The first day of exceljs on npm was 2014-12-09. The number of versions of exceljs on npm is 3. The last versions of exceljs on npm: 4.4.0 (2023-10-19), 4.3.0 (2021-08-21). The licence of exceljs 4.4.0 is MIT. Version 4.4.0 of exceljs needs Node.js >=8.3.0. The address https://github.com/exceljs/exceljs holds the source code of exceljs. The description of exceljs on npm is \"Excel Workbook Manager - Read and Write xlsx and csv Files.\". The makers of exceljs gave it the keywords \"xlsx, json, csv, excel, font, border, fill, number, format, number format, alignment, office\".",
+      "snippet": "The newest version of exceljs on npm is 4.4.0, published on 2023-10-19. The first day of exceljs on npm was 2014-12-09. The number of versions of exceljs on npm is 3. The last versions of exceljs on npm: 4.4.0 (2023-10-19), 4.3.0 (2021-08-21). The licence of exceljs 4.4.0 is MIT. Version 4.4.0 ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "repository with a branch, other keywords and another repository in the asked version",
+   "note": "real answer, cut to a few versions; the owner of the old code is a made name",
+   "input": {
+    "query": "puppeteer@0.0.0"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/puppeteer"
+     },
+     "response": {
+      "body": {
+       "_id": "puppeteer",
+       "name": "puppeteer",
+       "dist-tags": {
+        "latest": "26.3.0"
+       },
+       "versions": {
+        "0.0.0": {
+         "name": "puppeteer",
+         "version": "0.0.0",
+         "keywords": [
+          "puppet",
+          "devops",
+          "install",
+          "ubuntu"
+         ],
+         "license": "MIT",
+         "repository": {
+          "url": "git://github.com/example/puppeteer.git",
+          "type": "git"
+         },
+         "deprecated": "< 24.15.0 is no longer supported",
+         "description": "A script for setting up and installing new Ubuntu machines with Puppet"
+        },
+        "26.2.0": {
+         "name": "puppeteer",
+         "version": "26.2.0",
+         "keywords": [
+          "puppeteer",
+          "chrome",
+          "headless",
+          "automation"
+         ],
+         "license": "Apache-2.0",
+         "repository": {
+          "url": "git+https://github.com/puppeteer/puppeteer.git#main",
+          "type": "git"
+         },
+         "engines": {
+          "node": ">=22.12.0"
+         },
+         "description": "A high-level API to control headless Chrome over the DevTools Protocol"
+        },
+        "26.3.0": {
+         "name": "puppeteer",
+         "version": "26.3.0",
+         "keywords": [
+          "puppeteer",
+          "chrome",
+          "headless",
+          "automation"
+         ],
+         "license": "Apache-2.0",
+         "repository": {
+          "url": "git+https://github.com/puppeteer/puppeteer.git#main",
+          "type": "git"
+         },
+         "engines": {
+          "node": ">=22.12.0"
+         },
+         "description": "A high-level API to control headless Chrome over the DevTools Protocol"
+        }
+       },
+       "time": {
+        "created": "2013-03-23T01:44:47.039Z",
+        "modified": "2026-12-17T10:30:39.303Z",
+        "0.0.0": "2013-03-23T01:44:48.111Z",
+        "26.2.0": "2026-12-15T12:23:30.709Z",
+        "26.3.0": "2026-12-17T10:30:38.997Z"
+       },
+       "license": "Apache-2.0",
+       "keywords": [
+        "puppeteer",
+        "chrome",
+        "headless",
+        "automation"
+       ],
+       "repository": {
+        "url": "git+https://github.com/puppeteer/puppeteer.git#main",
+        "type": "git"
+       },
+       "description": "A high-level API to control headless Chrome over the DevTools Protocol"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "puppeteer 0.0.0",
+      "url": "https://www.npmjs.com/package/puppeteer/v/0.0.0",
+      "date": "2013-03-23",
+      "kind": "package",
+      "id": "puppeteer@0.0.0",
+      "text": "Version 0.0.0 of puppeteer was published on npm on 2013-03-23. The newest version of puppeteer on npm is 26.3.0, published on 2026-12-17. The first day of puppeteer on npm was 2013-03-23. The number of versions of puppeteer on npm is 3. The last versions of puppeteer on npm: 26.3.0 (2026-12-17), 26.2.0 (2026-12-15), 0.0.0 (2013-03-23). The licence of puppeteer 26.3.0 is Apache-2.0. Version 26.3.0 of puppeteer needs Node.js >=22.12.0. The address https://github.com/puppeteer/puppeteer holds the source code of puppeteer. The description of puppeteer on npm is \"A high-level API to control headless Chrome over the DevTools Protocol\". The makers of puppeteer gave it the keywords \"puppeteer, chrome, headless, automation\". Version 0.0.0 of puppeteer is deprecated on npm: \"< 24.15.0 is no longer supported\".",
+      "snippet": "Version 0.0.0 of puppeteer was published on npm on 2013-03-23. The newest version of puppeteer on npm is 26.3.0, published on 2026-12-17. The first day of puppeteer on npm was 2013-03-23. The number of versions of puppeteer on npm is 3. The last versions of puppeteer on npm: 26.3.0 ...",
+      "warning": "Version 0.0.0 of puppeteer is deprecated on npm: \"< 24.15.0 is no longer supported\"."
+     }
+    ]
+   }
+  },
+  {
+   "name": "gaps, tags in the description",
+   "note": "real answer, changed: the gaps and the tags are made",
+   "input": {
+    "query": "webpack 5.114.4"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/webpack"
+     },
+     "response": {
+      "body": {
+       "_id": "webpack",
+       "name": "webpack",
+       "dist-tags": {
+        "latest": "5.114.4"
+       },
+       "versions": {
+        "5.114.3": {
+         "name": "webpack",
+         "version": "5.114.3",
+         "license": "MIT",
+         "engines": {
+          "node": ">=10.13.0"
+         }
+        },
+        "5.114.4": {
+         "name": "webpack",
+         "version": "5.114.4",
+         "engines": {},
+         "deprecated": false
+        }
+       },
+       "time": {
+        "created": "2012-03-11T20:59:59.339Z",
+        "modified": "2026-12-25T06:43:06.085Z",
+        "5.114.3": "2026-12-24T03:10:11.664Z",
+        "5.114.4": "2026-12-25T06:43:05.745Z"
+       },
+       "bugs": {
+        "url": "https://github.com/webpack/webpack/issues"
+       },
+       "homepage": "https://github.com/webpack/webpack",
+       "keywords": [
+        ""
+       ],
+       "repository": {
+        "type": "git",
+        "url": "none"
+       },
+       "description": "Packs modules for the &lt;script&gt; of a <b>page</b>"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "webpack 5.114.4",
+      "url": "https://www.npmjs.com/package/webpack/v/5.114.4",
+      "date": "2026-12-25",
+      "kind": "package",
+      "id": "webpack@5.114.4",
+      "text": "Version 5.114.4 of webpack was published on npm on 2026-12-25. The newest version of webpack on npm is 5.114.4, published on 2026-12-25. The first day of webpack on npm was 2012-03-11. The number of versions of webpack on npm is 2. The last versions of webpack on npm: 5.114.4 (2026-12-25), 5.114.3 (2026-12-24). The description of webpack on npm is \"Packs modules for the < script> of a page\".",
+      "snippet": "Version 5.114.4 of webpack was published on npm on 2026-12-25. The newest version of webpack on npm is 5.114.4, published on 2026-12-25. The first day of webpack on npm was 2012-03-11. The number of versions of webpack on npm is 2. The last versions of webpack on npm: 5.114.4 (2026-12-25), ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "unknown",
+   "note": "real answer",
+   "input": {
+    "query": "kite-weather-of-tomorrow 2"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/kite-weather-of-tomorrow"
+     },
+     "response": {
+      "status": 404,
+      "body": {
+       "error": "Not found"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": []
+   }
+  },
+  {
+   "name": "special characters",
+   "note": "the answer is the real one for an unknown name",
+   "input": {
+    "query": "50%+ü/x&y?z#1"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/50%25%2B%C3%BC%2Fx%26y%3Fz%231"
+     },
+     "response": {
+      "status": 404,
+      "body": {
+       "error": "Not found"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": []
+   }
+  },
+  {
+   "name": "404 from a server in between",
+   "note": "made; a server in between that is out of order answers like this, not the register itself",
+   "input": {
+    "query": "moment-locales"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/moment-locales"
+     },
+     "response": {
+      "status": 404,
+      "body": "404 page not found"
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "error in a good answer",
+   "note": "real form, made",
+   "input": {
+    "query": "moment-timezone"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/moment-timezone"
+     },
+     "response": {
+      "body": {
+       "error": "try again tomorrow",
+       "reason": "the index is being built"
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "good answer without the days",
+   "note": "real answer, changed",
+   "input": {
+    "query": "lodash.merge"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/lodash.merge"
+     },
+     "response": {
+      "body": {
+       "_id": "lodash",
+       "name": "lodash",
+       "dist-tags": {
+        "latest": "4.18.1"
+       },
+       "versions": {
+        "4.18.1": {
+         "name": "lodash",
+         "version": "4.18.1",
+         "license": "MIT"
+        }
+       },
+       "bugs": {
+        "url": "https://github.com/lodash/lodash/issues"
+       },
+       "license": "MIT",
+       "homepage": "https://lodash.com/",
+       "repository": {
+        "url": "git+https://github.com/lodash/lodash.git",
+        "type": "git"
+       },
+       "description": "Lodash modular utilities."
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "too many requests",
+   "note": "real form, made",
+   "input": {
+    "query": "moment-range"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/moment-range"
+     },
+     "response": {
+      "status": 429,
+      "headers": {
+       "retry-after": "120"
+      },
+      "body": {
+       "message": "slow down"
+      }
+     }
+    }
+   ],
+   "expectError": "RateLimited"
+  }
+ ]
+}

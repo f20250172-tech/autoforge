@@ -8,14 +8,9 @@ import { budgetFrom } from '../../../../src/research/deep/budget.js';
 import { bindClaims, conflictsOf, mergeClaims } from '../../../../src/research/deep/claims.js';
 import { groupCopies } from '../../../../src/research/deep/copies.js';
 import { coverageOf } from '../../../../src/research/deep/coverage.js';
+import { splitSentences } from '../../../../src/research/deep/sentences.js';
 import { classOf } from '../../../../src/research/deep/source-class.js';
 import { checkSentences, replaceRefused } from '../../../../src/research/deep/writing-check.js';
-
-/** Stands in for guard.js: every number of the claim has to be in the quote. @param {{ text: string }} claim @param {string} quote */
-export const standInGuard = (claim, quote) => {
-  const problems = (claim.text.match(/\d[\d.,]*\d|\d/g) ?? []).filter((n) => !quote.includes(n)).map((n) => `the number ${n} is not there`);
-  return { ok: problems.length === 0, problems };
-};
 
 /**
  * @param {object} story
@@ -39,8 +34,8 @@ function play({ brief, pages: found, answer, sections, run, reasons = {} }) {
   const dropped = [];
   for (const [i, { text, items }] of found.entries()) {
     if (!items) continue;
-    const sentences = text.map((sentence, at) => ({ n: at + 1, text: sentence }));
-    const bound = bindClaims({ items, page: pages[i], sentences, brief, nextId: claims.length + 1, guard: standInGuard });
+    const whole = text.join(' ');
+    const bound = bindClaims({ items, page: pages[i], text: whole, sentences: splitSentences(whole), brief, nextId: claims.length + 1 });
     claims.push(...bound.claims.map((claim) => ({ ...claim, support: /** @type {const} */ ('all') })));
     dropped.push(...bound.refused.map(({ why }) => why));
   }
@@ -185,7 +180,7 @@ export const conflict = play({
       { query: 'night train Vessa Orlund timetable winter', slots: ['S3.1'] },
     ],
     rounds: 2, failed: [{ url: 'https://stats.orlund.example/rail.pdf', why: 'it is a PDF file' }],
-    sources: [source('web', 'Web search', 18), source('news', 'News', 6, { built: true }), source('statistics', 'Statistics', 0, { calls: 0, problem: 'resting until 14:00 after too many requests' })],
+    sources: [source('web', 'Web search', 18), source('news', 'News', 6, { built: true }), source('statistics', 'Statistics', 0, { calls: 0, problem: 'rests until 14:00 UTC, after too many requests' })],
     budget: budgetFrom('small', [{ stage: 'plan', calls: 2 }, { stage: 'read', calls: 4 }, { stage: 'check', calls: 3 }, { stage: 'write', calls: 2 }]),
     models: ['small-model-1', 'small-model-2'],
   },
@@ -202,7 +197,7 @@ export const nothing = play({
   },
   pages: [
     {
-      url: 'https://news.ycombinator.com/item?id=1', title: '', tool: 'comments', kind: 'comment', date: '2024-01-09',
+      url: 'https://news.ycombinator.com/item?id=1', title: 'Tinypad: a small editor', tool: 'comments', kind: 'comment', date: '2024-01-09',
       text: ['I used it for years.', 'I think it was only two people in 2023.', 'Still my favourite.'],
       items: [
         { slot: 'S1.1', sentences: [2], claim: 'About 5 people worked on Tinypad in 2023.', value: '5', unit: 'people', year: '2023' },

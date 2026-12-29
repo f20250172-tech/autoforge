@@ -1,0 +1,880 @@
+{
+ "cases": [
+  {
+   "name": "withdrawn, with other notices",
+   "input": {
+    "id": "DOI: 10.1126/science.1197258"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.crossref.org/works",
+      "query": {
+       "filter": "doi:10.1126/science.1197258",
+       "select": {
+        "$set": "DOI,title,issued,URL,updated-by"
+       }
+      },
+      "optional": [
+       "rows"
+      ]
+     },
+     "response": {
+      "body": {
+       "status": "ok",
+       "message-type": "work-list",
+       "message-version": "1.0.0",
+       "message": {
+        "facets": {},
+        "total-results": 1,
+        "items": [
+         {
+          "DOI": "10.1126/science.1197258",
+          "title": [
+           "RETRACTED: A Bacterium That Can Grow by Using Arsenic Instead of Phosphorus"
+          ],
+          "issued": {
+           "date-parts": [
+            [
+             2011,
+             6,
+             3
+            ]
+           ]
+          },
+          "container-title": [
+           "Science"
+          ],
+          "URL": "https://doi.org/10.1126/science.1197258",
+          "type": "journal-article",
+          "updated-by": [
+           {
+            "DOI": "10.1126/science.adu5488",
+            "type": "retraction",
+            "label": "Retraction",
+            "source": "retraction-watch",
+            "updated": {
+             "date-parts": [
+              [
+               2025,
+               7,
+               24
+              ]
+             ],
+             "date-time": "2025-07-24T00:00:00Z",
+             "timestamp": 1753315200000
+            },
+            "record-id": "66335"
+           },
+           {
+            "DOI": "10.1126/science.1208877",
+            "type": "expression_of_concern",
+            "label": "Expression of concern",
+            "source": "retraction-watch",
+            "updated": {
+             "date-parts": [
+              [
+               2011,
+               6,
+               3
+              ]
+             ],
+             "date-time": "2011-06-03T00:00:00Z",
+             "timestamp": 1307059200000
+            },
+            "record-id": "66337"
+           },
+           {
+            "DOI": "10.1126/science.adu5488",
+            "type": "retraction",
+            "label": "Retraction",
+            "source": "publisher",
+            "updated": {
+             "date-parts": [
+              [
+               2025,
+               7,
+               24
+              ]
+             ],
+             "date-time": "2025-07-24T00:00:00Z",
+             "timestamp": 1753315200000
+            }
+           }
+          ]
+         }
+        ],
+        "items-per-page": 20,
+        "query": {
+         "start-index": 0,
+         "search-terms": null
+        }
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "state": "withdrawn",
+    "title": "RETRACTED: A Bacterium That Can Grow by Using Arsenic Instead of Phosphorus",
+    "url": "https://doi.org/10.1126/science.1197258",
+    "date": "2011-06-03",
+    "note": "Retraction 2025-07-24"
+   }
+  },
+  {
+   "name": "withdrawn, and the withdrawal is not the first notice",
+   "note": "the form of a real answer, with made DOIs, title and days",
+   "input": {
+    "id": "S0999-9994(18)31180-6",
+    "url": "http://dx.doi.org/10.5555/S0999-9994%2818%2931180-6"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.crossref.org/works",
+      "query": {
+       "filter": "doi:10.5555/S0999-9994(18)31180-6",
+       "select": {
+        "$set": "DOI,title,issued,URL,updated-by"
+       }
+      },
+      "optional": [
+       "rows"
+      ]
+     },
+     "response": {
+      "body": {
+       "status": "ok",
+       "message-type": "work-list",
+       "message-version": "1.0.0",
+       "message": {
+        "facets": {},
+        "total-results": 1,
+        "items": [
+         {
+          "DOI": "10.5555/s0999-9994(18)31180-6",
+          "title": [
+           "RETRACTED: Sea glass or beach pebbles beside or below the ebb line of northern shores: a survey by boat"
+          ],
+          "issued": {
+           "date-parts": [
+            [
+             2018,
+             5
+            ]
+           ]
+          },
+          "container-title": [
+           "Shore Studies"
+          ],
+          "URL": "https://doi.org/10.5555/s0999-9994(18)31180-6",
+          "type": "journal-article",
+          "updated-by": [
+           {
+            "DOI": "10.5555/s0999-9994(18)31290-3",
+            "type": "expression_of_concern",
+            "label": "Expression of concern",
+            "source": "retraction-watch",
+            "updated": {
+             "date-parts": [
+              [
+               2018,
+               6,
+               3
+              ]
+             ],
+             "date-time": "2018-06-03T00:00:00Z",
+             "timestamp": 1527984000000
+            },
+            "record-id": "23527"
+           },
+           {
+            "DOI": "10.5555/s0999-9994(18)31249-6",
+            "type": "correction",
+            "label": "Correction",
+            "source": "retraction-watch",
+            "updated": {
+             "date-parts": [
+              [
+               2018,
+               5,
+               30
+              ]
+             ],
+             "date-time": "2018-05-30T00:00:00Z",
+             "timestamp": 1527638400000
+            },
+            "record-id": "23528"
+           },
+           {
+            "DOI": "10.5555/s0999-9994(18)31324-6",
+            "type": "retraction",
+            "label": "Retraction",
+            "source": "retraction-watch",
+            "updated": {
+             "date-parts": [
+              [
+               2018,
+               6,
+               5
+              ]
+             ],
+             "date-time": "2018-06-05T00:00:00Z",
+             "timestamp": 1528156800000
+            },
+            "record-id": "23529"
+           },
+           {
+            "DOI": "10.5555/s0999-9994(18)31174-0",
+            "type": "retraction",
+            "label": "Retraction",
+            "source": "publisher",
+            "updated": {
+             "date-parts": [
+              [
+               2018,
+               5,
+               22
+              ]
+             ],
+             "date-time": "2018-05-22T00:00:00Z",
+             "timestamp": 1526947200000
+            }
+           },
+           {
+            "DOI": "10.5555/s0999-9994(18)31324-6",
+            "type": "erratum",
+            "label": "Erratum",
+            "source": "publisher",
+            "updated": {
+             "date-parts": [
+              [
+               2018,
+               6,
+               13
+              ]
+             ],
+             "date-time": "2018-06-13T00:00:00Z",
+             "timestamp": 1528848000000
+            }
+           },
+           {
+            "DOI": "10.5555/s0999-9994(18)31528-2",
+            "type": "erratum",
+            "label": "Erratum",
+            "source": "publisher",
+            "updated": {
+             "date-parts": [
+              [
+               2018,
+               7,
+               18
+              ]
+             ],
+             "date-time": "2018-07-18T00:00:00Z",
+             "timestamp": 1531872000000
+            }
+           },
+           {
+            "DOI": "10.5555/s0999-9994(18)31249-6",
+            "type": "erratum",
+            "label": "Erratum",
+            "source": "publisher",
+            "updated": {
+             "date-parts": [
+              [
+               2018,
+               5,
+               30
+              ]
+             ],
+             "date-time": "2018-05-30T00:00:00Z",
+             "timestamp": 1527638400000
+            }
+           }
+          ]
+         }
+        ],
+        "items-per-page": 20,
+        "query": {
+         "start-index": 0,
+         "search-terms": null
+        }
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "state": "withdrawn",
+    "title": "RETRACTED: Sea glass or beach pebbles beside or below the ebb line of northern shores: a survey by boat",
+    "url": "https://doi.org/10.5555/s0999-9994(18)31180-6",
+    "date": "2018-05",
+    "note": "Retraction 2018-06-05"
+   }
+  },
+  {
+   "name": "doubts and corrections, but not withdrawn",
+   "note": "the form of a real answer without its retractions, with made DOIs, title and days",
+   "input": {
+    "id": "doi:10.1890/0012-9658(2001)082[R&D#1]2.0.CO;2"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.crossref.org/works",
+      "query": {
+       "filter": "doi:10.1890/0012-9658(2001)082[R&D#1]2.0.CO;2",
+       "select": {
+        "$set": "DOI,title,issued,URL,updated-by"
+       }
+      },
+      "optional": [
+       "rows"
+      ]
+     },
+     "response": {
+      "body": {
+       "status": "ok",
+       "message-type": "work-list",
+       "message-version": "1.0.0",
+       "message": {
+        "facets": {},
+        "total-results": 1,
+        "items": [
+         {
+          "DOI": "10.1890/0012-9658(2001)082[r&d#1]2.0.co;2",
+          "title": [
+           "Salt marshes under doubt"
+          ],
+          "issued": {
+           "date-parts": [
+            [
+             2018,
+             5
+            ]
+           ]
+          },
+          "container-title": [
+           "Shore Studies"
+          ],
+          "URL": "https://doi.org/10.1890/0012-9658(2001)082[r&d#1]2.0.co;2",
+          "type": "journal-article",
+          "updated-by": [
+           {
+            "DOI": "10.5555/s0999-9994(18)31290-3",
+            "type": "expression_of_concern",
+            "label": "Expression of concern",
+            "source": "retraction-watch",
+            "updated": {
+             "date-parts": [
+              [
+               2018,
+               6,
+               3
+              ]
+             ],
+             "date-time": "2018-06-03T00:00:00Z",
+             "timestamp": 1527984000000
+            },
+            "record-id": "23527"
+           },
+           {
+            "DOI": "10.5555/s0999-9994(18)31249-6",
+            "type": "correction",
+            "label": "Correction",
+            "source": "retraction-watch",
+            "updated": {
+             "date-parts": [
+              [
+               2018,
+               5,
+               30
+              ]
+             ],
+             "date-time": "2018-05-30T00:00:00Z",
+             "timestamp": 1527638400000
+            },
+            "record-id": "23528"
+           },
+           {
+            "DOI": "10.5555/s0999-9994(18)31324-6",
+            "type": "erratum",
+            "label": "Erratum",
+            "source": "publisher",
+            "updated": {
+             "date-parts": [
+              [
+               2018,
+               6,
+               13
+              ]
+             ],
+             "date-time": "2018-06-13T00:00:00Z",
+             "timestamp": 1528848000000
+            }
+           },
+           {
+            "DOI": "10.5555/s0999-9994(18)31528-2",
+            "type": "erratum",
+            "label": "Erratum",
+            "source": "publisher",
+            "updated": {
+             "date-parts": [
+              [
+               2018,
+               7,
+               18
+              ]
+             ],
+             "date-time": "2018-07-18T00:00:00Z",
+             "timestamp": 1531872000000
+            }
+           },
+           {
+            "DOI": "10.5555/s0999-9994(18)31249-6",
+            "type": "erratum",
+            "label": "Erratum",
+            "source": "publisher",
+            "updated": {
+             "date-parts": [
+              [
+               2018,
+               5,
+               30
+              ]
+             ],
+             "date-time": "2018-05-30T00:00:00Z",
+             "timestamp": 1527638400000
+            }
+           }
+          ]
+         }
+        ],
+        "items-per-page": 20,
+        "query": {
+         "start-index": 0,
+         "search-terms": null
+        }
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "state": "found",
+    "title": "Salt marshes under doubt",
+    "url": "https://doi.org/10.1890/0012-9658(2001)082[r&d#1]2.0.co;2",
+    "date": "2018-05"
+   }
+  },
+  {
+   "name": "removed, and without a title",
+   "note": "real form, made",
+   "input": {
+    "id": "10.1016/j.test.2016.04.007"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.crossref.org/works",
+      "query": {
+       "filter": "doi:10.1016/j.test.2016.04.007",
+       "select": {
+        "$set": "DOI,title,issued,URL,updated-by"
+       }
+      },
+      "optional": [
+       "rows"
+      ]
+     },
+     "response": {
+      "body": {
+       "status": "ok",
+       "message-type": "work-list",
+       "message-version": "1.0.0",
+       "message": {
+        "facets": {},
+        "total-results": 1,
+        "items": [
+         {
+          "DOI": "10.1016/j.test.2016.04.007",
+          "title": [],
+          "issued": {
+           "date-parts": [
+            [
+             2016,
+             4,
+             9
+            ]
+           ]
+          },
+          "container-title": [
+           "Nature"
+          ],
+          "URL": "https://doi.org/10.1016/j.test.2016.04.007",
+          "type": "journal-article",
+          "updated-by": [
+           {
+            "DOI": "10.1016/j.test.2016.05.001",
+            "type": "removal",
+            "label": "Removal",
+            "source": "publisher",
+            "updated": {
+             "date-parts": [
+              [
+               2016,
+               11,
+               2
+              ]
+             ],
+             "date-time": "2016-11-02T00:00:00Z",
+             "timestamp": 1478044800000
+            }
+           }
+          ]
+         }
+        ],
+        "items-per-page": 20,
+        "query": {
+         "start-index": 0,
+         "search-terms": null
+        }
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "state": "withdrawn",
+    "url": "https://doi.org/10.1016/j.test.2016.04.007",
+    "date": "2016-04-09",
+    "note": "Removal 2016-11-02"
+   }
+  },
+  {
+   "name": "an error inside a good answer",
+   "note": "real form, made",
+   "input": {
+    "id": "10.5555/busy"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.crossref.org/works",
+      "query": {
+       "filter": "doi:10.5555/busy",
+       "select": {
+        "$set": "DOI,title,issued,URL,updated-by"
+       }
+      },
+      "optional": [
+       "rows"
+      ]
+     },
+     "response": {
+      "body": {
+       "status": "failed",
+       "message-type": "exception",
+       "message": {
+        "name": "class java.lang.Exception",
+        "message": "try again later"
+       }
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "words after the DOI, and nobody knows it",
+   "note": "real answer to another DOI",
+   "input": {
+    "id": "doi:10.5555/182-unknown (seen in May)"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.crossref.org/works",
+      "query": {
+       "filter": "doi:10.5555/182-unknown",
+       "select": {
+        "$set": "DOI,title,issued,URL,updated-by"
+       }
+      },
+      "optional": [
+       "rows"
+      ]
+     },
+     "response": {
+      "body": {
+       "status": "ok",
+       "message-type": "work-list",
+       "message-version": "1.0.0",
+       "message": {
+        "facets": {},
+        "total-results": 0,
+        "items": [],
+        "items-per-page": 20,
+        "query": {
+         "start-index": 0,
+         "search-terms": null
+        }
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "state": "missing",
+    "note": {
+     "$any": "text"
+    }
+   }
+  },
+  {
+   "name": "an address with escaped characters, tags in the title, no date",
+   "note": "real form, made",
+   "input": {
+    "url": "https://doi.org/10.5555/a%3Cb%3E;c"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.crossref.org/works",
+      "query": {
+       "filter": "doi:10.5555/a<b>;c",
+       "select": {
+        "$set": "DOI,title,issued,URL,updated-by"
+       }
+      },
+      "optional": [
+       "rows"
+      ]
+     },
+     "response": {
+      "body": {
+       "status": "ok",
+       "message-type": "work-list",
+       "message-version": "1.0.0",
+       "message": {
+        "facets": {},
+        "total-results": 1,
+        "items": [
+         {
+          "DOI": "10.5555/a<b>;c",
+          "title": [
+           "Salt &lt; 5 % &amp; <b>pepper</b>"
+          ],
+          "container-title": [
+           "Nature"
+          ],
+          "URL": "https://doi.org/10.5555/a<b>;c",
+          "type": "journal-article"
+         }
+        ],
+        "items-per-page": 20,
+        "query": {
+         "start-index": 0,
+         "search-terms": null
+        }
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "state": "found",
+    "title": "Salt < 5 % & pepper",
+    "url": "https://doi.org/10.5555/a<b>;c"
+   }
+  },
+  {
+   "name": "withdrawn, and the notice has no label",
+   "note": "real form, made",
+   "input": {
+    "id": "10.5555/bare.notice"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.crossref.org/works",
+      "query": {
+       "filter": "doi:10.5555/bare.notice",
+       "select": {
+        "$set": "DOI,title,issued,URL,updated-by"
+       }
+      },
+      "optional": [
+       "rows"
+      ]
+     },
+     "response": {
+      "body": {
+       "status": "ok",
+       "message-type": "work-list",
+       "message-version": "1.0.0",
+       "message": {
+        "facets": {},
+        "total-results": 1,
+        "items": [
+         {
+          "DOI": "10.5555/bare.notice",
+          "title": [
+           "A work with a short notice"
+          ],
+          "issued": {
+           "date-parts": [
+            [
+             2008,
+             11
+            ]
+           ]
+          },
+          "container-title": [
+           "Nature"
+          ],
+          "URL": "https://doi.org/10.5555/bare.notice",
+          "type": "journal-article",
+          "updated-by": [
+           {
+            "DOI": "10.5555/notice",
+            "source": "publisher",
+            "type": "retraction",
+            "updated": {
+             "date-time": "2012-03-04T00:00:00Z"
+            }
+           }
+          ]
+         }
+        ],
+        "items-per-page": 20,
+        "query": {
+         "start-index": 0,
+         "search-terms": null
+        }
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "state": "withdrawn",
+    "title": "A work with a short notice",
+    "url": "https://doi.org/10.5555/bare.notice",
+    "date": "2008-11",
+    "note": {
+     "$any": "text"
+    }
+   }
+  },
+  {
+   "name": "a known work without a title",
+   "note": "real form, made",
+   "input": {
+    "id": "https://doi.org/10.5555/87654321"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.crossref.org/works",
+      "query": {
+       "filter": "doi:10.5555/87654321",
+       "select": {
+        "$set": "DOI,title,issued,URL,updated-by"
+       }
+      },
+      "optional": [
+       "rows"
+      ]
+     },
+     "response": {
+      "body": {
+       "status": "ok",
+       "message-type": "work-list",
+       "message-version": "1.0.0",
+       "message": {
+        "facets": {},
+        "total-results": 1,
+        "items": [
+         {
+          "DOI": "10.5555/87654321",
+          "issued": {
+           "date-parts": [
+            [
+             1999
+            ]
+           ]
+          },
+          "container-title": [
+           "Nature"
+          ],
+          "URL": "https://doi.org/10.5555/87654321",
+          "type": "journal-article"
+         }
+        ],
+        "items-per-page": 20,
+        "query": {
+         "start-index": 0,
+         "search-terms": null
+        }
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "state": "found",
+    "url": "https://doi.org/10.5555/87654321",
+    "date": "1999"
+   }
+  },
+  {
+   "name": "no DOI, but the number of another register",
+   "input": {
+    "id": "arXiv:2101.00001",
+    "url": "https://arxiv.org/abs/2101.00001"
+   },
+   "exchanges": [],
+   "expect": {
+    "state": "unclear",
+    "note": {
+     "$any": "text"
+    }
+   }
+  },
+  {
+   "name": "a good answer without its list",
+   "note": "made",
+   "input": {
+    "id": "10.1061/(ASCE)0733-9410(2004)130:6(622)"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.crossref.org/works",
+      "query": {
+       "filter": "doi:10.1061/(ASCE)0733-9410(2004)130:6(622)",
+       "select": {
+        "$set": "DOI,title,issued,URL,updated-by"
+       }
+      },
+      "optional": [
+       "rows"
+      ]
+     },
+     "response": {
+      "body": {
+       "status": "ok",
+       "message-type": "work-list",
+       "message-version": "1.0.0",
+       "message": {}
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  }
+ ]
+}

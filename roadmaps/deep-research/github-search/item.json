@@ -1,0 +1,114 @@
+{
+ "form": "search",
+ "facts": "GitHub, the home of open source code.\n\nRequest: GET `https://api.github.com/search/repositories` with these parameters\n| name | value |\n|---|---|\n| q | the words, without those in which there is no letter and no digit |\n| per_page | how many at most |\n\nWith a sign alone between two spaces (&, -) GitHub finds nothing. Signs inside a word (c++) are fine. `/[\\p{L}\\p{N}]/u` finds a letter or digit of every script.\n\nAnswer (shortened):\n```json\n{ \"incomplete_results\": false,\n  \"items\": [ {\n    \"full_name\": \"example/tide-table\",\n    \"html_url\": \"https://github.com/example/tide-table\",\n    \"description\": \"Tides of a harbour\", \"topics\": [\"tides\", \"sea-level\"],\n    \"created_at\": \"2014-03-01T08:00:00Z\", \"updated_at\": \"2026-05-05T08:00:00Z\", \"pushed_at\": \"2021-05-04T08:00:00Z\",\n    \"stargazers_count\": 1200, \"language\": \"C\", \"archived\": false,\n    \"license\": { \"spdx_id\": \"MIT\" } } ] }\n```\n- The list of repositories is `items`, empty when nothing was found.\n- `incomplete_results` is true when GitHub ran out of time. When `items` is empty then, throw a SourceError: it does not mean \"nothing found\". With items, use them as always.\n- An error inside an answer is `{ \"message\": \"a sentence\" }`, without `items`.\n- `pushed_at` is when the code was last changed. `updated_at` also changes with a star: never use it.\n- `topics` can be empty or missing.\n- `description`, `language`, `license` and `pushed_at` can be null. `spdx_id` is \"NOASSERTION\" when GitHub does not know the licence: then it is not known.\n\nThe result: title and id (both `full_name`); url (`html_url`); snippet (DESCRIPTION); date (the day of `pushed_at`); kind (always \"repository\"); warning (only when `archived` is true): `The repository NAME is archived: its owner no longer changes it.`\nDESCRIPTION is `shortText(description)`; `import { shortText } from '../lib/package.js';` makes plain text, bears null, and shortens a very long one.\ntext: these sentences, word for word, in this order, joined with a space. NAME is `full_name`, DAY is \"YYYY-MM-DD\". A sentence for which a value is not known is left out.\n1. `The description of NAME on GitHub is \"DESCRIPTION\".`\n2. `The makers of NAME gave it the topics \"TOPICS\".` TOPICS: the first 12, joined with \", \"\n3. `The code of NAME was last changed on DAY.`\n4. `The repository NAME was created on DAY.`\n5. `The repository NAME has NUMBER stars on GitHub.`\n6. `The main language of NAME is LANGUAGE.`\n7. `The licence of NAME is LICENCE.` with `spdx_id`\n8. The sentence of warning.",
+ "manifest": {
+  "name": "github-search",
+  "version": "1.1.0",
+  "kind": "tool",
+  "title": "Search for software on GitHub",
+  "description": "Finds open source projects on GitHub, with their topics, the day of the last change, stars, language and licence, and warns of closed ones.",
+  "entry": "index.js",
+  "tools": [
+   {
+    "name": "search",
+    "description": "Finds repositories on GitHub for words.",
+    "inputSchema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "query"
+     ],
+     "properties": {
+      "query": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 256,
+       "description": "a few words to look for"
+      },
+      "limit": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 20,
+       "default": 5,
+       "description": "how many results at most"
+      }
+     }
+    },
+    "risk": "network",
+    "offers": {
+     "role": "research.search",
+     "goodFor": [
+      "software"
+     ],
+     "asks": "few words",
+     "hosts": [
+      "api.github.com"
+     ],
+     "limits": {
+      "pauseMs": 7000,
+      "perDay": 200
+     },
+     "contract": "recorded/cases.json"
+    }
+   }
+  ],
+  "test": {
+   "cmd": "node",
+   "args": [
+    "--test",
+    "test/foundation/contract.test.js",
+    "test/foundation/source-rules.test.js"
+   ]
+  }
+ },
+ "spec": {
+  "title": "Search for software on GitHub",
+  "summary": "A tool that finds repositories on GitHub for words and states in full sentences what GitHub knows about each.",
+  "users": [
+   "the research bot"
+  ],
+  "features": [
+   {
+    "id": "F1",
+    "title": "Search",
+    "description": "Asks GitHub for repositories and returns them as results.",
+    "acceptance": [
+     "Every repository becomes one result, in the same order",
+     "The date is the day of the last change of the code, not that of the last star",
+     "The text states description, topics, days, stars, language and licence; a sentence for which the answer has no value is left out",
+     "The text gives the first twelve topics of a repository that has more",
+     "A very long description is shortened, so that the other sentences stay",
+     "An archived repository has a warning, every other one has none",
+     "No repositories give { results: [] }, but not when GitHub ran out of time",
+     "An error inside the answer, and an answer without the list of repositories, leave the function as a SourceError"
+    ]
+   }
+  ],
+  "dataModel": [],
+  "interfaces": [],
+  "nonGoals": [
+   "No cache, no second source, no setting."
+  ],
+  "assumptions": [],
+  "risks": []
+ },
+ "plan": {
+  "overview": "One module that asks the source and turns its answer into the result.",
+  "testStrategy": "The contract tests of the kit run it against recorded answers.",
+  "files": [
+   {
+    "path": "src/search.js",
+    "kind": "source",
+    "purpose": "Asks GitHub for repositories and returns them as results: title, url, snippet, date, kind, id, text (the sentences) and warning (archived ones).",
+    "exports": [
+     "search({ query, limit }) → Promise<{ results: Array<object> }>"
+    ],
+    "dependsOn": [],
+    "approxLines": 50,
+    "covers": [
+     "F1"
+    ]
+   }
+  ]
+ }
+}

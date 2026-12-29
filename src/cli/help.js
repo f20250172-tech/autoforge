@@ -1,27 +1,12 @@
 // @ts-check
 /** Help texts, generated from the command definitions so that they cannot disagree with the parser. */
 import { GLOBAL_FLAGS } from './args.js';
+import { wrap } from './output.js';
 
 /** @typedef {import('./context.js').Command} Command */
 /** @typedef {import('./args.js').FlagSpec} FlagSpec */
 
 const WIDTH = 96;
-
-/** @param {string} text @param {number} width @returns {string[]} */
-function wrap(text, width) {
-  /** @type {string[]} */
-  const lines = [];
-  let line = '';
-  for (const word of text.split(' ')) {
-    if (line !== '' && line.length + 1 + word.length > width) {
-      lines.push(line);
-      line = word;
-    } else {
-      line = line === '' ? word : `${line} ${word}`;
-    }
-  }
-  return [...lines, line];
-}
 
 /** Two columns; the right one is wrapped. @param {Array<[string, string]>} rows @returns {string[]} */
 function columns(rows) {

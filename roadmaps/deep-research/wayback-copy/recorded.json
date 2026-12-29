@@ -1,0 +1,259 @@
+{
+ "cases": [
+  {
+   "name": "there is a copy",
+   "note": "The real copy. It was recorded with a time in the request, so it is not the newest one.",
+   "input": {
+    "url": "http://example.com/"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://archive.org/wayback/available",
+      "query": {
+       "url": "http://example.com/"
+      }
+     },
+     "response": {
+      "body": {
+       "url": "http://example.com/",
+       "archived_snapshots": {
+        "closest": {
+         "status": "200",
+         "available": true,
+         "url": "http://web.archive.org/web/20141231231821/http://example.com/",
+         "timestamp": "20141231231821"
+        }
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "state": "found",
+    "url": "https://web.archive.org/web/20141231231821/http://example.com/",
+    "date": "2014-12-31",
+    "note": {
+     "$any": "text"
+    }
+   }
+  },
+  {
+   "name": "there is no copy",
+   "note": "The real answer, recorded for the address without https://.",
+   "input": {
+    "url": "https://zzqxjkvwptnothing.example/"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://archive.org/wayback/available",
+      "query": {
+       "url": "https://zzqxjkvwptnothing.example/"
+      }
+     },
+     "response": {
+      "body": {
+       "url": "https://zzqxjkvwptnothing.example/",
+       "archived_snapshots": {}
+      }
+     }
+    }
+   ],
+   "expect": {
+    "state": "missing",
+    "note": {
+     "$any": "text"
+    }
+   }
+  },
+  {
+   "name": "an error inside a good answer: the archive was too slow",
+   "note": "The real answer, recorded with a time in the request.",
+   "input": {
+    "url": "https://example.org/"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://archive.org/wayback/available",
+      "query": {
+       "url": "https://example.org/"
+      }
+     },
+     "response": {
+      "body": {
+       "url": "https://example.org/",
+       "archived_snapshots": {},
+       "error": {
+        "code": "timeout",
+        "message": "client timeout at 5.0 seconds"
+       }
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "special characters in the address",
+   "note": "Real form, made values.",
+   "input": {
+    "url": "https://shop.example/find?words=a+b&size=10%25&city=Köln#top"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://archive.org/wayback/available",
+      "query": {
+       "url": "https://shop.example/find?words=a+b&size=10%25&city=Köln#top"
+      }
+     },
+     "response": {
+      "body": {
+       "url": "https://shop.example/find?words=a+b&size=10%25&city=Köln",
+       "archived_snapshots": {
+        "closest": {
+         "status": "200",
+         "available": true,
+         "url": "http://web.archive.org/web/20190228235959/https://shop.example/find?words=a+b&size=10%25&city=Köln",
+         "timestamp": "20190228235959"
+        }
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "state": "found",
+    "url": "https://web.archive.org/web/20190228235959/https://shop.example/find?words=a+b&size=10%25&city=Köln",
+    "date": "2019-02-28",
+    "note": {
+     "$any": "text"
+    }
+   }
+  },
+  {
+   "name": "the address of the copy is https already",
+   "note": "Real form, made values.",
+   "input": {
+    "url": "http://old.example/page"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://archive.org/wayback/available",
+      "query": {
+       "url": "http://old.example/page"
+      }
+     },
+     "response": {
+      "body": {
+       "url": "http://old.example/page",
+       "archived_snapshots": {
+        "closest": {
+         "status": "200",
+         "available": true,
+         "url": "https://web.archive.org/web/20010911120000/http://old.example/page",
+         "timestamp": "20010911120000"
+        }
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "state": "found",
+    "url": "https://web.archive.org/web/20010911120000/http://old.example/page",
+    "date": "2001-09-11",
+    "note": {
+     "$any": "text"
+    }
+   }
+  },
+  {
+   "name": "only an error page was stored",
+   "note": "Real form, made values: no such answer was recorded.",
+   "input": {
+    "url": "https://gone.example/report.pdf"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://archive.org/wayback/available",
+      "query": {
+       "url": "https://gone.example/report.pdf"
+      }
+     },
+     "response": {
+      "body": {
+       "url": "https://gone.example/report.pdf",
+       "archived_snapshots": {
+        "closest": {
+         "status": "404",
+         "available": true,
+         "url": "http://web.archive.org/web/20230704101112/https://gone.example/report.pdf",
+         "timestamp": "20230704101112"
+        }
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "state": "unclear",
+    "note": {
+     "$any": "text"
+    }
+   }
+  },
+  {
+   "name": "a good answer without its copies",
+   "note": "Made.",
+   "input": {
+    "url": "https://news.example/2020/01/"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://archive.org/wayback/available",
+      "query": {
+       "url": "https://news.example/2020/01/"
+      }
+     },
+     "response": {
+      "body": {
+       "url": "https://news.example/2020/01/"
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "too many requests",
+   "note": "Made; the documentation says that this answer comes, with the time to wait.",
+   "input": {
+    "url": "https://busy.example/"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://archive.org/wayback/available",
+      "query": {
+       "url": "https://busy.example/"
+      }
+     },
+     "response": {
+      "status": 429,
+      "headers": {
+       "retry-after": "60"
+      },
+      "body": "Too Many Requests"
+     }
+    }
+   ],
+   "expectError": "RateLimited"
+  }
+ ]
+}

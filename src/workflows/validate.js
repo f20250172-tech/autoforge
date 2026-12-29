@@ -128,6 +128,7 @@ const STEP_SCHEMAS = {
   research: stepSchema(['question'], {
     question: TEXT,
     depth: { enum: ['quick', 'standard', 'deep'] },
+    size: { enum: ['small', 'medium', 'large'] },
     collection: TEXT,
   }),
   workflow: stepSchema(['workflow'], { workflow: WORKFLOW_ID, input: {} }),
@@ -445,6 +446,11 @@ function createChecker(options) {
       case 'build':
         if (step.blueprint !== undefined && step.mode === 'scratch') {
           report(`${path}.mode`, 'a build with a "blueprint" cannot use the mode "scratch"');
+        }
+        break;
+      case 'research':
+        if (step.size !== undefined && step.depth !== 'deep') {
+          report(`${path}.size`, 'only a research with the depth "deep" has a size');
         }
         break;
       case 'workflow':

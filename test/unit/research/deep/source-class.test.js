@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { classOf } from '../../../../src/research/deep/source-class.js';
+import { productIn, classOf } from '../../../../src/research/deep/source-class.js';
 
 /** @type {Array<[import('../../../../src/research/deep/shapes.js').SourceClass, string[]]>} */
 const BY_ADDRESS = [
@@ -61,4 +61,14 @@ test('a site with the name of what the question is about writes about itself', (
   assert.equal(classOf({ url: 'https://www.sqlite.org/wal.html', question: 'Which database is the fastest?' }), 'unknown');
   assert.equal(classOf({ url: 'https://insurance.example/', question: 'Which insurance is the best?' }), 'unknown', 'no name');
   assert.equal(classOf({ url: 'https://en.wikipedia.org/wiki/Wikipedia', question: 'Who runs Wikipedia?' }), 'reference', 'first the clear rules');
+});
+
+test('the name in an address makes a maker only where the question is about a product', () => {
+  const about = (/** @type {string} */ question, /** @type {string[]} */ fields, more = {}) =>
+    productIn(/** @type {any} */ ({ question, parts: [{ fields }], ...more }));
+  assert.equal(classOf({ url: 'https://quarkbase.example/', question: about('Is Quarkbase free?', ['software']) }), 'maker');
+  assert.equal(classOf({ url: 'https://ibuprofen.example/dose', question: about('How much Ibuprofen a day?', ['medicine']) }), 'unknown');
+  assert.equal(classOf({ url: 'https://www.paris.example/', question: about('What is open in Paris?', ['general']) }), 'unknown');
+  assert.equal(classOf({ url: 'https://quarkphone.example/', question: about('Is the Quarkphone waterproof?', ['general'], { isAboutProduct: true }) }), 'maker');
+  assert.equal(classOf({ url: 'https://quarkphone.example/shop', question: 'Is the Quarkphone waterproof?' }), 'shop');
 });

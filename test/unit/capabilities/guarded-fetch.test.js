@@ -127,8 +127,10 @@ test('a tool can stop waiting', async (t) => {
 
 test('an answer that would fill the memory is cut off with an error', async (t) => {
   const mb = 'x'.repeat(1024 * 1024);
-  await internet(t, { 'https://api.example/20': [200, {}, mb.repeat(20)], 'https://api.example/21': [200, {}, mb.repeat(21)] });
+  await internet(t, {
+    'https://api.example/128': [200, {}, mb.repeat(128)], 'https://api.example/129': [200, {}, mb.repeat(129)],
+  });
   const fetch = createToolFetch(HOSTS);
-  assert.equal((await (await fetch('https://api.example/20')).text()).length, 20 * mb.length);
-  await assert.rejects((await fetch('https://api.example/21')).text(), { code: 'E_POLICY', message: /api\.example\/21 is larger than 20 MB/ });
+  assert.equal((await (await fetch('https://api.example/128')).text()).length, 128 * mb.length);
+  await assert.rejects((await fetch('https://api.example/129')).text(), { code: 'E_POLICY', message: /api\.example\/129 is larger than 128 MB/ });
 });

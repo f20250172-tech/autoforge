@@ -1,0 +1,1094 @@
+{
+ "cases": [
+  {
+   "name": "three repositories",
+   "note": "real answer without the owners; names of private persons are made",
+   "input": {
+    "query": "speech recognition offline",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/repositories",
+      "query": {
+       "q": "speech recognition offline",
+       "per_page": 3
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 1283,
+       "incomplete_results": false,
+       "items": [
+        {
+         "id": 19057465,
+         "name": "speech_recognition",
+         "full_name": "example-1/speech_recognition",
+         "private": false,
+         "html_url": "https://github.com/example-1/speech_recognition",
+         "description": "Speech recognition module for Python, supporting several engines and APIs, online and offline.",
+         "fork": false,
+         "url": "https://api.github.com/repos/example-1/speech_recognition",
+         "created_at": "2014-04-23T04:53:54Z",
+         "updated_at": "2026-12-26T20:06:11Z",
+         "pushed_at": "2026-12-25T14:19:43Z",
+         "homepage": "https://pypi.python.org/pypi/SpeechRecognition/",
+         "size": 111448,
+         "stargazers_count": 9015,
+         "watchers_count": 9015,
+         "language": "Python",
+         "forks_count": 2425,
+         "archived": false,
+         "disabled": false,
+         "open_issues_count": 320,
+         "license": {
+          "key": "bsd-3-clause",
+          "name": "BSD 3-Clause \"New\" or \"Revised\" License",
+          "spdx_id": "BSD-3-Clause",
+          "url": "https://api.github.com/licenses/bsd-3-clause",
+          "node_id": "MDc6TGljZW5zZTU="
+         },
+         "topics": [
+          "audio",
+          "python",
+          "speech-recognition",
+          "speech-to-text"
+         ],
+         "visibility": "public",
+         "default_branch": "master",
+         "score": 1.0
+        },
+        {
+         "id": 206148290,
+         "name": "vosk-android-demo",
+         "full_name": "alphacep/vosk-android-demo",
+         "private": false,
+         "html_url": "https://github.com/alphacep/vosk-android-demo",
+         "description": "Offline speech recognition for Android with Vosk library.",
+         "fork": false,
+         "url": "https://api.github.com/repos/alphacep/vosk-android-demo",
+         "created_at": "2019-09-03T18:42:57Z",
+         "updated_at": "2026-12-25T19:19:25Z",
+         "pushed_at": "2025-12-08T21:35:00Z",
+         "homepage": "",
+         "size": 281594,
+         "stargazers_count": 1066,
+         "watchers_count": 1066,
+         "language": "Java",
+         "forks_count": 279,
+         "archived": false,
+         "disabled": false,
+         "open_issues_count": 78,
+         "license": {
+          "key": "apache-2.0",
+          "name": "Apache License 2.0",
+          "spdx_id": "Apache-2.0",
+          "url": "https://api.github.com/licenses/apache-2.0",
+          "node_id": "MDc6TGljZW5zZTI="
+         },
+         "topics": [
+          "android",
+          "asr",
+          "kaldi",
+          "offline",
+          "speech-recognition",
+          "vosk"
+         ],
+         "visibility": "public",
+         "default_branch": "master",
+         "score": 1.0
+        },
+        {
+         "id": 206138137,
+         "name": "vosk-api",
+         "full_name": "alphacep/vosk-api",
+         "private": false,
+         "html_url": "https://github.com/alphacep/vosk-api",
+         "description": "Offline speech recognition API for Android, iOS, Raspberry Pi and servers with Python, Java, C# and Node",
+         "fork": false,
+         "url": "https://api.github.com/repos/alphacep/vosk-api",
+         "created_at": "2019-09-03T17:48:42Z",
+         "updated_at": "2026-12-27T08:08:51Z",
+         "pushed_at": "2026-12-15T21:35:17Z",
+         "homepage": "",
+         "size": 14456,
+         "stargazers_count": 15342,
+         "watchers_count": 15342,
+         "language": "Jupyter Notebook",
+         "forks_count": 1774,
+         "archived": false,
+         "disabled": false,
+         "open_issues_count": 607,
+         "license": {
+          "key": "apache-2.0",
+          "name": "Apache License 2.0",
+          "spdx_id": "Apache-2.0",
+          "url": "https://api.github.com/licenses/apache-2.0",
+          "node_id": "MDc6TGljZW5zZTI="
+         },
+         "topics": [
+          "android",
+          "asr",
+          "deep-learning",
+          "deep-neural-networks",
+          "deepspeech",
+          "google-speech-to-text",
+          "ios",
+          "kaldi",
+          "offline",
+          "privacy",
+          "python",
+          "raspberry-pi",
+          "speaker-identification",
+          "speaker-verification",
+          "speech-recognition",
+          "speech-to-text",
+          "speech-to-text-android",
+          "stt",
+          "voice-recognition",
+          "vosk"
+         ],
+         "visibility": "public",
+         "default_branch": "master",
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "example-1/speech_recognition",
+      "url": "https://github.com/example-1/speech_recognition",
+      "date": "2026-12-25",
+      "kind": "repository",
+      "id": "example-1/speech_recognition",
+      "text": "The description of example-1/speech_recognition on GitHub is \"Speech recognition module for Python, supporting several engines and APIs, online and offline.\". The makers of example-1/speech_recognition gave it the topics \"audio, python, speech-recognition, speech-to-text\". The code of example-1/speech_recognition was last changed on 2026-12-25. The repository example-1/speech_recognition was created on 2014-04-23. The repository example-1/speech_recognition has 9015 stars on GitHub. The main language of example-1/speech_recognition is Python. The licence of example-1/speech_recognition is BSD-3-Clause.",
+      "snippet": "Speech recognition module for Python, supporting several engines and APIs, online and offline."
+     },
+     {
+      "title": "alphacep/vosk-android-demo",
+      "url": "https://github.com/alphacep/vosk-android-demo",
+      "date": "2025-12-08",
+      "kind": "repository",
+      "id": "alphacep/vosk-android-demo",
+      "text": "The description of alphacep/vosk-android-demo on GitHub is \"Offline speech recognition for Android with Vosk library.\". The makers of alphacep/vosk-android-demo gave it the topics \"android, asr, kaldi, offline, speech-recognition, vosk\". The code of alphacep/vosk-android-demo was last changed on 2025-12-08. The repository alphacep/vosk-android-demo was created on 2019-09-03. The repository alphacep/vosk-android-demo has 1066 stars on GitHub. The main language of alphacep/vosk-android-demo is Java. The licence of alphacep/vosk-android-demo is Apache-2.0.",
+      "snippet": "Offline speech recognition for Android with Vosk library."
+     },
+     {
+      "title": "alphacep/vosk-api",
+      "url": "https://github.com/alphacep/vosk-api",
+      "date": "2026-12-15",
+      "kind": "repository",
+      "id": "alphacep/vosk-api",
+      "text": "The description of alphacep/vosk-api on GitHub is \"Offline speech recognition API for Android, iOS, Raspberry Pi and servers with Python, Java, C# and Node\". The makers of alphacep/vosk-api gave it the topics \"android, asr, deep-learning, deep-neural-networks, deepspeech, google-speech-to-text, ios, kaldi, offline, privacy, python, raspberry-pi\". The code of alphacep/vosk-api was last changed on 2026-12-15. The repository alphacep/vosk-api was created on 2019-09-03. The repository alphacep/vosk-api has 15342 stars on GitHub. The main language of alphacep/vosk-api is Jupyter Notebook. The licence of alphacep/vosk-api is Apache-2.0.",
+      "snippet": "Offline speech recognition API for Android, iOS, Raspberry Pi and servers with Python, Java, C# and Node"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a whole page as the description, and everything else must still be told",
+   "note": "real entry; the owner is a made name, the description is shortened from 4,427 to 1,200 characters, and the words of the search are made",
+   "input": {
+    "query": "temperature converter",
+    "limit": 1
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/repositories",
+      "query": {
+       "q": "temperature converter",
+       "per_page": 1
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 1,
+       "incomplete_results": false,
+       "items": [
+        {
+         "id": 513180754,
+         "name": "temperatureConverter",
+         "full_name": "example-15/temperatureConverter",
+         "private": false,
+         "html_url": "https://github.com/example-15/temperatureConverter",
+         "description": "SDEV 1060 Project.  To concentrate on the unit testing, here is the pseudocode for the project:        Display \"Temperature Converter by Student Name\"       Declare variables:             string answer = \"y\"             string tempType = \"f\"             double userTemp = 0.0             double result = 0.0       while (answer equals \"y\")             display \"\\nWhat is the temperature to convert? \"             userTemp = input parsed to a double             display \"Is this Celsius (C) or Fahrenheit (F): \"             tempType = input converted to lowercase             if (tempType equals \"c\")                   result = CtoF(userTemp);                   display \"Fahrhenheit temp is \" + result;             else if (tempType equals \"f\")                   result = FtoC(userTemp);                   display \"Celsius temp is \" + result;             else                   display \"Error, use C or F for temperature type\"       display \"Do you have another temperature to convert? \";       answer = input converted to lowercase;   The code for methods CtoF() and FtoC() is the same in Java and C#.  Temp Converter methods  Create this project, type in this code, and make sure it runs and produce",
+         "fork": false,
+         "url": "https://api.github.com/repos/example-15/temperatureConverter",
+         "created_at": "2022-07-12T14:44:40Z",
+         "updated_at": "2026-12-13T02:10:40Z",
+         "pushed_at": "2022-07-13T00:32:55Z",
+         "homepage": "",
+         "size": 238,
+         "stargazers_count": 0,
+         "watchers_count": 0,
+         "language": "Java",
+         "forks_count": 0,
+         "archived": true,
+         "disabled": false,
+         "open_issues_count": 0,
+         "license": {
+          "key": "gpl-3.0",
+          "name": "GNU General Public License v3.0",
+          "spdx_id": "GPL-3.0",
+          "url": "https://api.github.com/licenses/gpl-3.0",
+          "node_id": "MDc6TGljZW5zZTk="
+         },
+         "topics": [
+          "object-oriented-programming",
+          "unit-testing"
+         ],
+         "visibility": "public",
+         "default_branch": "main",
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "example-15/temperatureConverter",
+      "url": "https://github.com/example-15/temperatureConverter",
+      "snippet": "SDEV 1060 Project. To concentrate on the unit testing, here is the pseudocode for the project: Display \"Temperature Converter by Student Name\" Declare variables: string answer = \"y\" string tempType = \"f\" double userTemp = 0.0 double result = 0.0 while (answer equals \"y\") display \"\\nWhat is the temperature to convert? \" userTemp = input parsed to a double display \"Is this Celsius (C) or Fahrenheit (F): \" tempType = input converted to lowercase if (tempType equals \"c\") result = CtoF(userTemp); …",
+      "date": "2022-07-13",
+      "kind": "repository",
+      "id": "example-15/temperatureConverter",
+      "text": "The description of example-15/temperatureConverter on GitHub is \"SDEV 1060 Project. To concentrate on the unit testing, here is the pseudocode for the project: Display \"Temperature Converter by Student Name\" Declare variables: string answer = \"y\" string tempType = \"f\" double userTemp = 0.0 double result = 0.0 while (answer equals \"y\") display \"\\nWhat is the temperature to convert? \" userTemp = input parsed to a double display \"Is this Celsius (C) or Fahrenheit (F): \" tempType = input converted to lowercase if (tempType equals \"c\") result = CtoF(userTemp); …\". The makers of example-15/temperatureConverter gave it the topics \"object-oriented-programming, unit-testing\". The code of example-15/temperatureConverter was last changed on 2022-07-13. The repository example-15/temperatureConverter was created on 2022-07-12. The repository example-15/temperatureConverter has 0 stars on GitHub. The main language of example-15/temperatureConverter is Java. The licence of example-15/temperatureConverter is GPL-3.0. The repository example-15/temperatureConverter is archived: its owner no longer changes it.",
+      "warning": "The repository example-15/temperatureConverter is archived: its owner no longer changes it."
+     }
+    ]
+   }
+  },
+  {
+   "name": "special characters, a sign alone between two words; a licence that GitHub does not know",
+   "note": "real answer without the owners; names of private persons are made",
+   "input": {
+    "query": "c++ json parser & generator",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/repositories",
+      "query": {
+       "q": "c++ json parser generator",
+       "per_page": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 91,
+       "incomplete_results": false,
+       "items": [
+        {
+         "id": 17391973,
+         "name": "rapidjson",
+         "full_name": "Tencent/rapidjson",
+         "private": false,
+         "html_url": "https://github.com/Tencent/rapidjson",
+         "description": "A fast JSON parser/generator for C++ with both SAX/DOM style API",
+         "fork": false,
+         "url": "https://api.github.com/repos/Tencent/rapidjson",
+         "created_at": "2014-03-04T05:53:37Z",
+         "updated_at": "2026-12-28T00:01:26Z",
+         "pushed_at": "2026-11-03T22:50:59Z",
+         "homepage": "http://rapidjson.org/",
+         "size": 30430,
+         "stargazers_count": 15169,
+         "watchers_count": 15169,
+         "language": "C++",
+         "forks_count": 3675,
+         "archived": false,
+         "disabled": false,
+         "open_issues_count": 840,
+         "license": {
+          "key": "other",
+          "name": "Other",
+          "spdx_id": "NOASSERTION",
+          "url": null,
+          "node_id": "MDc6TGljZW5zZTA="
+         },
+         "topics": [],
+         "visibility": "public",
+         "default_branch": "master",
+         "score": 1.0
+        },
+        {
+         "id": 22976798,
+         "name": "nativejson-benchmark",
+         "full_name": "example-2/nativejson-benchmark",
+         "private": false,
+         "html_url": "https://github.com/example-2/nativejson-benchmark",
+         "description": "C/C++ JSON parser/generator benchmark",
+         "fork": false,
+         "url": "https://api.github.com/repos/example-2/nativejson-benchmark",
+         "created_at": "2014-08-15T03:05:48Z",
+         "updated_at": "2026-12-19T14:51:05Z",
+         "pushed_at": "2022-10-28T09:32:21Z",
+         "homepage": null,
+         "size": 3698,
+         "stargazers_count": 2076,
+         "watchers_count": 2076,
+         "language": "JavaScript",
+         "forks_count": 271,
+         "archived": false,
+         "disabled": false,
+         "open_issues_count": 43,
+         "license": {
+          "key": "mit",
+          "name": "MIT License",
+          "spdx_id": "MIT",
+          "url": "https://api.github.com/licenses/mit",
+          "node_id": "MDc6TGljZW5zZTEz"
+         },
+         "topics": [],
+         "visibility": "public",
+         "default_branch": "master",
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Tencent/rapidjson",
+      "url": "https://github.com/Tencent/rapidjson",
+      "date": "2026-11-03",
+      "kind": "repository",
+      "id": "Tencent/rapidjson",
+      "text": "The description of Tencent/rapidjson on GitHub is \"A fast JSON parser/generator for C++ with both SAX/DOM style API\". The code of Tencent/rapidjson was last changed on 2026-11-03. The repository Tencent/rapidjson was created on 2014-03-04. The repository Tencent/rapidjson has 15169 stars on GitHub. The main language of Tencent/rapidjson is C++.",
+      "snippet": "A fast JSON parser/generator for C++ with both SAX/DOM style API"
+     },
+     {
+      "title": "example-2/nativejson-benchmark",
+      "url": "https://github.com/example-2/nativejson-benchmark",
+      "date": "2022-10-28",
+      "kind": "repository",
+      "id": "example-2/nativejson-benchmark",
+      "text": "The description of example-2/nativejson-benchmark on GitHub is \"C/C++ JSON parser/generator benchmark\". The code of example-2/nativejson-benchmark was last changed on 2022-10-28. The repository example-2/nativejson-benchmark was created on 2014-08-15. The repository example-2/nativejson-benchmark has 2076 stars on GitHub. The main language of example-2/nativejson-benchmark is JavaScript. The licence of example-2/nativejson-benchmark is MIT.",
+      "snippet": "C/C++ JSON parser/generator benchmark"
+     }
+    ]
+   }
+  },
+  {
+   "name": "words in another script",
+   "note": "made answer in the real form",
+   "input": {
+    "query": "潮汐 表 — 港口",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/repositories",
+      "query": {
+       "q": "潮汐 表 港口",
+       "per_page": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 1,
+       "incomplete_results": false,
+       "items": [
+        {
+         "id": 9001,
+         "name": "chaoxi",
+         "full_name": "example-org/chaoxi",
+         "private": false,
+         "html_url": "https://github.com/example-org/chaoxi",
+         "description": "潮汐表：港口与海湾",
+         "fork": false,
+         "created_at": "2019-02-03T04:05:06Z",
+         "updated_at": "2026-12-01T10:00:00Z",
+         "pushed_at": "2025-06-07T08:09:10Z",
+         "stargazers_count": 321,
+         "language": "Python",
+         "archived": false,
+         "license": {
+          "key": "mit",
+          "name": "MIT License",
+          "spdx_id": "MIT"
+         }
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "example-org/chaoxi",
+      "url": "https://github.com/example-org/chaoxi",
+      "snippet": "潮汐表：港口与海湾",
+      "date": "2025-06-07",
+      "kind": "repository",
+      "id": "example-org/chaoxi",
+      "text": "The description of example-org/chaoxi on GitHub is \"潮汐表：港口与海湾\". The code of example-org/chaoxi was last changed on 2025-06-07. The repository example-org/chaoxi was created on 2019-02-03. The repository example-org/chaoxi has 321 stars on GitHub. The main language of example-org/chaoxi is Python. The licence of example-org/chaoxi is MIT."
+     }
+    ]
+   }
+  },
+  {
+   "name": "nothing found, and no limit given",
+   "note": "real answer",
+   "input": {
+    "query": "qqzzx tide harbour nothing 4711"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/repositories",
+      "query": {
+       "q": "qqzzx tide harbour nothing 4711",
+       "per_page": 5
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 0,
+       "incomplete_results": false,
+       "items": []
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": []
+   }
+  },
+  {
+   "name": "archived repositories",
+   "note": "real answer without the owners; names of private persons are made",
+   "input": {
+    "query": "atom editor archived:true",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/repositories",
+      "query": {
+       "q": "atom editor archived:true",
+       "per_page": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 306,
+       "incomplete_results": false,
+       "items": [
+        {
+         "id": 3228505,
+         "name": "atom",
+         "full_name": "atom/atom",
+         "private": false,
+         "html_url": "https://github.com/atom/atom",
+         "description": ":atom: The hackable text editor",
+         "fork": false,
+         "url": "https://api.github.com/repos/atom/atom",
+         "created_at": "2012-01-20T18:18:21Z",
+         "updated_at": "2026-12-27T22:20:10Z",
+         "pushed_at": "2023-01-03T10:49:48Z",
+         "homepage": "https://atom.io",
+         "size": 330585,
+         "stargazers_count": 60638,
+         "watchers_count": 60638,
+         "language": "JavaScript",
+         "forks_count": 17122,
+         "archived": true,
+         "disabled": false,
+         "open_issues_count": 993,
+         "license": {
+          "key": "mit",
+          "name": "MIT License",
+          "spdx_id": "MIT",
+          "url": "https://api.github.com/licenses/mit",
+          "node_id": "MDc6TGljZW5zZTEz"
+         },
+         "topics": [
+          "atom",
+          "editor",
+          "electron",
+          "javascript",
+          "linux",
+          "macos",
+          "windows"
+         ],
+         "visibility": "public",
+         "default_branch": "master",
+         "score": 1.0
+        },
+        {
+         "id": 17411980,
+         "name": "atom-editorconfig",
+         "full_name": "example-3/atom-editorconfig",
+         "private": false,
+         "html_url": "https://github.com/example-3/atom-editorconfig",
+         "description": "Helps developers maintain consistent coding styles between different editors",
+         "fork": false,
+         "url": "https://api.github.com/repos/example-3/atom-editorconfig",
+         "created_at": "2014-03-04T18:19:10Z",
+         "updated_at": "2026-11-20T11:09:27Z",
+         "pushed_at": "2023-01-11T16:09:36Z",
+         "homepage": "https://atom.io/packages/editorconfig",
+         "size": 2015,
+         "stargazers_count": 806,
+         "watchers_count": 806,
+         "language": "JavaScript",
+         "forks_count": 70,
+         "archived": true,
+         "disabled": false,
+         "open_issues_count": 0,
+         "license": {
+          "key": "mit",
+          "name": "MIT License",
+          "spdx_id": "MIT",
+          "url": "https://api.github.com/licenses/mit",
+          "node_id": "MDc6TGljZW5zZTEz"
+         },
+         "topics": [],
+         "visibility": "public",
+         "default_branch": "main",
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "atom/atom",
+      "url": "https://github.com/atom/atom",
+      "date": "2023-01-03",
+      "kind": "repository",
+      "id": "atom/atom",
+      "text": "The description of atom/atom on GitHub is \":atom: The hackable text editor\". The makers of atom/atom gave it the topics \"atom, editor, electron, javascript, linux, macos, windows\". The code of atom/atom was last changed on 2023-01-03. The repository atom/atom was created on 2012-01-20. The repository atom/atom has 60638 stars on GitHub. The main language of atom/atom is JavaScript. The licence of atom/atom is MIT. The repository atom/atom is archived: its owner no longer changes it.",
+      "warning": "The repository atom/atom is archived: its owner no longer changes it.",
+      "snippet": ":atom: The hackable text editor"
+     },
+     {
+      "title": "example-3/atom-editorconfig",
+      "url": "https://github.com/example-3/atom-editorconfig",
+      "date": "2023-01-11",
+      "kind": "repository",
+      "id": "example-3/atom-editorconfig",
+      "text": "The description of example-3/atom-editorconfig on GitHub is \"Helps developers maintain consistent coding styles between different editors\". The code of example-3/atom-editorconfig was last changed on 2023-01-11. The repository example-3/atom-editorconfig was created on 2014-03-04. The repository example-3/atom-editorconfig has 806 stars on GitHub. The main language of example-3/atom-editorconfig is JavaScript. The licence of example-3/atom-editorconfig is MIT. The repository example-3/atom-editorconfig is archived: its owner no longer changes it.",
+      "warning": "The repository example-3/atom-editorconfig is archived: its owner no longer changes it.",
+      "snippet": "Helps developers maintain consistent coding styles between different editors"
+     }
+    ]
+   }
+  },
+  {
+   "name": "no description and licence, no language, no day of a change; tags and spaces in a description",
+   "note": "real answer without the owners; names of private persons are made; the gaps and the tags are made",
+   "input": {
+    "query": "voice typing without network",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/repositories",
+      "query": {
+       "q": "voice typing without network",
+       "per_page": 3
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 1283,
+       "incomplete_results": false,
+       "items": [
+        {
+         "id": 206148290,
+         "name": "vosk-android-demo",
+         "full_name": "example-org/vosk-android-demo",
+         "private": false,
+         "html_url": "https://github.com/example-org/vosk-android-demo",
+         "description": null,
+         "fork": false,
+         "url": "https://api.github.com/repos/example-org/vosk-android-demo",
+         "created_at": "2019-09-03T18:42:57Z",
+         "updated_at": "2026-12-25T19:19:25Z",
+         "pushed_at": "2025-12-08T21:35:00Z",
+         "homepage": null,
+         "size": 281594,
+         "stargazers_count": 1066,
+         "watchers_count": 1066,
+         "language": "Java",
+         "forks_count": 279,
+         "archived": false,
+         "disabled": false,
+         "open_issues_count": 78,
+         "license": null,
+         "topics": [
+          "android",
+          "asr",
+          "kaldi",
+          "offline",
+          "speech-recognition",
+          "vosk"
+         ],
+         "visibility": "public",
+         "default_branch": "master",
+         "score": 1.0
+        },
+        {
+         "id": 206138137,
+         "name": "vosk-api",
+         "full_name": "example-org/vosk-api",
+         "private": false,
+         "html_url": "https://github.com/example-org/vosk-api",
+         "description": "Speech &amp; text for <em>Android</em>  ",
+         "fork": false,
+         "url": "https://api.github.com/repos/example-org/vosk-api",
+         "created_at": "2019-09-03T17:48:42Z",
+         "updated_at": "2026-12-27T08:08:51Z",
+         "pushed_at": "2026-12-15T21:35:17Z",
+         "homepage": null,
+         "size": 14456,
+         "stargazers_count": 15342,
+         "watchers_count": 15342,
+         "language": null,
+         "forks_count": 1774,
+         "archived": false,
+         "disabled": false,
+         "open_issues_count": 607,
+         "license": {
+          "key": "apache-2.0",
+          "name": "Apache License 2.0",
+          "spdx_id": "Apache-2.0",
+          "url": "https://api.github.com/licenses/apache-2.0",
+          "node_id": "MDc6TGljZW5zZTI="
+         },
+         "topics": [
+          "android",
+          "asr",
+          "deep-learning",
+          "deep-neural-networks",
+          "deepspeech",
+          "google-speech-to-text",
+          "ios",
+          "kaldi",
+          "offline",
+          "privacy",
+          "python",
+          "raspberry-pi",
+          "speaker-identification",
+          "speaker-verification",
+          "speech-recognition",
+          "speech-to-text",
+          "speech-to-text-android",
+          "stt",
+          "voice-recognition",
+          "vosk"
+         ],
+         "visibility": "public",
+         "default_branch": "master",
+         "score": 1.0
+        },
+        {
+         "id": 810195157,
+         "name": "StreamSpeech",
+         "full_name": "example-org/StreamSpeech",
+         "private": false,
+         "html_url": "https://github.com/example-org/StreamSpeech",
+         "description": "StreamSpeech is an “All in One” seamless model for offline and simultaneous speech recognition, speech translation and speech synthesis.",
+         "fork": false,
+         "url": "https://api.github.com/repos/example-org/StreamSpeech",
+         "created_at": "2024-06-04T08:25:10Z",
+         "updated_at": "2026-12-20T13:16:05Z",
+         "pushed_at": null,
+         "homepage": null,
+         "size": 18841,
+         "stargazers_count": 1295,
+         "watchers_count": 1295,
+         "language": "Python",
+         "forks_count": 105,
+         "archived": true,
+         "disabled": false,
+         "open_issues_count": 14,
+         "license": {
+          "key": "mit",
+          "name": "MIT License",
+          "spdx_id": "MIT",
+          "url": "https://api.github.com/licenses/mit",
+          "node_id": "MDc6TGljZW5zZTEz"
+         },
+         "topics": [
+          "all-in-one",
+          "asr",
+          "audio-processing",
+          "machine-translation",
+          "non-autoregressive",
+          "seamless",
+          "simultaneous-translation",
+          "speech",
+          "speech-enhancement",
+          "speech-processing",
+          "speech-recognition",
+          "speech-synthesis",
+          "speech-to-text",
+          "speech-translation",
+          "streaming-audio",
+          "text-to-audio",
+          "text-to-speech",
+          "translation",
+          "tts",
+          "voice"
+         ],
+         "visibility": "public",
+         "default_branch": "main",
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "example-org/vosk-android-demo",
+      "url": "https://github.com/example-org/vosk-android-demo",
+      "date": "2025-12-08",
+      "kind": "repository",
+      "id": "example-org/vosk-android-demo",
+      "text": "The makers of example-org/vosk-android-demo gave it the topics \"android, asr, kaldi, offline, speech-recognition, vosk\". The code of example-org/vosk-android-demo was last changed on 2025-12-08. The repository example-org/vosk-android-demo was created on 2019-09-03. The repository example-org/vosk-android-demo has 1066 stars on GitHub. The main language of example-org/vosk-android-demo is Java.",
+      "snippet": "The makers of example-org/vosk-android-demo gave it the topics \"android, asr, kaldi, offline, speech-recognition, vosk\". The code of example-org/vosk-android-demo was last changed on 2025-12-08. The repository example-org/vosk-android-demo was created on 2019-09-03. The repository ..."
+     },
+     {
+      "title": "example-org/vosk-api",
+      "url": "https://github.com/example-org/vosk-api",
+      "date": "2026-12-15",
+      "kind": "repository",
+      "id": "example-org/vosk-api",
+      "text": "The description of example-org/vosk-api on GitHub is \"Speech & text for Android\". The makers of example-org/vosk-api gave it the topics \"android, asr, deep-learning, deep-neural-networks, deepspeech, google-speech-to-text, ios, kaldi, offline, privacy, python, raspberry-pi\". The code of example-org/vosk-api was last changed on 2026-12-15. The repository example-org/vosk-api was created on 2019-09-03. The repository example-org/vosk-api has 15342 stars on GitHub. The licence of example-org/vosk-api is Apache-2.0.",
+      "snippet": "Speech & text for Android"
+     },
+     {
+      "title": "example-org/StreamSpeech",
+      "url": "https://github.com/example-org/StreamSpeech",
+      "kind": "repository",
+      "id": "example-org/StreamSpeech",
+      "text": "The description of example-org/StreamSpeech on GitHub is \"StreamSpeech is an “All in One” seamless model for offline and simultaneous speech recognition, speech translation and speech synthesis.\". The makers of example-org/StreamSpeech gave it the topics \"all-in-one, asr, audio-processing, machine-translation, non-autoregressive, seamless, simultaneous-translation, speech, speech-enhancement, speech-processing, speech-recognition, speech-synthesis\". The repository example-org/StreamSpeech was created on 2024-06-04. The repository example-org/StreamSpeech has 1295 stars on GitHub. The main language of example-org/StreamSpeech is Python. The licence of example-org/StreamSpeech is MIT. The repository example-org/StreamSpeech is archived: its owner no longer changes it.",
+      "warning": "The repository example-org/StreamSpeech is archived: its owner no longer changes it.",
+      "snippet": "StreamSpeech is an “All in One” seamless model for offline and simultaneous speech recognition, speech translation and speech synthesis."
+     }
+    ]
+   }
+  },
+  {
+   "name": "GitHub ran out of time, but found something",
+   "note": "real answer without the owners; names of private persons are made; incomplete_results is made",
+   "input": {
+    "query": "benchmark of parsers",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/repositories",
+      "query": {
+       "q": "benchmark of parsers",
+       "per_page": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 2342,
+       "incomplete_results": true,
+       "items": [
+        {
+         "id": 22976798,
+         "name": "nativejson-benchmark",
+         "full_name": "example-2/nativejson-benchmark",
+         "private": false,
+         "html_url": "https://github.com/example-2/nativejson-benchmark",
+         "description": "C/C++ JSON parser/generator benchmark",
+         "fork": false,
+         "url": "https://api.github.com/repos/example-2/nativejson-benchmark",
+         "created_at": "2014-08-15T03:05:48Z",
+         "updated_at": "2026-12-19T14:51:05Z",
+         "pushed_at": "2022-10-28T09:32:21Z",
+         "homepage": null,
+         "size": 3698,
+         "stargazers_count": 2076,
+         "watchers_count": 2076,
+         "language": "JavaScript",
+         "forks_count": 271,
+         "archived": false,
+         "disabled": false,
+         "open_issues_count": 43,
+         "license": {
+          "key": "mit",
+          "name": "MIT License",
+          "spdx_id": "MIT",
+          "url": "https://api.github.com/licenses/mit",
+          "node_id": "MDc6TGljZW5zZTEz"
+         },
+         "topics": [],
+         "visibility": "public",
+         "default_branch": "master",
+         "score": 1.0
+        },
+        {
+         "id": 21544227,
+         "name": "SimpleJSON",
+         "full_name": "example-4/SimpleJSON",
+         "private": false,
+         "html_url": "https://github.com/example-4/SimpleJSON",
+         "description": "A simple JSON parser in C#",
+         "fork": false,
+         "url": "https://api.github.com/repos/example-4/SimpleJSON",
+         "created_at": "2014-07-06T16:53:41Z",
+         "updated_at": "2026-12-09T19:40:30Z",
+         "pushed_at": "2025-03-17T00:02:45Z",
+         "homepage": null,
+         "size": 96,
+         "stargazers_count": 812,
+         "watchers_count": 812,
+         "language": "C#",
+         "forks_count": 296,
+         "archived": false,
+         "disabled": false,
+         "open_issues_count": 13,
+         "license": {
+          "key": "mit",
+          "name": "MIT License",
+          "spdx_id": "MIT",
+          "url": "https://api.github.com/licenses/mit",
+          "node_id": "MDc6TGljZW5zZTEz"
+         },
+         "visibility": "public",
+         "default_branch": "master",
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "example-2/nativejson-benchmark",
+      "url": "https://github.com/example-2/nativejson-benchmark",
+      "date": "2022-10-28",
+      "kind": "repository",
+      "id": "example-2/nativejson-benchmark",
+      "text": "The description of example-2/nativejson-benchmark on GitHub is \"C/C++ JSON parser/generator benchmark\". The code of example-2/nativejson-benchmark was last changed on 2022-10-28. The repository example-2/nativejson-benchmark was created on 2014-08-15. The repository example-2/nativejson-benchmark has 2076 stars on GitHub. The main language of example-2/nativejson-benchmark is JavaScript. The licence of example-2/nativejson-benchmark is MIT.",
+      "snippet": "C/C++ JSON parser/generator benchmark"
+     },
+     {
+      "title": "example-4/SimpleJSON",
+      "url": "https://github.com/example-4/SimpleJSON",
+      "date": "2025-03-17",
+      "kind": "repository",
+      "id": "example-4/SimpleJSON",
+      "text": "The description of example-4/SimpleJSON on GitHub is \"A simple JSON parser in C#\". The code of example-4/SimpleJSON was last changed on 2025-03-17. The repository example-4/SimpleJSON was created on 2014-07-06. The repository example-4/SimpleJSON has 812 stars on GitHub. The main language of example-4/SimpleJSON is C#. The licence of example-4/SimpleJSON is MIT.",
+      "snippet": "A simple JSON parser in C#"
+     }
+    ]
+   }
+  },
+  {
+   "name": "GitHub ran out of time and found nothing",
+   "note": "real form, made",
+   "input": {
+    "query": "tide table harbour"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/repositories",
+      "query": {
+       "q": "tide table harbour",
+       "per_page": 5
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 0,
+       "incomplete_results": true,
+       "items": []
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "an error inside a good answer",
+   "note": "real form, made",
+   "input": {
+    "query": "tide mills"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/repositories",
+      "query": {
+       "q": "tide mills",
+       "per_page": 5
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "message": "Server Error",
+       "documentation_url": "https://docs.github.com/rest"
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "a good answer without its list",
+   "note": "made",
+   "input": {
+    "query": "tide gauges"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/repositories",
+      "query": {
+       "q": "tide gauges",
+       "per_page": 5
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 3,
+       "incomplete_results": false
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "the words are not understood (422)",
+   "note": "real answer to another made name",
+   "input": {
+    "query": "user:nobody-has-this-name-4711"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/repositories",
+      "query": {
+       "q": "user:nobody-has-this-name-4711",
+       "per_page": 5
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "status": 422,
+      "body": {
+       "message": "Validation Failed",
+       "errors": [
+        {
+         "message": "The listed users and repositories cannot be searched either because the resources do not exist or you do not have permission to view them.",
+         "resource": "Search",
+         "field": "q",
+         "code": "invalid"
+        }
+       ],
+       "documentation_url": "https://docs.github.com/v3/search/",
+       "status": "422"
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "too many requests (403)",
+   "note": "real form, made",
+   "input": {
+    "query": "tide clocks"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/repositories",
+      "query": {
+       "q": "tide clocks",
+       "per_page": 5
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "status": 403,
+      "headers": {
+       "x-ratelimit-limit": "10",
+       "x-ratelimit-remaining": "0",
+       "x-ratelimit-reset": "4102444800"
+      },
+      "body": {
+       "message": "API rate limit exceeded for 192.0.2.7.",
+       "documentation_url": "https://docs.github.com/rest/overview/resources-in-the-rest-api#rate-limiting"
+      }
+     }
+    }
+   ],
+   "expectError": "RateLimited"
+  }
+ ]
+}

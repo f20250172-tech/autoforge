@@ -1,0 +1,24 @@
+{
+  "name": "deep-research",
+  "title": "Tools for deep research",
+  "description": "Small programs that ask free sources: searches and checks. The research bot uses those that are installed.",
+  "maxAttempts": 3,
+  "retryAfterHours": 12,
+  "items": [
+    "wikipedia-search",
+    "openalex-search",
+    "europepmc-search",
+    "github-search",
+    "hackernews-search",
+    "stackexchange-search",
+    "crossref-check",
+    "npm-facts",
+    "pypi-facts",
+    "arxiv-search",
+    "wayback-copy",
+    "owid-search",
+    "page-date",
+    "github-issues",
+    "endoflife-facts"
+  ]
+}

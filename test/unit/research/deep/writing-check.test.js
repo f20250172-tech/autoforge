@@ -3,13 +3,16 @@ import test from 'node:test';
 import { checkSentences, replaceRefused } from '../../../../src/research/deep/writing-check.js';
 
 /** @param {string} id @param {string} text @param {object} [more] */
-const claim = (id, text, more = {}) => /** @type {any} */ ({ id, slot: 'S1.1', text, quote: text, page: 'P1', sentences: [1], isQuote: false, support: 'all', ...more });
+const claim = (id, text, more = {}) => /** @type {any} */ ({
+  id, slot: 'S1.1', text, quote: text, context: '', page: 'P1', sentences: [1], isQuote: false, support: 'all', ...more,
+});
 const CLAIMS = [
   claim('C1', 'The plant in Brevik made 1.2 million tonnes of glass in 2022.', { quote: 'In 2022, Nordglas made 1,203,456 tonnes at its plant in Brevik.' }),
   claim('C2', 'Marta Lind has run the plant since 3 May 2019.'),
   claim('C3', 'The plant does not burn coal.'),
   claim('C4', 'Sales in Sweden rose by 14 percent.', { quote: 'The report says that Sweden bought 14.3 percent more.' }),
   claim('C5', 'Ergebnis der Prüfung', { quote: 'Die Fabrik verbraucht 5 Megawatt Strom.' }),
+  claim('C6', 'The plant needs the tolm3 library and a QX-99 controller.'),
 ];
 const CONTEXT = {
   question: 'Is Nordglas the largest maker of glass in Europe, with 40 plants?',
@@ -30,13 +33,14 @@ test('a sentence needs a claim that exists', () => {
   passes('The plant made 1.2 million tonnes of glass.');
   refused('The plant made glass.', [], /names no statement/);
   refused('The plant made glass.', ['C99', 'constructor'], /names no statement/);
-  assert.deepEqual(check('The plant made glass.', ['C1', 'C99', 'c1 ', '[C2]', 3]).claims, ['C1', 'C2', 'C3']);
+  assert.deepEqual(check('The plant made glass, is run by Marta Lind and does not burn coal.',
+    ['C1', 'C99', 'c1 ', '[C2]', 3]).claims, ['C1', 'C2', 'C3']);
   assert.deepEqual(check('The plant made glass.', null).claims, []);
 });
 
 test('marks that the model wrote into the text are taken out, and count', () => {
-  const checked = check('The plant made glass [C1], run by Marta Lind (C2) [3].', []);
-  assert.equal(checked.text, 'The plant made glass, run by Marta Lind.');
+  const checked = check('The plant made glass [C1], run by Marta Lind (C2), and does not burn coal [3].', []);
+  assert.equal(checked.text, 'The plant made glass, run by Marta Lind, and does not burn coal.');
   assert.deepEqual(checked.claims, ['C1', 'C2', 'C3']);
 });
 
@@ -78,7 +82,7 @@ test('a name has to be known; from the source it may also be the site or the tit
 test('"May" is a month where one is known, and no name at the start', () => {
   passes('May is when Marta Lind began.', ['C2']);
   passes('She began in May.', ['C2']);
-  refused('It opened in May.', ['C1'], /name May/);
+  refused('It opened in May.', ['C1'], /date May/);
 });
 
 test('the first word of a sentence is a name only when the sources use it as one', () => {
@@ -93,6 +97,27 @@ test('in German every noun has a capital, so names are not checked there', () =>
   refused('Die Fabrik verbraucht 6 Megawatt.', ['C5'], /number 6 Megawatt/);
 });
 
+test('a German compound with a technical name is that name', () => {
+  passes('Die Anlage braucht die tolm3-Bibliothek und einen QX-99-Regler.', ['C6']);
+  passes('Die Anlage braucht die TOLM3-Bibliothek.', ['C6']);
+  refused('Die Anlage braucht die tolm4-Bibliothek.', ['C6'], /name tolm4-Bibliothek/);
+  refused('Die Anlage braucht einen QX-98-Regler.', ['C6'], /name QX-98-Regler/);
+  refused('Die Anlage braucht tolm3-5.', ['C6'], /name tolm3-5/);
+});
+
+test('a comparison has to say where it holds, and may use the numbers of the condition', () => {
+  const context = 'Glass and steel at 20 °C';
+  const claims = [
+    claim('C1', 'The glass bends by 4 mm.', { context }), claim('C2', 'The steel bends by 9 mm.', { context }),
+  ];
+  const [plain, limited] = checkSentences([
+    { text: 'The steel bends more easily than the glass.', claims: ['C1', 'C2'] },
+    { text: 'At 20 °C, the steel bends more easily than the glass.', claims: ['C1', 'C2'] },
+  ], claims, CONTEXT);
+  assert.match(plain.problems.join(), /measured under a condition: “Glass and steel at 20 °C”/);
+  assert.deepEqual(limited.problems, []);
+});
+
 test('words in quotation marks have to be the words of the source', () => {
   passes('It says that “Nordglas made 1,203,456 tonnes at its plant” in 2022.');
   passes('It is a so-called "glass plant".');
@@ -103,7 +128,25 @@ test('a "not" is neither lost nor added', () => {
   passes('The plant burns no coal.', ['C3']);
   passes('The plant does not burn coal, and it made glass.', ['C1', 'C3']);
   refused('The plant burns coal.', ['C3'], /"not"/);
-  refused('The plant did not make glass.', ['C1'], /"not"/);
+  refused('The plant never made glass.', ['C1'], /"not"/);
+});
+
+test('a "not" that may only be another way of saying it is a question for the last look', () => {
+  // "Runs on wind alone" may well mean that no coal is burnt. Code cannot tell.
+  const { ok, signs } = check('The plant runs on wind.', ['C3']);
+  assert.deepEqual([ok, signs], [true, ['"not": only one side has a "not". Do the statements still say the same?']]);
+  assert.equal(check('The plant burns no coal.', ['C3']).signs, undefined);
+});
+
+test('two facts that changed places are refused, although every figure and name is known', () => {
+  const claims = [claim('C1', 'The Tern 4 weighs 11 kg.'), claim('C2', 'The Skua 2 weighs 13 kg.')];
+  const [wrong, right] = checkSentences([
+    { text: 'The Tern 4 weighs 13 kg and the Skua 2 weighs 11 kg.', claims: ['C1', 'C2'] },
+    { text: 'The Skua 2 weighs 13 kg and the Tern 4 weighs 11 kg.', claims: ['C1', 'C2'] },
+  ], claims, { question: 'How heavy are they?', pages: [] });
+  assert.deepEqual([wrong.ok, wrong.problems[0]],
+    [false, '“Tern” and “13 kg” stand together here, and in none of C1, C2.']);
+  assert.deepEqual([right.ok, right.problems], [true, []]);
 });
 
 test('an empty sentence is refused, and what is no list has no sentences', () => {
@@ -124,4 +167,33 @@ test('a refused sentence is replaced by its claims, each of them once', () => {
     { text: 'Marta Lind has run the plant since 3 May 2019.', claims: ['C2'] },
     { text: '“It is run by hand”', claims: ['C6'] },
   ]);
+});
+
+test('a claim that has nothing to do with the sentence proves nothing there', () => {
+  const claims = [claim('C1', 'The dishwasher needs 9 litres of water.'),
+    claim('C2', 'The dishwasher has a blue door.'),
+    claim('C3', 'It takes 9 litres for each run of the dishwasher.'), claim('C4', 'Das Gerät hat eine blaue Tür.')];
+  const one = (/** @type {string} */ text, /** @type {string[]} */ ids) =>
+    checkSentences([{ text, claims: ids }], claims, { question: 'How much water does it need?', pages: [] })[0];
+  const found = one('A dishwasher needs 9 litres of water.', ['C1', 'C2', 'C3']);
+  assert.deepEqual([found.ok, found.claims, found.apart], [true, ['C1', 'C3'], ['C2']]);
+  // Nobody can tell from the words: another language, a sentence about all of them, or no word of any claim.
+  assert.deepEqual(one('A dishwasher needs 9 litres of water.', ['C1', 'C4']).claims, ['C1', 'C4']);
+  assert.deepEqual(one('Both statements are about the dishwasher and its water.', ['C1', 'C2']).claims, ['C1', 'C2']);
+  assert.deepEqual(one('The machine is a dishwasher.', ['C1', 'C2']).claims, ['C1', 'C2']);
+  assert.deepEqual(one('The dishwasher needs 9 litres of water and has a blue door.', ['C1', 'C2']).claims,
+    ['C1', 'C2']);
+});
+
+test('what a sentence was said to rest on and does not say stands behind it, unless another sentence says it', () => {
+  const claims = [claim('C1', 'The machine needs 9 litres.'), claim('C2', 'The door is blue.'),
+    claim('C3', 'The hose is long.'), claim('C4', 'The lamp is red.')];
+  const good = (/** @type {string} */ text, /** @type {string[]} */ ids, /** @type {string[]} */ apart) =>
+    ({ ok: true, text, claims: ids, problems: [], apart });
+  assert.deepEqual(replaceRefused([good('It needs 9 litres.', ['C1'], ['C2'])], claims).map(({ text }) => text),
+    ['It needs 9 litres.', 'The door is blue.']);
+  const both = [good('It needs 9 litres.', ['C1'], ['C2']), good('A blue door.', ['C2'], [])];
+  assert.deepEqual(replaceRefused(both, claims)
+    .map(({ text }) => text), ['It needs 9 litres.', 'A blue door.']);
+  assert.equal(replaceRefused([good('It needs 9 litres.', ['C1'], ['C2', 'C3', 'C4'])], claims).length, 3);
 });

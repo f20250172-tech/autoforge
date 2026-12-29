@@ -1,0 +1,114 @@
+{
+ "form": "package",
+ "facts": "PyPI, the register of packages for Python. `source` is \"PyPI\".\n\nRequest: GET `https://pypi.org/pypi/<name>/json` with the asked name, escaped with `encodeURIComponent`. There are no parameters.\n\nAnswer (shortened):\n```json\n{ \"info\": { \"name\": \"Tide-Table\", \"version\": \"2.1.0\", \"summary\": \"Tides of a harbour\", \"keywords\": \"tides, sea level\",\n    \"requires_python\": \">=3.9\", \"classifiers\": [\"Development Status :: 4 - Beta\"],\n    \"project_urls\": { \"Homepage\": \"https://tides.example\", \"Source\": \"https://github.com/example/tide-table\" } },\n  \"releases\": { \"2.1.0\": [\n    { \"filename\": \"tide_table-2.1.0.whl\", \"upload_time_iso_8601\": \"2021-05-04T08:00:00.000000Z\", \"yanked\": false, \"yanked_reason\": null } ],\n    \"2.0\": [] } }\n```\n- An error inside an answer is `{ \"message\": \"a sentence\" }`. `info` and `releases` are in every good answer.\n- `newest` is `info.version`, not the last entry of `releases`.\n- `releases` holds for each version the array of its files. The time of a version is the earliest `upload_time_iso_8601` of all its files; they are in no order. Without files its time is not known. `versions` are all names in `releases`, also those without files. PyPI has no value for `first`.\n- `licence` is `licenceOf(info)`, with the whole `info` of the answer. PyPI has several places for the licence, and this function knows them all: choose nothing yourself.\n- `address` is `codeAddressAmong(info.project_urls)`. It takes all of them, or null, and chooses the right one.\n- Both are tested. `import { licenceOf, codeAddressAmong } from '../lib/package.js';` together with the other functions of that file.\n- `program` is \"Python\" and `range` is `requires_python`; it can be null or \"\".\n- `keywords` is `info.keywords`, one text. `description` is `summary`. Both can be null or \"\".\n\nurl: `https://pypi.org/project/NAME/`, where NAME is `info.name`, and `VERSION/` after it when `found` is not \"\".\nwarning, the first that is true for VERSION (`found` or else `newest`, never `wanted`). It has no files: `PyPI has no files of version VERSION of NAME, so its day is not known.` Its files have `yanked` true: `Version VERSION of NAME was withdrawn (yanked) on PyPI: \"REASON\".` with `yanked_reason`; when that is null: `Version VERSION of NAME was withdrawn (yanked) on PyPI.` The `classifiers` hold \"Development Status :: 7 - Inactive\": `The makers of NAME call it inactive.`",
+ "manifest": {
+  "name": "pypi-facts",
+  "version": "1.1.0",
+  "kind": "tool",
+  "title": "Facts about a package on PyPI",
+  "description": "Says what PyPI knows about one package for Python: the day of a version, the newest and last versions, licence, keywords, source code, and a warning when it was withdrawn or is inactive.",
+  "entry": "index.js",
+  "tools": [
+   {
+    "name": "search",
+    "description": "States the facts about one package of PyPI and, when asked, one of its versions.",
+    "inputSchema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "query"
+     ],
+     "properties": {
+      "query": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200,
+       "description": "name of one package, and a version when that is asked for: \"rich\" or \"rich 13.7.0\""
+      },
+      "limit": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 20,
+       "default": 5,
+       "description": "of no use here: there is never more than one result"
+      }
+     }
+    },
+    "risk": "network",
+    "offers": {
+     "role": "research.search",
+     "goodFor": [
+      "software"
+     ],
+     "asks": "name",
+     "hosts": [
+      "pypi.org"
+     ],
+     "limits": {
+      "pauseMs": 1000,
+      "perDay": 200
+     },
+     "contract": "recorded/cases.json"
+    }
+   }
+  ],
+  "test": {
+   "cmd": "node",
+   "args": [
+    "--test",
+    "test/foundation/contract.test.js",
+    "test/foundation/source-rules.test.js"
+   ]
+  }
+ },
+ "spec": {
+  "title": "Facts about a package on PyPI",
+  "summary": "A tool that looks up one package on PyPI by its name and states in full sentences what PyPI knows about it.",
+  "users": [
+   "the research bot"
+  ],
+  "features": [
+   {
+    "id": "F1",
+    "title": "Facts about a package",
+    "description": "Asks PyPI for one package and returns one result whose text states the facts.",
+    "acceptance": [
+     "The text says on which day the asked version was published, or that there is no such version",
+     "The day of a version is that of its earliest file",
+     "The text names the newest version with its day, the first day on PyPI, the number of versions, the last five versions with their days, the licence and the address of the source code",
+     "The text gives the keywords that the makers chose for the package, at most twelve",
+     "A sentence for which the answer has no value is left out",
+     "A withdrawn version, a version without files and an inactive package have a warning, every other one has none",
+     "A package that PyPI does not have gives { results: [] }",
+     "An error inside the answer, and an answer without info or releases, leave the function as a SourceError"
+    ]
+   }
+  ],
+  "dataModel": [],
+  "interfaces": [],
+  "nonGoals": [
+   "No cache, no search for words, no setting."
+  ],
+  "assumptions": [],
+  "risks": []
+ },
+ "plan": {
+  "overview": "One module that asks the source and turns its answer into the result.",
+  "testStrategy": "The contract tests of the kit run it against recorded answers.",
+  "files": [
+   {
+    "path": "src/search.js",
+    "kind": "source",
+    "purpose": "Asks PyPI for one package and returns one result: title, url, date, kind, id, text (the sentences) and warning.",
+    "exports": [
+     "search({ query }) → Promise<{ results: Array<object> }>"
+    ],
+    "dependsOn": [],
+    "approxLines": 45,
+    "covers": [
+     "F1"
+    ]
+   }
+  ]
+ }
+}

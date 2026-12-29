@@ -104,3 +104,20 @@ cd url-shortener
 npm test
 npm start      # then open http://localhost:3000
 ```
+
+## `research-tools/`
+
+The 15 tools of the deep research bot, as free models wrote them in one go on 2026-12-28: `forge roadmap start
+deep-research`, then `forge start`. After 15 minutes and 36 answers of free Google Gemini models all of them had passed
+at the first attempt and were installed. 11 were right as first written; 4 needed one or two rounds of repair inside
+their build. During that time the provider refused or dropped 12 calls, and AutoForge changed to another
+model each time.
+
+Each folder holds the one file that a model wrote (`search.js`, `check.js` or `date.js`, 54 to 160 lines) and the report
+of its build. **Everything else was not written by these models:** the description of each source, the recorded answers
+that decide whether a tool is right, and the shared base with the parts that models kept getting wrong
+(`roadmaps/deep-research/`). In the first round, before that base had them, 9 of 12 passed at the first attempt.
+
+Tried on the real services afterwards: npm, PyPI, GitHub projects and GitHub issues gave right answers, 15 of 15
+questions. The sources of the other tools could not be reached from the computer where this was made, so those rest on
+the recorded answers alone.

@@ -2,6 +2,7 @@
 /**
  * The backlog: work waiting to be turned into runs by the scheduler, one item at a time (ARCHITECTURE.md §13).
  */
+import { compareVersions } from '../capabilities/manifest.js';
 import { NotFoundError, ValidationError, errorMessage } from '../core/errors.js';
 import { newId, safeJsonParse } from '../core/util.js';
 
@@ -108,8 +109,15 @@ export function createBacklogStore({ db, clock }) {
       });
     },
 
-    isInstalled: (capability) =>
-      db.get("SELECT 1 FROM capabilities WHERE name = ? AND status = 'active'", [capability]) !== undefined,
+    isInstalled(capability, from) {
+      const versions = db.all("SELECT version, status, origin FROM capabilities WHERE name = ? AND status != 'failed'",
+        [capability]);
+      const inUse = versions.find(({ status }) => status === 'active');
+      if (!inUse) return false;
+      const isFromKit = from !== undefined && Object(safeJsonParse(String(inUse.origin), null)).kit === from.kit;
+      // The better one may be there and not in use: then a person has gone back to the older one.
+      return !isFromKit || versions.some(({ version }) => compareVersions(String(version), from.version) >= 0);
+    },
   };
 }
 

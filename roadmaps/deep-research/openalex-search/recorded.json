@@ -1,0 +1,1502 @@
+{
+ "cases": [
+  {
+   "name": "three works, one with an abstract",
+   "input": {
+    "query": "heat pump field efficiency",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.openalex.org/works",
+      "query": {
+       "search": "heat pump field efficiency",
+       "per_page": 3,
+       "select": {
+        "$set": "id,doi,display_name,publication_year,publication_date,type,is_retracted,primary_location,abstract_inverted_index"
+       }
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "meta": {
+        "notice": "No API key, so this request shares one free daily budget ($0.10) with everyone on your network's IP address. Get a free key with its own $1/day at https://openalex.org/settings/api and add api_key=YOUR_KEY to your requests. An AI agent can get one for its user in one call: POST https://api.openalex.org/api-keys with {\"email\": \"<your user's email>\"}; we email them a link, and the key works once they click it. Docs for agents: https://help.openalex.org/llms.txt",
+        "count": 411478,
+        "db_response_time_ms": 150,
+        "page": 1,
+        "per_page": 3,
+        "groups_count": null,
+        "x_query": {
+         "oql": "get works with (heat pump field efficiency) in the title, abstract, or full text",
+         "x_new_oql": "get works with (heat pump field efficiency) in the title, abstract, or full text",
+         "oqo": {
+          "get_rows": "works",
+          "filter_rows": [
+           {
+            "column_id": "fulltext.search",
+            "value": "heat pump field efficiency",
+            "operator": "has"
+           }
+          ]
+         },
+         "url": "/works?filter=fulltext.search:heat pump field efficiency&per_page=3",
+         "order": "best matches first",
+         "order_default": true
+        },
+        "cost_usd": 0.001
+       },
+       "results": [
+        {
+         "id": "https://openalex.org/W2016493056",
+         "doi": "https://doi.org/10.1016/j.enbuild.2013.07.064",
+         "display_name": "Meta-analysis of European heat pump field trial efficiencies",
+         "publication_year": 2013,
+         "publication_date": "2013-08-03",
+         "language": "en",
+         "type": "review",
+         "cited_by_count": 86,
+         "is_retracted": false,
+         "open_access": {
+          "is_oa": false,
+          "oa_status": "closed",
+          "oa_url": null,
+          "any_repository_has_fulltext": false
+         },
+         "primary_location": {
+          "is_oa": false,
+          "landing_page_url": "https://doi.org/10.1016/j.enbuild.2013.07.064",
+          "pdf_url": null
+         },
+         "abstract_inverted_index": null
+        },
+        {
+         "id": "https://openalex.org/W979811117",
+         "doi": "https://doi.org/10.1016/j.enbuild.2015.07.069",
+         "display_name": "Field measurement and energy efficiency enhancement potential of a seawater source heat pump district heating system",
+         "publication_year": 2015,
+         "publication_date": "2015-08-01",
+         "language": "en",
+         "type": "article",
+         "cited_by_count": 45,
+         "is_retracted": false,
+         "open_access": {
+          "is_oa": false,
+          "oa_status": "closed",
+          "oa_url": null,
+          "any_repository_has_fulltext": false
+         },
+         "primary_location": {
+          "is_oa": false,
+          "landing_page_url": "https://doi.org/10.1016/j.enbuild.2015.07.069",
+          "pdf_url": null
+         },
+         "abstract_inverted_index": null
+        },
+        {
+         "id": "https://openalex.org/W2362662079",
+         "doi": null,
+         "display_name": "Application of Ground-source Heat Pump in the Field of Building Energy Efficiency",
+         "publication_year": 2008,
+         "publication_date": "2008-01-01",
+         "language": "zh",
+         "type": "article",
+         "cited_by_count": 0,
+         "is_retracted": false,
+         "open_access": {
+          "is_oa": false,
+          "oa_status": "closed",
+          "oa_url": null,
+          "any_repository_has_fulltext": false
+         },
+         "primary_location": {
+          "is_oa": false,
+          "landing_page_url": "https://oversea.cnki.net/kcms/detail/detail.aspx?dbcode=CJFD&filename=FCYY200809027",
+          "pdf_url": null
+         },
+         "abstract_inverted_index": {
+          "The": [
+           0
+          ],
+          "concept": [
+           1
+          ],
+          "and": [
+           2,
+           23
+          ],
+          "requirements": [
+           3
+          ],
+          "of": [
+           4,
+           12,
+           26,
+           38,
+           46
+          ],
+          "building": [
+           5,
+           47
+          ],
+          "energy": [
+           6,
+           48
+          ],
+          "efficiency": [
+           7,
+           49
+          ],
+          "were": [
+           8
+          ],
+          "introduced.": [
+           9
+          ],
+          "Operation": [
+           10
+          ],
+          "principle": [
+           11
+          ],
+          "ground-source": [
+           13,
+           28,
+           39
+          ],
+          "heat": [
+           14,
+           29,
+           40
+          ],
+          "pump": [
+           15,
+           30,
+           41
+          ],
+          "system": [
+           16
+          ],
+          "was": [
+           17,
+           50
+          ],
+          "described.": [
+           18
+          ],
+          "Through": [
+           19
+          ],
+          "the": [
+           20,
+           27,
+           35,
+           44
+          ],
+          "project": [
+           21
+          ],
+          "design": [
+           22
+          ],
+          "operation": [
+           24
+          ],
+          "analysis": [
+           25
+          ],
+          "in": [
+           31,
+           43
+          ],
+          "an": [
+           32
+          ],
+          "office": [
+           33
+          ],
+          "building,": [
+           34
+          ],
+          "enormous": [
+           36
+          ],
+          "significance": [
+           37
+          ],
+          "systems": [
+           42
+          ],
+          "field": [
+           45
+          ],
+          "clarified.": [
+           51
+          ]
+         }
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Meta-analysis of European heat pump field trial efficiencies",
+      "url": "https://doi.org/10.1016/j.enbuild.2013.07.064",
+      "date": "2013-08-03",
+      "kind": "review",
+      "id": "W2016493056",
+      "snippet": ""
+     },
+     {
+      "title": "Field measurement and energy efficiency enhancement potential of a seawater source heat pump district heating system",
+      "url": "https://doi.org/10.1016/j.enbuild.2015.07.069",
+      "date": "2015-08-01",
+      "kind": "paper",
+      "id": "W979811117",
+      "snippet": ""
+     },
+     {
+      "title": "Application of Ground-source Heat Pump in the Field of Building Energy Efficiency",
+      "url": "https://oversea.cnki.net/kcms/detail/detail.aspx?dbcode=CJFD&filename=FCYY200809027",
+      "date": "2008-01-01",
+      "kind": "paper",
+      "id": "W2362662079",
+      "text": "The concept and requirements of building energy efficiency were introduced. Operation principle of ground-source heat pump system was described. Through the project design and operation analysis of the ground-source heat pump in an office building, the enormous significance of ground-source heat pump systems in the field of building energy efficiency was clarified.",
+      "snippet": "The concept and requirements of building energy efficiency were introduced. Operation principle of ground-source heat pump system was described. Through the project design and operation analysis of the ground-source heat pump in an office building, the enormous significance of ground-source ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "nothing found, and no limit given",
+   "input": {
+    "query": "zzqxjkvwptnothing"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.openalex.org/works",
+      "query": {
+       "search": "zzqxjkvwptnothing",
+       "per_page": 5,
+       "select": {
+        "$set": "id,doi,display_name,publication_year,publication_date,type,is_retracted,primary_location,abstract_inverted_index"
+       }
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "meta": {
+        "notice": "No API key, so this request shares one free daily budget ($0.10) with everyone on your network's IP address. Get a free key with its own $1/day at https://openalex.org/settings/api and add api_key=YOUR_KEY to your requests. An AI agent can get one for its user in one call: POST https://api.openalex.org/api-keys with {\"email\": \"<your user's email>\"}; we email them a link, and the key works once they click it. Docs for agents: https://help.openalex.org/llms.txt",
+        "count": 0,
+        "db_response_time_ms": 25,
+        "page": 1,
+        "per_page": 3,
+        "groups_count": null,
+        "x_query": {
+         "oql": "get works with zzqxjkvwptnothing in the title, abstract, or full text",
+         "x_new_oql": "get works with zzqxjkvwptnothing in the title, abstract, or full text",
+         "oqo": {
+          "get_rows": "works",
+          "filter_rows": [
+           {
+            "column_id": "fulltext.search",
+            "value": "zzqxjkvwptnothing",
+            "operator": "has"
+           }
+          ]
+         },
+         "url": "/works?filter=fulltext.search:zzqxjkvwptnothing&per_page=3",
+         "order": "best matches first",
+         "order_default": true
+        },
+        "cost_usd": 0.001
+       },
+       "results": [],
+       "group_by": []
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": []
+   }
+  },
+  {
+   "name": "special characters in the words, one work",
+   "note": "the real answer to 2 works, cut to the first",
+   "input": {
+    "query": "Arabidopsis thaliana & drought tolerance",
+    "limit": 1
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.openalex.org/works",
+      "query": {
+       "search": "Arabidopsis thaliana & drought tolerance",
+       "per_page": 1,
+       "select": {
+        "$set": "id,doi,display_name,publication_year,publication_date,type,is_retracted,primary_location,abstract_inverted_index"
+       }
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "meta": {
+        "count": 102207,
+        "db_response_time_ms": 842,
+        "page": 1,
+        "per_page": 2,
+        "groups_count": null,
+        "x_query": {
+         "oql": "get works with (Arabidopsis thaliana \"&\" drought tolerance) in the title, abstract, or full text",
+         "x_new_oql": "get works with (Arabidopsis thaliana \"&\" drought tolerance) in the title, abstract, or full text",
+         "oqo": {
+          "get_rows": "works",
+          "filter_rows": [
+           {
+            "column_id": "fulltext.search",
+            "value": "Arabidopsis thaliana & drought tolerance",
+            "operator": "has"
+           }
+          ]
+         },
+         "url": "/works?filter=fulltext.search:Arabidopsis thaliana %26 drought tolerance&per_page=2",
+         "order": "best matches first",
+         "order_default": true
+        },
+        "cost_usd": 0.001
+       },
+       "results": [
+        {
+         "id": "https://openalex.org/W2111487839",
+         "doi": "https://doi.org/10.1371/journal.pone.0110065",
+         "display_name": "AtRD22 and AtUSPL1, Members of the Plant-Specific BURP Domain Family Involved in Arabidopsis thaliana Drought Tolerance",
+         "publication_year": 2014,
+         "publication_date": "2014-10-15",
+         "type": "article",
+         "cited_by_count": 118,
+         "is_retracted": false,
+         "open_access": {
+          "is_oa": true,
+          "oa_status": "gold",
+          "oa_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0110065&type=printable",
+          "any_repository_has_fulltext": true
+         },
+         "primary_location": {
+          "is_oa": true,
+          "landing_page_url": "https://doi.org/10.1371/journal.pone.0110065",
+          "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0110065&type=printable"
+         },
+         "abstract_inverted_index": {
+          "Crop": [
+           0
+          ],
+          "plants": [
+           1
+          ],
+          "are": [
+           2,
+           61
+          ],
+          "regularly": [
+           3
+          ],
+          "challenged": [
+           4
+          ],
+          "by": [
+           5
+          ],
+          "a": [
+           6,
+           130,
+           158
+          ],
+          "range": [
+           7
+          ],
+          "of": [
+           8,
+           27,
+           30,
+           36,
+           42,
+           65,
+           84,
+           95,
+           97,
+           125,
+           152,
+           160
+          ],
+          "environmental": [
+           9
+          ],
+          "stresses": [
+           10
+          ],
+          "which": [
+           11
+          ],
+          "typically": [
+           12
+          ],
+          "retard": [
+           13
+          ],
+          "their": [
+           14,
+           110
+          ],
+          "growth": [
+           15
+          ],
+          "and": [
+           16,
+           38,
+           50,
+           142
+          ],
+          "ultimately": [
+           17
+          ],
+          "compromise": [
+           18
+          ],
+          "economic": [
+           19
+          ],
+          "yield.": [
+           20
+          ],
+          "The": [
+           21
+          ],
+          "stress": [
+           22,
+           72,
+           104,
+           117,
+           134,
+           150
+          ],
+          "response": [
+           23
+          ],
+          "involves": [
+           24
+          ],
+          "the": [
+           25,
+           31,
+           34,
+           43,
+           66,
+           81,
+           90,
+           93,
+           101,
+           106,
+           115,
+           122,
+           147,
+           153
+          ],
+          "reprogramming": [
+           26
+          ],
+          "approximately": [
+           28
+          ],
+          "4%": [
+           29
+          ],
+          "transcriptome.": [
+           32
+          ],
+          "Here,": [
+           33
+          ],
+          "behavior": [
+           35
+          ],
+          "AtRD22": [
+           37,
+           75
+          ],
+          "AtUSPL1,": [
+           39
+          ],
+          "both": [
+           40
+          ],
+          "members": [
+           41
+          ],
+          "Arabidopsis": [
+           44
+          ],
+          "thaliana": [
+           45
+          ],
+          "BURP": [
+           46
+          ],
+          "(BNM2,": [
+           47
+          ],
+          "USP,": [
+           48
+          ],
+          "RD22": [
+           49
+          ],
+          "polygalacturonase": [
+           51
+          ],
+          "isozyme)": [
+           52
+          ],
+          "domain-containing": [
+           53
+          ],
+          "gene": [
+           54,
+           99
+          ],
+          "family,": [
+           55
+          ],
+          "has": [
+           56
+          ],
+          "been": [
+           57
+          ],
+          "characterized.": [
+           58
+          ],
+          "Both": [
+           59
+          ],
+          "genes": [
+           60
+          ],
+          "up-regulated": [
+           62
+          ],
+          "as": [
+           63
+          ],
+          "part": [
+           64
+          ],
+          "abscisic": [
+           67
+          ],
+          "acid": [
+           68
+          ],
+          "(ABA)": [
+           69
+          ],
+          "mediated": [
+           70
+          ],
+          "moisture": [
+           71,
+           103,
+           149
+          ],
+          "response.": [
+           73,
+           118,
+           165
+          ],
+          "While": [
+           74
+          ],
+          "transcript": [
+           76
+          ],
+          "was": [
+           77,
+           86,
+           108,
+           136
+          ],
+          "largely": [
+           78
+          ],
+          "restricted": [
+           79
+          ],
+          "to": [
+           80,
+           113,
+           121
+          ],
+          "leaf,": [
+           82
+          ],
+          "that": [
+           83,
+           109,
+           146
+          ],
+          "AtUSPL1": [
+           85,
+           126
+          ],
+          "more": [
+           87
+          ],
+          "prevalent": [
+           88
+          ],
+          "in": [
+           89,
+           127,
+           133
+          ],
+          "root.": [
+           91
+          ],
+          "As": [
+           92
+          ],
+          "loss": [
+           94
+          ],
+          "function": [
+           96
+          ],
+          "either": [
+           98
+          ],
+          "increased": [
+           100
+          ],
+          "plant's": [
+           102
+          ],
+          "tolerance,": [
+           105
+          ],
+          "implication": [
+           107
+          ],
+          "products": [
+           111
+          ],
+          "act": [
+           112
+          ],
+          "suppress": [
+           114
+          ],
+          "drought": [
+           116
+          ],
+          "In": [
+           119
+          ],
+          "addition": [
+           120
+          ],
+          "known": [
+           123
+          ],
+          "involvement": [
+           124
+          ],
+          "seed": [
+           128
+          ],
+          "development,": [
+           129
+          ],
+          "further": [
+           131
+          ],
+          "role": [
+           132
+          ],
+          "tolerance": [
+           135,
+           151
+          ],
+          "demonstrated.": [
+           137
+          ],
+          "Based": [
+           138
+          ],
+          "on": [
+           139
+          ],
+          "transcriptomic": [
+           140
+          ],
+          "data": [
+           141
+          ],
+          "phenotype": [
+           143
+          ],
+          "we": [
+           144
+          ],
+          "concluded": [
+           145
+          ],
+          "enhanced": [
+           148,
+           162
+          ],
+          "two": [
+           154
+          ],
+          "loss-of-function": [
+           155
+          ],
+          "mutants": [
+           156
+          ],
+          "is": [
+           157
+          ],
+          "consequence": [
+           159
+          ],
+          "an": [
+           161
+          ],
+          "basal": [
+           163
+          ],
+          "defense": [
+           164
+          ]
+         }
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "AtRD22 and AtUSPL1, Members of the Plant-Specific BURP Domain Family Involved in Arabidopsis thaliana Drought Tolerance",
+      "url": "https://doi.org/10.1371/journal.pone.0110065",
+      "date": "2014-10-15",
+      "kind": "paper",
+      "id": "W2111487839",
+      "text": "Crop plants are regularly challenged by a range of environmental stresses which typically retard their growth and ultimately compromise economic yield. The stress response involves the reprogramming of approximately 4% of the transcriptome. Here, the behavior of AtRD22 and AtUSPL1, both members of the Arabidopsis thaliana BURP (BNM2, USP, RD22 and polygalacturonase isozyme) domain-containing gene family, has been characterized. Both genes are up-regulated as part of the abscisic acid (ABA) mediated moisture stress response. While AtRD22 transcript was largely restricted to the leaf, that of AtUSPL1 was more prevalent in the root. As the loss of function of either gene increased the plant's moisture stress tolerance, the implication was that their products act to suppress the drought stress response. In addition to the known involvement of AtUSPL1 in seed development, a further role in stress tolerance was demonstrated. Based on transcriptomic data and phenotype we concluded that the enhanced moisture stress tolerance of the two loss-of-function mutants is a consequence of an enhanced basal defense response.",
+      "snippet": "Crop plants are regularly challenged by a range of environmental stresses which typically retard their growth and ultimately compromise economic yield. The stress response involves the reprogramming of approximately 4% of the transcriptome. Here, the behavior of AtRD22 and AtUSPL1, both members ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "a work that was withdrawn",
+   "note": "three real works; the first came from another request",
+   "input": {
+    "query": "ileal lymphoid nodular hyperplasia",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.openalex.org/works",
+      "query": {
+       "search": "ileal lymphoid nodular hyperplasia",
+       "per_page": 3,
+       "select": {
+        "$set": "id,doi,display_name,publication_year,publication_date,type,is_retracted,primary_location,abstract_inverted_index"
+       }
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "meta": {
+        "count": 411478,
+        "db_response_time_ms": 150,
+        "page": 1,
+        "per_page": 3,
+        "groups_count": null,
+        "x_query": {
+         "oql": "get works with (heat pump field efficiency) in the title, abstract, or full text",
+         "x_new_oql": "get works with (heat pump field efficiency) in the title, abstract, or full text",
+         "oqo": {
+          "get_rows": "works",
+          "filter_rows": [
+           {
+            "column_id": "fulltext.search",
+            "value": "heat pump field efficiency",
+            "operator": "has"
+           }
+          ]
+         },
+         "url": "/works?filter=fulltext.search:heat pump field efficiency&per_page=3",
+         "order": "best matches first",
+         "order_default": true
+        },
+        "cost_usd": 0.001
+       },
+       "results": [
+        {
+         "id": "https://openalex.org/W2117847125",
+         "doi": "https://doi.org/10.1016/s0140-6736(97)11096-0",
+         "display_name": "RETRACTED: Ileal-lymphoid-nodular hyperplasia, non-specific colitis, and pervasive developmental disorder in children",
+         "publication_year": 1998,
+         "is_retracted": true,
+         "cited_by_count": 3639
+        },
+        {
+         "id": "https://openalex.org/W4245876183",
+         "doi": "https://doi.org/10.1016/s0140-6736(10)60175-4",
+         "display_name": "Retraction—Ileal-lymphoid-nodular hyperplasia, non-specific colitis, and pervasive developmental disorder in children",
+         "publication_year": 2010,
+         "publication_date": "2010-02-01",
+         "type": "retraction",
+         "cited_by_count": 651,
+         "is_retracted": false,
+         "open_access": {
+          "is_oa": false,
+          "oa_status": "closed",
+          "oa_url": null,
+          "any_repository_has_fulltext": false
+         },
+         "primary_location": {
+          "is_oa": false,
+          "landing_page_url": "https://doi.org/10.1016/s0140-6736(10)60175-4",
+          "pdf_url": null
+         },
+         "abstract_inverted_index": null
+        },
+        {
+         "id": "https://openalex.org/W2524779259",
+         "doi": "https://doi.org/10.1016/s0140-6736(05)77837-5",
+         "display_name": "Ileal-lymphoid-nodular hyperplasia, non-specific colitis, and pervasive developmental disorder in children",
+         "publication_year": 1998,
+         "publication_date": "1998-07-01",
+         "type": "letter",
+         "cited_by_count": 97,
+         "is_retracted": false,
+         "open_access": {
+          "is_oa": true,
+          "oa_status": "hybrid",
+          "oa_url": "https://doi.org/10.1016/s0140-6736(05)77837-5",
+          "any_repository_has_fulltext": false
+         },
+         "primary_location": {
+          "is_oa": true,
+          "landing_page_url": "https://doi.org/10.1016/s0140-6736(05)77837-5",
+          "pdf_url": null
+         },
+         "abstract_inverted_index": null
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "RETRACTED: Ileal-lymphoid-nodular hyperplasia, non-specific colitis, and pervasive developmental disorder in children",
+      "url": "https://doi.org/10.1016/s0140-6736(97)11096-0",
+      "date": "1998",
+      "id": "W2117847125",
+      "warning": {
+       "$any": "text"
+      },
+      "snippet": ""
+     },
+     {
+      "title": "Retraction—Ileal-lymphoid-nodular hyperplasia, non-specific colitis, and pervasive developmental disorder in children",
+      "url": "https://doi.org/10.1016/s0140-6736(10)60175-4",
+      "date": "2010-02-01",
+      "kind": "article",
+      "id": "W4245876183",
+      "snippet": ""
+     },
+     {
+      "title": "Ileal-lymphoid-nodular hyperplasia, non-specific colitis, and pervasive developmental disorder in children",
+      "url": "https://doi.org/10.1016/s0140-6736(05)77837-5",
+      "date": "1998-07-01",
+      "kind": "article",
+      "id": "W2524779259",
+      "snippet": ""
+     }
+    ]
+   }
+  },
+  {
+   "name": "tags in a title, a work without DOI, one without a day, one without a title, one without a kind and an abstract",
+   "note": "real form; the gaps and the title with tags are made, and the last work",
+   "input": {
+    "query": "arabidopsis #1 in vitro",
+    "limit": 4
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.openalex.org/works",
+      "query": {
+       "search": "arabidopsis #1 in vitro",
+       "per_page": 4,
+       "select": {
+        "$set": "id,doi,display_name,publication_year,publication_date,type,is_retracted,primary_location,abstract_inverted_index"
+       }
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "meta": {
+        "count": 102207,
+        "db_response_time_ms": 842,
+        "page": 1,
+        "per_page": 2,
+        "groups_count": null,
+        "x_query": {
+         "oql": "get works with (Arabidopsis thaliana \"&\" drought tolerance) in the title, abstract, or full text",
+         "x_new_oql": "get works with (Arabidopsis thaliana \"&\" drought tolerance) in the title, abstract, or full text",
+         "oqo": {
+          "get_rows": "works",
+          "filter_rows": [
+           {
+            "column_id": "fulltext.search",
+            "value": "Arabidopsis thaliana & drought tolerance",
+            "operator": "has"
+           }
+          ]
+         },
+         "url": "/works?filter=fulltext.search:Arabidopsis thaliana %26 drought tolerance&per_page=2",
+         "order": "best matches first",
+         "order_default": true
+        },
+        "cost_usd": 0.001
+       },
+       "results": [
+        {
+         "id": "https://openalex.org/W2111487839",
+         "doi": null,
+         "display_name": "<i>In vitro</i> growth of <i>Arabidopsis</i> &amp; rice: CO<sub>2</sub> uptake",
+         "publication_year": 2014,
+         "publication_date": "2014-10-15",
+         "type": "dissertation",
+         "cited_by_count": 118,
+         "is_retracted": false,
+         "open_access": {
+          "is_oa": true,
+          "oa_status": "gold",
+          "oa_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0110065&type=printable",
+          "any_repository_has_fulltext": true
+         },
+         "primary_location": null,
+         "abstract_inverted_index": null
+        },
+        {
+         "id": "https://openalex.org/W2746306576",
+         "doi": null,
+         "display_name": "GBF3 transcription factor imparts drought tolerance in Arabidopsis thaliana",
+         "publication_year": 2017,
+         "publication_date": null,
+         "type": "article",
+         "cited_by_count": 115,
+         "is_retracted": false,
+         "open_access": {
+          "is_oa": true,
+          "oa_status": "gold",
+          "oa_url": "https://www.nature.com/articles/s41598-017-09542-1.pdf",
+          "any_repository_has_fulltext": true
+         },
+         "primary_location": {
+          "is_oa": true,
+          "landing_page_url": "https://doi.org/10.1038/s41598-017-09542-1",
+          "pdf_url": "https://www.nature.com/articles/s41598-017-09542-1.pdf"
+         },
+         "abstract_inverted_index": {
+          "5": [
+           7
+          ],
+          "<p>Yields": [
+           0
+          ],
+          "of": [
+           1
+          ],
+          "<i>Oryza": [
+           2
+          ],
+          "sativa</i>": [
+           3
+          ],
+          "fell": [
+           4
+          ],
+          "to": [
+           5
+          ],
+          "&lt;": [
+           6
+          ],
+          "t&nbsp;per": [
+           8
+          ],
+          "hectare.</p>": [
+           9
+          ]
+         }
+        },
+        {
+         "id": "https://openalex.org/W1000000001",
+         "doi": null,
+         "display_name": null,
+         "publication_year": 2014,
+         "publication_date": "2014-10-15",
+         "type": "dissertation",
+         "cited_by_count": 118,
+         "is_retracted": false,
+         "open_access": {
+          "is_oa": true,
+          "oa_status": "gold",
+          "oa_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0110065&type=printable",
+          "any_repository_has_fulltext": true
+         },
+         "primary_location": null,
+         "abstract_inverted_index": null
+        },
+        {
+         "id": "https://openalex.org/W1000000002",
+         "doi": "https://doi.org/10.5555/cover",
+         "display_name": "Front cover",
+         "publication_year": 2011,
+         "publication_date": "2011-03-01",
+         "type": "paratext",
+         "is_retracted": false,
+         "primary_location": {
+          "landing_page_url": null
+         }
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "In vitro growth of Arabidopsis & rice: CO2 uptake",
+      "url": "https://openalex.org/W2111487839",
+      "date": "2014-10-15",
+      "kind": "paper",
+      "id": "W2111487839",
+      "snippet": ""
+     },
+     {
+      "title": "GBF3 transcription factor imparts drought tolerance in Arabidopsis thaliana",
+      "url": "https://doi.org/10.1038/s41598-017-09542-1",
+      "date": "2017",
+      "kind": "paper",
+      "id": "W2746306576",
+      "text": "Yields of Oryza sativa fell to < 5 t per hectare.",
+      "snippet": "Yields of Oryza sativa fell to < 5 t per hectare."
+     },
+     {
+      "title": "Front cover",
+      "url": "https://doi.org/10.5555/cover",
+      "date": "2011-03-01",
+      "id": "W1000000002",
+      "snippet": ""
+     }
+    ]
+   }
+  },
+  {
+   "name": "an error inside a good answer",
+   "note": "real form, made",
+   "input": {
+    "query": "lichen",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.openalex.org/works",
+      "query": {
+       "search": "lichen",
+       "per_page": 3,
+       "select": {
+        "$set": "id,doi,display_name,publication_year,publication_date,type,is_retracted,primary_location,abstract_inverted_index"
+       }
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "error": "Search is not available",
+       "message": "The search index is being rebuilt."
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "a good answer without its list",
+   "note": "made",
+   "input": {
+    "query": "basalt",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.openalex.org/works",
+      "query": {
+       "search": "basalt",
+       "per_page": 2,
+       "select": {
+        "$set": "id,doi,display_name,publication_year,publication_date,type,is_retracted,primary_location,abstract_inverted_index"
+       }
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "meta": {
+        "count": null,
+        "per_page": 2
+       }
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "the request is refused (400)",
+   "input": {
+    "query": "membrane",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.openalex.org/works",
+      "query": {
+       "search": "membrane",
+       "per_page": 2,
+       "select": {
+        "$set": "id,doi,display_name,publication_year,publication_date,type,is_retracted,primary_location,abstract_inverted_index"
+       }
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "status": 400,
+      "body": {
+       "error": "Invalid query parameters error.",
+       "message": "nonsense is not a valid field. Valid fields are underscore or hyphenated versions of: abstract.search, abstract.search.exact, apc_list.currency, apc_list.provenance, apc_list.value, apc_list.value_usd, apc_paid.currency, apc_paid.provenance, apc_paid.value, apc_paid.value_usd, arxiv, author.id, author.orcid, authors_count, authorships.affiliations.institution_ids, authorships.author.id, authorships.author.orcid, authorships.author.type, authorships.countries, authorships.institutions.continent, authorships.institutions.country_code, authorships.institutions.geo.city, authorships.institutions.geo.region, authorships.institutions.id, authorships.institutions.is_global_south, authorships.institutions.lineage, authorships.institutions.ror, authorships.institutions.type, authorships.is_corresponding, authorships.raw_orcid, awards.doi, awards.funder_award_id, awards.funder_display_name, awards.funder_id, awards.id, best_oa_location.is_accepted, best_oa_location.is_oa, best_oa_location.is_published, best_oa_location.landing_page_url, best_oa_location.license, best_oa_location.license_id, best_oa_location.raw_type, best_oa_location.source.host_organization, best_oa_location.source.host_organization_lineage, best_oa_location.source.id, best_oa_location.source.is_in_doaj, best_oa_location.source.is_oa, best_oa_location.source.issn, best_oa_location.source.listed_in, best_oa_location.source.type, best_oa_location.version, best_open_version, biblio.first_page, biblio.issue, biblio.last_page, biblio.volume, child_works_count, citation_normalized_percentile.is_in_top_10_percent, citation_normalized_percentile.is_in_top_1_percent, citation_normalized_percentile.value, cited_by, cited_by_count, cited_by_percentile_year.max, cited_by_percentile_year.min, cites, collection, concept.id, concepts.id, concepts.wikidata, concepts_count, corresponding_author_ids, corresponding_institution_ids, countries_distinct_count, created_date, datasets, default.search, default.search.exact, display_name, display_name.search, display_name.search.exact, doi, doi_starts_with, from_created_date, from_publication_date, fulltext.search, fulltext.search.exact, fulltext_origin, funders.country_code, funders.id, fwci, has_abstract, has_ai_disclosure, has_arxiv, has_content.grobid_xml, has_content.pdf, has_doi, has_embeddings, has_fulltext, has_oa_accepted_or_published_version, has_oa_submitted_version, has_old_authors, has_orcid, has_parent_work, has_pdf_url, has_pmcid, has_pmid, has_raw_affiliation_strings, has_references, ids.arxiv, ids.isbn, ids.mag, ids.openalex, ids.pmcid, ids.pmid, indexed_in, institution.id, institution_assertions.country_code, institution_assertions.id, institution_assertions.lineage, institution_assertions.ror, institution_assertions.type, institutions.continent, institutions.country_code, institutions.id, institutions.is_global_south, institutions.ror, institutions.type, institutions_distinct_count, is_corresponding, is_oa, is_paratext, is_pulled, is_retracted, is_traditional, is_xpac, isbn, journal, keyword.search, keywords.id, language, lineage, locations.is_accepted, locations.is_oa, locations.is_published, locations.landing_page_url, locations.license, locations.license_id, locations.raw_type, locations.source.has_issn, locations.source.host_institution_lineage, locations.source.host_organization, locations.source.host_organization_lineage, locations.source.id, locations.source.is_core, locations.source.is_in_doaj, locations.source.is_oa, locations.source.is_suspected_hijacked, locations.source.issn, locations.source.listed_in, locations.source.publisher_lineage, locations.source.type, locations.version, locations_count, mag, mag_only, oa_status, open_access.any_repository_has_fulltext, open_access.is_oa, open_access.oa_status, openalex, openalex_id, parent_works.id, parent_works.link_type, parent_works.relationship, pmcid, pmid, primary_location.is_accepted, primary_location.is_oa, primary_location.is_published, primary_location.landing_page_url, primary_location.license, primary_location.license_id, primary_location.raw_type, primary_location.source.country_code, primary_location.source.has_issn, primary_location.source.host_institution_lineage, primary_location.source.host_organization, primary_location.source.host_organization.country_code, primary_location.source.host_organization_lineage, primary_location.source.id, primary_location.source.is_core, primary_location.source.is_global_south, primary_location.source.is_high_oa_rate, primary_location.source.is_in_doaj, primary_location.source.is_oa, primary_location.source.is_ojs, primary_location.source.is_preprint_repository, primary_location.source.is_suspected_hijacked, primary_location.source.issn, primary_location.source.listed_in, primary_location.source.publisher_lineage, primary_location.source.summary_stats.2yr_mean_citedness, primary_location.source.summary_stats.h_index, primary_location.source.type, primary_location.version, primary_topic.domain.id, primary_topic.field.id, primary_topic.id, primary_topic.subfield.id, publication_date, publication_date_precision, publication_year, pull_notice_works.id, pull_notice_works.link_type, raw_affiliation_strings, raw_affiliation_strings.search, raw_affiliation_strings.search.exact, raw_author_name.search, referenced_works, referenced_works_count, related_to, repository, reviewed_by_count, semantic.search, study_designs.id, sustainable_development_goals.id, sustainable_development_goals.score, title.search, title.search.exact, title_abstract_keywords.search, title_abstract_keywords.search.exact, title_and_abstract.search, title_and_abstract.search.exact, to_created_date, to_publication_date, to_updated_date, topics.domain.id, topics.field.id, topics.id, topics.subfield.id, topics_count, type, type_crossref, updated_date, version, volume.id"
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "too many requests",
+   "input": {
+    "query": "catalyst",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.openalex.org/works",
+      "query": {
+       "search": "catalyst",
+       "per_page": 2,
+       "select": {
+        "$set": "id,doi,display_name,publication_year,publication_date,type,is_retracted,primary_location,abstract_inverted_index"
+       }
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "status": 429,
+      "headers": {
+       "retry-after": "3600"
+      },
+      "body": {
+       "error": "Rate limit exceeded",
+       "message": "Rate limit exceeded: this key can send 50 requests per second. Your daily budget is not affected ($143.20 left today). Retry after 1s. Limits: https://help.openalex.org/api/authentication/#rate-limits",
+       "reason": "requests_per_second",
+       "perSecondLimit": 50,
+       "retryAfter": 0.012,
+       "dailyRemainingUsd": 143.2
+      }
+     }
+    }
+   ],
+   "expectError": "RateLimited"
+  },
+  {
+   "name": "the server fails twice, then answers",
+   "note": "the form of a real answer, with made works",
+   "input": {
+    "query": "pebbles 50% + glass",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.openalex.org/works",
+      "query": {
+       "search": "pebbles 50% + glass",
+       "per_page": 2,
+       "select": {
+        "$set": "id,doi,display_name,publication_year,publication_date,type,is_retracted,primary_location,abstract_inverted_index"
+       }
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "status": 503,
+      "body": "Service Unavailable"
+     },
+     "times": 2
+    },
+    {
+     "request": {
+      "url": "https://api.openalex.org/works",
+      "query": {
+       "search": "pebbles 50% + glass",
+       "per_page": 2,
+       "select": {
+        "$set": "id,doi,display_name,publication_year,publication_date,type,is_retracted,primary_location,abstract_inverted_index"
+       }
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "meta": {
+        "count": 1323,
+        "db_response_time_ms": 423,
+        "page": 1,
+        "per_page": 2,
+        "groups_count": null,
+        "x_query": {
+         "oql": "get works with (sea glass pebbles ebb line) in the title, abstract, or full text",
+         "x_new_oql": "get works with (sea glass pebbles ebb line) in the title, abstract, or full text",
+         "oqo": {
+          "get_rows": "works",
+          "filter_rows": [
+           {
+            "column_id": "fulltext.search",
+            "value": "sea glass pebbles ebb line",
+            "operator": "has"
+           }
+          ]
+         },
+         "url": "/works?filter=fulltext.search:sea glass pebbles ebb line&per_page=2",
+         "order": "best matches first",
+         "order_default": true
+        },
+        "cost_usd": 0.001
+       },
+       "results": [
+        {
+         "id": "https://openalex.org/W1000000091",
+         "doi": "https://doi.org/10.5555/s0999-9994(18)31324-6",
+         "display_name": "Retraction—Sea glass or beach pebbles beside or below the ebb line of northern shores: a survey by boat",
+         "publication_year": 2018,
+         "publication_date": "2018-06-01",
+         "type": "retraction",
+         "cited_by_count": 584,
+         "is_retracted": false,
+         "open_access": {
+          "is_oa": true,
+          "oa_status": "bronze",
+          "oa_url": "https://shore-studies.example/article/S0999999418313246/pdf",
+          "any_repository_has_fulltext": true
+         },
+         "primary_location": {
+          "is_oa": true,
+          "landing_page_url": "https://doi.org/10.5555/s0999-9994(18)31324-6",
+          "pdf_url": "https://shore-studies.example/article/S0999999418313246/pdf"
+         },
+         "abstract_inverted_index": null
+        },
+        {
+         "id": "https://openalex.org/W1000000092",
+         "doi": "https://doi.org/10.5555/f.700000001.700000002",
+         "display_name": "Faculty Opinions recommendation of Sea glass or beach pebbles beside or below the ebb line of northern shores: a survey by boat.",
+         "publication_year": 2018,
+         "publication_date": "2018-05-25",
+         "type": "peer-review",
+         "cited_by_count": 0,
+         "is_retracted": false,
+         "open_access": {
+          "is_oa": false,
+          "oa_status": "closed",
+          "oa_url": null,
+          "any_repository_has_fulltext": false
+         },
+         "primary_location": {
+          "is_oa": false,
+          "landing_page_url": "https://doi.org/10.5555/f.700000001.700000002",
+          "pdf_url": null
+         },
+         "abstract_inverted_index": {
+          "Read": [
+           0
+          ],
+          "the": [
+           1,
+           19
+          ],
+          "full": [
+           2
+          ],
+          "review": [
+           3
+          ],
+          "for": [
+           4
+          ],
+          "this": [
+           5
+          ],
+          "Faculty": [
+           6
+          ],
+          "Opinions": [
+           7
+          ],
+          "recommended": [
+           8
+          ],
+          "article:": [
+           9
+          ],
+          "RETRACTED:": [
+           10
+          ],
+          "Sea": [
+           11
+          ],
+          "glass": [
+           12
+          ],
+          "or": [
+           13,
+           17
+          ],
+          "beach": [
+           14
+          ],
+          "pebbles": [
+           15
+          ],
+          "beside": [
+           16
+          ],
+          "below": [
+           18
+          ],
+          "ebb": [
+           20
+          ],
+          "line": [
+           21
+          ],
+          "of": [
+           22
+          ],
+          "northern": [
+           23
+          ],
+          "shores:": [
+           24
+          ],
+          "a": [
+           25
+          ],
+          "survey": [
+           26
+          ],
+          "by": [
+           27
+          ],
+          "boat.": [
+           28
+          ]
+         }
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Retraction—Sea glass or beach pebbles beside or below the ebb line of northern shores: a survey by boat",
+      "url": "https://doi.org/10.5555/s0999-9994(18)31324-6",
+      "date": "2018-06-01",
+      "kind": "article",
+      "id": "W1000000091",
+      "snippet": ""
+     },
+     {
+      "title": "Faculty Opinions recommendation of Sea glass or beach pebbles beside or below the ebb line of northern shores: a survey by boat.",
+      "url": "https://doi.org/10.5555/f.700000001.700000002",
+      "date": "2018-05-25",
+      "kind": "comment",
+      "id": "W1000000092",
+      "text": "Read the full review for this Faculty Opinions recommended article: RETRACTED: Sea glass or beach pebbles beside or below the ebb line of northern shores: a survey by boat.",
+      "snippet": "Read the full review for this Faculty Opinions recommended article: RETRACTED: Sea glass or beach pebbles beside or below the ebb line of northern shores: a survey by boat."
+     }
+    ]
+   }
+  }
+ ]
+}

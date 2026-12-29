@@ -1,0 +1,221 @@
+{
+ "cases": [
+  {
+   "name": "a copy of an address with parameters",
+   "note": "Real form, made values.",
+   "input": {
+    "url": "http://forum.example/view.php?id=7&page=2"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://archive.org/wayback/available",
+      "query": {
+       "url": "http://forum.example/view.php?id=7&page=2"
+      }
+     },
+     "response": {
+      "body": {
+       "url": "http://forum.example/view.php?id=7&page=2",
+       "archived_snapshots": {
+        "closest": {
+         "status": "200",
+         "available": true,
+         "url": "http://web.archive.org/web/20080103040506/http://forum.example/view.php?id=7&page=2",
+         "timestamp": "20080103040506"
+        }
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "state": "found",
+    "url": "https://web.archive.org/web/20080103040506/http://forum.example/view.php?id=7&page=2",
+    "date": "2008-01-03",
+    "note": {
+     "$any": "text"
+    }
+   }
+  },
+  {
+   "name": "no copy",
+   "note": "Real form.",
+   "input": {
+    "url": "https://private.example/a%20b?x=1&y=%26"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://archive.org/wayback/available",
+      "query": {
+       "url": "https://private.example/a%20b?x=1&y=%26"
+      }
+     },
+     "response": {
+      "body": {
+       "url": "https://private.example/a%20b?x=1&y=%26",
+       "archived_snapshots": {}
+      }
+     }
+    }
+   ],
+   "expect": {
+    "state": "missing",
+    "note": {
+     "$any": "text"
+    }
+   }
+  },
+  {
+   "name": "only a jump was stored",
+   "note": "Real form, made values: no such answer was recorded.",
+   "input": {
+    "url": "https://moved.example/start"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://archive.org/wayback/available",
+      "query": {
+       "url": "https://moved.example/start"
+      }
+     },
+     "response": {
+      "body": {
+       "url": "https://moved.example/start",
+       "archived_snapshots": {
+        "closest": {
+         "status": "301",
+         "available": true,
+         "url": "http://web.archive.org/web/20161130000000/https://moved.example/start",
+         "timestamp": "20161130000000"
+        }
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "state": "unclear",
+    "note": {
+     "$any": "text"
+    }
+   }
+  },
+  {
+   "name": "a copy with https outside and http inside",
+   "note": "Real form, made values.",
+   "input": {
+    "url": "http://paper.example/1999/"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://archive.org/wayback/available",
+      "query": {
+       "url": "http://paper.example/1999/"
+      }
+     },
+     "response": {
+      "body": {
+       "url": "http://paper.example/1999/",
+       "archived_snapshots": {
+        "closest": {
+         "status": "200",
+         "available": true,
+         "url": "https://web.archive.org/web/19991010101010/http://paper.example/1999/",
+         "timestamp": "19991010101010"
+        }
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "state": "found",
+    "url": "https://web.archive.org/web/19991010101010/http://paper.example/1999/",
+    "date": "1999-10-10",
+    "note": {
+     "$any": "text"
+    }
+   }
+  },
+  {
+   "name": "an error inside a good answer",
+   "note": "Real form, made values.",
+   "input": {
+    "url": "https://slow.example/"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://archive.org/wayback/available",
+      "query": {
+       "url": "https://slow.example/"
+      }
+     },
+     "response": {
+      "body": {
+       "url": "https://slow.example/",
+       "archived_snapshots": {},
+       "error": {
+        "code": "unavailable",
+        "message": "the index cannot be asked at the moment"
+       }
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "a good answer without its copies",
+   "note": "Made.",
+   "input": {
+    "url": "https://odd.example/"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://archive.org/wayback/available",
+      "query": {
+       "url": "https://odd.example/"
+      }
+     },
+     "response": {
+      "body": {
+       "url": "https://odd.example/",
+       "archived_snapshots": null
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "a page instead of JSON",
+   "input": {
+    "url": "https://weather.example/"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://archive.org/wayback/available",
+      "query": {
+       "url": "https://weather.example/"
+      }
+     },
+     "response": {
+      "status": 200,
+      "headers": {
+       "content-type": "text/html"
+      },
+      "body": "<!DOCTYPE html><html><head><title>Maintenance</title></head><body>We will be back soon.</body></html>"
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  }
+ ]
+}

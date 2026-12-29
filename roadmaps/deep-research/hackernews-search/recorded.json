@@ -1,0 +1,634 @@
+{
+ "cases": [
+  {
+   "name": "three links",
+   "note": "Real hits. The names of the users are made, and so is the address of the second page, which held a name.",
+   "input": {
+    "query": "sqlite in production",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://hn.algolia.com/api/v1/search",
+      "query": {
+       "query": "sqlite in production",
+       "tags": "(story,comment)",
+       "hitsPerPage": 3
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "exhaustive": {
+        "nbHits": false,
+        "typo": false
+       },
+       "hits": [
+        {
+         "_highlightResult": {
+          "title": {
+           "matchLevel": "full",
+           "value": "<em>SQLite</em> in Production: Optimizing WAL Mode, Concurrency, and VFS Layers"
+          }
+         },
+         "_tags": [
+          "story",
+          "author_example_user",
+          "story_49094346"
+         ],
+         "author": "example_user",
+         "created_at": "2026-07-29T07:18:24Z",
+         "created_at_i": 1785309504,
+         "num_comments": 77,
+         "objectID": "49094346",
+         "points": 260,
+         "story_id": 49094346,
+         "title": "SQLite in Production: Optimizing WAL Mode, Concurrency, and VFS Layers",
+         "updated_at": "2026-08-05T16:49:37Z",
+         "url": "https://micrologics.org/blog/sqlite-in-production-optimizing-wal-mode-concurrency-and-vfs-layers-for-low-latency-app-servers"
+        },
+        {
+         "_highlightResult": {
+          "title": {
+           "matchLevel": "full",
+           "value": "Things that surprised me while running <em>SQLite</em> in production"
+          }
+         },
+         "_tags": [
+          "story",
+          "author_example_user",
+          "story_36579347"
+         ],
+         "author": "example_user",
+         "created_at": "2023-07-03T21:57:17Z",
+         "created_at_i": 1688421437,
+         "num_comments": 108,
+         "objectID": "36579347",
+         "points": 232,
+         "story_id": 36579347,
+         "title": "Things that surprised me while running SQLite in production",
+         "updated_at": "2025-06-23T06:25:15Z",
+         "url": "https://blog.example/posts/3-things-that-surprised-me-while-running-sqlite-in-production/"
+        },
+        {
+         "_highlightResult": {
+          "title": {
+           "matchLevel": "full",
+           "value": "<em>SQLite</em> in Production: Lessons from Running a Store on a Single File"
+          }
+         },
+         "_tags": [
+          "story",
+          "author_example_user",
+          "story_47637353"
+         ],
+         "author": "example_user",
+         "created_at": "2026-04-04T09:15:47Z",
+         "created_at_i": 1775294147,
+         "num_comments": 129,
+         "objectID": "47637353",
+         "points": 209,
+         "story_id": 47637353,
+         "title": "SQLite in Production: Lessons from Running a Store on a Single File",
+         "updated_at": "2026-09-15T21:52:55Z",
+         "url": "https://ultrathink.art/blog/sqlite-in-production-lessons"
+        }
+       ],
+       "hitsPerPage": 3,
+       "nbHits": 129,
+       "nbPages": 43,
+       "page": 0,
+       "processingTimeMS": 7,
+       "query": "sqlite in production"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "SQLite in Production: Optimizing WAL Mode, Concurrency, and VFS Layers",
+      "url": "https://micrologics.org/blog/sqlite-in-production-optimizing-wal-mode-concurrency-and-vfs-layers-for-low-latency-app-servers",
+      "snippet": "Hacker News 2026-07-29: 260 points, 77 comments",
+      "kind": "page",
+      "id": "49094346"
+     },
+     {
+      "title": "Things that surprised me while running SQLite in production",
+      "url": "https://blog.example/posts/3-things-that-surprised-me-while-running-sqlite-in-production/",
+      "snippet": "Hacker News 2023-07-03: 232 points, 108 comments",
+      "kind": "page",
+      "id": "36579347"
+     },
+     {
+      "title": "SQLite in Production: Lessons from Running a Store on a Single File",
+      "url": "https://ultrathink.art/blog/sqlite-in-production-lessons",
+      "snippet": "Hacker News 2026-04-04: 209 points, 129 comments",
+      "kind": "page",
+      "id": "47637353"
+     }
+    ]
+   }
+  },
+  {
+   "name": "two comments",
+   "note": "Real comments, recorded with tags=comment; the first is cut, and its links are made. The names of the users and the numbers of the comments are made.",
+   "input": {
+    "query": "sqlite wal",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://hn.algolia.com/api/v1/search",
+      "query": {
+       "query": "sqlite wal",
+       "tags": "(story,comment)",
+       "hitsPerPage": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "exhaustive": {
+        "nbHits": false,
+        "typo": false
+       },
+       "hits": [
+        {
+         "_highlightResult": {
+          "comment_text": {
+           "matchLevel": "full",
+           "value": "This is exactly how I read it, and it&#x27;s an interesting concept.<p>Some time ago I used something somewhat conceptually similar to bridge the gap from <em>SQLite</em>&#x27;s “streaming” window function API to a “combinable” (tree-like) approach.<p><a href=\"https:&#x2F;&#x2F;git.example&#x2F;combiner.go\" rel=\"nofollow\">https:&#x2F;&#x2F;git.example&#x2F;combiner.go</a>"
+          }
+         },
+         "_tags": [
+          "comment",
+          "author_example_user",
+          "story_51075712"
+         ],
+         "author": "example_user",
+         "comment_text": "This is exactly how I read it, and it&#x27;s an interesting concept.<p>Some time ago I used something somewhat conceptually similar to bridge the gap from SQLite&#x27;s “streaming” window function API to a “combinable” (tree-like) approach.<p><a href=\"https:&#x2F;&#x2F;git.example&#x2F;combiner.go\" rel=\"nofollow\">https:&#x2F;&#x2F;git.example&#x2F;combiner.go</a>",
+         "created_at": "2026-12-27T20:12:06Z",
+         "objectID": "90000001",
+         "story_id": 51075712,
+         "story_title": "JSON Huang: an algorithm for parsing JSON on GPUs",
+         "story_url": "http://chunkofcoal.com/posts/gpu-json/"
+        },
+        {
+         "_highlightResult": {
+          "comment_text": {
+           "matchLevel": "full",
+           "value": "They seem to focus on glossy things. But they have a user-base that is fine with that. <em>SQLite</em> db quasai-locked notes (and they call it “plain text notes” one way or the other) is the absolute dealbreaker for me — non-negotiable in almost 2027. I wouldn’t touch a notes app with a pole if it doesn’t work natively and directly with plain text files on the disk (locally). Otherwise as a native mac app it is as solid an app as it gets (the last time I tried it)."
+          }
+         },
+         "_tags": [
+          "comment",
+          "author_example_user",
+          "story_51067212"
+         ],
+         "author": "example_user",
+         "comment_text": "They seem to focus on glossy things. But they have a user-base that is fine with that. SQLite db quasai-locked notes (and they call it “plain text notes” one way or the other) is the absolute dealbreaker for me — non-negotiable in almost 2027. I wouldn’t touch a notes app with a pole if it doesn’t work natively and directly with plain text files on the disk (locally). Otherwise as a native mac app it is as solid an app as it gets (the last time I tried it).",
+         "created_at": "2026-12-27T19:50:55Z",
+         "objectID": "90000002",
+         "story_id": 51067212,
+         "story_title": "State of Obsidian 2026",
+         "story_url": "https://obsidian.md/2026/"
+        }
+       ],
+       "hitsPerPage": 2,
+       "nbHits": 1511,
+       "nbPages": 756,
+       "page": 0,
+       "processingTimeMS": 7,
+       "query": "sqlite wal"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Comment on: JSON Huang: an algorithm for parsing JSON on GPUs",
+      "url": "https://news.ycombinator.com/item?id=90000001",
+      "snippet": "This is exactly how I read it, and it's an interesting concept. Some time ago I used something somewhat conceptually similar to bridge the gap from SQLite's “streaming” window function API to a “combinable” (tree-like) approach. https://git.example/combiner.go",
+      "date": "2026-12-27",
+      "kind": "comment",
+      "id": "90000001",
+      "text": "This is exactly how I read it, and it's an interesting concept. Some time ago I used something somewhat conceptually similar to bridge the gap from SQLite's “streaming” window function API to a “combinable” (tree-like) approach. https://git.example/combiner.go"
+     },
+     {
+      "title": "Comment on: State of Obsidian 2026",
+      "url": "https://news.ycombinator.com/item?id=90000002",
+      "snippet": "They seem to focus on glossy things. But they have a user-base that is fine with that. SQLite db quasai-locked notes (and they call it “plain text notes” one way or the other) is the absolute dealbreaker for me — non-negotiable in almost 2027. I wouldn’t touch a notes app with a pole if it ...",
+      "date": "2026-12-27",
+      "kind": "comment",
+      "id": "90000002",
+      "text": "They seem to focus on glossy things. But they have a user-base that is fine with that. SQLite db quasai-locked notes (and they call it “plain text notes” one way or the other) is the absolute dealbreaker for me — non-negotiable in almost 2027. I wouldn’t touch a notes app with a pole if it doesn’t work natively and directly with plain text files on the disk (locally). Otherwise as a native mac app it is as solid an app as it gets (the last time I tried it)."
+     }
+    ]
+   }
+  },
+  {
+   "name": "nothing found, and no limit given",
+   "note": "The real answer.",
+   "input": {
+    "query": "zzqxjkvwpt"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://hn.algolia.com/api/v1/search",
+      "query": {
+       "query": "zzqxjkvwpt",
+       "tags": "(story,comment)",
+       "hitsPerPage": 5
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "exhaustive": {
+        "nbHits": false,
+        "typo": false
+       },
+       "hits": [],
+       "hitsPerPage": 5,
+       "nbHits": 0,
+       "nbPages": 0,
+       "page": 0,
+       "processingTimeMS": 7,
+       "query": "zzqxjkvwpt"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": []
+   }
+  },
+  {
+   "name": "special characters in the words, one hit",
+   "note": "Real form, made values.",
+   "input": {
+    "query": "C++ & \"memory safety\" #1: 50 %?",
+    "limit": 1
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://hn.algolia.com/api/v1/search",
+      "query": {
+       "query": "C++ & \"memory safety\" #1: 50 %?",
+       "tags": "(story,comment)",
+       "hitsPerPage": 1
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "exhaustive": {
+        "nbHits": false,
+        "typo": false
+       },
+       "hits": [
+        {
+         "created_at": "2024-02-29T23:59:59Z",
+         "num_comments": 1,
+         "objectID": "90000011",
+         "points": 12,
+         "title": "C++ &amp; memory safety",
+         "url": "https://cpp.example/safety?part=1&page=2#top"
+        }
+       ],
+       "hitsPerPage": 1,
+       "nbHits": 1,
+       "nbPages": 1,
+       "page": 0,
+       "processingTimeMS": 7,
+       "query": "C++ & \"memory safety\" #1: 50 %?"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "C++ & memory safety",
+      "url": "https://cpp.example/safety?part=1&page=2#top",
+      "snippet": "Hacker News 2024-02-29: 12 points, 1 comments",
+      "kind": "page",
+      "id": "90000011"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a question without a link, a link with a text beside it, an empty link",
+   "note": "Real form, made values.",
+   "input": {
+    "query": "self hosted mail",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://hn.algolia.com/api/v1/search",
+      "query": {
+       "query": "self hosted mail",
+       "tags": "(story,comment)",
+       "hitsPerPage": 3
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "exhaustive": {
+        "nbHits": false,
+        "typo": false
+       },
+       "hits": [
+        {
+         "created_at": "2020-10-11T12:13:14Z",
+         "num_comments": 9,
+         "objectID": "90000021",
+         "points": 30,
+         "story_text": "I run a <i>small</i> server.<p>Is it worth it?",
+         "title": "Ask HN: Self-hosted mail?"
+        },
+        {
+         "created_at": "2020-10-12T00:00:01Z",
+         "num_comments": 2,
+         "objectID": "90000022",
+         "points": 5,
+         "story_text": "I made this. Tell me what you think.",
+         "title": "Show HN: A mail server in one file",
+         "url": "https://mail.example/"
+        },
+        {
+         "created_at": "2009-01-02T03:04:05Z",
+         "num_comments": 0,
+         "objectID": "90000023",
+         "points": 1,
+         "title": "Tell HN: Mail is down",
+         "url": ""
+        }
+       ],
+       "hitsPerPage": 3,
+       "nbHits": 3,
+       "nbPages": 1,
+       "page": 0,
+       "processingTimeMS": 7,
+       "query": "self hosted mail"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Ask HN: Self-hosted mail?",
+      "url": "https://news.ycombinator.com/item?id=90000021",
+      "snippet": "I run a small server. Is it worth it?",
+      "date": "2020-10-11",
+      "kind": "comment",
+      "id": "90000021",
+      "text": "I run a small server. Is it worth it?"
+     },
+     {
+      "title": "Show HN: A mail server in one file",
+      "url": "https://mail.example/",
+      "snippet": "Hacker News 2020-10-12: 5 points, 2 comments",
+      "kind": "page",
+      "id": "90000022"
+     },
+     {
+      "title": "Tell HN: Mail is down",
+      "url": "https://news.ycombinator.com/item?id=90000023",
+      "snippet": "",
+      "date": "2009-01-02",
+      "kind": "comment",
+      "id": "90000023"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a comment without the title of its story, a link without numbers",
+   "note": "Real form, made values; the gaps too.",
+   "input": {
+    "query": "raid rebuild time",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://hn.algolia.com/api/v1/search",
+      "query": {
+       "query": "raid rebuild time",
+       "tags": "(story,comment)",
+       "hitsPerPage": 3
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "exhaustive": {
+        "nbHits": false,
+        "typo": false
+       },
+       "hits": [
+        {
+         "comment_text": "It took two days.",
+         "created_at": "2018-04-05T06:07:08Z",
+         "objectID": "90000031",
+         "story_id": 90000030,
+         "story_title": null,
+         "story_url": null
+        },
+        {
+         "created_at": "2018-04-06T06:07:08Z",
+         "num_comments": null,
+         "objectID": "90000032",
+         "points": null,
+         "title": "How long a rebuild takes",
+         "url": "https://disk.example/rebuild"
+        },
+        {
+         "comment_text": "Use <code>mdadm</code> &amp; wait.",
+         "created_at": "2018-04-07T06:07:08Z",
+         "objectID": "90000033",
+         "story_id": 90000032,
+         "story_title": "How long a rebuild takes",
+         "story_url": "https://disk.example/rebuild"
+        }
+       ],
+       "hitsPerPage": 3,
+       "nbHits": 3,
+       "nbPages": 1,
+       "page": 0,
+       "processingTimeMS": 7,
+       "query": "raid rebuild time"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "How long a rebuild takes",
+      "url": "https://disk.example/rebuild",
+      "snippet": "Hacker News 2018-04-06: 0 points, 0 comments",
+      "kind": "page",
+      "id": "90000032"
+     },
+     {
+      "title": "Comment on: How long a rebuild takes",
+      "url": "https://news.ycombinator.com/item?id=90000033",
+      "snippet": "Use mdadm & wait.",
+      "date": "2018-04-07",
+      "kind": "comment",
+      "id": "90000033",
+      "text": "Use mdadm & wait."
+     }
+    ]
+   }
+  },
+  {
+   "name": "an error inside a good answer",
+   "note": "The real error answer, which came with the status 400; the status 200 is made.",
+   "input": {
+    "query": "rust compile time",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://hn.algolia.com/api/v1/search",
+      "query": {
+       "query": "rust compile time",
+       "tags": "(story,comment)",
+       "hitsPerPage": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "code": 400,
+       "message": "Invalid syntax for numeric condition:nonsense"
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "a good answer without its list",
+   "note": "Made.",
+   "input": {
+    "query": "vim or emacs",
+    "limit": 4
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://hn.algolia.com/api/v1/search",
+      "query": {
+       "query": "vim or emacs",
+       "tags": "(story,comment)",
+       "hitsPerPage": 4
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "nbHits": 12,
+       "page": 0,
+       "query": "vim or emacs"
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "the request is refused (400)",
+   "note": "The real error answer.",
+   "input": {
+    "query": "usb c cables",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://hn.algolia.com/api/v1/search",
+      "query": {
+       "query": "usb c cables",
+       "tags": "(story,comment)",
+       "hitsPerPage": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "status": 400,
+      "body": {
+       "code": 400,
+       "message": "Invalid syntax for numeric condition:nonsense"
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "too many requests",
+   "note": "Made: the source is said to allow 10,000 requests an hour.",
+   "input": {
+    "query": "mechanical keyboards",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://hn.algolia.com/api/v1/search",
+      "query": {
+       "query": "mechanical keyboards",
+       "tags": "(story,comment)",
+       "hitsPerPage": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "status": 429,
+      "headers": {
+       "retry-after": "30"
+      },
+      "body": "Too Many Requests"
+     }
+    }
+   ],
+   "expectError": "RateLimited"
+  }
+ ]
+}

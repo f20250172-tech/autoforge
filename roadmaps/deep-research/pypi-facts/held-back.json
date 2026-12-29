@@ -1,0 +1,2323 @@
+{
+ "cases": [
+  {
+   "name": "newest",
+   "note": "real answer, cut to a few versions and files",
+   "input": {
+    "query": "pandas"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/pandas/json"
+     },
+     "response": {
+      "body": {
+       "info": {
+        "classifiers": [
+         "Development Status :: 5 - Production/Stable",
+         "Intended Audience :: Science/Research",
+         "Programming Language :: Python :: 3 :: Only"
+        ],
+        "home_page": null,
+        "keywords": null,
+        "license": null,
+        "license_expression": "BSD-3-Clause",
+        "name": "pandas",
+        "package_url": "https://pypi.org/project/pandas/",
+        "project_urls": {
+         "changelog": "https://pandas.pydata.org/docs/whatsnew/index.html",
+         "documentation": "https://pandas.pydata.org/docs/",
+         "funding": "https://opencollective.com/pandas",
+         "homepage": "https://pandas.pydata.org",
+         "issues": "https://github.com/pandas-dev/pandas/issues",
+         "source": "https://github.com/pandas-dev/pandas"
+        },
+        "release_url": "https://pypi.org/project/pandas/3.1.2/",
+        "requires_python": ">=3.11",
+        "summary": "Powerful data structures for data analysis, time series, and statistics",
+        "version": "3.1.2",
+        "yanked": false,
+        "yanked_reason": null,
+        "project_url": "https://pypi.org/project/pandas/"
+       },
+       "last_serial": 44386038,
+       "releases": {
+        "0.1": [
+         {
+          "filename": "pandas-0.1.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2009-12-25T23:58:31",
+          "upload_time_iso_8601": "2009-12-25T23:58:31.560462Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         },
+         {
+          "filename": "pandas-0.1.win32-py2.5.exe",
+          "packagetype": "bdist_wininst",
+          "upload_time": "2009-12-26T17:14:35",
+          "upload_time_iso_8601": "2009-12-26T17:14:35.535087Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         }
+        ],
+        "2.3.3": [
+         {
+          "filename": "pandas-2.3.3-cp310-cp310-macosx_10_9_x86_64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2025-09-29T23:16:53",
+          "upload_time_iso_8601": "2025-09-29T23:16:53.287821Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.9"
+         },
+         {
+          "filename": "pandas-2.3.3.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2025-09-29T23:34:51",
+          "upload_time_iso_8601": "2025-09-29T23:34:51.853367Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.9"
+         }
+        ],
+        "3.0.3": [
+         {
+          "filename": "pandas-3.0.3-cp311-cp311-macosx_10_9_x86_64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-05-11T18:52:11",
+          "upload_time_iso_8601": "2026-05-11T18:52:11.558737Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.11"
+         },
+         {
+          "filename": "pandas-3.0.3.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-05-11T18:54:29",
+          "upload_time_iso_8601": "2026-05-11T18:54:29.210382Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.11"
+         }
+        ],
+        "3.0.4": [
+         {
+          "filename": "pandas-3.0.4-cp311-cp311-macosx_10_9_x86_64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-06-28T15:29:45",
+          "upload_time_iso_8601": "2026-06-28T15:29:45.196849Z",
+          "yanked": true,
+          "yanked_reason": "Reported segfaults with datetime-related functionality",
+          "requires_python": ">=3.11"
+         },
+         {
+          "filename": "pandas-3.0.4.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-06-28T15:31:51",
+          "upload_time_iso_8601": "2026-06-28T15:31:51.300179Z",
+          "yanked": true,
+          "yanked_reason": "Reported segfaults with datetime-related functionality",
+          "requires_python": ">=3.11"
+         }
+        ],
+        "3.1.0": [
+         {
+          "filename": "pandas-3.1.0-cp311-cp311-macosx_10_9_x86_64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-10-22T11:54:48",
+          "upload_time_iso_8601": "2026-10-22T11:54:48.330970Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.11"
+         },
+         {
+          "filename": "pandas-3.1.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-10-22T11:57:03",
+          "upload_time_iso_8601": "2026-10-22T11:57:03.087429Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.11"
+         }
+        ],
+        "3.1.1": [
+         {
+          "filename": "pandas-3.1.1-cp311-cp311-macosx_10_9_x86_64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-11-04T15:05:30",
+          "upload_time_iso_8601": "2026-11-04T15:05:30.116324Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.11"
+         },
+         {
+          "filename": "pandas-3.1.1.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-11-04T15:08:01",
+          "upload_time_iso_8601": "2026-11-04T15:08:01.994382Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.11"
+         }
+        ],
+        "3.1.2": [
+         {
+          "filename": "pandas-3.1.2-cp311-cp311-macosx_10_9_x86_64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-11-30T17:12:33",
+          "upload_time_iso_8601": "2026-11-30T17:12:33.275630Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.11"
+         },
+         {
+          "filename": "pandas-3.1.2.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-11-30T17:15:19",
+          "upload_time_iso_8601": "2026-11-30T17:15:19.293169Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.11"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "pandas 3.1.2",
+      "url": "https://pypi.org/project/pandas/",
+      "date": "2026-11-30",
+      "kind": "package",
+      "id": "pandas@3.1.2",
+      "text": "The newest version of pandas on PyPI is 3.1.2, published on 2026-11-30. The first day of pandas on PyPI was 2009-12-25. The number of versions of pandas on PyPI is 7. The last versions of pandas on PyPI: 3.1.2 (2026-11-30), 3.1.1 (2026-11-04), 3.1.0 (2026-10-22), 3.0.4 (2026-06-28), 3.0.3 (2026-05-11). The licence of pandas 3.1.2 is BSD-3-Clause. Version 3.1.2 of pandas needs Python >=3.11. The address https://github.com/pandas-dev/pandas holds the source code of pandas. The description of pandas on PyPI is \"Powerful data structures for data analysis, time series, and statistics\".",
+      "snippet": "The newest version of pandas on PyPI is 3.1.2, published on 2026-11-30. The first day of pandas on PyPI was 2009-12-25. The number of versions of pandas on PyPI is 7. The last versions of pandas on PyPI: 3.1.2 (2026-11-30), 3.1.1 (2026-11-04), 3.1.0 (2026-10-22), 3.0.4 (2026-06-28), 3.0.3 ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "withdrawn, trial versions, code under Code",
+   "note": "real answer, cut to a few versions and files",
+   "input": {
+    "query": "urllib3==2.0.0",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/urllib3/json"
+     },
+     "response": {
+      "body": {
+       "info": {
+        "classifiers": [
+         "Intended Audience :: Developers",
+         "Programming Language :: Python :: 3 :: Only"
+        ],
+        "home_page": null,
+        "keywords": "filepost, http, httplib, https, pooling, ssl, threadsafe, urllib",
+        "license": null,
+        "license_expression": "MIT",
+        "name": "urllib3",
+        "package_url": "https://pypi.org/project/urllib3/",
+        "project_urls": {
+         "Changelog": "https://github.com/urllib3/urllib3/blob/main/CHANGES.rst",
+         "Code": "https://github.com/urllib3/urllib3",
+         "Documentation": "https://urllib3.readthedocs.io",
+         "Issue tracker": "https://github.com/urllib3/urllib3/issues",
+         "Security policy": "https://urllib3.readthedocs.io/en/latest/security.html"
+        },
+        "release_url": "https://pypi.org/project/urllib3/2.8.1/",
+        "requires_python": ">=3.10",
+        "summary": "HTTP library with thread-safe connection pooling, file post, and more.",
+        "version": "2.8.1",
+        "yanked": false,
+        "yanked_reason": null,
+        "project_url": "https://pypi.org/project/urllib3/"
+       },
+       "last_serial": 45135514,
+       "releases": {
+        "2.0.0": [
+         {
+          "filename": "urllib3-2.0.0-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2023-04-26T17:21:22",
+          "upload_time_iso_8601": "2023-04-26T17:21:22.577020Z",
+          "yanked": true,
+          "yanked_reason": "Truncated response bodies when streaming a large compressed body. Upgrade to at least 2.0.2 (See: https://github.com/urllib3/urllib3/issues/3009)",
+          "requires_python": ">=3.7"
+         },
+         {
+          "filename": "urllib3-2.0.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2023-04-26T17:21:24",
+          "upload_time_iso_8601": "2023-04-26T17:21:24.316827Z",
+          "yanked": true,
+          "yanked_reason": "Truncated response bodies when streaming a large compressed body. Upgrade to at least 2.0.2 (See: https://github.com/urllib3/urllib3/issues/3009)",
+          "requires_python": ">=3.7"
+         }
+        ],
+        "2.0.0a1": [
+         {
+          "filename": "urllib3-2.0.0a1-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2022-11-15T15:43:16",
+          "upload_time_iso_8601": "2022-11-15T15:43:16.231069Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.7"
+         },
+         {
+          "filename": "urllib3-2.0.0a1.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2022-11-15T15:43:18",
+          "upload_time_iso_8601": "2022-11-15T15:43:18.289578Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.7"
+         }
+        ],
+        "2.0.2": [
+         {
+          "filename": "urllib3-2.0.2-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2023-05-03T22:37:13",
+          "upload_time_iso_8601": "2023-05-03T22:37:13.760873Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.7"
+         },
+         {
+          "filename": "urllib3-2.0.2.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2023-05-03T22:37:15",
+          "upload_time_iso_8601": "2023-05-03T22:37:15.733635Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.7"
+         }
+        ],
+        "2.8.0": [
+         {
+          "filename": "urllib3-2.8.0-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-09-15T19:29:34",
+          "upload_time_iso_8601": "2026-09-15T19:29:34.577402Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         },
+         {
+          "filename": "urllib3-2.8.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-09-15T19:29:36",
+          "upload_time_iso_8601": "2026-09-15T19:29:36.253420Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         }
+        ],
+        "2.8.1": [
+         {
+          "filename": "urllib3-2.8.1-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-12-15T06:58:41",
+          "upload_time_iso_8601": "2026-12-15T06:58:41.065839Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         },
+         {
+          "filename": "urllib3-2.8.1.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-12-15T06:58:42",
+          "upload_time_iso_8601": "2026-12-15T06:58:42.355697Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "urllib3 2.0.0",
+      "url": "https://pypi.org/project/urllib3/2.0.0/",
+      "date": "2023-04-26",
+      "kind": "package",
+      "id": "urllib3@2.0.0",
+      "text": "Version 2.0.0 of urllib3 was published on PyPI on 2023-04-26. The newest version of urllib3 on PyPI is 2.8.1, published on 2026-12-15. The first day of urllib3 on PyPI was 2022-11-15. The number of versions of urllib3 on PyPI is 5. The last versions of urllib3 on PyPI: 2.8.1 (2026-12-15), 2.8.0 (2026-09-15), 2.0.2 (2023-05-03), 2.0.0 (2023-04-26). The licence of urllib3 2.8.1 is MIT. Version 2.8.1 of urllib3 needs Python >=3.10. The address https://github.com/urllib3/urllib3 holds the source code of urllib3. The description of urllib3 on PyPI is \"HTTP library with thread-safe connection pooling, file post, and more.\". The makers of urllib3 gave it the keywords \"filepost, http, httplib, https, pooling, ssl, threadsafe, urllib\". Version 2.0.0 of urllib3 was withdrawn (yanked) on PyPI: \"Truncated response bodies when streaming a large compressed body. Upgrade to at least 2.0.2 (See: https://github.com/urllib3/urllib3/issues/3009)\".",
+      "warning": "Version 2.0.0 of urllib3 was withdrawn (yanked) on PyPI: \"Truncated response bodies when streaming a large compressed body. Upgrade to at least 2.0.2 (See: https://github.com/urllib3/urllib3/issues/3009)\".",
+      "snippet": "Version 2.0.0 of urllib3 was published on PyPI on 2023-04-26. The newest version of urllib3 on PyPI is 2.8.1, published on 2026-12-15. The first day of urllib3 on PyPI was 2022-11-15. The number of versions of urllib3 on PyPI is 5. The last versions of urllib3 on PyPI: 2.8.1 (2026-12-15), 2.8.0 ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "first file is late",
+   "note": "real answer, cut to a few versions and files",
+   "input": {
+    "query": "torch 2.0"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/torch/json"
+     },
+     "response": {
+      "body": {
+       "info": {
+        "classifiers": [
+         "Development Status :: 5 - Production/Stable",
+         "Intended Audience :: Developers",
+         "Intended Audience :: Education",
+         "Intended Audience :: Science/Research",
+         "Programming Language :: Python :: 3 :: Only"
+        ],
+        "home_page": null,
+        "keywords": "pytorch, machine learning",
+        "license": null,
+        "license_expression": "Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND ISC AND MIT AND Zlib",
+        "name": "torch",
+        "package_url": "https://pypi.org/project/torch/",
+        "project_urls": {
+         "Documentation": "https://pytorch.org/docs",
+         "Forum": "https://discuss.pytorch.org",
+         "Homepage": "https://pytorch.org",
+         "Issue Tracker": "https://github.com/pytorch/pytorch/issues",
+         "Repository": "https://github.com/pytorch/pytorch"
+        },
+        "release_url": "https://pypi.org/project/torch/2.16.0/",
+        "requires_python": ">=3.11",
+        "summary": "Tensors and Dynamic neural networks in Python with strong GPU acceleration",
+        "version": "2.16.0",
+        "yanked": false,
+        "yanked_reason": null,
+        "project_url": "https://pypi.org/project/torch/"
+       },
+       "last_serial": 45280124,
+       "releases": {
+        "1.13.1": [
+         {
+          "filename": "torch-1.13.1-cp310-cp310-manylinux1_x86_64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2022-12-15T20:15:37",
+          "upload_time_iso_8601": "2022-12-15T20:15:37.432001Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.7.0"
+         },
+         {
+          "filename": "torch-1.13.1-cp39-cp39-manylinux1_x86_64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2022-12-15T20:08:28",
+          "upload_time_iso_8601": "2022-12-15T20:08:28.818905Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.7.0"
+         },
+         {
+          "filename": "torch-1.13.1-cp39-none-macosx_11_0_arm64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2022-12-15T20:11:08",
+          "upload_time_iso_8601": "2022-12-15T20:11:08.791702Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.7.0"
+         }
+        ],
+        "2.0.0": [
+         {
+          "filename": "torch-2.0.0-1-cp310-cp310-manylinux2014_aarch64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2023-03-17T22:43:08",
+          "upload_time_iso_8601": "2023-03-17T22:43:08.937505Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.8.0"
+         },
+         {
+          "filename": "torch-2.0.0-cp39-cp39-manylinux1_x86_64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2023-03-15T15:56:59",
+          "upload_time_iso_8601": "2023-03-15T15:56:59.881375Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.8.0"
+         },
+         {
+          "filename": "torch-2.0.0-cp39-none-macosx_11_0_arm64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2023-03-15T15:59:43",
+          "upload_time_iso_8601": "2023-03-15T15:59:43.584534Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.8.0"
+         }
+        ],
+        "2.0.1": [
+         {
+          "filename": "torch-2.0.1-cp310-cp310-manylinux1_x86_64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2023-05-08T16:35:32",
+          "upload_time_iso_8601": "2023-05-08T16:35:32.915132Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.8.0"
+         },
+         {
+          "filename": "torch-2.0.1-cp311-none-macosx_10_9_x86_64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2023-05-08T16:28:47",
+          "upload_time_iso_8601": "2023-05-08T16:28:47.223732Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.8.0"
+         },
+         {
+          "filename": "torch-2.0.1-cp39-none-macosx_11_0_arm64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2023-05-08T17:02:04",
+          "upload_time_iso_8601": "2023-05-08T17:02:04.644233Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.8.0"
+         }
+        ],
+        "2.13.0": [
+         {
+          "filename": "torch-2.13.0-cp310-cp310-macosx_14_0_arm64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-07-08T16:05:49",
+          "upload_time_iso_8601": "2026-07-08T16:05:49.855735Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         },
+         {
+          "filename": "torch-2.13.0-cp314-cp314t-manylinux_2_28_x86_64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-07-08T16:01:59",
+          "upload_time_iso_8601": "2026-07-08T16:01:59.348299Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         },
+         {
+          "filename": "torch-2.13.0-cp314-cp314-win_amd64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-07-08T16:03:23",
+          "upload_time_iso_8601": "2026-07-08T16:03:23.521932Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         }
+        ],
+        "2.14.0": [
+         {
+          "filename": "torch-2.14.0-cp310-cp310-macosx_14_0_arm64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-09-02T13:42:48",
+          "upload_time_iso_8601": "2026-09-02T13:42:48.266558Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         },
+         {
+          "filename": "torch-2.14.0-cp314-cp314-win_amd64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-09-02T13:45:12",
+          "upload_time_iso_8601": "2026-09-02T13:45:12.764930Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         }
+        ],
+        "2.14.1": [
+         {
+          "filename": "torch-2.14.1-cp310-cp310-macosx_14_0_arm64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-09-30T17:43:48",
+          "upload_time_iso_8601": "2026-09-30T17:43:48.426734Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         },
+         {
+          "filename": "torch-2.14.1-cp314-cp314-win_amd64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-09-30T17:53:31",
+          "upload_time_iso_8601": "2026-09-30T17:53:31.141711Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         }
+        ],
+        "2.15.0": [
+         {
+          "filename": "torch-2.15.0-cp311-cp311-macosx_14_0_arm64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-10-28T15:16:30",
+          "upload_time_iso_8601": "2026-10-28T15:16:30.290742Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.11"
+         },
+         {
+          "filename": "torch-2.15.0-cp311-cp311-win_amd64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-10-28T15:16:25",
+          "upload_time_iso_8601": "2026-10-28T15:16:25.498612Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.11"
+         },
+         {
+          "filename": "torch-2.15.0-cp315-cp315-win_amd64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-10-28T15:19:41",
+          "upload_time_iso_8601": "2026-10-28T15:19:41.917538Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.11"
+         }
+        ],
+        "2.16.0": [
+         {
+          "filename": "torch-2.16.0-cp311-cp311-macosx_14_0_arm64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-12-17T15:29:08",
+          "upload_time_iso_8601": "2026-12-17T15:29:08.554089Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.11"
+         },
+         {
+          "filename": "torch-2.16.0-cp315-cp315-win_amd64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-12-17T15:34:17",
+          "upload_time_iso_8601": "2026-12-17T15:34:17.670396Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.11"
+         }
+        ],
+        "2.9.1": [
+         {
+          "filename": "torch-2.9.1-cp310-cp310-manylinux_2_28_aarch64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2025-11-12T15:19:56",
+          "upload_time_iso_8601": "2025-11-12T15:19:56.480860Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         },
+         {
+          "filename": "torch-2.9.1-cp314-cp314-win_amd64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2025-11-12T15:22:48",
+          "upload_time_iso_8601": "2025-11-12T15:22:48.367875Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "torch 2.0.0",
+      "url": "https://pypi.org/project/torch/2.0.0/",
+      "date": "2023-03-15",
+      "kind": "package",
+      "id": "torch@2.0.0",
+      "text": "Version 2.0.0 of torch was published on PyPI on 2023-03-15. The newest version of torch on PyPI is 2.16.0, published on 2026-12-17. The first day of torch on PyPI was 2022-12-15. The number of versions of torch on PyPI is 9. The last versions of torch on PyPI: 2.16.0 (2026-12-17), 2.15.0 (2026-10-28), 2.14.1 (2026-09-30), 2.14.0 (2026-09-02), 2.13.0 (2026-07-08). The licence of torch 2.16.0 is Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND ISC AND MIT AND Zlib. Version 2.16.0 of torch needs Python >=3.11. The address https://github.com/pytorch/pytorch holds the source code of torch. The description of torch on PyPI is \"Tensors and Dynamic neural networks in Python with strong GPU acceleration\". The makers of torch gave it the keywords \"pytorch, machine learning\".",
+      "snippet": "Version 2.0.0 of torch was published on PyPI on 2023-03-15. The newest version of torch on PyPI is 2.16.0, published on 2026-12-17. The first day of torch on PyPI was 2022-12-15. The number of versions of torch on PyPI is 9. The last versions of torch on PyPI: 2.16.0 (2026-12-17), 2.15.0 ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "UNKNOWN licence, classifier",
+   "note": "real answer, cut to a few versions and files",
+   "input": {
+    "query": "unittest2==1.0.0"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/unittest2/json"
+     },
+     "response": {
+      "body": {
+       "info": {
+        "classifiers": [
+         "Development Status :: 4 - Beta",
+         "License :: OSI Approved :: BSD License"
+        ],
+        "home_page": "http://pypi.python.org/pypi/unittest2",
+        "keywords": "unittest,testing,tests",
+        "license": "UNKNOWN",
+        "license_expression": null,
+        "name": "unittest2",
+        "package_url": "https://pypi.org/project/unittest2/",
+        "project_urls": {
+         "Download": "UNKNOWN",
+         "Homepage": "http://pypi.python.org/pypi/unittest2"
+        },
+        "release_url": "https://pypi.org/project/unittest2/1.1.0/",
+        "requires_python": null,
+        "summary": "The new features in unittest backported to Python 2.4+.",
+        "version": "1.1.0",
+        "yanked": false,
+        "yanked_reason": null,
+        "project_url": "https://pypi.org/project/unittest2/"
+       },
+       "last_serial": 1612648,
+       "releases": {
+        "0.8.0": [
+         {
+          "filename": "unittest2-0.8.0-py2.py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2014-11-04T15:26:38",
+          "upload_time_iso_8601": "2014-11-04T15:26:38.718140Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         },
+         {
+          "filename": "unittest2-0.8.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2014-11-04T15:26:31",
+          "upload_time_iso_8601": "2014-11-04T15:26:31.593487Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         }
+        ],
+        "1.0.0": [
+         {
+          "filename": "unittest2-1.0.0-py2.py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2015-03-06T05:29:24",
+          "upload_time_iso_8601": "2015-03-06T05:29:24.159824Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         },
+         {
+          "filename": "unittest2-1.0.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2015-03-06T05:29:17",
+          "upload_time_iso_8601": "2015-03-06T05:29:17.080749Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         }
+        ],
+        "1.0.1": [
+         {
+          "filename": "unittest2-1.0.1-py2.py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2015-03-12T02:56:20",
+          "upload_time_iso_8601": "2015-03-12T02:56:20.279887Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         },
+         {
+          "filename": "unittest2-1.0.1.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2015-03-12T02:56:11",
+          "upload_time_iso_8601": "2015-03-12T02:56:11.531388Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         }
+        ],
+        "1.1.0": [
+         {
+          "filename": "unittest2-1.1.0-py2.py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2015-06-30T06:48:35",
+          "upload_time_iso_8601": "2015-06-30T06:48:35.477761Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         },
+         {
+          "filename": "unittest2-1.1.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2015-06-30T06:48:27",
+          "upload_time_iso_8601": "2015-06-30T06:48:27.260646Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "unittest2 1.0.0",
+      "url": "https://pypi.org/project/unittest2/1.0.0/",
+      "date": "2015-03-06",
+      "kind": "package",
+      "id": "unittest2@1.0.0",
+      "text": "Version 1.0.0 of unittest2 was published on PyPI on 2015-03-06. The newest version of unittest2 on PyPI is 1.1.0, published on 2015-06-30. The first day of unittest2 on PyPI was 2014-11-04. The number of versions of unittest2 on PyPI is 4. The last versions of unittest2 on PyPI: 1.1.0 (2015-06-30), 1.0.1 (2015-03-12), 1.0.0 (2015-03-06), 0.8.0 (2014-11-04). The licence of unittest2 1.1.0 is BSD License. The description of unittest2 on PyPI is \"The new features in unittest backported to Python 2.4+.\". The makers of unittest2 gave it the keywords \"unittest, testing, tests\".",
+      "snippet": "Version 1.0.0 of unittest2 was published on PyPI on 2015-03-06. The newest version of unittest2 on PyPI is 1.1.0, published on 2015-06-30. The first day of unittest2 on PyPI was 2014-11-04. The number of versions of unittest2 on PyPI is 4. The last versions of unittest2 on PyPI: 1.1.0 ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "UNKNOWN licence, nothing else",
+   "note": "real answer, cut to a few versions and files",
+   "input": {
+    "query": "fpconst"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/fpconst/json"
+     },
+     "response": {
+      "body": {
+       "info": {
+        "classifiers": [],
+        "description": "Utilities for handling IEEE 754 floating point special value",
+        "home_page": "http://research.warnes.net/projects/RStatServer/fpconst/index_html",
+        "keywords": null,
+        "license": "UNKNOWN",
+        "license_expression": null,
+        "name": "fpconst",
+        "package_url": "https://pypi.org/project/fpconst/",
+        "project_url": "https://pypi.org/project/fpconst/",
+        "project_urls": {
+         "Download": "UNKNOWN",
+         "Homepage": "http://research.warnes.net/projects/RStatServer/fpconst/index_html"
+        },
+        "release_url": "https://pypi.org/project/fpconst/0.7.2/",
+        "requires_python": null,
+        "summary": "Utilities for handling IEEE 754 floating point special values",
+        "version": "0.7.2",
+        "yanked": false,
+        "yanked_reason": null
+       },
+       "last_serial": 792133,
+       "releases": {
+        "0.7.2": [
+         {
+          "filename": "fpconst-0.7.2.tar.gz",
+          "packagetype": "sdist",
+          "requires_python": null,
+          "upload_time": "2006-08-29T12:16:16",
+          "upload_time_iso_8601": "2006-08-29T12:16:16Z",
+          "yanked": false,
+          "yanked_reason": null
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "fpconst 0.7.2",
+      "url": "https://pypi.org/project/fpconst/",
+      "date": "2006-08-29",
+      "kind": "package",
+      "id": "fpconst@0.7.2",
+      "text": "The newest version of fpconst on PyPI is 0.7.2, published on 2006-08-29. The first day of fpconst on PyPI was 2006-08-29. The number of versions of fpconst on PyPI is 1. The last versions of fpconst on PyPI: 0.7.2 (2006-08-29). The description of fpconst on PyPI is \"Utilities for handling IEEE 754 floating point special values\".",
+      "snippet": "The newest version of fpconst on PyPI is 0.7.2, published on 2006-08-29. The first day of fpconst on PyPI was 2006-08-29. The number of versions of fpconst on PyPI is 1. The last versions of fpconst on PyPI: 0.7.2 (2006-08-29). The description of fpconst on PyPI is \"Utilities for handling IEEE ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "empty licence, classifier",
+   "note": "real answer, cut to a few versions and files; the owner of the code is a made name",
+   "input": {
+    "query": "python-memcached"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/python-memcached/json"
+     },
+     "response": {
+      "body": {
+       "info": {
+        "classifiers": [
+         "Development Status :: 5 - Production/Stable",
+         "License :: OSI Approved :: Python Software Foundation License"
+        ],
+        "home_page": "https://github.com/example-3/python-memcached",
+        "keywords": "",
+        "license": "",
+        "license_expression": null,
+        "name": "python-memcached",
+        "package_url": "https://pypi.org/project/python-memcached/",
+        "project_urls": {
+         "Download": "https://github.com/example-3/python-memcached/releases/download/1.62/python-memcached-1.62.tar.gz",
+         "Homepage": "https://github.com/example-3/python-memcached"
+        },
+        "release_url": "https://pypi.org/project/python-memcached/1.62/",
+        "requires_python": "",
+        "summary": "Pure python memcached client",
+        "version": "1.62",
+        "yanked": false,
+        "yanked_reason": null,
+        "project_url": "https://pypi.org/project/python-memcached/"
+       },
+       "last_serial": 21422621,
+       "releases": {
+        "1.47": [
+         {
+          "filename": "python-memcached-1.47.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2011-09-19T22:28:24",
+          "upload_time_iso_8601": "2011-09-19T22:28:24.429044Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         }
+        ],
+        "1.59": [
+         {
+          "filename": "python_memcached-1.59-py2.py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2017-12-15T16:38:29",
+          "upload_time_iso_8601": "2017-12-15T16:38:29.848133Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         },
+         {
+          "filename": "python-memcached-1.59.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2017-12-15T16:38:31",
+          "upload_time_iso_8601": "2017-12-15T16:38:31.182327Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         }
+        ],
+        "1.62": [
+         {
+          "filename": "python_memcached-1.62-py2.py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2024-01-14T15:56:01",
+          "upload_time_iso_8601": "2024-01-14T15:56:01.725077Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         },
+         {
+          "filename": "python-memcached-1.62.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2024-01-14T15:56:03",
+          "upload_time_iso_8601": "2024-01-14T15:56:03.134804Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "python-memcached 1.62",
+      "url": "https://pypi.org/project/python-memcached/",
+      "date": "2024-01-14",
+      "kind": "package",
+      "id": "python-memcached@1.62",
+      "text": "The newest version of python-memcached on PyPI is 1.62, published on 2024-01-14. The first day of python-memcached on PyPI was 2011-09-19. The number of versions of python-memcached on PyPI is 3. The last versions of python-memcached on PyPI: 1.62 (2024-01-14), 1.59 (2017-12-15), 1.47 (2011-09-19). The licence of python-memcached 1.62 is Python Software Foundation License. The description of python-memcached on PyPI is \"Pure python memcached client\".",
+      "snippet": "The newest version of python-memcached on PyPI is 1.62, published on 2024-01-14. The first day of python-memcached on PyPI was 2011-09-19. The number of versions of python-memcached on PyPI is 3. The last versions of python-memcached on PyPI: 1.62 (2024-01-14), 1.59 (2017-12-15), 1.47 ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "three licences, code elsewhere",
+   "note": "real answer, cut to a few versions and files",
+   "input": {
+    "query": "docutils"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/docutils/json"
+     },
+     "response": {
+      "body": {
+       "info": {
+        "classifiers": [
+         "Development Status :: 4 - Beta",
+         "License :: OSI Approved :: BSD License",
+         "License :: OSI Approved :: GNU General Public License (GPL)",
+         "License :: Public Domain"
+        ],
+        "home_page": null,
+        "keywords": null,
+        "license": null,
+        "license_expression": null,
+        "name": "docutils",
+        "package_url": "https://pypi.org/project/docutils/",
+        "project_urls": {
+         "Changelog": "https://docutils.sourceforge.io/HISTORY.html",
+         "Code": "https://sourceforge.net/p/docutils/code/",
+         "Documentation": "https://docutils.sourceforge.io/docs/",
+         "Download": "https://pypi.org/project/docutils/",
+         "Homepage": "https://docutils.sourceforge.io",
+         "Issue tracker": "https://sourceforge.net/p/docutils/bugs/"
+        },
+        "release_url": "https://pypi.org/project/docutils/0.23.2/",
+        "requires_python": ">=3.9",
+        "summary": "Docutils -- Python Documentation Utilities",
+        "version": "0.23.2",
+        "yanked": false,
+        "yanked_reason": null,
+        "project_url": "https://pypi.org/project/docutils/"
+       },
+       "last_serial": 45296800,
+       "releases": {
+        "0.22.4": [
+         {
+          "filename": "docutils-0.22.4-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2025-12-18T19:00:18",
+          "upload_time_iso_8601": "2025-12-18T19:00:18.077803Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.9"
+         },
+         {
+          "filename": "docutils-0.22.4.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2025-12-18T19:00:26",
+          "upload_time_iso_8601": "2025-12-18T19:00:26.443107Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.9"
+         }
+        ],
+        "0.23.1": [
+         {
+          "filename": "docutils-0.23.1-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-12-01T15:56:22",
+          "upload_time_iso_8601": "2026-12-01T15:56:22.876824Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.9"
+         },
+         {
+          "filename": "docutils-0.23.1.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-12-01T15:56:28",
+          "upload_time_iso_8601": "2026-12-01T15:56:28.485157Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.9"
+         }
+        ],
+        "0.23.2": [
+         {
+          "filename": "docutils-0.23.2-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-12-17T21:28:13",
+          "upload_time_iso_8601": "2026-12-17T21:28:13.770652Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.9"
+         },
+         {
+          "filename": "docutils-0.23.2.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-12-17T21:28:22",
+          "upload_time_iso_8601": "2026-12-17T21:28:22.487079Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.9"
+         }
+        ],
+        "0.23rc1": [
+         {
+          "filename": "docutils-0.23rc1-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-05-09T10:02:43",
+          "upload_time_iso_8601": "2026-05-09T10:02:43.727444Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.9"
+         },
+         {
+          "filename": "docutils-0.23rc1.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-05-09T10:02:52",
+          "upload_time_iso_8601": "2026-05-09T10:02:52.356616Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.9"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "docutils 0.23.2",
+      "url": "https://pypi.org/project/docutils/",
+      "date": "2026-12-17",
+      "kind": "package",
+      "id": "docutils@0.23.2",
+      "text": "The newest version of docutils on PyPI is 0.23.2, published on 2026-12-17. The first day of docutils on PyPI was 2025-12-18. The number of versions of docutils on PyPI is 4. The last versions of docutils on PyPI: 0.23.2 (2026-12-17), 0.23.1 (2026-12-01), 0.22.4 (2025-12-18). The licence of docutils 0.23.2 is BSD License, GNU General Public License (GPL), Public Domain. Version 0.23.2 of docutils needs Python >=3.9. The address https://sourceforge.net/p/docutils/code holds the source code of docutils. The description of docutils on PyPI is \"Docutils -- Python Documentation Utilities\".",
+      "snippet": "The newest version of docutils on PyPI is 0.23.2, published on 2026-12-17. The first day of docutils on PyPI was 2025-12-18. The number of versions of docutils on PyPI is 4. The last versions of docutils on PyPI: 0.23.2 (2026-12-17), 0.23.1 (2026-12-01), 0.22.4 (2025-12-18). The licence of ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "test runs under the name of the place",
+   "note": "real answer, cut to a few versions and files",
+   "input": {
+    "query": "multidict 7.2"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/multidict/json"
+     },
+     "response": {
+      "body": {
+       "info": {
+        "classifiers": [
+         "Development Status :: 5 - Production/Stable"
+        ],
+        "home_page": null,
+        "keywords": null,
+        "license": null,
+        "license_expression": "Apache-2.0",
+        "name": "multidict",
+        "package_url": "https://pypi.org/project/multidict/",
+        "project_urls": {
+         "CI: GitHub": "https://github.com/aio-libs/multidict/actions",
+         "Chat: Matrix": "https://matrix.to/#/#aio-libs:matrix.org",
+         "Chat: Matrix Space": "https://matrix.to/#/#aio-libs-space:matrix.org",
+         "Code of Conduct": "https://github.com/aio-libs/.github/blob/master/CODE_OF_CONDUCT.md",
+         "Coverage: codecov": "https://codecov.io/github/aio-libs/multidict",
+         "Docs: Changelog": "https://multidict.aio-libs.org/en/latest/changes/",
+         "Docs: RTD": "https://multidict.aio-libs.org",
+         "GitHub: issues": "https://github.com/aio-libs/multidict/issues",
+         "GitHub: repo": "https://github.com/aio-libs/multidict",
+         "Homepage": "https://github.com/aio-libs/multidict"
+        },
+        "release_url": "https://pypi.org/project/multidict/7.3.0/",
+        "requires_python": ">=3.11",
+        "summary": "multidict implementation",
+        "version": "7.3.0",
+        "yanked": false,
+        "yanked_reason": null,
+        "project_url": "https://pypi.org/project/multidict/"
+       },
+       "last_serial": 45163472,
+       "releases": {
+        "7.1.0": [
+         {
+          "filename": "multidict-7.1.0-cp310-cp310-macosx_10_9_universal2.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-10-09T13:58:50",
+          "upload_time_iso_8601": "2026-10-09T13:58:50.692893Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         },
+         {
+          "filename": "multidict-7.1.0-cp310-cp310-macosx_10_9_x86_64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-10-09T13:58:52",
+          "upload_time_iso_8601": "2026-10-09T13:58:52.034634Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         }
+        ],
+        "7.2.0": [
+         {
+          "filename": "multidict-7.2.0-cp311-cp311-macosx_10_9_universal2.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-10-24T09:16:07",
+          "upload_time_iso_8601": "2026-10-24T09:16:07.974308Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.11"
+         },
+         {
+          "filename": "multidict-7.2.0-cp311-cp311-macosx_10_9_x86_64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-10-24T09:16:06",
+          "upload_time_iso_8601": "2026-10-24T09:16:06.409456Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.11"
+         }
+        ],
+        "7.3.0": [
+         {
+          "filename": "multidict-7.3.0-cp311-cp311-macosx_10_9_universal2.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-12-15T17:13:47",
+          "upload_time_iso_8601": "2026-12-15T17:13:47.524263Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.11"
+         },
+         {
+          "filename": "multidict-7.3.0-cp311-cp311-macosx_10_9_x86_64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-12-15T17:13:45",
+          "upload_time_iso_8601": "2026-12-15T17:13:45.923134Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.11"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "multidict 7.2.0",
+      "url": "https://pypi.org/project/multidict/7.2.0/",
+      "date": "2026-10-24",
+      "kind": "package",
+      "id": "multidict@7.2.0",
+      "text": "Version 7.2.0 of multidict was published on PyPI on 2026-10-24. The newest version of multidict on PyPI is 7.3.0, published on 2026-12-15. The first day of multidict on PyPI was 2026-10-09. The number of versions of multidict on PyPI is 3. The last versions of multidict on PyPI: 7.3.0 (2026-12-15), 7.2.0 (2026-10-24), 7.1.0 (2026-10-09). The licence of multidict 7.3.0 is Apache-2.0. Version 7.3.0 of multidict needs Python >=3.11. The address https://github.com/aio-libs/multidict holds the source code of multidict. The description of multidict on PyPI is \"multidict implementation\".",
+      "snippet": "Version 7.2.0 of multidict was published on PyPI on 2026-10-24. The newest version of multidict on PyPI is 7.3.0, published on 2026-12-15. The first day of multidict on PyPI was 2026-10-09. The number of versions of multidict on PyPI is 3. The last versions of multidict on PyPI: 7.3.0 ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "whole licence in one line",
+   "note": "real answer, cut to a few versions and files; the text of the licence is shortened",
+   "input": {
+    "query": "flask-wtf"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/flask-wtf/json"
+     },
+     "response": {
+      "body": {
+       "info": {
+        "classifiers": [
+         "Development Status :: 5 - Production/Stable",
+         "License :: OSI Approved :: BSD License"
+        ],
+        "home_page": null,
+        "keywords": null,
+        "license": "Copyright 2010 WTForms  Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:  1.  Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.  2.  Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.  3.  Neither th",
+        "license_expression": null,
+        "name": "Flask-WTF",
+        "package_url": "https://pypi.org/project/Flask-WTF/",
+        "project_urls": {
+         "Changes": "https://flask-wtf.readthedocs.io/changes/",
+         "Chat": "https://discord.gg/pallets",
+         "Documentation": "https://flask-wtf.readthedocs.io/",
+         "Issue Tracker": "https://github.com/pallets-eco/flask-wtf/issues/",
+         "Source Code": "https://github.com/pallets-eco/flask-wtf/"
+        },
+        "release_url": "https://pypi.org/project/Flask-WTF/1.3.0/",
+        "requires_python": ">=3.10",
+        "summary": "Form rendering, validation, and CSRF protection for Flask with WTForms.",
+        "version": "1.3.0",
+        "yanked": false,
+        "yanked_reason": null,
+        "project_url": "https://pypi.org/project/Flask-WTF/"
+       },
+       "last_serial": 36384039,
+       "releases": {
+        "1.2.1": [
+         {
+          "filename": "flask_wtf-1.2.1-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2023-10-02T07:50:32",
+          "upload_time_iso_8601": "2023-10-02T07:50:32.552182Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.8"
+         },
+         {
+          "filename": "flask_wtf-1.2.1.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2023-10-02T07:50:34",
+          "upload_time_iso_8601": "2023-10-02T07:50:34.319266Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.8"
+         }
+        ],
+        "1.2.2": [
+         {
+          "filename": "flask_wtf-1.2.2-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2024-10-24T07:18:56",
+          "upload_time_iso_8601": "2024-10-24T07:18:56.976841Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.9"
+         },
+         {
+          "filename": "flask_wtf-1.2.2.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2024-10-24T07:18:58",
+          "upload_time_iso_8601": "2024-10-24T07:18:58.555649Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.9"
+         }
+        ],
+        "1.3.0": [
+         {
+          "filename": "flask_wtf-1.3.0-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-04-23T07:41:53",
+          "upload_time_iso_8601": "2026-04-23T07:41:53.828605Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         },
+         {
+          "filename": "flask_wtf-1.3.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-04-23T07:41:55",
+          "upload_time_iso_8601": "2026-04-23T07:41:55.096358Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Flask-WTF 1.3.0",
+      "url": "https://pypi.org/project/Flask-WTF/",
+      "date": "2026-04-23",
+      "kind": "package",
+      "id": "Flask-WTF@1.3.0",
+      "text": "The newest version of Flask-WTF on PyPI is 1.3.0, published on 2026-04-23. The first day of Flask-WTF on PyPI was 2023-10-02. The number of versions of Flask-WTF on PyPI is 3. The last versions of Flask-WTF on PyPI: 1.3.0 (2026-04-23), 1.2.2 (2024-10-24), 1.2.1 (2023-10-02). The licence of Flask-WTF 1.3.0 is BSD License. Version 1.3.0 of Flask-WTF needs Python >=3.10. The address https://github.com/pallets-eco/flask-wtf holds the source code of Flask-WTF. The description of Flask-WTF on PyPI is \"Form rendering, validation, and CSRF protection for Flask with WTForms.\".",
+      "snippet": "The newest version of Flask-WTF on PyPI is 1.3.0, published on 2026-04-23. The first day of Flask-WTF on PyPI was 2023-10-02. The number of versions of Flask-WTF on PyPI is 3. The last versions of Flask-WTF on PyPI: 1.3.0 (2026-04-23), 1.2.2 (2024-10-24), 1.2.1 (2023-10-02). The licence of ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "address of the code as git needs it",
+   "note": "real answer, cut to a few versions and files; the owner of the code is a made name",
+   "input": {
+    "query": "pytz 2024.1"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/pytz/json"
+     },
+     "response": {
+      "body": {
+       "info": {
+        "classifiers": [
+         "Development Status :: 6 - Mature",
+         "License :: OSI Approved :: MIT License"
+        ],
+        "home_page": "http://pythonhosted.org/pytz",
+        "keywords": "timezone, tzinfo, datetime, olson, time",
+        "license": "MIT",
+        "license_expression": null,
+        "name": "pytz",
+        "package_url": "https://pypi.org/project/pytz/",
+        "project_urls": {
+         "Download": "https://pypi.org/project/pytz/",
+         "Homepage": "http://pythonhosted.org/pytz",
+         "Issues": "https://github.com/example-1/pytz/issues",
+         "Source": "https://github.com/example-1/pytz.git"
+        },
+        "release_url": "https://pypi.org/project/pytz/2026.6/",
+        "requires_python": null,
+        "summary": "World timezone definitions, modern and historical",
+        "version": "2026.6",
+        "yanked": false,
+        "yanked_reason": null,
+        "project_url": "https://pypi.org/project/pytz/"
+       },
+       "last_serial": 42906249,
+       "releases": {
+        "2024.1": [
+         {
+          "filename": "pytz-2024.1-py2.py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2024-02-02T01:18:37",
+          "upload_time_iso_8601": "2024-02-02T01:18:37.283025Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         },
+         {
+          "filename": "pytz-2024.1.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2024-02-02T01:18:41",
+          "upload_time_iso_8601": "2024-02-02T01:18:41.693280Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         }
+        ],
+        "2024.2": [
+         {
+          "filename": "pytz-2024.2-py2.py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2024-09-11T02:24:45",
+          "upload_time_iso_8601": "2024-09-11T02:24:45.800101Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         },
+         {
+          "filename": "pytz-2024.2.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2024-09-11T02:24:47",
+          "upload_time_iso_8601": "2024-09-11T02:24:47.910464Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         }
+        ],
+        "2026.6": [
+         {
+          "filename": "pytz-2026.6-py2.py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-10-29T09:05:45",
+          "upload_time_iso_8601": "2026-10-29T09:05:45.140432Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         },
+         {
+          "filename": "pytz-2026.6.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-10-29T09:05:47",
+          "upload_time_iso_8601": "2026-10-29T09:05:47.011737Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "pytz 2024.1",
+      "url": "https://pypi.org/project/pytz/2024.1/",
+      "date": "2024-02-02",
+      "kind": "package",
+      "id": "pytz@2024.1",
+      "text": "Version 2024.1 of pytz was published on PyPI on 2024-02-02. The newest version of pytz on PyPI is 2026.6, published on 2026-10-29. The first day of pytz on PyPI was 2024-02-02. The number of versions of pytz on PyPI is 3. The last versions of pytz on PyPI: 2026.6 (2026-10-29), 2024.2 (2024-09-11), 2024.1 (2024-02-02). The licence of pytz 2026.6 is MIT. The address https://github.com/example-1/pytz holds the source code of pytz. The description of pytz on PyPI is \"World timezone definitions, modern and historical\". The makers of pytz gave it the keywords \"timezone, tzinfo, datetime, olson, time\".",
+      "snippet": "Version 2024.1 of pytz was published on PyPI on 2024-02-02. The newest version of pytz on PyPI is 2026.6, published on 2026-10-29. The first day of pytz on PyPI was 2024-02-02. The number of versions of pytz on PyPI is 3. The last versions of pytz on PyPI: 2026.6 (2026-10-29), 2024.2 ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "keywords with spaces between them",
+   "note": "real answer, cut to a few versions",
+   "input": {
+    "query": "docopt"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/docopt/json"
+     },
+     "response": {
+      "body": {
+       "info": {
+        "classifiers": [
+         "Development Status :: 3 - Alpha",
+         "License :: OSI Approved :: MIT License"
+        ],
+        "home_page": "http://docopt.org",
+        "keywords": "option arguments parsing optparse argparse getopt",
+        "license": "MIT",
+        "license_expression": null,
+        "name": "docopt",
+        "package_url": "https://pypi.org/project/docopt/",
+        "project_urls": {
+         "Download": "UNKNOWN",
+         "Homepage": "http://docopt.org"
+        },
+        "release_url": "https://pypi.org/project/docopt/0.6.2/",
+        "requires_python": null,
+        "summary": "Pythonic argument parser, that will make you smile",
+        "version": "0.6.2",
+        "yanked": false,
+        "yanked_reason": null,
+        "project_url": "https://pypi.org/project/docopt/"
+       },
+       "last_serial": 1126265,
+       "releases": {
+        "0.1": [
+         {
+          "filename": "docopt-0.1.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2012-04-10T18:58:59",
+          "upload_time_iso_8601": "2012-04-10T18:58:59.620099Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         }
+        ],
+        "0.6.1": [
+         {
+          "filename": "docopt-0.6.1.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2013-02-01T20:14:54",
+          "upload_time_iso_8601": "2013-02-01T20:14:54.199219Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         }
+        ],
+        "0.6.2": [
+         {
+          "filename": "docopt-0.6.2.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2014-06-16T11:18:57",
+          "upload_time_iso_8601": "2014-06-16T11:18:57.406351Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "docopt 0.6.2",
+      "url": "https://pypi.org/project/docopt/",
+      "date": "2014-06-16",
+      "kind": "package",
+      "id": "docopt@0.6.2",
+      "text": "The newest version of docopt on PyPI is 0.6.2, published on 2014-06-16. The first day of docopt on PyPI was 2012-04-10. The number of versions of docopt on PyPI is 3. The last versions of docopt on PyPI: 0.6.2 (2014-06-16), 0.6.1 (2013-02-01), 0.1 (2012-04-10). The licence of docopt 0.6.2 is MIT. The description of docopt on PyPI is \"Pythonic argument parser, that will make you smile\". The makers of docopt gave it the keywords \"option, arguments, parsing, optparse, argparse, getopt\".",
+      "snippet": "The newest version of docopt on PyPI is 0.6.2, published on 2014-06-16. The first day of docopt on PyPI was 2012-04-10. The number of versions of docopt on PyPI is 3. The last versions of docopt on PyPI: 0.6.2 (2014-06-16), 0.6.1 (2013-02-01), 0.1 (2012-04-10). The licence of docopt 0.6.2 is ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "version without files, others with",
+   "note": "real answer, cut to a few versions and files",
+   "input": {
+    "query": "beautifulsoup 3.0.8"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/beautifulsoup/json"
+     },
+     "response": {
+      "body": {
+       "info": {
+        "classifiers": [
+         "Development Status :: 5 - Production/Stable",
+         "Intended Audience :: Developers",
+         "License :: OSI Approved :: Python Software Foundation License"
+        ],
+        "home_page": "http://www.crummy.com/software/BeautifulSoup/",
+        "keywords": "",
+        "license": "MIT",
+        "license_expression": null,
+        "name": "BeautifulSoup",
+        "package_url": "https://pypi.org/project/BeautifulSoup/",
+        "project_urls": {
+         "Download": "http://www.crummy.com/software/BeautifulSoup/download/",
+         "Homepage": "http://www.crummy.com/software/BeautifulSoup/"
+        },
+        "release_url": "https://pypi.org/project/BeautifulSoup/3.2.2/",
+        "requires_python": "",
+        "summary": "Screen-scraping library",
+        "version": "3.2.2",
+        "yanked": false,
+        "yanked_reason": null,
+        "project_url": "https://pypi.org/project/BeautifulSoup/"
+       },
+       "last_serial": 5931779,
+       "releases": {
+        "2.1.1": [],
+        "3.0.0": [],
+        "3.0.8": [],
+        "3.2.0": [
+         {
+          "filename": "BeautifulSoup-3.2.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2010-11-21T15:08:55",
+          "upload_time_iso_8601": "2010-11-21T15:08:55.600854Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         }
+        ],
+        "3.2.1": [
+         {
+          "filename": "BeautifulSoup-3.2.1.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2012-02-16T14:37:00",
+          "upload_time_iso_8601": "2012-02-16T14:37:00.711672Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         }
+        ],
+        "3.2.2": [
+         {
+          "filename": "BeautifulSoup-3.2.2-py2-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2019-10-05T11:28:41",
+          "upload_time_iso_8601": "2019-10-05T11:28:41.353143Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         },
+         {
+          "filename": "BeautifulSoup-3.2.2.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2019-10-05T11:28:42",
+          "upload_time_iso_8601": "2019-10-05T11:28:42.738778Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": null
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "BeautifulSoup 3.0.8",
+      "url": "https://pypi.org/project/BeautifulSoup/3.0.8/",
+      "kind": "package",
+      "id": "BeautifulSoup@3.0.8",
+      "text": "The newest version of BeautifulSoup on PyPI is 3.2.2, published on 2019-10-05. The first day of BeautifulSoup on PyPI was 2010-11-21. The number of versions of BeautifulSoup on PyPI is 6. The last versions of BeautifulSoup on PyPI: 3.2.2 (2019-10-05), 3.2.1 (2012-02-16), 3.2.0 (2010-11-21). The licence of BeautifulSoup 3.2.2 is MIT. The description of BeautifulSoup on PyPI is \"Screen-scraping library\". PyPI has no files of version 3.0.8 of BeautifulSoup, so its day is not known.",
+      "warning": "PyPI has no files of version 3.0.8 of BeautifulSoup, so its day is not known.",
+      "snippet": "The newest version of BeautifulSoup on PyPI is 3.2.2, published on 2019-10-05. The first day of BeautifulSoup on PyPI was 2010-11-21. The number of versions of BeautifulSoup on PyPI is 6. The last versions of BeautifulSoup on PyPI: 3.2.2 (2019-10-05), 3.2.1 (2012-02-16), 3.2.0 (2010-11-21). The ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "text of the licence, no such version",
+   "note": "real answer, cut to a few versions and files; the text of the licence is cut",
+   "input": {
+    "query": "matplotlib 4"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/matplotlib/json"
+     },
+     "response": {
+      "body": {
+       "info": {
+        "classifiers": [
+         "Development Status :: 5 - Production/Stable",
+         "Intended Audience :: Education",
+         "Intended Audience :: Science/Research",
+         "License :: OSI Approved :: Python Software Foundation License"
+        ],
+        "home_page": null,
+        "keywords": null,
+        "license": "License agreement for matplotlib versions 1.3.0 and later\n         =========================================================\n         \n         1. This LICENSE AGREEMENT is between the Matplotlib Development Team\n         (\"MDT\"), and the Individual or Organization (\"Licensee\") accessing and\n         otherwise using matplotlib software in source or binary form and its\n         associated documenta",
+        "license_expression": null,
+        "name": "matplotlib",
+        "package_url": "https://pypi.org/project/matplotlib/",
+        "project_urls": {
+         "Bug Tracker": "https://github.com/matplotlib/matplotlib/issues",
+         "Documentation": "https://matplotlib.org",
+         "Donate": "https://numfocus.org/donate-to-matplotlib",
+         "Download": "https://matplotlib.org/stable/install/index.html",
+         "Forum": "https://discourse.matplotlib.org/",
+         "Homepage": "https://matplotlib.org",
+         "Source Code": "https://github.com/matplotlib/matplotlib"
+        },
+        "release_url": "https://pypi.org/project/matplotlib/3.11.2/",
+        "requires_python": ">=3.11",
+        "summary": "Python plotting package",
+        "version": "3.11.2",
+        "yanked": false,
+        "yanked_reason": null,
+        "project_url": "https://pypi.org/project/matplotlib/"
+       },
+       "last_serial": 40979980,
+       "releases": {
+        "0.63.0": [],
+        "3.10.6": [
+         {
+          "filename": "matplotlib-3.10.6-cp310-cp310-macosx_10_12_x86_64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2025-08-30T00:12:30",
+          "upload_time_iso_8601": "2025-08-30T00:12:30.507672Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         },
+         {
+          "filename": "matplotlib-3.10.6.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2025-08-30T00:14:25",
+          "upload_time_iso_8601": "2025-08-30T00:14:25.137305Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         }
+        ],
+        "3.10.7": [
+         {
+          "filename": "matplotlib-3.10.7-cp310-cp310-macosx_10_12_x86_64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2025-10-09T00:26:06",
+          "upload_time_iso_8601": "2025-10-09T00:26:06.023117Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         },
+         {
+          "filename": "matplotlib-3.10.7.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2025-10-09T00:28:00",
+          "upload_time_iso_8601": "2025-10-09T00:28:00.669922Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         }
+        ],
+        "3.10.8": [
+         {
+          "filename": "matplotlib-3.10.8-cp310-cp310-macosx_10_12_x86_64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2025-12-10T22:55:02",
+          "upload_time_iso_8601": "2025-12-10T22:55:02.313544Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         },
+         {
+          "filename": "matplotlib-3.10.8.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2025-12-10T22:56:51",
+          "upload_time_iso_8601": "2025-12-10T22:56:51.155486Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         }
+        ],
+        "3.10.9": [
+         {
+          "filename": "matplotlib-3.10.9-cp310-cp310-macosx_10_12_x86_64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-04-24T00:11:43",
+          "upload_time_iso_8601": "2026-04-24T00:11:43.376705Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         },
+         {
+          "filename": "matplotlib-3.10.9.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-04-24T00:14:13",
+          "upload_time_iso_8601": "2026-04-24T00:14:13.539942Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.10"
+         }
+        ],
+        "3.11.0": [
+         {
+          "filename": "matplotlib-3.11.0-cp311-cp311-macosx_10_12_x86_64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-06-12T02:27:34",
+          "upload_time_iso_8601": "2026-06-12T02:27:34.161828Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.11"
+         },
+         {
+          "filename": "matplotlib-3.11.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-06-12T02:29:15",
+          "upload_time_iso_8601": "2026-06-12T02:29:15.508937Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.11"
+         }
+        ],
+        "3.11.1": [
+         {
+          "filename": "matplotlib-3.11.1-cp311-cp311-macosx_10_12_x86_64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-07-18T03:38:03",
+          "upload_time_iso_8601": "2026-07-18T03:38:03.844151Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.11"
+         },
+         {
+          "filename": "matplotlib-3.11.1.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-07-18T03:39:46",
+          "upload_time_iso_8601": "2026-07-18T03:39:46.630205Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.11"
+         }
+        ],
+        "3.11.2": [
+         {
+          "filename": "matplotlib-3.11.2-cp311-cp311-macosx_10_12_x86_64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-09-11T19:02:59",
+          "upload_time_iso_8601": "2026-09-11T19:02:59.277416Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.11"
+         },
+         {
+          "filename": "matplotlib-3.11.2.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-09-11T19:05:31",
+          "upload_time_iso_8601": "2026-09-11T19:05:31.214573Z",
+          "yanked": false,
+          "yanked_reason": null,
+          "requires_python": ">=3.11"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "matplotlib 3.11.2",
+      "url": "https://pypi.org/project/matplotlib/",
+      "date": "2026-09-11",
+      "kind": "package",
+      "id": "matplotlib@3.11.2",
+      "text": "There is no version 4 of matplotlib on PyPI. The newest version of matplotlib on PyPI is 3.11.2, published on 2026-09-11. The first day of matplotlib on PyPI was 2025-08-30. The number of versions of matplotlib on PyPI is 8. The last versions of matplotlib on PyPI: 3.11.2 (2026-09-11), 3.11.1 (2026-07-18), 3.11.0 (2026-06-12), 3.10.9 (2026-04-24), 3.10.8 (2025-12-10). The licence of matplotlib 3.11.2 is Python Software Foundation License. Version 3.11.2 of matplotlib needs Python >=3.11. The address https://github.com/matplotlib/matplotlib holds the source code of matplotlib. The description of matplotlib on PyPI is \"Python plotting package\".",
+      "snippet": "There is no version 4 of matplotlib on PyPI. The newest version of matplotlib on PyPI is 3.11.2, published on 2026-09-11. The first day of matplotlib on PyPI was 2025-08-30. The number of versions of matplotlib on PyPI is 8. The last versions of matplotlib on PyPI: 3.11.2 (2026-09-11), 3.11.1 ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "inactive, gaps",
+   "note": "real form, made from the answer for another package",
+   "input": {
+    "query": "Kite.Attrs"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/Kite.Attrs/json"
+     },
+     "response": {
+      "body": {
+       "info": {
+        "classifiers": [
+         "Development Status :: 7 - Inactive"
+        ],
+        "home_page": "https://kites.example/",
+        "keywords": "kite;wind attributes;Kite",
+        "license": null,
+        "license_expression": null,
+        "name": "kite-attrs",
+        "package_url": "https://pypi.org/project/kite-attrs/",
+        "project_urls": null,
+        "release_url": "https://pypi.org/project/kite-attrs/26.1.0/",
+        "requires_python": "",
+        "summary": "",
+        "version": "26.1.0",
+        "yanked": false,
+        "yanked_reason": null,
+        "project_url": "https://pypi.org/project/kite-attrs/",
+        "description": "The text of the whole page about this package.\n"
+       },
+       "last_serial": 35282081,
+       "releases": {
+        "21.1.0": [
+         {
+          "filename": "kite_attrs-21.1.0-py2.py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2021-05-06T08:26:59",
+          "upload_time_iso_8601": "2021-05-06T08:26:59.426069Z",
+          "yanked": true,
+          "yanked_reason": null
+         },
+         {
+          "filename": "kite_attrs-21.1.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2021-05-06T08:27:01",
+          "upload_time_iso_8601": "2021-05-06T08:27:01.182498Z",
+          "yanked": true,
+          "yanked_reason": null
+         }
+        ],
+        "24.3.0": [
+         {
+          "filename": "kite_attrs-24.3.0-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2024-12-16T06:59:26",
+          "upload_time_iso_8601": "2024-12-16T06:59:26.977525Z",
+          "yanked": false,
+          "yanked_reason": null
+         },
+         {
+          "filename": "kite_attrs-24.3.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2024-12-16T06:59:29",
+          "upload_time_iso_8601": "2024-12-16T06:59:29.899504Z",
+          "yanked": false,
+          "yanked_reason": null
+         }
+        ],
+        "25.1.0": [
+         {
+          "filename": "kite_attrs-25.1.0-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2025-01-25T11:30:10",
+          "upload_time_iso_8601": "2025-01-25T11:30:10.164985Z",
+          "yanked": false,
+          "yanked_reason": null
+         },
+         {
+          "filename": "kite_attrs-25.1.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2025-01-25T11:30:12",
+          "upload_time_iso_8601": "2025-01-25T11:30:12.508466Z",
+          "yanked": false,
+          "yanked_reason": null
+         }
+        ],
+        "25.3.0": [
+         {
+          "filename": "kite_attrs-25.3.0-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2025-03-13T11:10:21",
+          "upload_time_iso_8601": "2025-03-13T11:10:21.140999Z",
+          "yanked": false,
+          "yanked_reason": null
+         },
+         {
+          "filename": "kite_attrs-25.3.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2025-03-13T11:10:22",
+          "upload_time_iso_8601": "2025-03-13T11:10:22.779106Z",
+          "yanked": false,
+          "yanked_reason": null
+         }
+        ],
+        "25.4.0": [
+         {
+          "filename": "kite_attrs-25.4.0-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2025-10-06T13:54:43",
+          "upload_time_iso_8601": "2025-10-06T13:54:43.170512Z",
+          "yanked": false,
+          "yanked_reason": null
+         },
+         {
+          "filename": "kite_attrs-25.4.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2025-10-06T13:54:44",
+          "upload_time_iso_8601": "2025-10-06T13:54:44.725223Z",
+          "yanked": false,
+          "yanked_reason": null
+         }
+        ],
+        "26.1.0": [
+         {
+          "filename": "kite_attrs-26.1.0-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-03-19T14:22:23",
+          "upload_time_iso_8601": "2026-03-19T14:22:23.645947Z",
+          "yanked": false,
+          "yanked_reason": null
+         },
+         {
+          "filename": "kite_attrs-26.1.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-03-19T14:22:25",
+          "upload_time_iso_8601": "2026-03-19T14:22:25.026315Z",
+          "yanked": false,
+          "yanked_reason": null
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "kite-attrs 26.1.0",
+      "url": "https://pypi.org/project/kite-attrs/",
+      "date": "2026-03-19",
+      "kind": "package",
+      "id": "kite-attrs@26.1.0",
+      "text": "The newest version of kite-attrs on PyPI is 26.1.0, published on 2026-03-19. The first day of kite-attrs on PyPI was 2021-05-06. The number of versions of kite-attrs on PyPI is 6. The last versions of kite-attrs on PyPI: 26.1.0 (2026-03-19), 25.4.0 (2025-10-06), 25.3.0 (2025-03-13), 25.1.0 (2025-01-25), 24.3.0 (2024-12-16). The makers of kite-attrs gave it the keywords \"kite, wind attributes\". The makers of kite-attrs call it inactive.",
+      "warning": "The makers of kite-attrs call it inactive.",
+      "snippet": "The newest version of kite-attrs on PyPI is 26.1.0, published on 2026-03-19. The first day of kite-attrs on PyPI was 2021-05-06. The number of versions of kite-attrs on PyPI is 6. The last versions of kite-attrs on PyPI: 26.1.0 (2026-03-19), 25.4.0 (2025-10-06), 25.3.0 (2025-03-13), 25.1.0 ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "withdrawn without a reason",
+   "note": "real form, made from the answer for another package",
+   "input": {
+    "query": "kite-attrs 21.1"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/kite-attrs/json"
+     },
+     "response": {
+      "body": {
+       "info": {
+        "classifiers": [
+         "Development Status :: 7 - Inactive"
+        ],
+        "home_page": "https://kites.example/",
+        "keywords": "kite;wind attributes;Kite",
+        "license": null,
+        "license_expression": null,
+        "name": "kite-attrs",
+        "package_url": "https://pypi.org/project/kite-attrs/",
+        "project_urls": null,
+        "release_url": "https://pypi.org/project/kite-attrs/26.1.0/",
+        "requires_python": "",
+        "summary": "",
+        "version": "26.1.0",
+        "yanked": false,
+        "yanked_reason": null,
+        "project_url": "https://pypi.org/project/kite-attrs/",
+        "description": "The text of the whole page about this package.\n"
+       },
+       "last_serial": 35282081,
+       "releases": {
+        "21.1.0": [
+         {
+          "filename": "kite_attrs-21.1.0-py2.py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2021-05-06T08:26:59",
+          "upload_time_iso_8601": "2021-05-06T08:26:59.426069Z",
+          "yanked": true,
+          "yanked_reason": null
+         },
+         {
+          "filename": "kite_attrs-21.1.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2021-05-06T08:27:01",
+          "upload_time_iso_8601": "2021-05-06T08:27:01.182498Z",
+          "yanked": true,
+          "yanked_reason": null
+         }
+        ],
+        "24.3.0": [
+         {
+          "filename": "kite_attrs-24.3.0-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2024-12-16T06:59:26",
+          "upload_time_iso_8601": "2024-12-16T06:59:26.977525Z",
+          "yanked": false,
+          "yanked_reason": null
+         },
+         {
+          "filename": "kite_attrs-24.3.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2024-12-16T06:59:29",
+          "upload_time_iso_8601": "2024-12-16T06:59:29.899504Z",
+          "yanked": false,
+          "yanked_reason": null
+         }
+        ],
+        "25.1.0": [
+         {
+          "filename": "kite_attrs-25.1.0-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2025-01-25T11:30:10",
+          "upload_time_iso_8601": "2025-01-25T11:30:10.164985Z",
+          "yanked": false,
+          "yanked_reason": null
+         },
+         {
+          "filename": "kite_attrs-25.1.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2025-01-25T11:30:12",
+          "upload_time_iso_8601": "2025-01-25T11:30:12.508466Z",
+          "yanked": false,
+          "yanked_reason": null
+         }
+        ],
+        "25.3.0": [
+         {
+          "filename": "kite_attrs-25.3.0-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2025-03-13T11:10:21",
+          "upload_time_iso_8601": "2025-03-13T11:10:21.140999Z",
+          "yanked": false,
+          "yanked_reason": null
+         },
+         {
+          "filename": "kite_attrs-25.3.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2025-03-13T11:10:22",
+          "upload_time_iso_8601": "2025-03-13T11:10:22.779106Z",
+          "yanked": false,
+          "yanked_reason": null
+         }
+        ],
+        "25.4.0": [
+         {
+          "filename": "kite_attrs-25.4.0-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2025-10-06T13:54:43",
+          "upload_time_iso_8601": "2025-10-06T13:54:43.170512Z",
+          "yanked": false,
+          "yanked_reason": null
+         },
+         {
+          "filename": "kite_attrs-25.4.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2025-10-06T13:54:44",
+          "upload_time_iso_8601": "2025-10-06T13:54:44.725223Z",
+          "yanked": false,
+          "yanked_reason": null
+         }
+        ],
+        "26.1.0": [
+         {
+          "filename": "kite_attrs-26.1.0-py3-none-any.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-03-19T14:22:23",
+          "upload_time_iso_8601": "2026-03-19T14:22:23.645947Z",
+          "yanked": false,
+          "yanked_reason": null
+         },
+         {
+          "filename": "kite_attrs-26.1.0.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-03-19T14:22:25",
+          "upload_time_iso_8601": "2026-03-19T14:22:25.026315Z",
+          "yanked": false,
+          "yanked_reason": null
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "kite-attrs 21.1.0",
+      "url": "https://pypi.org/project/kite-attrs/21.1.0/",
+      "date": "2021-05-06",
+      "kind": "package",
+      "id": "kite-attrs@21.1.0",
+      "text": "Version 21.1.0 of kite-attrs was published on PyPI on 2021-05-06. The newest version of kite-attrs on PyPI is 26.1.0, published on 2026-03-19. The first day of kite-attrs on PyPI was 2021-05-06. The number of versions of kite-attrs on PyPI is 6. The last versions of kite-attrs on PyPI: 26.1.0 (2026-03-19), 25.4.0 (2025-10-06), 25.3.0 (2025-03-13), 25.1.0 (2025-01-25), 24.3.0 (2024-12-16). The makers of kite-attrs gave it the keywords \"kite, wind attributes\". Version 21.1.0 of kite-attrs was withdrawn (yanked) on PyPI.",
+      "warning": "Version 21.1.0 of kite-attrs was withdrawn (yanked) on PyPI.",
+      "snippet": "Version 21.1.0 of kite-attrs was published on PyPI on 2021-05-06. The newest version of kite-attrs on PyPI is 26.1.0, published on 2026-03-19. The first day of kite-attrs on PyPI was 2021-05-06. The number of versions of kite-attrs on PyPI is 6. The last versions of kite-attrs on PyPI: 26.1.0 ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "unknown",
+   "note": "real answer",
+   "input": {
+    "query": "kite-weather-of-tomorrow 2"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/kite-weather-of-tomorrow/json"
+     },
+     "response": {
+      "status": 404,
+      "body": {
+       "message": "Not Found"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": []
+   }
+  },
+  {
+   "name": "special characters",
+   "note": "the answer is the real one for an unknown name",
+   "input": {
+    "query": "50%+ü/x&y?z#1"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/50%25%2B%C3%BC%2Fx%26y%3Fz%231/json"
+     },
+     "response": {
+      "status": 404,
+      "body": {
+       "message": "Not Found"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": []
+   }
+  },
+  {
+   "name": "404 from a server in between",
+   "note": "made; a server in between that is out of order answers like this, not the register itself",
+   "input": {
+    "query": "celery-progress"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/celery-progress/json"
+     },
+     "response": {
+      "status": 404,
+      "body": "404 page not found"
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "error in a good answer",
+   "note": "real form, made",
+   "input": {
+    "query": "celery-beat"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/celery-beat/json"
+     },
+     "response": {
+      "body": {
+       "message": "Internal problem, try again",
+       "code": 7
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "good answer without info",
+   "note": "real answer, changed",
+   "input": {
+    "query": "pandas-stubs"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://pypi.org/pypi/pandas-stubs/json"
+     },
+     "response": {
+      "body": {
+       "last_serial": 44386038,
+       "releases": {
+        "3.1.2": [
+         {
+          "filename": "pandas-3.1.2-cp311-cp311-macosx_10_9_x86_64.whl",
+          "packagetype": "bdist_wheel",
+          "upload_time": "2026-11-30T17:12:33",
+          "upload_time_iso_8601": "2026-11-30T17:12:33.275630Z",
+          "yanked": false,
+          "yanked_reason": null
+         },
+         {
+          "filename": "pandas-3.1.2.tar.gz",
+          "packagetype": "sdist",
+          "upload_time": "2026-11-30T17:15:19",
+          "upload_time_iso_8601": "2026-11-30T17:15:19.293169Z",
+          "yanked": false,
+          "yanked_reason": null
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  }
+ ]
+}

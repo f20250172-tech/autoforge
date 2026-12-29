@@ -1,8 +1,10 @@
 // @ts-check
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
+import { hostname } from 'node:os';
 import path from 'node:path';
 import { SECTIONS } from '../../../src/cli/main.js';
 import { useCli, writeFile } from './helpers.js';
@@ -95,8 +97,8 @@ test('runs, logs, status, cancel, pause, resume, retry', async (t) => {
 
   assert.match((await cli.forge(['pause', id])).out, /Paused: Evil title\nContinue with: forge resume/);
   assert.equal((await cli.forge(['resume', id])).code, 0);
-  assert.match((await cli.forge(['resume', id])).err, /not paused/);
-  assert.match((await cli.forge(['retry', id])).err, /Only failed or cancelled/);
+  // It waits already: what a person needs to know is how it goes on.
+  for (const command of ['resume', 'retry']) assert.match((await cli.forge([command, id])).out, /It continues when you run/);
   assert.match((await cli.forge(['cancel', id])).out, /Cancelled/);
   assert.match((await cli.forge(['cancel', id])).err, /nothing to cancel/);
   assert.equal((await cli.forge(['retry', id])).code, 0);
@@ -138,6 +140,31 @@ test('a run left behind by a killed process can be cancelled', async (t) => {
     return run.id;
   });
   assert.match((await cli.forge(['cancel', id])).out, /^Cancelled/);
+});
+
+test('after a crash every command says that nothing is lost and how the work goes on', async (t) => {
+  const cli = useCli(t);
+  const gone = spawnSync(process.execPath, ['-e', '0']).pid;
+  const crash = () => cli.withApp(({ services }) => {
+    const run = services.engine.createRun({ kind: 'build', title: 'Shop' });
+    services.db.run("UPDATE runs SET status = 'running', heartbeat_at = ?, locked_by = ? WHERE id = ?",
+      [Date.now(), `${hostname()}:${gone}:abcd`, run.id]);
+    return run.id;
+  });
+  const id = await crash();
+  const status = (await cli.forge(['status'])).out;
+  assert.match(status, /Runs: +1 interrupted\n/);
+  assert.match(status, /Shop - interrupted\n/);
+  for (const out of [status, (await cli.forge(['runs'])).out, (await cli.forge(['logs', id])).out]) {
+    assert.match(out, /interrupted/);
+    assert.match(out, /Interrupted work is not lost\. It goes on where it stopped when you run: \S.* start\n/);
+  }
+  const resumed = await cli.forge(['resume', id]);
+  assert.equal(resumed.code, 0);
+  assert.match(resumed.out, /^Back in the queue: Shop\nIt continues when you run: /);
+  const retried = await cli.forge(['retry', await crash()]);
+  assert.match(retried.out, /^Back in the queue: Shop\nIt continues when you run: /);
+  assert.doesNotMatch((await cli.forge(['runs'])).out, /nterrupted/);
 });
 
 /**

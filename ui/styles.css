@@ -119,6 +119,8 @@ main { display: block; max-width: 66rem; margin: 0 auto; }
 
 @media (max-width: 56rem) {
   .shell { grid-template-columns: minmax(0, 1fr); }
+  /* The bar stays on top, so what is scrolled to has to stop below it. */
+  html { scroll-padding-top: 4.5rem; }
   .topbar { grid-column: 1; position: sticky; top: 0; z-index: 20; justify-content: flex-start; min-height: 3.5rem; padding: var(--space-2) var(--space-3); background: var(--surface); border-bottom: 1px solid var(--line); }
   .topbar .brand { display: inline-flex; padding: 0; }
   .topbar .menu-button { display: inline-flex; }

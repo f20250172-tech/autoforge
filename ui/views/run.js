@@ -5,14 +5,15 @@ import { append, h, replace, syncList } from '../dom.js';
 import { formatDateTime, formatDuration, humanize } from '../format.js';
 import { renderMarkdown } from '../markdown.js';
 import { href } from '../router.js';
-import { freshStart, isOvertaken, isRefusal, movedIn, runOutcome, stepHeadline, stepState, stepsOf, wishOnList } from '../run-outcome.js';
+import { freshStart, isOvertaken, isRefusal, movedIn, outcomeLine, runOutcome, stepHeadline, stepState, stepsOf, wishOnList } from '../run-outcome.js';
 import { buildPhases, isFinished, phaseLabel, projectRemarks, projectStatus, runKind } from '../status.js';
 import { askDialog } from '../components/dialog.js';
 import { askStrike } from '../components/growth.js';
 import { HUMAN_TOPICS, humanTaskCard } from '../components/human-task.js';
 import { icon } from '../components/icons.js';
-import { citationList } from '../components/citations.js';
+import { answerView } from '../components/citations.js';
 import { logView } from '../components/log.js';
+import { researchHref } from '../components/research-run.js';
 import { runDetail, runRow } from '../components/run-row.js';
 import { badge, button, facts, linkButton, notice, pageHeader, progressBar, section, skeleton, time } from '../components/ui.js';
 import { openReasons } from './project.js';
@@ -68,7 +69,7 @@ export function runView(ctx) {
     drawState(run, steps, project);
     const pending = humanTasks.filter((/** @type {any} */ t) => t.status === 'pending');
     syncList(tasks, pending, { key: (t) => t.id, signature: (t) => t.status, render: (t) => humanTaskCard(ctx, t, { onAnswered: () => live.refresh() }) });
-    replace(outcome, projectLink(project, run), overtaken(run), movedInSection(run, project), stepResults(run, project, strike) ?? checkResult(run, project) ?? strikeResult(run) ?? result(run));
+    replace(outcome, projectLink(project, run), notInstalled(run), overtaken(run), movedInSection(run, project), stepResults(run, project, strike) ?? checkResult(run, project) ?? strikeResult(run) ?? result(run));
     replace(details, childRuns(children), answered(humanTasks), stepList(steps), about(run));
   }
 
@@ -192,6 +193,8 @@ export function runView(ctx) {
     };
     const canPause = ['running', 'queued', 'sleeping', 'waiting_quota'].includes(run.status) && !run.pauseRequested;
     return [
+      // Its own page counts the pages and points, and says what was not found.
+      isDeepResearch(run) ? linkButton(researchHref(id), 'Open the research', { icon: 'research', key: 'research' }) : null,
       canPause ? button('Pause', { icon: 'pause', key: 'pause', onClick: () => send('pause', 'The run pauses after the current step.') }) : null,
       run.status === 'paused' || (run.pauseRequested && !isFinished(run.status)) ? button('Resume', { icon: 'play', variant: 'primary', key: 'resume', onClick: () => send('resume', 'The run continues.') }) : null,
       run.status === 'failed' || run.status === 'cancelled' ? button('Try again', { icon: 'retry', variant: 'primary', key: 'retry', onClick: retry }) : null,
@@ -212,6 +215,9 @@ function projectLink(project, run) {
 
 /** A run that adds to a finished project or checks it, and not one that builds a whole one. @param {any} run */
 const worksOnProject = (run) => Boolean(run.projectId && (run.input?.step || run.input?.check || run.input?.strike));
+
+/** @param {any} run */
+const isDeepResearch = (run) => run.kind === 'research' && run.input?.depth === 'deep';
 
 /** @param {any} run */
 function overtaken(run) {
@@ -275,11 +281,14 @@ function result(run) {
   const output = run.output;
   if (run.status !== 'succeeded' || output === null || output === undefined || run.kind === 'build') return null;
   if (typeof output?.answerMd === 'string') {
-    return section('Answer', {}, h('div', { class: 'card' }, renderMarkdown(output.answerMd), citationList(output.citations)));
+    return section(isDeepResearch(run) ? 'Report' : 'Answer', {}, h('div', { class: 'card' }, answerView(output, run.id)));
   }
   const text = typeof output === 'string' ? output : null;
   return section('Result', {}, h('div', { class: 'card' }, text !== null ? renderMarkdown(text) : h('pre', { class: 'code-block', tabindex: '0' }, JSON.stringify(output, null, 2))));
 }
+
+/** A tool that was built but not installed: the badge alone does not say what to do. @param {any} run */
+const notInstalled = (run) => (runOutcome(run).label === 'Not installed' ? notice('warn', h('p', null, outcomeLine(run))) : null);
 
 /** @param {any[]} children */
 function childRuns(children) {

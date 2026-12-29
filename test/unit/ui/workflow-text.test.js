@@ -42,6 +42,11 @@ test('placeholders are shown as names', () => {
   assert.equal(step.text, 'Researches: News on ‹topic›, ‹now›?');
 });
 
+test('a deep research says so and how much work it may be, before somebody switches the workflow on', () => {
+  const texts = describeSteps({ steps: ['small', undefined].map((size, i) => ({ id: `a${i}`, type: 'research', question: 'Moss?', depth: 'deep', size })) }).map(({ text }) => text);
+  assert.deepEqual(texts, ['Researches deeply (size small): Moss?', 'Researches deeply (size medium): Moss?']);
+});
+
 test('nested steps are kept, and damaged definitions do not throw', () => {
   const [branch] = describeSteps({ steps: [{ id: 'b', type: 'branch', condition: { truthy: 'x' }, then: [{ id: 't', type: 'wait', ms: 60_000 }], else: [{ id: 'e', type: 'set', values: { a: 1 } }] }] });
   assert.deepEqual(branch.groups.map((g) => [g.label, g.steps[0].text]), [['Then', 'Waits 1 min'], ['Otherwise', 'Remembers a']]);

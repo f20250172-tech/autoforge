@@ -1,0 +1,1944 @@
+{
+ "cases": [
+  {
+   "name": "open and closed ones take turns",
+   "note": "real form; names, numbers and texts are made",
+   "input": {
+    "query": "summer time wrong hour",
+    "limit": 4
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "summer time wrong hour is:issue in:title,body reactions:>0 state:open",
+       "per_page": 4
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 2,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/harbour-tools/tide-table/issues/412",
+         "repository_url": "https://api.github.com/repos/harbour-tools/tide-table",
+         "comments_url": "https://api.github.com/repos/harbour-tools/tide-table/issues/412/comments",
+         "html_url": "https://github.com/harbour-tools/tide-table/issues/412",
+         "id": 3000000412,
+         "number": 412,
+         "title": "Tides are an hour late in summer",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "open",
+         "locked": false,
+         "comments": 9,
+         "created_at": "2024-04-02T08:12:31Z",
+         "updated_at": "2026-11-20T21:40:07Z",
+         "closed_at": null,
+         "author_association": "NONE",
+         "body": "### What happens\r\n\r\nFrom April on every tide is shown one hour late.\r\n\r\n### Version\r\n\r\n3.2.0",
+         "reactions": {
+          "total_count": 14,
+          "+1": 14
+         },
+         "state_reason": null,
+         "score": 1.0
+        },
+        {
+         "url": "https://api.github.com/repos/example-org/sailing-log/issues/77",
+         "repository_url": "https://api.github.com/repos/example-org/sailing-log",
+         "comments_url": "https://api.github.com/repos/example-org/sailing-log/issues/77/comments",
+         "html_url": "https://github.com/example-org/sailing-log/issues/77",
+         "id": 3000000077,
+         "number": 77,
+         "title": "Summer time is ignored in the log",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "open",
+         "locked": false,
+         "comments": 1,
+         "created_at": "2025-07-19T08:12:31Z",
+         "updated_at": "2025-08-01T21:40:07Z",
+         "closed_at": null,
+         "author_association": "NONE",
+         "body": "My log says 14:00, the clock on the wall says 15:00.",
+         "reactions": {
+          "total_count": 3,
+          "+1": 3
+         },
+         "state_reason": null,
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "summer time wrong hour is:issue in:title,body reactions:>0 state:closed",
+       "per_page": 4
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 2,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/harbour-tools/tide-table/issues/388",
+         "repository_url": "https://api.github.com/repos/harbour-tools/tide-table",
+         "comments_url": "https://api.github.com/repos/harbour-tools/tide-table/issues/388/comments",
+         "html_url": "https://github.com/harbour-tools/tide-table/issues/388",
+         "id": 3000000388,
+         "number": 388,
+         "title": "Export: the summer time is added twice",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "closed",
+         "locked": false,
+         "comments": 3,
+         "created_at": "2023-05-11T08:12:31Z",
+         "updated_at": "2024-01-08T21:40:07Z",
+         "closed_at": "2023-06-02T19:05:44Z",
+         "author_association": "NONE",
+         "body": "The file has the wrong hour, the screen is right.",
+         "reactions": {
+          "total_count": 2,
+          "+1": 2
+         },
+         "state_reason": "completed",
+         "score": 1.0
+        },
+        {
+         "url": "https://api.github.com/repos/example-org/clockwork/issues/1290",
+         "repository_url": "https://api.github.com/repos/example-org/clockwork",
+         "comments_url": "https://api.github.com/repos/example-org/clockwork/issues/1290/comments",
+         "html_url": "https://github.com/example-org/clockwork/issues/1290",
+         "id": 3000001290,
+         "number": 1290,
+         "title": "Offer a switch for summer time",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "closed",
+         "locked": false,
+         "comments": 22,
+         "created_at": "2021-10-31T08:12:31Z",
+         "updated_at": "2022-03-15T21:40:07Z",
+         "closed_at": "2022-03-14T19:05:44Z",
+         "author_association": "NONE",
+         "body": "Some countries no longer have it.",
+         "reactions": {
+          "total_count": 41,
+          "+1": 41
+         },
+         "state_reason": "not_planned",
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Tides are an hour late in summer",
+      "url": "https://github.com/harbour-tools/tide-table/issues/412",
+      "id": "harbour-tools/tide-table#412",
+      "kind": "question",
+      "date": "2024-04-02",
+      "text": "harbour-tools/tide-table#412 \"Tides are an hour late in summer\" was reported on GitHub on 2024-04-02. harbour-tools/tide-table#412 is still open and was last changed on 2026-11-20. Comments on harbour-tools/tide-table#412: 9, reactions: 14. The report says: ### What happens From April on every tide is shown one hour late. ### Version 3.2.0"
+     },
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Export: the summer time is added twice",
+      "url": "https://github.com/harbour-tools/tide-table/issues/388",
+      "id": "harbour-tools/tide-table#388",
+      "kind": "question",
+      "date": "2023-05-11",
+      "text": "harbour-tools/tide-table#388 \"Export: the summer time is added twice\" was reported on GitHub on 2023-05-11. harbour-tools/tide-table#388 was closed on 2023-06-02 as done. Comments on harbour-tools/tide-table#388: 3, reactions: 2. The report says: The file has the wrong hour, the screen is right."
+     },
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Summer time is ignored in the log",
+      "url": "https://github.com/example-org/sailing-log/issues/77",
+      "id": "example-org/sailing-log#77",
+      "kind": "question",
+      "date": "2025-07-19",
+      "text": "example-org/sailing-log#77 \"Summer time is ignored in the log\" was reported on GitHub on 2025-07-19. example-org/sailing-log#77 is still open and was last changed on 2025-08-01. Comments on example-org/sailing-log#77: 1, reactions: 3. The report says: My log says 14:00, the clock on the wall says 15:00."
+     },
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Offer a switch for summer time",
+      "url": "https://github.com/example-org/clockwork/issues/1290",
+      "id": "example-org/clockwork#1290",
+      "kind": "question",
+      "date": "2021-10-31",
+      "text": "example-org/clockwork#1290 \"Offer a switch for summer time\" was reported on GitHub on 2021-10-31. example-org/clockwork#1290 was closed on 2022-03-14 as not planned. Comments on example-org/clockwork#1290: 22, reactions: 41. The report says: Some countries no longer have it."
+     }
+    ]
+   }
+  },
+  {
+   "name": "no limit given: five results out of eight",
+   "note": "real form; names, numbers and texts are made",
+   "input": {
+    "query": "summer time clock"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "summer time clock is:issue in:title,body reactions:>0 state:open",
+       "per_page": 5
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 3,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/harbour-tools/tide-table/issues/412",
+         "repository_url": "https://api.github.com/repos/harbour-tools/tide-table",
+         "comments_url": "https://api.github.com/repos/harbour-tools/tide-table/issues/412/comments",
+         "html_url": "https://github.com/harbour-tools/tide-table/issues/412",
+         "id": 3000000412,
+         "number": 412,
+         "title": "Tides are an hour late in summer",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "open",
+         "locked": false,
+         "comments": 9,
+         "created_at": "2024-04-02T08:12:31Z",
+         "updated_at": "2026-11-20T21:40:07Z",
+         "closed_at": null,
+         "author_association": "NONE",
+         "body": "### What happens\r\n\r\nFrom April on every tide is shown one hour late.\r\n\r\n### Version\r\n\r\n3.2.0",
+         "reactions": {
+          "total_count": 14,
+          "+1": 14
+         },
+         "state_reason": null,
+         "score": 1.0
+        },
+        {
+         "url": "https://api.github.com/repos/example-org/sailing-log/issues/77",
+         "repository_url": "https://api.github.com/repos/example-org/sailing-log",
+         "comments_url": "https://api.github.com/repos/example-org/sailing-log/issues/77/comments",
+         "html_url": "https://github.com/example-org/sailing-log/issues/77",
+         "id": 3000000077,
+         "number": 77,
+         "title": "Summer time is ignored in the log",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "open",
+         "locked": false,
+         "comments": 1,
+         "created_at": "2025-07-19T08:12:31Z",
+         "updated_at": "2025-08-01T21:40:07Z",
+         "closed_at": null,
+         "author_association": "NONE",
+         "body": "My log says 14:00, the clock on the wall says 15:00.",
+         "reactions": {
+          "total_count": 3,
+          "+1": 3
+         },
+         "state_reason": null,
+         "score": 1.0
+        },
+        {
+         "url": "https://api.github.com/repos/example-org/sundial/issues/5",
+         "repository_url": "https://api.github.com/repos/example-org/sundial",
+         "comments_url": "https://api.github.com/repos/example-org/sundial/issues/5/comments",
+         "html_url": "https://github.com/example-org/sundial/issues/5",
+         "id": 3000000005,
+         "number": 5,
+         "title": "Which time does the sundial show?",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "open",
+         "locked": false,
+         "comments": 0,
+         "created_at": "2020-02-20T08:12:31Z",
+         "updated_at": "2020-02-21T21:40:07Z",
+         "closed_at": null,
+         "author_association": "NONE",
+         "body": "The manual does not say it.",
+         "reactions": {
+          "total_count": 1,
+          "+1": 1
+         },
+         "state_reason": null,
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "summer time clock is:issue in:title,body reactions:>0 state:closed",
+       "per_page": 5
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 5,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/harbour-tools/tide-table/issues/388",
+         "repository_url": "https://api.github.com/repos/harbour-tools/tide-table",
+         "comments_url": "https://api.github.com/repos/harbour-tools/tide-table/issues/388/comments",
+         "html_url": "https://github.com/harbour-tools/tide-table/issues/388",
+         "id": 3000000388,
+         "number": 388,
+         "title": "Export: the summer time is added twice",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "closed",
+         "locked": false,
+         "comments": 3,
+         "created_at": "2023-05-11T08:12:31Z",
+         "updated_at": "2024-01-08T21:40:07Z",
+         "closed_at": "2023-06-02T19:05:44Z",
+         "author_association": "NONE",
+         "body": "The file has the wrong hour, the screen is right.",
+         "reactions": {
+          "total_count": 2,
+          "+1": 2
+         },
+         "state_reason": "completed",
+         "score": 1.0
+        },
+        {
+         "url": "https://api.github.com/repos/example-org/clockwork/issues/1290",
+         "repository_url": "https://api.github.com/repos/example-org/clockwork",
+         "comments_url": "https://api.github.com/repos/example-org/clockwork/issues/1290/comments",
+         "html_url": "https://github.com/example-org/clockwork/issues/1290",
+         "id": 3000001290,
+         "number": 1290,
+         "title": "Offer a switch for summer time",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "closed",
+         "locked": false,
+         "comments": 22,
+         "created_at": "2021-10-31T08:12:31Z",
+         "updated_at": "2022-03-15T21:40:07Z",
+         "closed_at": "2022-03-14T19:05:44Z",
+         "author_association": "NONE",
+         "body": "Some countries no longer have it.",
+         "reactions": {
+          "total_count": 41,
+          "+1": 41
+         },
+         "state_reason": "not_planned",
+         "score": 1.0
+        },
+        {
+         "url": "https://api.github.com/repos/paper-mill/scan/issues/31",
+         "repository_url": "https://api.github.com/repos/paper-mill/scan",
+         "comments_url": "https://api.github.com/repos/paper-mill/scan/issues/31/comments",
+         "html_url": "https://github.com/paper-mill/scan/issues/31",
+         "id": 3000000031,
+         "number": 31,
+         "title": "Scanner stops after ten pages",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "closed",
+         "locked": false,
+         "comments": 2,
+         "created_at": "2022-09-09T08:12:31Z",
+         "updated_at": "2022-09-30T21:40:07Z",
+         "closed_at": "2022-09-29T19:05:44Z",
+         "author_association": "NONE",
+         "body": "It stops, no message.",
+         "reactions": {
+          "total_count": 1,
+          "+1": 1
+         },
+         "state_reason": "duplicate",
+         "score": 1.0
+        },
+        {
+         "url": "https://api.github.com/repos/paper-mill/scan/issues/12",
+         "repository_url": "https://api.github.com/repos/paper-mill/scan",
+         "comments_url": "https://api.github.com/repos/paper-mill/scan/issues/12/comments",
+         "html_url": "https://github.com/paper-mill/scan/issues/12",
+         "id": 3000000012,
+         "number": 12,
+         "title": "Feeder: only every second page is read",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "closed",
+         "locked": false,
+         "comments": 6,
+         "created_at": "2019-03-04T08:12:31Z",
+         "updated_at": "2021-01-05T21:40:07Z",
+         "closed_at": "2019-08-01T19:05:44Z",
+         "author_association": "NONE",
+         "body": "Seen with thin paper.",
+         "reactions": {
+          "total_count": 7,
+          "+1": 7
+         },
+         "state_reason": null,
+         "score": 1.0
+        },
+        {
+         "url": "https://api.github.com/repos/paper-mill/driver/issues/208",
+         "repository_url": "https://api.github.com/repos/paper-mill/driver",
+         "comments_url": "https://api.github.com/repos/paper-mill/driver/issues/208/comments",
+         "html_url": "https://github.com/paper-mill/driver/issues/208",
+         "id": 3000000208,
+         "number": 208,
+         "title": "Scanner is not found after an update",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "closed",
+         "locked": false,
+         "comments": 11,
+         "created_at": "2023-12-01T08:12:31Z",
+         "updated_at": "2023-12-20T21:40:07Z",
+         "closed_at": "2023-12-20T19:05:44Z",
+         "author_association": "NONE",
+         "body": "Going back to version 4 helps.",
+         "reactions": {
+          "total_count": 19,
+          "+1": 19
+         },
+         "state_reason": "completed",
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Tides are an hour late in summer",
+      "url": "https://github.com/harbour-tools/tide-table/issues/412",
+      "id": "harbour-tools/tide-table#412",
+      "kind": "question",
+      "date": "2024-04-02",
+      "text": "harbour-tools/tide-table#412 \"Tides are an hour late in summer\" was reported on GitHub on 2024-04-02. harbour-tools/tide-table#412 is still open and was last changed on 2026-11-20. Comments on harbour-tools/tide-table#412: 9, reactions: 14. The report says: ### What happens From April on every tide is shown one hour late. ### Version 3.2.0"
+     },
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Export: the summer time is added twice",
+      "url": "https://github.com/harbour-tools/tide-table/issues/388",
+      "id": "harbour-tools/tide-table#388",
+      "kind": "question",
+      "date": "2023-05-11",
+      "text": "harbour-tools/tide-table#388 \"Export: the summer time is added twice\" was reported on GitHub on 2023-05-11. harbour-tools/tide-table#388 was closed on 2023-06-02 as done. Comments on harbour-tools/tide-table#388: 3, reactions: 2. The report says: The file has the wrong hour, the screen is right."
+     },
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Summer time is ignored in the log",
+      "url": "https://github.com/example-org/sailing-log/issues/77",
+      "id": "example-org/sailing-log#77",
+      "kind": "question",
+      "date": "2025-07-19",
+      "text": "example-org/sailing-log#77 \"Summer time is ignored in the log\" was reported on GitHub on 2025-07-19. example-org/sailing-log#77 is still open and was last changed on 2025-08-01. Comments on example-org/sailing-log#77: 1, reactions: 3. The report says: My log says 14:00, the clock on the wall says 15:00."
+     },
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Offer a switch for summer time",
+      "url": "https://github.com/example-org/clockwork/issues/1290",
+      "id": "example-org/clockwork#1290",
+      "kind": "question",
+      "date": "2021-10-31",
+      "text": "example-org/clockwork#1290 \"Offer a switch for summer time\" was reported on GitHub on 2021-10-31. example-org/clockwork#1290 was closed on 2022-03-14 as not planned. Comments on example-org/clockwork#1290: 22, reactions: 41. The report says: Some countries no longer have it."
+     },
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Which time does the sundial show?",
+      "url": "https://github.com/example-org/sundial/issues/5",
+      "id": "example-org/sundial#5",
+      "kind": "question",
+      "date": "2020-02-20",
+      "text": "example-org/sundial#5 \"Which time does the sundial show?\" was reported on GitHub on 2020-02-20. example-org/sundial#5 is still open and was last changed on 2020-02-21. Comments on example-org/sundial#5: 0, reactions: 1. The report says: The manual does not say it."
+     }
+    ]
+   }
+  },
+  {
+   "name": "only closed ones: a duplicate, no reason, done",
+   "note": "real form; names, numbers and texts are made",
+   "input": {
+    "query": "scanner stops pages",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "scanner stops pages is:issue in:title,body reactions:>0 state:open",
+       "per_page": 3
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 0,
+       "incomplete_results": false,
+       "items": []
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "scanner stops pages is:issue in:title,body reactions:>0 state:closed",
+       "per_page": 3
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 3,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/paper-mill/scan/issues/31",
+         "repository_url": "https://api.github.com/repos/paper-mill/scan",
+         "comments_url": "https://api.github.com/repos/paper-mill/scan/issues/31/comments",
+         "html_url": "https://github.com/paper-mill/scan/issues/31",
+         "id": 3000000031,
+         "number": 31,
+         "title": "Scanner stops after ten pages",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "closed",
+         "locked": false,
+         "comments": 2,
+         "created_at": "2022-09-09T08:12:31Z",
+         "updated_at": "2022-09-30T21:40:07Z",
+         "closed_at": "2022-09-29T19:05:44Z",
+         "author_association": "NONE",
+         "body": "It stops, no message.",
+         "reactions": {
+          "total_count": 1,
+          "+1": 1
+         },
+         "state_reason": "duplicate",
+         "score": 1.0
+        },
+        {
+         "url": "https://api.github.com/repos/paper-mill/scan/issues/12",
+         "repository_url": "https://api.github.com/repos/paper-mill/scan",
+         "comments_url": "https://api.github.com/repos/paper-mill/scan/issues/12/comments",
+         "html_url": "https://github.com/paper-mill/scan/issues/12",
+         "id": 3000000012,
+         "number": 12,
+         "title": "Feeder: only every second page is read",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "closed",
+         "locked": false,
+         "comments": 6,
+         "created_at": "2019-03-04T08:12:31Z",
+         "updated_at": "2021-01-05T21:40:07Z",
+         "closed_at": "2019-08-01T19:05:44Z",
+         "author_association": "NONE",
+         "body": "Seen with thin paper.",
+         "reactions": {
+          "total_count": 7,
+          "+1": 7
+         },
+         "state_reason": null,
+         "score": 1.0
+        },
+        {
+         "url": "https://api.github.com/repos/paper-mill/driver/issues/208",
+         "repository_url": "https://api.github.com/repos/paper-mill/driver",
+         "comments_url": "https://api.github.com/repos/paper-mill/driver/issues/208/comments",
+         "html_url": "https://github.com/paper-mill/driver/issues/208",
+         "id": 3000000208,
+         "number": 208,
+         "title": "Scanner is not found after an update",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "closed",
+         "locked": false,
+         "comments": 11,
+         "created_at": "2023-12-01T08:12:31Z",
+         "updated_at": "2023-12-20T21:40:07Z",
+         "closed_at": "2023-12-20T19:05:44Z",
+         "author_association": "NONE",
+         "body": "Going back to version 4 helps.",
+         "reactions": {
+          "total_count": 19,
+          "+1": 19
+         },
+         "state_reason": "completed",
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Scanner stops after ten pages",
+      "url": "https://github.com/paper-mill/scan/issues/31",
+      "id": "paper-mill/scan#31",
+      "kind": "question",
+      "date": "2022-09-09",
+      "text": "paper-mill/scan#31 \"Scanner stops after ten pages\" was reported on GitHub on 2022-09-09. paper-mill/scan#31 was closed on 2022-09-29 as a duplicate. Comments on paper-mill/scan#31: 2, reactions: 1. The report says: It stops, no message."
+     },
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Feeder: only every second page is read",
+      "url": "https://github.com/paper-mill/scan/issues/12",
+      "id": "paper-mill/scan#12",
+      "kind": "question",
+      "date": "2019-03-04",
+      "text": "paper-mill/scan#12 \"Feeder: only every second page is read\" was reported on GitHub on 2019-03-04. paper-mill/scan#12 was closed on 2019-08-01. Comments on paper-mill/scan#12: 6, reactions: 7. The report says: Seen with thin paper."
+     },
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Scanner is not found after an update",
+      "url": "https://github.com/paper-mill/driver/issues/208",
+      "id": "paper-mill/driver#208",
+      "kind": "question",
+      "date": "2023-12-01",
+      "text": "paper-mill/driver#208 \"Scanner is not found after an update\" was reported on GitHub on 2023-12-01. paper-mill/driver#208 was closed on 2023-12-20 as done. Comments on paper-mill/driver#208: 11, reactions: 19. The report says: Going back to version 4 helps."
+     }
+    ]
+   }
+  },
+  {
+   "name": "more open ones than closed ones, and one that was opened again",
+   "note": "real form; names, numbers and texts are made",
+   "input": {
+    "query": "moisture sensor battery",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "moisture sensor battery is:issue in:title,body reactions:>0 state:open",
+       "per_page": 3
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 2,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/garden-net/sensor-hub/issues/64",
+         "repository_url": "https://api.github.com/repos/garden-net/sensor-hub",
+         "comments_url": "https://api.github.com/repos/garden-net/sensor-hub/issues/64/comments",
+         "html_url": "https://github.com/garden-net/sensor-hub/issues/64",
+         "id": 3000000064,
+         "number": 64,
+         "title": "Moisture sensor sends 0 after a while",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "open",
+         "locked": false,
+         "comments": 30,
+         "created_at": "2024-08-15T08:12:31Z",
+         "updated_at": "2026-10-02T21:40:07Z",
+         "closed_at": null,
+         "author_association": "NONE",
+         "body": "Restarting helps for a day.",
+         "reactions": {
+          "total_count": 8,
+          "+1": 8
+         },
+         "state_reason": "reopened",
+         "score": 1.0
+        },
+        {
+         "url": "https://api.github.com/repos/garden-net/sensor-hub/issues/71",
+         "repository_url": "https://api.github.com/repos/garden-net/sensor-hub",
+         "comments_url": "https://api.github.com/repos/garden-net/sensor-hub/issues/71/comments",
+         "html_url": "https://github.com/garden-net/sensor-hub/issues/71",
+         "id": 3000000071,
+         "number": 71,
+         "title": "Battery is empty after two weeks",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "open",
+         "locked": false,
+         "comments": 4,
+         "created_at": "2024-09-01T08:12:31Z",
+         "updated_at": "2025-02-11T21:40:07Z",
+         "closed_at": null,
+         "author_association": "NONE",
+         "body": "It should last a year.",
+         "reactions": {
+          "total_count": 2,
+          "+1": 2
+         },
+         "state_reason": null,
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "moisture sensor battery is:issue in:title,body reactions:>0 state:closed",
+       "per_page": 3
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 1,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/paper-mill/driver/issues/208",
+         "repository_url": "https://api.github.com/repos/paper-mill/driver",
+         "comments_url": "https://api.github.com/repos/paper-mill/driver/issues/208/comments",
+         "html_url": "https://github.com/paper-mill/driver/issues/208",
+         "id": 3000000208,
+         "number": 208,
+         "title": "Scanner is not found after an update",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "closed",
+         "locked": false,
+         "comments": 11,
+         "created_at": "2023-12-01T08:12:31Z",
+         "updated_at": "2023-12-20T21:40:07Z",
+         "closed_at": "2023-12-20T19:05:44Z",
+         "author_association": "NONE",
+         "body": "Going back to version 4 helps.",
+         "reactions": {
+          "total_count": 19,
+          "+1": 19
+         },
+         "state_reason": "completed",
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Moisture sensor sends 0 after a while",
+      "url": "https://github.com/garden-net/sensor-hub/issues/64",
+      "id": "garden-net/sensor-hub#64",
+      "kind": "question",
+      "date": "2024-08-15",
+      "text": "garden-net/sensor-hub#64 \"Moisture sensor sends 0 after a while\" was reported on GitHub on 2024-08-15. garden-net/sensor-hub#64 is still open and was last changed on 2026-10-02. Comments on garden-net/sensor-hub#64: 30, reactions: 8. The report says: Restarting helps for a day."
+     },
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Scanner is not found after an update",
+      "url": "https://github.com/paper-mill/driver/issues/208",
+      "id": "paper-mill/driver#208",
+      "kind": "question",
+      "date": "2023-12-01",
+      "text": "paper-mill/driver#208 \"Scanner is not found after an update\" was reported on GitHub on 2023-12-01. paper-mill/driver#208 was closed on 2023-12-20 as done. Comments on paper-mill/driver#208: 11, reactions: 19. The report says: Going back to version 4 helps."
+     },
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Battery is empty after two weeks",
+      "url": "https://github.com/garden-net/sensor-hub/issues/71",
+      "id": "garden-net/sensor-hub#71",
+      "kind": "question",
+      "date": "2024-09-01",
+      "text": "garden-net/sensor-hub#71 \"Battery is empty after two weeks\" was reported on GitHub on 2024-09-01. garden-net/sensor-hub#71 is still open and was last changed on 2025-02-11. Comments on garden-net/sensor-hub#71: 4, reactions: 2. The report says: It should last a year."
+     }
+    ]
+   }
+  },
+  {
+   "name": "a limit of one: both are asked, the open one is returned",
+   "note": "real form; names, numbers and texts are made",
+   "input": {
+    "query": "sensor sends zero",
+    "limit": 1
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "sensor sends zero is:issue in:title,body reactions:>0 state:open",
+       "per_page": 1
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 1,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/garden-net/sensor-hub/issues/64",
+         "repository_url": "https://api.github.com/repos/garden-net/sensor-hub",
+         "comments_url": "https://api.github.com/repos/garden-net/sensor-hub/issues/64/comments",
+         "html_url": "https://github.com/garden-net/sensor-hub/issues/64",
+         "id": 3000000064,
+         "number": 64,
+         "title": "Moisture sensor sends 0 after a while",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "open",
+         "locked": false,
+         "comments": 30,
+         "created_at": "2024-08-15T08:12:31Z",
+         "updated_at": "2026-10-02T21:40:07Z",
+         "closed_at": null,
+         "author_association": "NONE",
+         "body": "Restarting helps for a day.",
+         "reactions": {
+          "total_count": 8,
+          "+1": 8
+         },
+         "state_reason": "reopened",
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "sensor sends zero is:issue in:title,body reactions:>0 state:closed",
+       "per_page": 1
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 1,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/harbour-tools/tide-table/issues/388",
+         "repository_url": "https://api.github.com/repos/harbour-tools/tide-table",
+         "comments_url": "https://api.github.com/repos/harbour-tools/tide-table/issues/388/comments",
+         "html_url": "https://github.com/harbour-tools/tide-table/issues/388",
+         "id": 3000000388,
+         "number": 388,
+         "title": "Export: the summer time is added twice",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "closed",
+         "locked": false,
+         "comments": 3,
+         "created_at": "2023-05-11T08:12:31Z",
+         "updated_at": "2024-01-08T21:40:07Z",
+         "closed_at": "2023-06-02T19:05:44Z",
+         "author_association": "NONE",
+         "body": "The file has the wrong hour, the screen is right.",
+         "reactions": {
+          "total_count": 2,
+          "+1": 2
+         },
+         "state_reason": "completed",
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Moisture sensor sends 0 after a while",
+      "url": "https://github.com/garden-net/sensor-hub/issues/64",
+      "id": "garden-net/sensor-hub#64",
+      "kind": "question",
+      "date": "2024-08-15",
+      "text": "garden-net/sensor-hub#64 \"Moisture sensor sends 0 after a while\" was reported on GitHub on 2024-08-15. garden-net/sensor-hub#64 is still open and was last changed on 2026-10-02. Comments on garden-net/sensor-hub#64: 30, reactions: 8. The report says: Restarting helps for a day."
+     }
+    ]
+   }
+  },
+  {
+   "name": "capitals, a colon, a dash in front, a sign alone",
+   "note": "real form; names, numbers and texts are made",
+   "input": {
+    "query": "std::vector  crash AND -Wall & C++",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "std vector crash and wall c++ is:issue in:title,body reactions:>0 state:open",
+       "per_page": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 1,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/example-org/matrix-kit/issues/903",
+         "repository_url": "https://api.github.com/repos/example-org/matrix-kit",
+         "comments_url": "https://api.github.com/repos/example-org/matrix-kit/issues/903/comments",
+         "html_url": "https://github.com/example-org/matrix-kit/issues/903",
+         "id": 3000000903,
+         "number": 903,
+         "title": "std::vector grows without end & crashes",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "open",
+         "locked": false,
+         "comments": 2,
+         "created_at": "2023-01-17T08:12:31Z",
+         "updated_at": "2023-04-04T21:40:07Z",
+         "closed_at": null,
+         "author_association": "NONE",
+         "body": "Compiled with -Wall, no warning.",
+         "reactions": {
+          "total_count": 5,
+          "+1": 5
+         },
+         "state_reason": null,
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "std vector crash and wall c++ is:issue in:title,body reactions:>0 state:closed",
+       "per_page": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 0,
+       "incomplete_results": false,
+       "items": []
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "std::vector grows without end & crashes",
+      "url": "https://github.com/example-org/matrix-kit/issues/903",
+      "id": "example-org/matrix-kit#903",
+      "kind": "question",
+      "date": "2023-01-17",
+      "text": "example-org/matrix-kit#903 \"std::vector grows without end & crashes\" was reported on GitHub on 2023-01-17. example-org/matrix-kit#903 is still open and was last changed on 2023-04-04. Comments on example-org/matrix-kit#903: 2, reactions: 5. The report says: Compiled with -Wall, no warning."
+     }
+    ]
+   }
+  },
+  {
+   "name": "words in another language",
+   "note": "real form; names, numbers and texts are made",
+   "input": {
+    "query": "Überlauf Kalender",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "überlauf kalender is:issue in:title,body reactions:>0 state:open",
+       "per_page": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 1,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/example-org/kalender/issues/18",
+         "repository_url": "https://api.github.com/repos/example-org/kalender",
+         "comments_url": "https://api.github.com/repos/example-org/kalender/issues/18/comments",
+         "html_url": "https://github.com/example-org/kalender/issues/18",
+         "id": 3000000018,
+         "number": 18,
+         "title": "Überlauf bei langen Terminen",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "open",
+         "locked": false,
+         "comments": 0,
+         "created_at": "2022-06-07T08:12:31Z",
+         "updated_at": "2022-06-08T21:40:07Z",
+         "closed_at": null,
+         "author_association": "NONE",
+         "body": "Der Text läuft über den Rand hinaus.",
+         "reactions": {
+          "total_count": 1,
+          "+1": 1
+         },
+         "state_reason": null,
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "überlauf kalender is:issue in:title,body reactions:>0 state:closed",
+       "per_page": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 0,
+       "incomplete_results": false,
+       "items": []
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Überlauf bei langen Terminen",
+      "url": "https://github.com/example-org/kalender/issues/18",
+      "id": "example-org/kalender#18",
+      "kind": "question",
+      "date": "2022-06-07",
+      "text": "example-org/kalender#18 \"Überlauf bei langen Terminen\" was reported on GitHub on 2022-06-07. example-org/kalender#18 is still open and was last changed on 2022-06-08. Comments on example-org/kalender#18: 0, reactions: 1. The report says: Der Text läuft über den Rand hinaus."
+     }
+    ]
+   }
+  },
+  {
+   "name": "tags, entities and names of users in a report, none at all, and a long one",
+   "note": "real form; names, numbers and texts are made",
+   "input": {
+    "query": "loom pattern crash",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "loom pattern crash is:issue in:title,body reactions:>0 state:open",
+       "per_page": 3
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 1,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/example-org/loom/issues/140",
+         "repository_url": "https://api.github.com/repos/example-org/loom",
+         "comments_url": "https://api.github.com/repos/example-org/loom/issues/140/comments",
+         "html_url": "https://github.com/example-org/loom/issues/140",
+         "id": 3000000140,
+         "number": 140,
+         "title": "Pattern &amp; colour are mixed up in <b>preview</b>",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "open",
+         "locked": false,
+         "comments": 5,
+         "created_at": "2024-02-29T08:12:31Z",
+         "updated_at": "2024-03-03T21:40:07Z",
+         "closed_at": null,
+         "author_association": "NONE",
+         "body": "<!-- Please fill in every part -->\r\n**Seen by** @weaver-anna and @tom_k, thanks!\r\n\r\n<details><summary>Log</summary>\r\n\r\nloaded @loom/core and a@b\r\n```\r\n@Thread(\"weft\")\r\n@media print\r\n```\r\n</details>\r\n\r\nSince I use `loom@next`, `@next` too. @tom_k?\r\n\r\nPrice &lt; 5 &euro;",
+         "reactions": {
+          "total_count": 6,
+          "+1": 6
+         },
+         "state_reason": null,
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "loom pattern crash is:issue in:title,body reactions:>0 state:closed",
+       "per_page": 3
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 2,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/example-org/loom/issues/99",
+         "repository_url": "https://api.github.com/repos/example-org/loom",
+         "comments_url": "https://api.github.com/repos/example-org/loom/issues/99/comments",
+         "html_url": "https://github.com/example-org/loom/issues/99",
+         "id": 3000000099,
+         "number": 99,
+         "title": "Crash when a thread is missing",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "closed",
+         "locked": false,
+         "comments": 0,
+         "created_at": "2020-12-31T08:12:31Z",
+         "updated_at": "2021-01-02T21:40:07Z",
+         "closed_at": "2021-01-01T19:05:44Z",
+         "author_association": "NONE",
+         "body": null,
+         "reactions": {
+          "total_count": 1,
+          "+1": 1
+         },
+         "state_reason": "completed",
+         "score": 1.0
+        },
+        {
+         "url": "https://api.github.com/repos/example-org/loom/issues/101",
+         "repository_url": "https://api.github.com/repos/example-org/loom",
+         "comments_url": "https://api.github.com/repos/example-org/loom/issues/101/comments",
+         "html_url": "https://github.com/example-org/loom/issues/101",
+         "id": 3000000101,
+         "number": 101,
+         "title": "Long list of steps",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "closed",
+         "locked": false,
+         "comments": 1,
+         "created_at": "2021-05-05T08:12:31Z",
+         "updated_at": "2021-05-06T21:40:07Z",
+         "closed_at": "2021-05-06T19:05:44Z",
+         "author_association": "NONE",
+         "body": "Step 1: turn the wheel and note what the dial shows. Step 2: turn the wheel and note what the dial shows. Step 3: turn the wheel and note what the dial shows. Step 4: turn the wheel and note what the dial shows. Step 5: turn the wheel and note what the dial shows. Step 6: turn the wheel and note what the dial shows. Step 7: turn the wheel and note what the dial shows. Step 8: turn the wheel and note what the dial shows. Step 9: turn the wheel and note what the dial shows. Step 10: turn the wheel and note what the dial shows. Step 11: turn the wheel and note what the dial shows. Step 12: turn the wheel and note what the dial shows. Step 13: turn the wheel and note what the dial shows. Step 14: turn the wheel and note what the dial shows. Step 15: turn the wheel and note what the dial shows. Step 16: turn the wheel and note what the dial shows. Step 17: turn the wheel and note what the dial shows. Step 18: turn the wheel and note what the dial shows. Step 19: turn the wheel and note what the dial shows. Step 20: turn the wheel and note what the dial shows. Step 21: turn the wheel and note what the dial shows. Step 22: turn the wheel and note what the dial shows. Step 23: turn the wheel and note what the dial shows. Step 24: turn the wheel and note what the dial shows. Step 25: turn the wheel and note what the dial shows. Step 26: turn the wheel and note what the dial shows. Step 27: turn the wheel and note what the dial shows. Step 28: turn the wheel and note what the dial shows. Step 29: turn the wheel and note what the dial shows. Step 30: turn the wheel and note what the dial shows. Step 31: turn the wheel and note what the dial shows. Step 32: turn the wheel and note what the dial shows. Step 33: turn the wheel and note what the dial shows. Step 34: turn the wheel and note what the dial shows. Step 35: turn the wheel and note what the dial shows. Step 36: turn the wheel and note what the dial shows. Step 37: turn the wheel and note what the dial shows. Step 38: turn the wheel and note what the dial shows. Step 39: turn the wheel and note what the dial shows. Step 40: turn the wheel and note what the dial shows.",
+         "reactions": {
+          "total_count": 3,
+          "+1": 3
+         },
+         "state_reason": "completed",
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Pattern & colour are mixed up in preview",
+      "url": "https://github.com/example-org/loom/issues/140",
+      "id": "example-org/loom#140",
+      "kind": "question",
+      "date": "2024-02-29",
+      "text": "example-org/loom#140 \"Pattern & colour are mixed up in preview\" was reported on GitHub on 2024-02-29. example-org/loom#140 is still open and was last changed on 2024-03-03. Comments on example-org/loom#140: 5, reactions: 6. The report says: **Seen by** @user and @user, thanks! Log loaded @loom/core and a@b ``` @Thread(\"weft\") @media print ``` Since I use `loom@next`, `@next` too. @user? Price < 5 €"
+     },
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Crash when a thread is missing",
+      "url": "https://github.com/example-org/loom/issues/99",
+      "id": "example-org/loom#99",
+      "kind": "question",
+      "date": "2020-12-31",
+      "text": "example-org/loom#99 \"Crash when a thread is missing\" was reported on GitHub on 2020-12-31. example-org/loom#99 was closed on 2021-01-01 as done. Comments on example-org/loom#99: 0, reactions: 1."
+     },
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Long list of steps",
+      "url": "https://github.com/example-org/loom/issues/101",
+      "id": "example-org/loom#101",
+      "kind": "question",
+      "date": "2021-05-05",
+      "text": "example-org/loom#101 \"Long list of steps\" was reported on GitHub on 2021-05-05. example-org/loom#101 was closed on 2021-05-06 as done. Comments on example-org/loom#101: 1, reactions: 3. The report says: Step 1: turn the wheel and note what the dial shows. Step 2: turn the wheel and note what the dial shows. Step 3: turn the wheel and note what the dial shows. Step 4: turn the wheel and note what the dial shows. Step 5: turn the wheel and note what the dial shows. Step 6: turn the wheel and note what the dial shows. Step 7: turn the wheel and note what the dial shows. Step 8: turn the wheel and note what the dial shows. Step 9: turn the wheel and note what the dial shows. Step 10: turn the wheel and note what the dial shows. Step 11: turn the wheel and note what the dial shows. Step 12: turn the wheel and note what the dial shows. Step 13: turn the wheel and note what the dial shows. Step 14: turn the wheel and note what the dial shows. Step 15: turn the wheel and note what the dial shows. Step 16: turn the wheel and note what the dial shows. Step 17: turn the wheel and note what the dial shows. Step 18: turn the wheel and note what the dial shows. Step 19: turn the wheel and note what the dial shows. Step 20: turn the wheel and note what the dial shows. Step 21: turn the wheel and note what the dial shows. Step 22: turn the wheel and note what the dial shows. Step 23: turn the wheel and note what the dial shows. Step 24: turn the wheel and note what the dial shows. Step 25: turn the wheel and note what the dial shows. Step 26: turn the wheel and note what the dial shows. Step 27: turn the wheel and note what the dial shows. Step 28: turn the wheel and note what the dial show"
+     }
+    ]
+   }
+  },
+  {
+   "name": "nothing found",
+   "note": "real answer to other words",
+   "input": {
+    "query": "loom kjhgf zzqqx"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "loom kjhgf zzqqx is:issue in:title,body reactions:>0 state:open",
+       "per_page": 5
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 0,
+       "incomplete_results": false,
+       "items": []
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "loom kjhgf zzqqx is:issue in:title,body reactions:>0 state:closed",
+       "per_page": 5
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 0,
+       "incomplete_results": false,
+       "items": []
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": []
+   }
+  },
+  {
+   "name": "GitHub ran out of time, but found something",
+   "note": "real form; names, numbers and texts are made",
+   "input": {
+    "query": "loom preview colours",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "loom preview colours is:issue in:title,body reactions:>0 state:open",
+       "per_page": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 1,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/example-org/loom/issues/140",
+         "repository_url": "https://api.github.com/repos/example-org/loom",
+         "comments_url": "https://api.github.com/repos/example-org/loom/issues/140/comments",
+         "html_url": "https://github.com/example-org/loom/issues/140",
+         "id": 3000000140,
+         "number": 140,
+         "title": "Pattern &amp; colour are mixed up in <b>preview</b>",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "open",
+         "locked": false,
+         "comments": 5,
+         "created_at": "2024-02-29T08:12:31Z",
+         "updated_at": "2024-03-03T21:40:07Z",
+         "closed_at": null,
+         "author_association": "NONE",
+         "body": "<!-- Please fill in every part -->\r\n**Seen by** @weaver-anna and @tom_k, thanks!\r\n\r\n<details><summary>Log</summary>\r\n\r\nloaded @loom/core and a@b\r\n```\r\n@Thread(\"weft\")\r\n@media print\r\n```\r\n</details>\r\n\r\nSince I use `loom@next`, `@next` too. @tom_k?\r\n\r\nPrice &lt; 5 &euro;",
+         "reactions": {
+          "total_count": 6,
+          "+1": 6
+         },
+         "state_reason": null,
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "loom preview colours is:issue in:title,body reactions:>0 state:closed",
+       "per_page": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 1,
+       "incomplete_results": true,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/example-org/loom/issues/99",
+         "repository_url": "https://api.github.com/repos/example-org/loom",
+         "comments_url": "https://api.github.com/repos/example-org/loom/issues/99/comments",
+         "html_url": "https://github.com/example-org/loom/issues/99",
+         "id": 3000000099,
+         "number": 99,
+         "title": "Crash when a thread is missing",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "closed",
+         "locked": false,
+         "comments": 0,
+         "created_at": "2020-12-31T08:12:31Z",
+         "updated_at": "2021-01-02T21:40:07Z",
+         "closed_at": "2021-01-01T19:05:44Z",
+         "author_association": "NONE",
+         "body": null,
+         "reactions": {
+          "total_count": 1,
+          "+1": 1
+         },
+         "state_reason": "completed",
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Pattern & colour are mixed up in preview",
+      "url": "https://github.com/example-org/loom/issues/140",
+      "id": "example-org/loom#140",
+      "kind": "question",
+      "date": "2024-02-29",
+      "text": "example-org/loom#140 \"Pattern & colour are mixed up in preview\" was reported on GitHub on 2024-02-29. example-org/loom#140 is still open and was last changed on 2024-03-03. Comments on example-org/loom#140: 5, reactions: 6. The report says: **Seen by** @user and @user, thanks! Log loaded @loom/core and a@b ``` @Thread(\"weft\") @media print ``` Since I use `loom@next`, `@next` too. @user? Price < 5 €"
+     },
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Crash when a thread is missing",
+      "url": "https://github.com/example-org/loom/issues/99",
+      "id": "example-org/loom#99",
+      "kind": "question",
+      "date": "2020-12-31",
+      "text": "example-org/loom#99 \"Crash when a thread is missing\" was reported on GitHub on 2020-12-31. example-org/loom#99 was closed on 2021-01-01 as done. Comments on example-org/loom#99: 0, reactions: 1."
+     }
+    ]
+   }
+  },
+  {
+   "name": "GitHub ran out of time and found nothing",
+   "note": "real form; names, numbers and texts are made",
+   "input": {
+    "query": "loom shuttle speed",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "loom shuttle speed is:issue in:title,body reactions:>0 state:open",
+       "per_page": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 1,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/example-org/loom/issues/140",
+         "repository_url": "https://api.github.com/repos/example-org/loom",
+         "comments_url": "https://api.github.com/repos/example-org/loom/issues/140/comments",
+         "html_url": "https://github.com/example-org/loom/issues/140",
+         "id": 3000000140,
+         "number": 140,
+         "title": "Pattern &amp; colour are mixed up in <b>preview</b>",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "open",
+         "locked": false,
+         "comments": 5,
+         "created_at": "2024-02-29T08:12:31Z",
+         "updated_at": "2024-03-03T21:40:07Z",
+         "closed_at": null,
+         "author_association": "NONE",
+         "body": "<!-- Please fill in every part -->\r\n**Seen by** @weaver-anna and @tom_k, thanks!\r\n\r\n<details><summary>Log</summary>\r\n\r\nloaded @loom/core and a@b\r\n```\r\n@Thread(\"weft\")\r\n@media print\r\n```\r\n</details>\r\n\r\nSince I use `loom@next`, `@next` too. @tom_k?\r\n\r\nPrice &lt; 5 &euro;",
+         "reactions": {
+          "total_count": 6,
+          "+1": 6
+         },
+         "state_reason": null,
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "loom shuttle speed is:issue in:title,body reactions:>0 state:closed",
+       "per_page": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 0,
+       "incomplete_results": true,
+       "items": []
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "an error inside a good answer",
+   "note": "real form; names, numbers and texts are made",
+   "input": {
+    "query": "loom spare parts",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "loom spare parts is:issue in:title,body reactions:>0 state:open",
+       "per_page": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 1,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/example-org/loom/issues/140",
+         "repository_url": "https://api.github.com/repos/example-org/loom",
+         "comments_url": "https://api.github.com/repos/example-org/loom/issues/140/comments",
+         "html_url": "https://github.com/example-org/loom/issues/140",
+         "id": 3000000140,
+         "number": 140,
+         "title": "Pattern &amp; colour are mixed up in <b>preview</b>",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "open",
+         "locked": false,
+         "comments": 5,
+         "created_at": "2024-02-29T08:12:31Z",
+         "updated_at": "2024-03-03T21:40:07Z",
+         "closed_at": null,
+         "author_association": "NONE",
+         "body": "<!-- Please fill in every part -->\r\n**Seen by** @weaver-anna and @tom_k, thanks!\r\n\r\n<details><summary>Log</summary>\r\n\r\nloaded @loom/core and a@b\r\n```\r\n@Thread(\"weft\")\r\n@media print\r\n```\r\n</details>\r\n\r\nSince I use `loom@next`, `@next` too. @tom_k?\r\n\r\nPrice &lt; 5 &euro;",
+         "reactions": {
+          "total_count": 6,
+          "+1": 6
+         },
+         "state_reason": null,
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "loom spare parts is:issue in:title,body reactions:>0 state:closed",
+       "per_page": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "message": "Server Error",
+       "documentation_url": "https://docs.github.com/rest"
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "a good answer without its list",
+   "note": "real form; names, numbers and texts are made",
+   "input": {
+    "query": "loom manual",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "loom manual is:issue in:title,body reactions:>0 state:open",
+       "per_page": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 1,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/example-org/loom/issues/140",
+         "repository_url": "https://api.github.com/repos/example-org/loom",
+         "comments_url": "https://api.github.com/repos/example-org/loom/issues/140/comments",
+         "html_url": "https://github.com/example-org/loom/issues/140",
+         "id": 3000000140,
+         "number": 140,
+         "title": "Pattern &amp; colour are mixed up in <b>preview</b>",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "open",
+         "locked": false,
+         "comments": 5,
+         "created_at": "2024-02-29T08:12:31Z",
+         "updated_at": "2024-03-03T21:40:07Z",
+         "closed_at": null,
+         "author_association": "NONE",
+         "body": "<!-- Please fill in every part -->\r\n**Seen by** @weaver-anna and @tom_k, thanks!\r\n\r\n<details><summary>Log</summary>\r\n\r\nloaded @loom/core and a@b\r\n```\r\n@Thread(\"weft\")\r\n@media print\r\n```\r\n</details>\r\n\r\nSince I use `loom@next`, `@next` too. @tom_k?\r\n\r\nPrice &lt; 5 &euro;",
+         "reactions": {
+          "total_count": 6,
+          "+1": 6
+         },
+         "state_reason": null,
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "loom manual is:issue in:title,body reactions:>0 state:closed",
+       "per_page": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 3,
+       "incomplete_results": false
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "the words are not understood (422)",
+   "note": "real answer to other words",
+   "input": {
+    "query": "loom handbook",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "loom handbook is:issue in:title,body reactions:>0 state:open",
+       "per_page": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 1,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/example-org/loom/issues/140",
+         "repository_url": "https://api.github.com/repos/example-org/loom",
+         "comments_url": "https://api.github.com/repos/example-org/loom/issues/140/comments",
+         "html_url": "https://github.com/example-org/loom/issues/140",
+         "id": 3000000140,
+         "number": 140,
+         "title": "Pattern &amp; colour are mixed up in <b>preview</b>",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "open",
+         "locked": false,
+         "comments": 5,
+         "created_at": "2024-02-29T08:12:31Z",
+         "updated_at": "2024-03-03T21:40:07Z",
+         "closed_at": null,
+         "author_association": "NONE",
+         "body": "<!-- Please fill in every part -->\r\n**Seen by** @weaver-anna and @tom_k, thanks!\r\n\r\n<details><summary>Log</summary>\r\n\r\nloaded @loom/core and a@b\r\n```\r\n@Thread(\"weft\")\r\n@media print\r\n```\r\n</details>\r\n\r\nSince I use `loom@next`, `@next` too. @tom_k?\r\n\r\nPrice &lt; 5 &euro;",
+         "reactions": {
+          "total_count": 6,
+          "+1": 6
+         },
+         "state_reason": null,
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "loom handbook is:issue in:title,body reactions:>0 state:closed",
+       "per_page": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "status": 422,
+      "body": {
+       "message": "Validation Failed",
+       "errors": [
+        {
+         "message": "More than five AND / OR / NOT operators were used.",
+         "resource": "Search",
+         "field": "q",
+         "code": "invalid"
+        }
+       ],
+       "documentation_url": "https://docs.github.com/v3/search/",
+       "status": "422"
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "too many requests (403)",
+   "note": "real form; names, numbers and texts are made",
+   "input": {
+    "query": "loom warranty",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "loom warranty is:issue in:title,body reactions:>0 state:open",
+       "per_page": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 1,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/example-org/loom/issues/140",
+         "repository_url": "https://api.github.com/repos/example-org/loom",
+         "comments_url": "https://api.github.com/repos/example-org/loom/issues/140/comments",
+         "html_url": "https://github.com/example-org/loom/issues/140",
+         "id": 3000000140,
+         "number": 140,
+         "title": "Pattern &amp; colour are mixed up in <b>preview</b>",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "open",
+         "locked": false,
+         "comments": 5,
+         "created_at": "2024-02-29T08:12:31Z",
+         "updated_at": "2024-03-03T21:40:07Z",
+         "closed_at": null,
+         "author_association": "NONE",
+         "body": "<!-- Please fill in every part -->\r\n**Seen by** @weaver-anna and @tom_k, thanks!\r\n\r\n<details><summary>Log</summary>\r\n\r\nloaded @loom/core and a@b\r\n```\r\n@Thread(\"weft\")\r\n@media print\r\n```\r\n</details>\r\n\r\nSince I use `loom@next`, `@next` too. @tom_k?\r\n\r\nPrice &lt; 5 &euro;",
+         "reactions": {
+          "total_count": 6,
+          "+1": 6
+         },
+         "state_reason": null,
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "loom warranty is:issue in:title,body reactions:>0 state:closed",
+       "per_page": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "status": 403,
+      "headers": {
+       "x-ratelimit-remaining": "0"
+      },
+      "body": {
+       "message": "API rate limit exceeded for 192.0.2.7."
+      }
+     }
+    }
+   ],
+   "expectError": "RateLimited"
+  }
+ ]
+}

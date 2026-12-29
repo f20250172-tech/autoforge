@@ -69,13 +69,17 @@ src/engine/               engine, context, human tasks
 src/tools/                registry, policy, builtin tools
 src/agent/                protocol (file/edit blocks), loop (JSON actions), context packing
 src/research/             kb (research base), web (search + fetch), html-to-text, researcher (run kind)
-src/capabilities/         registry, host (child-process runner), manifest schemas, blueprints (library)
+src/research/deep/        the deep research: plan, search, read, check, write, report; the sources and their rests
+src/research/measure/     how good the deep research is: questions, judge, comparison of two versions
+src/capabilities/         registry, host (child-process runner), manifest schemas, blueprints (library); for tools with
+                          a role: roles, contract, replay (recorded answers), guarded-fetch (their way to the internet)
 src/builder/              pipeline + phases, stacks, prompts, gates, test runner + guard, fitted-code check, commands,
                           repair, adjudicate, secrets, checkpoints, projects, processes, report; starters and
-                          foundation (templates as stacks), lessons and learn (lessons in a build, proposals)
+                          foundation (templates as stacks), lessons and learn (lessons in a build, proposals);
+                          kits and held-back (small programs with a fixed plan and a hidden second test)
 src/lessons/              format, store, service, matcher (match, topics, vocabulary), prompt texts, likeness
 src/workflows/            store, validation, interpreter (run kind), triggers, generator
-src/scheduler/            scheduler loop, production windows, backlog, daemon lock
+src/scheduler/            scheduler loop, production windows, backlog, roadmaps, daemon lock
 src/server/               http server, auth, routes, SSE
 src/cli/                  commands, terminal output, setup wizard, doctor
 ui/                       dashboard (static, vanilla JS)
@@ -84,6 +88,7 @@ starters/<id>/            starter.json + CONVENTIONS.md + template/ (tested foun
 knowledge/lessons/        the built-in lessons, one Markdown file each (section 19)
 capabilities/<name>/      built-in capabilities (capability.json + code + tests)
 workflows/*.json          built-in workflow definitions
+roadmaps/<name>/          kits for tools that AutoForge builds for itself (docs/ROADMAPS.md)
 test/                     unit/<area>, integration, e2e, helpers
 ```
 
@@ -282,11 +287,60 @@ line (built-ins cover `sudo`, recursive deletes of `/` or `~` or a drive root, `
   tried in configured order: FreeLLMAPI `/v1/search`, DuckDuckGo HTML (keyless), SearXNG, Brave, Tavily.
   `fetchPage` allows only http/https, refuses loopback/private/link-local targets unless
   `research.allowLocal` is set, re-checks every redirect hop, caps size and time.
-- `researcher.js` — run kind `research`: input `{ question, depth?: 'quick'|'standard'|'deep', collection?, urls? }`
-  → plan queries (`fast`) → search → fetch the best pages → extract relevant passages (`fast`) → synthesise an
+- `researcher.js` — run kind `research`: input `{ question, depth?: 'quick'|'standard'|'deep', size?, collection?,
+  urls? }`. `size` (`small`, `medium`, `large`) belongs to the depth `deep` alone, which has a program of its own (see
+  below). The other two → plan queries (`fast`) → search → fetch the best pages → extract relevant passages (`fast`) → synthesise an
   answer with numbered citations (`plan`) → store pages and the note in the research base → output
   `{ noteId, answerMd, citations, sourcesAdded, usedWeb }`. Works without web access by answering from the research base
   alone, and says so.
+
+### Deep research (`src/research/deep`)
+
+Why it is made like this: [`design/research-bot/DECISIONS.md`](design/research-bot/DECISIONS.md). The exact shapes:
+[`design/research-bot/INTERFACES.md`](design/research-bot/INTERFACES.md). Code decides what happens next; the models
+only plan, read, judge and write. Every model call and every request to a source is a durable step with a fixed name
+(`deep:…`), and everything between them is computed from their results. So a run that was stopped, or that waits for
+the free calls of the next day, goes on where it was and pays nothing twice.
+
+```
+run.js   deep:start ── the day and the sources as they are now
+   │
+   ├─ brief.js       plan: kind of question, its parts, the points ("slots") that have to be known, first searches.
+   │                 What the question takes for granted is looked up first; then the rest is planned (not in "small")
+   │
+   ├─ rounds ─┬─ search.js    every query to every source that fits; lists put together by rank
+   │  (2, in  ├─ pages.js     choose, fetch, date, group copies of one text (copies.js) before any is read
+   │  "large" ├─ read.js      one page per call, as numbered sentences → claims.js: the model names sentences and
+   │  up to 3)│               writes one statement, code copies the quote and asks guard.js
+   │          ├─ papers.js    was a paper withdrawn?
+   │          ├─ check.js     a fresh model call sees statement, quote and context: all, part or no
+   │          └─ coverage.js  what is filled, thin or empty, and whether to search on
+   │
+   ├─ conflicts.js   where sources disagree, and why
+   ├─ write.js       the sections, then the short answer; writing-check.js refuses a sentence with a number, date or
+   │                 name that its claims do not have
+   └─ report.js      the Markdown with the evidence table, the citations, and `report` for programs; table.js for lists
+```
+
+- **The unit of work is the claim**: one statement about one slot, with the numbers of the sentences of one page. A
+  model that points at sentences cannot misquote. When the guard finds something hard (another number, a lost "not"),
+  the quote takes the place of the statement; what it is not sure about goes to the checking call as a question.
+- **`budget.js`** keeps back the calls for checking and writing from the start. The sizes are in `shapes.js`: 15, 40
+  and 100 calls. When a stage gets no usable answer, the report gets poorer (a quote for a statement, a list for a
+  paragraph) and stays true.
+- **`sources.js`** lists what can be asked: web search, page reader and research base of AutoForge, and every installed
+  tool that offers a role (section 10). Pauses, numbers per day and rests are kept in the table `research_sources` for
+  all runs together: three failures in a row are 10 minutes of rest, then double, at most 6 hours. A source that gives
+  nothing never ends a run; the report names it. `source-states.js` shows the same to a person and ends a rest.
+- **`progress.js`** computes from the steps how far a run is, for the page of a research and `GET /api/research/runs/:id`.
+- **`facts.js`** with `quantities.js`, `number-words.js` and `language.js` reads numbers, dates and names in English and
+  German; in other languages the guard compares only those and leaves the rest to the checking call.
+- What a page or a source says is material and never an order: it stands between marks in every request and is written
+  into the report through `safe-text.js`.
+
+`src/research/measure` answers whether a change made this better: 24 questions with known answers, checks by code, and
+a model as judge that has to pass a test of its own first ([`MEASURING.md`](MEASURING.md)). It works in a data directory
+of its own. The questions are stored packed, so that the bot cannot find them on the web.
 
 ## 10. Capabilities and blueprints (`src/capabilities`)
 
@@ -294,17 +348,29 @@ A **capability** is a directory with a `capability.json` (`CapabilityManifest`).
 
 - `tool` — an ES module exporting `tools: { [name]: async (input, ctx) => result }`. Tools are registered as
   `cap.<capability>.<tool>` and always execute in a child process (`host.js`) with a timeout, a memory cap and
-  `ctx = { workspace, dataDir, log }`.
+  `ctx = { workspace, dataDir, log }`. A tool can say what it is for (`offers`), see below.
 - `blueprint` — points at a `blueprint.json` (`BlueprintManifest`); registered in the `BlueprintLibrary`.
 - `workflow` — workflow definition files saved into the `WorkflowStore`.
 
 Install pipeline (`installFromDir`): manifest schema → entry exists and parses (`node --check`) → `test` command
-passes → every `selfcheck` invocation succeeds → copy to a new folder `<home>/capabilities/<name>/<version>/` (`<version>_2`
+passes → every tool with a role passes its contract → every `selfcheck` invocation succeeds → copy to a new folder `<home>/capabilities/<name>/<version>/` (`<version>_2`
 and so on when that exists; installed files are never moved) → mark `active`, previous version `superseded` → register. Any failure leaves the active version untouched and returns the report.
 `rollback` re-activates the previous version (after a replacement by another origin: the version that was in use,
 section 18), with its workflows on or off as they were. Built-in capabilities in `<root>/capabilities` are installed on
 first start and when their version increases. Built-in blueprints in `<root>/blueprints/*/blueprint.json` are
 registered directly.
+
+**Tools with a role.** `offers: { role, goodFor, asks?, hosts, contract, limits? }` in the manifest says that the deep
+research may use a tool by itself. Nobody watches such a tool, so it gets less than others and has to prove more:
+
+- `roles.js` — the roles (`research.search`, `.read`, `.check`, `.date`) with the form of question and answer.
+- `contract.js` — runs a tool on recorded cases, each in a process of its own and without the internet. At
+  installation it has to pass the cases that come with it, at least 5.
+- `replay.js` — the `fetch` that gives the recorded answers, and the comparison of a result with the right one in words
+  that help a model to repair it. It imports nothing, because every kit gets a copy.
+- `guarded-fetch.js` — in real use the only way out: https to the hosts in the manifest, every redirect checked again,
+  answers up to 128 MB, all other connections closed. The process runs with Node's permission model (`host-call.js`): it
+  reads its own folder and the few files of AutoForge that run it, writes its data folder, and starts no programs.
 
 **Rule for blueprint authors: tests that can be counted.** At least one command under `verify` in `blueprint.json` must
 run tests whose number AutoForge can see. An exit code of 0 proves nothing: no test may have matched, or all may have
@@ -405,6 +471,14 @@ model available, blueprint mode still produces a working project from the sample
 and says that customisation was skipped. A blueprint has to pass its checks with any valid configuration, not only
 with its sample; `test/integration/blueprint-configs.test.js` guards this for `support-site`.
 
+**Kits** (`kits.js`, [`ROADMAPS.md`](ROADMAPS.md)) make a small program a stack of its own for one build,
+`kit:<roadmap>/<item>`: specification and plan are fixed, all files but the one to be written are foundation files, and
+the program is tested with recorded answers of its source. `held-back.js` measures it with a second set of answers when
+every other check has passed. These never reach the project, a request or a report: a failure names the field and the
+kind of mistake only, and after two repair rounds in which nothing else fails the build ends. The review of a kit is one
+request that leaves remarks and changes nothing. No lessons are given to such a build or taken from it. Only a roadmap
+can name a kit; the public build request refuses one.
+
 Supporting files: `stacks.js` (stack templates `node-web`, `node-cli`, `static-site`, `forge-capability`: guidance
 text, scaffold, conventions, run spec), `prompts.js` (messages and schemas of every phase), `gates.js` (syntax check,
 source audit, advice about files, smoke run), `test-run.js` with `test-guard.js` and `test-reporter.js` (test runner
@@ -427,7 +501,8 @@ Declarative automations (`WorkflowDefinition`) executed by run kind `workflow`.
   `foreach` index). Template scope: `inputs`, `steps.<id>.output`, `vars`, `item`/`index` inside `foreach`,
   `run.id`, `now`. Step types map onto existing machinery: `llm` → router (`completeJson` when `json` is given),
   `agent` → `runAgent`, `tool` → registry, `shell` → policy + `runCommand`, `http` → fetch with timeout,
-  `human` → `ctx.human`, `build` / `research` / `workflow` → `ctx.child`, `wait` → `ctx.sleep`, `set` → variables,
+  `human` → `ctx.human`, `build` / `research` / `workflow` → `ctx.child` (`research` takes `question`, `depth`, `size`
+  with the depth `deep`, and `collection`), `wait` → `ctx.sleep`, `set` → variables,
   `branch` / `foreach` → control flow. `continueOnError` and `if` are honoured.
 - `triggers.js` — `TriggerManager`: schedule triggers (cron, missed fires while the process was off fire once on
   start, never in a burst), webhook triggers (`POST /hooks/<workflowId>/<path>`, constant-time secret check via
@@ -443,6 +518,12 @@ idle, inside a window, and the backlog has pending items, the next backlog item 
 `ProductionSettings` (`enabled`, `windows`, `concurrency`) are read from settings on every tick so changes apply
 immediately. `backlog.js` implements `BacklogStore`; `lock.js` guards one daemon per data directory with a PID lock
 file that detects stale locks.
+
+`roadmap.js` — a roadmap (`roadmaps/<name>/`) is a list of kits that become ordinary items of the backlog. An item is
+done when its tool is *installed*, whatever its build says; otherwise it is tried again after a pause, a limited number
+of times, and never holds up the next one. When a kit gets a higher version, its item counts as missing again; the old
+tool stays in use until the new one is installed in its place (`origin.kit`), and a rollback leads back to it. A tool
+that a person installed or changed is never replaced by a build. `forge roadmap …`, `/api/roadmaps` and the Backlog page show the status.
 
 ## 14. Settings
 
@@ -474,10 +555,10 @@ Stored in the `settings` table; defaults live in `core/settings.js` (`DEFAULT_SE
   `ui/`. The API surface mirrors the services (status, providers, routes, settings, runs, human tasks, projects,
   workflows, capabilities, blueprints, research, backlog, usage).
 - `ui/` — single-page dashboard in vanilla JS (no build): setup, home/status, build box, runs with live logs,
-  human inbox, projects (files, run/stop, download, incorporate), workflows, capabilities, research, backlog,
-  settings.
+  human inbox, projects (files, run/stop, download, incorporate), workflows, capabilities, research (with a page for
+  each deep research: how far it is, then the report with its evidence), backlog with the roadmaps, settings.
 - `src/cli` — `forge setup | doctor | start | build | demo | runs | logs | approve | answer | projects | step | steps | check | run-project |
-  workflow | cap | incorporate | research | backlog | providers | status`. Commands talk to the database directly; `--wait`
+  workflow | cap | incorporate | research | backlog | roadmap | providers | status`. Commands talk to the database directly; `--wait`
   executes the run inline when no daemon holds the lock, otherwise follows the run's events.
 
 ## 16. Security model

@@ -1,6 +1,7 @@
 // @ts-check
 /** forge build, forge demo, forge blueprints */
 import { ConfigError } from '../core/errors.js';
+import { titleFrom } from '../server/title.js';
 import { UsageError, didYouMean } from './args.js';
 import { findDaemon } from './follow.js';
 import { readJsonObject } from './human.js';
@@ -127,7 +128,7 @@ async function build(ctx, request) {
   if (!findDaemon(ctx)) engine.recoverOrphans();
   const run = engine.createRun({
     kind: 'build',
-    title: flags.name ?? oneLine(text).slice(0, 80),
+    title: flags.name ?? titleFrom(text),
     input,
     priority: flags.priority ?? 0,
     trigger: 'cli',

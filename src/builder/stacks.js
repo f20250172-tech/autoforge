@@ -4,7 +4,8 @@
  * layout, entry points, how the project is tested and started. Everything else is generated.
  *
  * The stacks in this file are built in. `listStacks` and `getStack` add the installed starters (`starters.js`):
- * stacks that also bring a tested foundation, whose files are part of every project and are never generated.
+ * stacks that also bring a tested foundation, whose files are part of every project and are never generated. A kit
+ * (`kits.js`) is a stack as well, for one program; no list offers it, only a build that names it gets it.
  *
  * All stacks are zero-dependency (Node.js built-ins only). Package hallucination is one of the most common
  * failures of unattended code generation, so third-party imports are rejected mechanically and `npm install`
@@ -12,6 +13,7 @@
  */
 import path from 'node:path';
 import { resolvePaths } from '../core/paths.js';
+import { KIT_PREFIX, loadKit } from './kits.js';
 import { PROJECT_GITIGNORE } from './projects.js';
 import { loadStarters } from './starters.js';
 
@@ -19,6 +21,7 @@ import { loadStarters } from './starters.js';
  * @typedef {import('../types.js').Logger} Logger
  * @typedef {import('../types.js').Spec} Spec
  * @typedef {import('../types.js').PlanFile} PlanFile
+ * @typedef {import('../types.js').Plan} Plan
  */
 
 /**
@@ -41,6 +44,8 @@ import { loadStarters } from './starters.js';
  * @property {string[]} [implementsLessons] ids of the lessons that the foundation was built with
  * @property {boolean} [staged] built in steps, one feature at a time, each kept only when every check is green
  * @property {string | null} [describe] file of the foundation that prints what a project has, as JSON
+ * @property {{ spec: Spec, plan: Plan }} [fixed] a kit: no model is asked for a specification or a plan
+ * @property {import('./kits.js').HeldBack} [heldBack] a kit: the answers that the project never sees
  * @property {string} [specRules] what a specification on this stack may and may not ask for
  */
 
@@ -327,6 +332,8 @@ export function listStacks({ dir = path.join(resolvePaths({ env: {} }).root, 'st
 
 /** @param {string} id @param {StarterSource} [source] @returns {Stack | undefined} */
 export function getStack(id, source) {
+  // roadmaps/ lies beside starters/, in the folder of this installation.
+  if (id.startsWith(KIT_PREFIX)) return loadKit(source?.dir ? path.dirname(source.dir) : resolvePaths({ env: {} }).root, id);
   return STACKS.find((s) => s.id === id) ?? listStacks(source).find((s) => s.id === id);
 }
 

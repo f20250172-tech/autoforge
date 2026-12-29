@@ -16,7 +16,8 @@ import { isProbablyBinary, removeDir, resolveInside } from '../core/fsx.js';
 import { RUN_STATUSES, TERMINAL_RUN_STATUSES } from '../core/schema.js';
 import { slugify } from '../core/util.js';
 import { HANDLED, reportFailuresAs, requireText, strictObject } from './http.js';
-import { titleFrom, toRunView } from './routes-runs.js';
+import { toRunView } from './routes-runs.js';
+import { titleFrom } from './title.js';
 
 /** @typedef {import('./server.js').RouteDeps} RouteDeps */
 /** @typedef {import('./http.js').Router} Router */

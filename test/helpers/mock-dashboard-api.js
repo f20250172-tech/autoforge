@@ -14,6 +14,7 @@ import { parseLesson, renderLesson } from '../../src/lessons/format.js';
 import { matchLessons } from '../../src/lessons/match.js';
 import { lessonHash } from '../../src/lessons/store.js';
 import { PROVIDER_PRESETS } from '../../src/llm/providers.js';
+import { ownSources } from './deep-research-fixture.js';
 
 const UI_DIR = fileURLToPath(new URL('../../ui/', import.meta.url));
 const TYPES = /** @type {Record<string, string>} */ ({ '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' });
@@ -148,6 +149,10 @@ function initialState(configured) {
     ]),
     sources: /** @type {any[]} */ ([{ id: 'src_1', kind: 'url', uri: 'https://example.com/models', title: 'Model comparison', collection: 'default', bytes: 48_200, createdAt: now - 2894 * MIN }]),
     notes: /** @type {any[]} */ ([{ id: 'note_1', topic: 'models', question: 'Which free models write the best code?', answerMd: 'Two model families stand out [1].', citations: [{ n: 1, title: 'Model comparison', uri: 'https://example.com/models' }], collection: 'default', runId: 'run_research', createdAt: now - 2894 * MIN }]),
+    /** Where a deep research searches. */
+    tools: { webEnabled: true, sources: ownSources() },
+    /** How far each deep research is; without an entry it has only begun. @type {Record<string, any>} */
+    progress: {},
     backlog: /** @type {any[]} */ ([
       { id: 'blg_1', title: 'Newsletter page', kind: 'build', input: { request: 'A small page where people subscribe to my newsletter.' }, status: 'pending', priority: 0, runId: null, note: '', createdAt: now - 90 * MIN, updatedAt: now },
       { id: 'blg_2', title: 'Stock list', kind: 'build', input: { request: 'A list of the spare parts in my workshop, with a warning when something runs out.' }, status: 'pending', priority: 0, runId: null, note: '', createdAt: now - 80 * MIN, updatedAt: now },
@@ -453,6 +458,13 @@ export async function startMockDashboard({ configured = true } = {}) {
     ['DELETE', '/api/research/sources/:id', ([id]) => ({ ok: Boolean((state.sources = state.sources.filter((s) => s.id !== id))) })],
     ['GET', '/api/research/notes', () => ({ notes: state.notes })],
     ['POST', '/api/research/ask', (_p, body) => ({ run: addRun({ kind: 'research', title: body.question, input: body }) })],
+    ['GET', '/api/research/runs/:id', ([id]) => {
+      const run = find(state.runs, id, 'research');
+      const begun = { pagesRead: 0, points: null, calls: { used: 0, most: 40 } };
+      return { run, progress: run.input.depth === 'deep' ? state.progress[id] ?? begun : null };
+    }],
+    ['GET', '/api/research/tools', () => state.tools],
+    ['POST', '/api/research/tools/:id/wake', ([id]) => ({ source: Object.assign(find(state.tools.sources, id, 'source'), { state: 'ready', restUntil: null, why: '', canWake: false }) })],
     ['GET', '/api/backlog', () => ({ items: [...state.backlog].sort((a, b) => b.priority - a.priority || a.createdAt - b.createdAt) })],
     ['POST', '/api/backlog', (_p, body) => {
       const item = { id: `blg_${nextId++}`, title: body.title ?? body.request, kind: 'build', input: { request: body.request, mode: body.mode }, status: 'pending', priority: body.priority ?? 0, runId: null, note: '', createdAt: Date.now(), updatedAt: Date.now() };

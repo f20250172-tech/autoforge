@@ -1,0 +1,114 @@
+{
+ "form": "search",
+ "facts": "Hacker News, a forum where people who build software talk about technology. This is its search.\n\nRequest: GET `https://hn.algolia.com/api/v1/search` with these parameters\n| name | value |\n|---|---|\n| query | the words |\n| tags | (story,comment) with the brackets: stories and comments, nothing else |\n| hitsPerPage | how many hits at most |\n\nAnswer (shortened):\n```json\n{ \"nbHits\": 53, \"hits\": [\n  { \"objectID\": \"1001\", \"title\": \"Why we left the cloud\", \"url\": \"https://blog.example/cloud\",\n    \"created_at\": \"2021-05-06T07:08:09Z\", \"points\": 120, \"num_comments\": 45 },\n  { \"objectID\": \"1002\", \"title\": \"Ask HN: Which editor?\", \"story_text\": \"I use <i>two</i>.\",\n    \"created_at\": \"2021-05-07T07:08:09Z\", \"points\": 3, \"num_comments\": 8 },\n  { \"objectID\": \"1003\", \"story_title\": \"Ask HN: Which editor?\", \"story_url\": \"https://a.example/\",\n    \"comment_text\": \"It&#x27;s simple.<p>Take one.\", \"created_at\": \"2021-05-07T09:00:00Z\" } ] }\n```\n- The list is `hits`. It is an empty array when nothing was found.\n- An error inside an answer is `{ \"code\": 400, \"message\": \"a sentence\" }`, and then there are no `hits`.\n- `story_text` and `comment_text` hold tags and entities. `_highlightResult` repeats the texts with marks in them: ignore it.\n- A hit is one of two things, and `url` tells which:\n\n1. A link: `url` is there. The page behind it was written by somebody else, and `created_at` is only the day on which it was named here. The result: title (`title`), url (`url`), kind \"page\", id, snippet: \"Hacker News 2021-05-06: 120 points, 45 comments\", with 0 for a number that is missing or null. No date, because the day of the page is not known, and no text: a `story_text` beside a `url` does not stand on that page.\n\n2. Something that a user wrote here: `url` is missing, null or \"\". That is a story with `title` and mostly a `story_text`, or a comment with `comment_text` and the `story_title` of the story it belongs to. The result: title (`title`, or for a comment \"Comment on: \" and the `story_title`), url (`https://news.ycombinator.com/item?id=` and the `objectID`, never `story_url`), kind \"comment\", id, date (the day in `created_at`), text (`comment_text` or `story_text`). No snippet.\n\nid is the `objectID`. Leave out a hit that has neither `title` nor `story_title`.",
+ "manifest": {
+  "name": "hackernews-search",
+  "version": "1.0.0",
+  "kind": "tool",
+  "title": "Search in Hacker News",
+  "description": "Finds what people who build software say on Hacker News, with whole comments, and the pages that they name there. Opinions and experience, not proof.",
+  "entry": "index.js",
+  "tools": [
+   {
+    "name": "search",
+    "description": "Finds stories and comments of Hacker News for words.",
+    "inputSchema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "query"
+     ],
+     "properties": {
+      "query": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 300,
+       "description": "words to look for"
+      },
+      "limit": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 20,
+       "default": 5,
+       "description": "how many results at most"
+      }
+     }
+    },
+    "risk": "network",
+    "offers": {
+     "role": "research.search",
+     "goodFor": [
+      "experience",
+      "software"
+     ],
+     "asks": "few words",
+     "hosts": [
+      "hn.algolia.com"
+     ],
+     "limits": {
+      "pauseMs": 1000,
+      "perDay": 500
+     },
+     "contract": "recorded/cases.json"
+    }
+   }
+  ],
+  "test": {
+   "cmd": "node",
+   "args": [
+    "--test",
+    "test/foundation/contract.test.js",
+    "test/foundation/source-rules.test.js"
+   ]
+  }
+ },
+ "spec": {
+  "title": "Hacker News search",
+  "summary": "A tool that finds comments, questions and links on Hacker News. It returns whole comments with their day, and tells the day on which a link was named from the day of the page behind it.",
+  "users": [
+   "the research bot"
+  ],
+  "features": [
+   {
+    "id": "F1",
+    "title": "Search",
+    "description": "Asks the search of Hacker News and returns its hits.",
+    "acceptance": [
+     "Every hit with a title becomes one result, in the same order; a comment takes the title of its story",
+     "A link leads to the page it names, has no date and no text, and its snippet says when it was named and how many points and comments it got",
+     "A comment or a question leads to its place on Hacker News and has its day and its whole text, without tags",
+     "No hits give { results: [] }",
+     "An error inside the answer, and an answer without the list of hits, leave the function as a SourceError"
+    ]
+   }
+  ],
+  "dataModel": [],
+  "interfaces": [],
+  "nonGoals": [
+   "No cache, no second source, no setting."
+  ],
+  "assumptions": [],
+  "risks": [
+   "Not tried against the real source: its host could not be reached when this kit was made. The kit rests on answers recorded on 2026-12-28 and on the documentation. Stories and comments were recorded one by one; that (story,comment) asks for both rests on the documentation alone."
+  ]
+ },
+ "plan": {
+  "overview": "One module that asks the source and turns its answer into the result.",
+  "testStrategy": "The contract tests of the kit run it against recorded answers.",
+  "files": [
+   {
+    "path": "src/search.js",
+    "kind": "source",
+    "purpose": "Asks the search of Hacker News for the words and returns its hits as results: title, url, snippet, date, kind, id and text (the whole comment or question).",
+    "exports": [
+     "search({ query, limit }) → Promise<{ results: Array<object> }>"
+    ],
+    "dependsOn": [],
+    "approxLines": 40,
+    "covers": [
+     "F1"
+    ]
+   }
+  ]
+ }
+}

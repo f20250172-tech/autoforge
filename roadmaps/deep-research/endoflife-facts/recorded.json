@@ -1,0 +1,3459 @@
+{
+ "cases": [
+  {
+   "name": "a version with long-term support; its active support is over, its life is not",
+   "note": "computed from the public data of endoflife.date (MIT licence) by the rules of its own generator, as of 2026-12-27; cut to a few products and versions; the time of the last change is made",
+   "input": {
+    "query": "ubuntu 22.04",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "total": 7,
+       "result": [
+        {
+         "name": "almalinux",
+         "aliases": [
+          "alma-linux",
+          "alma"
+         ],
+         "label": "AlmaLinux OS",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/almalinux/"
+        },
+        {
+         "name": "debian",
+         "aliases": [],
+         "label": "Debian",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/debian/"
+        },
+        {
+         "name": "nodejs",
+         "aliases": [
+          "node"
+         ],
+         "label": "Node.js",
+         "category": "framework",
+         "tags": [
+          "framework",
+          "herodevs",
+          "javascript-runtime",
+          "linux-foundation"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/nodejs/"
+        },
+        {
+         "name": "postgresql",
+         "aliases": [
+          "postgres",
+          "pg",
+          "psql",
+          "pgsql"
+         ],
+         "label": "PostgreSQL",
+         "category": "database",
+         "tags": [
+          "database"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/postgresql/"
+        },
+        {
+         "name": "ubuntu",
+         "aliases": [
+          "ubuntu-linux"
+         ],
+         "label": "Ubuntu",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/ubuntu/"
+        },
+        {
+         "name": "windows",
+         "aliases": [],
+         "label": "Microsoft Windows",
+         "category": "os",
+         "tags": [
+          "microsoft",
+          "os",
+          "windows"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/windows/"
+        },
+        {
+         "name": "windows-server",
+         "aliases": [
+          "windowsserver"
+         ],
+         "label": "Microsoft Windows Server",
+         "category": "os",
+         "tags": [
+          "microsoft",
+          "os",
+          "windows"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/windows-server/"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/ubuntu/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "last_modified": "2026-10-16T09:12:44+00:00",
+       "result": {
+        "name": "ubuntu",
+        "aliases": [
+         "ubuntu-linux"
+        ],
+        "label": "Ubuntu",
+        "category": "os",
+        "tags": [
+         "linux-distribution",
+         "os"
+        ],
+        "versionCommand": "cat /etc/os-release",
+        "identifiers": [
+         {
+          "type": "cpe",
+          "id": "cpe:2.3:o:canonical:ubuntu_linux"
+         }
+        ],
+        "labels": {
+         "eoas": "Hardware & Maintenance",
+         "discontinued": null,
+         "eol": "Maintenance & Security Support",
+         "eoes": "Expanded Security Maintenance"
+        },
+        "links": {
+         "icon": "https://cdn.jsdelivr.net/npm/simple-icons/icons/ubuntu.svg",
+         "html": "https://endoflife.date/ubuntu",
+         "releasePolicy": "https://ubuntu.com/project/docs/release-team/list-of-releases/"
+        },
+        "releases": [
+         {
+          "name": "26.10",
+          "codename": "Stonking Stingray",
+          "label": "26.10 'Stonking Stingray'",
+          "releaseDate": "2026-10-15",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEoas": false,
+          "eoasFrom": "2027-07-15",
+          "isEol": false,
+          "eolFrom": "2027-07-15",
+          "isEoes": null,
+          "eoesFrom": null,
+          "isMaintained": true,
+          "latest": {
+           "name": "26.10",
+           "date": "2026-10-15",
+           "link": null
+          },
+          "custom": null
+         },
+         {
+          "name": "26.04",
+          "codename": "Resolute Raccoon",
+          "label": "26.04 'Resolute Raccoon' (LTS)",
+          "releaseDate": "2026-04-23",
+          "isLts": true,
+          "ltsFrom": null,
+          "isEoas": false,
+          "eoasFrom": "2031-05-29",
+          "isEol": false,
+          "eolFrom": "2031-05-29",
+          "isEoes": false,
+          "eoesFrom": "2036-04-23",
+          "isMaintained": true,
+          "latest": {
+           "name": "26.04.1",
+           "date": "2026-08-27",
+           "link": null
+          },
+          "custom": null
+         },
+         {
+          "name": "24.04",
+          "codename": "Noble Numbat",
+          "label": "24.04 'Noble Numbat' (LTS)",
+          "releaseDate": "2024-04-25",
+          "isLts": true,
+          "ltsFrom": null,
+          "isEoas": false,
+          "eoasFrom": "2029-05-31",
+          "isEol": false,
+          "eolFrom": "2029-05-31",
+          "isEoes": false,
+          "eoesFrom": "2034-04-25",
+          "isMaintained": true,
+          "latest": {
+           "name": "24.04.5",
+           "date": "2026-09-10",
+           "link": null
+          },
+          "custom": null
+         },
+         {
+          "name": "22.04",
+          "codename": "Jammy Jellyfish",
+          "label": "22.04 'Jammy Jellyfish' (LTS)",
+          "releaseDate": "2022-04-21",
+          "isLts": true,
+          "ltsFrom": null,
+          "isEoas": true,
+          "eoasFrom": "2024-09-30",
+          "isEol": false,
+          "eolFrom": "2027-06-01",
+          "isEoes": false,
+          "eoesFrom": "2032-04-21",
+          "isMaintained": true,
+          "latest": {
+           "name": "22.04.5",
+           "date": "2024-09-12",
+           "link": null
+          },
+          "custom": null
+         },
+         {
+          "name": "20.04",
+          "codename": "Focal Fossa",
+          "label": "20.04 'Focal Fossa' (LTS)",
+          "releaseDate": "2020-04-23",
+          "isLts": true,
+          "ltsFrom": null,
+          "isEoas": true,
+          "eoasFrom": "2022-10-01",
+          "isEol": true,
+          "eolFrom": "2025-05-31",
+          "isEoes": false,
+          "eoesFrom": "2030-04-23",
+          "isMaintained": true,
+          "latest": {
+           "name": "20.04.6",
+           "date": "2023-03-23",
+           "link": null
+          },
+          "custom": null
+         },
+         {
+          "name": "14.04",
+          "codename": "Trusty Tahr",
+          "label": "14.04 'Trusty Tahr' (LTS)",
+          "releaseDate": "2014-04-17",
+          "isLts": true,
+          "ltsFrom": null,
+          "isEoas": true,
+          "eoasFrom": "2019-04-02",
+          "isEol": true,
+          "eolFrom": "2019-04-02",
+          "isEoes": true,
+          "eoesFrom": "2024-04-02",
+          "isMaintained": false,
+          "latest": {
+           "name": "14.04.6",
+           "date": "2019-03-07",
+           "link": null
+          },
+          "custom": null
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Ubuntu 22.04: support and end of life",
+      "url": "https://endoflife.date/ubuntu",
+      "date": "2026-10-16",
+      "kind": "data",
+      "id": "Ubuntu 22.04",
+      "text": "Ubuntu 22.04 reaches its end of life on 2027-06-01. The extended support of Ubuntu 22.04 (\"Expanded Security Maintenance\") ends on 2032-04-21. Ubuntu 22.04 still gets support. The active support of Ubuntu 22.04 (\"Hardware & Maintenance\") ended on 2024-09-30. Ubuntu 22.04 was released on 2022-04-21. Ubuntu 22.04 is also called \"Jammy Jellyfish\". Ubuntu 22.04 is a version with long-term support (LTS). The newest release of Ubuntu 22.04 is 22.04.5, published on 2024-09-12. The newest version of Ubuntu is 26.10, released on 2026-10-15. Versions of Ubuntu that have not reached their end of life: 26.10 (end of life 2027-07-15), 26.04 (LTS, end of life 2031-05-29), 24.04 (LTS, end of life 2029-05-31), 22.04 (LTS, end of life 2027-06-01).",
+      "snippet": "Ubuntu 22.04 reaches its end of life on 2027-06-01. The extended support of Ubuntu 22.04 (\"Expanded Security Maintenance\") ends on 2032-04-21. Ubuntu 22.04 still gets support. The active support of Ubuntu 22.04 (\"Hardware & Maintenance\") ended on 2024-09-30. Ubuntu 22.04 was released on ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "one correction of a version; only the paid support is left",
+   "note": "computed from the public data of endoflife.date (MIT licence) by the rules of its own generator, as of 2026-12-27; cut to a few products and versions; the time of the last change is made",
+   "input": {
+    "query": "Node.js 20.11.1"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "total": 7,
+       "result": [
+        {
+         "name": "almalinux",
+         "aliases": [
+          "alma-linux",
+          "alma"
+         ],
+         "label": "AlmaLinux OS",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/almalinux/"
+        },
+        {
+         "name": "debian",
+         "aliases": [],
+         "label": "Debian",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/debian/"
+        },
+        {
+         "name": "nodejs",
+         "aliases": [
+          "node"
+         ],
+         "label": "Node.js",
+         "category": "framework",
+         "tags": [
+          "framework",
+          "herodevs",
+          "javascript-runtime",
+          "linux-foundation"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/nodejs/"
+        },
+        {
+         "name": "postgresql",
+         "aliases": [
+          "postgres",
+          "pg",
+          "psql",
+          "pgsql"
+         ],
+         "label": "PostgreSQL",
+         "category": "database",
+         "tags": [
+          "database"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/postgresql/"
+        },
+        {
+         "name": "ubuntu",
+         "aliases": [
+          "ubuntu-linux"
+         ],
+         "label": "Ubuntu",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/ubuntu/"
+        },
+        {
+         "name": "windows",
+         "aliases": [],
+         "label": "Microsoft Windows",
+         "category": "os",
+         "tags": [
+          "microsoft",
+          "os",
+          "windows"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/windows/"
+        },
+        {
+         "name": "windows-server",
+         "aliases": [
+          "windowsserver"
+         ],
+         "label": "Microsoft Windows Server",
+         "category": "os",
+         "tags": [
+          "microsoft",
+          "os",
+          "windows"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/windows-server/"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/nodejs/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "last_modified": "2026-12-18T07:30:01+00:00",
+       "result": {
+        "name": "nodejs",
+        "aliases": [
+         "node"
+        ],
+        "label": "Node.js",
+        "category": "framework",
+        "tags": [
+         "framework",
+         "herodevs",
+         "javascript-runtime",
+         "linux-foundation"
+        ],
+        "versionCommand": "node --version",
+        "identifiers": [
+         {
+          "type": "purl",
+          "id": "pkg:generic/node"
+         }
+        ],
+        "labels": {
+         "eoas": "Active Support",
+         "discontinued": null,
+         "eol": "Security Support",
+         "eoes": "Commercial Support"
+        },
+        "links": {
+         "icon": "https://cdn.jsdelivr.net/npm/simple-icons/icons/nodedotjs.svg",
+         "html": "https://endoflife.date/nodejs",
+         "releasePolicy": "https://nodejs.org/en/about/previous-releases"
+        },
+        "releases": [
+         {
+          "name": "26",
+          "codename": null,
+          "label": "26 (LTS)",
+          "releaseDate": "2026-05-05",
+          "isLts": true,
+          "ltsFrom": "2026-10-28",
+          "isEoas": false,
+          "eoasFrom": "2027-10-27",
+          "isEol": false,
+          "eolFrom": "2029-04-30",
+          "isEoes": null,
+          "eoesFrom": null,
+          "isMaintained": true,
+          "latest": {
+           "name": "26.15.1",
+           "date": "2026-12-17",
+           "link": "https://github.com/nodejs/node/blob/main/doc/changelogs/CHANGELOG_V26.md#26.15.1"
+          },
+          "custom": null
+         },
+         {
+          "name": "25",
+          "codename": null,
+          "label": "25",
+          "releaseDate": "2025-10-15",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEoas": true,
+          "eoasFrom": "2026-04-01",
+          "isEol": true,
+          "eolFrom": "2026-06-01",
+          "isEoes": null,
+          "eoesFrom": null,
+          "isMaintained": false,
+          "latest": {
+           "name": "25.9.0",
+           "date": "2026-04-01",
+           "link": "https://github.com/nodejs/node/blob/main/doc/changelogs/CHANGELOG_V25.md#25.9.0"
+          },
+          "custom": null
+         },
+         {
+          "name": "24",
+          "codename": null,
+          "label": "24 (LTS)",
+          "releaseDate": "2025-05-06",
+          "isLts": true,
+          "ltsFrom": "2025-10-28",
+          "isEoas": true,
+          "eoasFrom": "2026-10-20",
+          "isEol": false,
+          "eolFrom": "2028-04-30",
+          "isEoes": null,
+          "eoesFrom": null,
+          "isMaintained": true,
+          "latest": {
+           "name": "24.24.0",
+           "date": "2026-12-09",
+           "link": "https://github.com/nodejs/node/blob/main/doc/changelogs/CHANGELOG_V24.md#24.24.0"
+          },
+          "custom": null
+         },
+         {
+          "name": "22",
+          "codename": null,
+          "label": "22 (LTS)",
+          "releaseDate": "2024-04-24",
+          "isLts": true,
+          "ltsFrom": "2024-10-29",
+          "isEoas": true,
+          "eoasFrom": "2025-10-21",
+          "isEol": false,
+          "eolFrom": "2027-04-30",
+          "isEoes": false,
+          "eoesFrom": null,
+          "isMaintained": true,
+          "latest": {
+           "name": "22.24.0",
+           "date": "2026-12-09",
+           "link": "https://github.com/nodejs/node/blob/main/doc/changelogs/CHANGELOG_V22.md#22.24.0"
+          },
+          "custom": null
+         },
+         {
+          "name": "20",
+          "codename": null,
+          "label": "20 (LTS)",
+          "releaseDate": "2023-04-18",
+          "isLts": true,
+          "ltsFrom": "2023-10-24",
+          "isEoas": true,
+          "eoasFrom": "2024-10-22",
+          "isEol": true,
+          "eolFrom": "2026-04-30",
+          "isEoes": false,
+          "eoesFrom": null,
+          "isMaintained": true,
+          "latest": {
+           "name": "20.20.2",
+           "date": "2026-03-24",
+           "link": "https://github.com/nodejs/node/blob/main/doc/changelogs/CHANGELOG_V20.md#20.20.2"
+          },
+          "custom": null
+         },
+         {
+          "name": "18",
+          "codename": null,
+          "label": "18 (LTS)",
+          "releaseDate": "2022-04-19",
+          "isLts": true,
+          "ltsFrom": "2022-10-25",
+          "isEoas": true,
+          "eoasFrom": "2023-10-18",
+          "isEol": true,
+          "eolFrom": "2025-04-30",
+          "isEoes": false,
+          "eoesFrom": null,
+          "isMaintained": true,
+          "latest": {
+           "name": "18.20.8",
+           "date": "2025-03-27",
+           "link": "https://github.com/nodejs/node/blob/main/doc/changelogs/CHANGELOG_V18.md#18.20.8"
+          },
+          "custom": null
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Node.js 20: support and end of life",
+      "url": "https://endoflife.date/nodejs",
+      "date": "2026-12-18",
+      "kind": "data",
+      "id": "Node.js 20",
+      "text": "Node.js 20 reached its end of life on 2026-04-30. The extended support of Node.js 20 (\"Commercial Support\") goes on. After its end of life Node.js 20 only gets the extended support. The active support of Node.js 20 ended on 2024-10-22. Node.js 20 was released on 2023-04-18. Node.js 20 is a version with long-term support (LTS) since 2023-10-24. The newest release of Node.js 20 is 20.20.2, published on 2026-03-24. The newest version of Node.js is 26, released on 2026-05-05. Versions of Node.js that have not reached their end of life: 26 (LTS, end of life 2029-04-30), 24 (LTS, end of life 2028-04-30), 22 (LTS, end of life 2027-04-30).",
+      "snippet": "Node.js 20 reached its end of life on 2026-04-30. The extended support of Node.js 20 (\"Commercial Support\") goes on. After its end of life Node.js 20 only gets the extended support. The active support of Node.js 20 ended on 2024-10-22. Node.js 20 was released on 2023-04-18. Node.js 20 is a ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "no version is asked for; there is no extended support",
+   "note": "computed from the public data of endoflife.date (MIT licence) by the rules of its own generator, as of 2026-12-27; cut to a few products and versions; the time of the last change is made",
+   "input": {
+    "query": "python",
+    "limit": 1
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "total": 8,
+       "result": [
+        {
+         "name": "android",
+         "aliases": [
+          "aosp",
+          "androidos"
+         ],
+         "label": "Android OS",
+         "category": "os",
+         "tags": [
+          "google",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/android/"
+        },
+        {
+         "name": "angular",
+         "aliases": [],
+         "label": "Angular",
+         "category": "framework",
+         "tags": [
+          "framework",
+          "google",
+          "herodevs",
+          "javascript-runtime"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/angular/"
+        },
+        {
+         "name": "apache-kafka",
+         "aliases": [
+          "kafka"
+         ],
+         "label": "Apache Kafka",
+         "category": "server-app",
+         "tags": [
+          "apache",
+          "java-runtime",
+          "server-app"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/apache-kafka/"
+        },
+        {
+         "name": "fedora",
+         "aliases": [],
+         "label": "Fedora Linux",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/fedora/"
+        },
+        {
+         "name": "go",
+         "aliases": [
+          "golang"
+         ],
+         "label": "Go",
+         "category": "lang",
+         "tags": [
+          "google",
+          "lang"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/go/"
+        },
+        {
+         "name": "iphone",
+         "aliases": [],
+         "label": "Apple iPhone",
+         "category": "device",
+         "tags": [
+          "apple",
+          "device",
+          "mobile-phone"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/iphone/"
+        },
+        {
+         "name": "kubernetes",
+         "aliases": [
+          "k8s"
+         ],
+         "label": "Kubernetes",
+         "category": "server-app",
+         "tags": [
+          "linux-foundation",
+          "server-app"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/kubernetes/"
+        },
+        {
+         "name": "python",
+         "aliases": [],
+         "label": "Python",
+         "category": "lang",
+         "tags": [
+          "lang"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/python/"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/python/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "last_modified": "2026-12-09T05:01:10+00:00",
+       "result": {
+        "name": "python",
+        "aliases": [],
+        "label": "Python",
+        "category": "lang",
+        "tags": [
+         "lang"
+        ],
+        "versionCommand": "python --version\n\n# or alternatively\npython3 --version",
+        "identifiers": [
+         {
+          "type": "purl",
+          "id": "pkg:generic/python"
+         }
+        ],
+        "labels": {
+         "eoas": "Active Support",
+         "discontinued": null,
+         "eol": "Security Support",
+         "eoes": null
+        },
+        "links": {
+         "icon": "https://cdn.jsdelivr.net/npm/simple-icons/icons/python.svg",
+         "html": "https://endoflife.date/python",
+         "releasePolicy": "https://devguide.python.org/versions/"
+        },
+        "releases": [
+         {
+          "name": "3.15",
+          "codename": null,
+          "label": "3.15",
+          "releaseDate": "2026-10-09",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEoas": false,
+          "eoasFrom": "2028-10-09",
+          "isEol": false,
+          "eolFrom": "2031-10-31",
+          "isMaintained": true,
+          "latest": {
+           "name": "3.15.3",
+           "date": "2026-12-08",
+           "link": null
+          },
+          "custom": {
+           "pep": "PEP-0790"
+          }
+         },
+         {
+          "name": "3.14",
+          "codename": null,
+          "label": "3.14",
+          "releaseDate": "2025-10-07",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEoas": false,
+          "eoasFrom": "2027-10-01",
+          "isEol": false,
+          "eolFrom": "2030-10-31",
+          "isMaintained": true,
+          "latest": {
+           "name": "3.14.11",
+           "date": "2026-12-08",
+           "link": null
+          },
+          "custom": {
+           "pep": "PEP-0745"
+          }
+         },
+         {
+          "name": "3.13",
+          "codename": null,
+          "label": "3.13",
+          "releaseDate": "2024-10-07",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEoas": true,
+          "eoasFrom": "2026-10-01",
+          "isEol": false,
+          "eolFrom": "2029-10-31",
+          "isMaintained": true,
+          "latest": {
+           "name": "3.13.18",
+           "date": "2026-10-25",
+           "link": null
+          },
+          "custom": {
+           "pep": "PEP-0719"
+          }
+         },
+         {
+          "name": "3.9",
+          "codename": null,
+          "label": "3.9",
+          "releaseDate": "2020-10-05",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEoas": true,
+          "eoasFrom": "2022-05-17",
+          "isEol": true,
+          "eolFrom": "2025-10-31",
+          "isMaintained": false,
+          "latest": {
+           "name": "3.9.25",
+           "date": "2025-10-31",
+           "link": null
+          },
+          "custom": {
+           "pep": "PEP-0596"
+          }
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Python 3.15: support and end of life",
+      "url": "https://endoflife.date/python",
+      "date": "2026-12-09",
+      "kind": "data",
+      "id": "Python 3.15",
+      "text": "Python 3.15 reaches its end of life on 2031-10-31. Python 3.15 still gets support. The active support of Python 3.15 ends on 2028-10-09. Python 3.15 was released on 2026-10-09. The newest release of Python 3.15 is 3.15.3, published on 2026-12-08. Versions of Python that have not reached their end of life: 3.15 (end of life 2031-10-31), 3.14 (end of life 2030-10-31), 3.13 (end of life 2029-10-31).",
+      "snippet": "Python 3.15 reaches its end of life on 2031-10-31. Python 3.15 still gets support. The active support of Python 3.15 ends on 2028-10-09. Python 3.15 was released on 2026-10-09. The newest release of Python 3.15 is 3.15.3, published on 2026-12-08. Versions of Python that have not reached their ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "the codename in quotation marks; the extended support has its own name",
+   "note": "computed from the public data of endoflife.date (MIT licence) by the rules of its own generator, as of 2026-12-27; cut to a few products and versions; the time of the last change is made",
+   "input": {
+    "query": "Debian \"Buster\""
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "total": 7,
+       "result": [
+        {
+         "name": "almalinux",
+         "aliases": [
+          "alma-linux",
+          "alma"
+         ],
+         "label": "AlmaLinux OS",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/almalinux/"
+        },
+        {
+         "name": "debian",
+         "aliases": [],
+         "label": "Debian",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/debian/"
+        },
+        {
+         "name": "nodejs",
+         "aliases": [
+          "node"
+         ],
+         "label": "Node.js",
+         "category": "framework",
+         "tags": [
+          "framework",
+          "herodevs",
+          "javascript-runtime",
+          "linux-foundation"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/nodejs/"
+        },
+        {
+         "name": "postgresql",
+         "aliases": [
+          "postgres",
+          "pg",
+          "psql",
+          "pgsql"
+         ],
+         "label": "PostgreSQL",
+         "category": "database",
+         "tags": [
+          "database"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/postgresql/"
+        },
+        {
+         "name": "ubuntu",
+         "aliases": [
+          "ubuntu-linux"
+         ],
+         "label": "Ubuntu",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/ubuntu/"
+        },
+        {
+         "name": "windows",
+         "aliases": [],
+         "label": "Microsoft Windows",
+         "category": "os",
+         "tags": [
+          "microsoft",
+          "os",
+          "windows"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/windows/"
+        },
+        {
+         "name": "windows-server",
+         "aliases": [
+          "windowsserver"
+         ],
+         "label": "Microsoft Windows Server",
+         "category": "os",
+         "tags": [
+          "microsoft",
+          "os",
+          "windows"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/windows-server/"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/debian/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "last_modified": "2026-09-01T11:20:00+00:00",
+       "result": {
+        "name": "debian",
+        "aliases": [],
+        "label": "Debian",
+        "category": "os",
+        "tags": [
+         "linux-distribution",
+         "os"
+        ],
+        "versionCommand": "cat /etc/os-release",
+        "identifiers": [
+         {
+          "type": "cpe",
+          "id": "cpe:2.3:o:debian:debian_linux"
+         }
+        ],
+        "labels": {
+         "eoas": "Debian Security Support",
+         "discontinued": null,
+         "eol": "Debian LTS",
+         "eoes": "ELTS"
+        },
+        "links": {
+         "icon": "https://cdn.jsdelivr.net/npm/simple-icons/icons/debian.svg",
+         "html": "https://endoflife.date/debian",
+         "releasePolicy": "https://wiki.debian.org/DebianReleases"
+        },
+        "releases": [
+         {
+          "name": "13",
+          "codename": "Trixie",
+          "label": "13 (Trixie)",
+          "releaseDate": "2025-08-09",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEoas": false,
+          "eoasFrom": "2028-08-09",
+          "isEol": false,
+          "eolFrom": "2030-06-30",
+          "isEoes": false,
+          "eoesFrom": "2035-06-30",
+          "isMaintained": true,
+          "latest": {
+           "name": "13.8",
+           "date": "2026-11-21",
+           "link": "https://www.debian.org/News/2026/20261121"
+          },
+          "custom": null
+         },
+         {
+          "name": "12",
+          "codename": "Bookworm",
+          "label": "12 (Bookworm)",
+          "releaseDate": "2023-06-10",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEoas": true,
+          "eoasFrom": "2026-07-11",
+          "isEol": false,
+          "eolFrom": "2028-06-30",
+          "isEoes": false,
+          "eoesFrom": "2033-06-30",
+          "isMaintained": true,
+          "latest": {
+           "name": "12.15",
+           "date": "2026-07-11",
+           "link": "https://www.debian.org/News/2026/2026071102"
+          },
+          "custom": null
+         },
+         {
+          "name": "11",
+          "codename": "Bullseye",
+          "label": "11 (Bullseye)",
+          "releaseDate": "2021-08-14",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEoas": true,
+          "eoasFrom": "2024-08-14",
+          "isEol": true,
+          "eolFrom": "2026-08-31",
+          "isEoes": false,
+          "eoesFrom": "2031-06-30",
+          "isMaintained": true,
+          "latest": {
+           "name": "11.11",
+           "date": "2024-08-31",
+           "link": "https://lists.debian.org/debian-release/2024/06/msg00700.html"
+          },
+          "custom": null
+         },
+         {
+          "name": "10",
+          "codename": "Buster",
+          "label": "10 (Buster)",
+          "releaseDate": "2019-07-06",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEoas": true,
+          "eoasFrom": "2022-09-10",
+          "isEol": true,
+          "eolFrom": "2024-06-30",
+          "isEoes": false,
+          "eoesFrom": "2029-06-30",
+          "isMaintained": true,
+          "latest": {
+           "name": "10.13",
+           "date": "2022-09-10",
+           "link": "https://www.debian.org/News/2022/20220910"
+          },
+          "custom": null
+         },
+         {
+          "name": "8",
+          "codename": "Jessie",
+          "label": "8 (Jessie)",
+          "releaseDate": "2015-04-25",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEoas": true,
+          "eoasFrom": "2018-06-17",
+          "isEol": true,
+          "eolFrom": "2020-06-30",
+          "isEoes": true,
+          "eoesFrom": "2025-06-30",
+          "isMaintained": false,
+          "latest": {
+           "name": "8.11",
+           "date": "2018-06-23",
+           "link": "https://lists.debian.org/debian-announce/2015/msg00001.html"
+          },
+          "custom": null
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Debian 10: support and end of life",
+      "url": "https://endoflife.date/debian",
+      "date": "2026-09-01",
+      "kind": "data",
+      "id": "Debian 10",
+      "text": "Debian 10 reached its end of life on 2024-06-30. The extended support of Debian 10 (\"ELTS\") ends on 2029-06-30. After its end of life Debian 10 only gets the extended support. The active support of Debian 10 (\"Debian Security Support\") ended on 2022-09-10. Debian 10 was released on 2019-07-06. Debian 10 is also called \"Buster\". The newest release of Debian 10 is 10.13, published on 2022-09-10. The newest version of Debian is 13, released on 2025-08-09. Versions of Debian that have not reached their end of life: 13 (end of life 2030-06-30), 12 (end of life 2028-06-30).",
+      "snippet": "Debian 10 reached its end of life on 2024-06-30. The extended support of Debian 10 (\"ELTS\") ends on 2029-06-30. After its end of life Debian 10 only gets the extended support. The active support of Debian 10 (\"Debian Security Support\") ended on 2022-09-10. Debian 10 was released on 2019-07-06. ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "the longest name wins, and words behind the version do no harm",
+   "note": "computed from the public data of endoflife.date (MIT licence) by the rules of its own generator, as of 2026-12-27; cut to a few products and versions; the time of the last change is made",
+   "input": {
+    "query": "Windows Server 2019 end of support"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "total": 7,
+       "result": [
+        {
+         "name": "almalinux",
+         "aliases": [
+          "alma-linux",
+          "alma"
+         ],
+         "label": "AlmaLinux OS",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/almalinux/"
+        },
+        {
+         "name": "debian",
+         "aliases": [],
+         "label": "Debian",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/debian/"
+        },
+        {
+         "name": "nodejs",
+         "aliases": [
+          "node"
+         ],
+         "label": "Node.js",
+         "category": "framework",
+         "tags": [
+          "framework",
+          "herodevs",
+          "javascript-runtime",
+          "linux-foundation"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/nodejs/"
+        },
+        {
+         "name": "postgresql",
+         "aliases": [
+          "postgres",
+          "pg",
+          "psql",
+          "pgsql"
+         ],
+         "label": "PostgreSQL",
+         "category": "database",
+         "tags": [
+          "database"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/postgresql/"
+        },
+        {
+         "name": "ubuntu",
+         "aliases": [
+          "ubuntu-linux"
+         ],
+         "label": "Ubuntu",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/ubuntu/"
+        },
+        {
+         "name": "windows",
+         "aliases": [],
+         "label": "Microsoft Windows",
+         "category": "os",
+         "tags": [
+          "microsoft",
+          "os",
+          "windows"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/windows/"
+        },
+        {
+         "name": "windows-server",
+         "aliases": [
+          "windowsserver"
+         ],
+         "label": "Microsoft Windows Server",
+         "category": "os",
+         "tags": [
+          "microsoft",
+          "os",
+          "windows"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/windows-server/"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/windows-server/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "last_modified": "2026-11-11T16:45:30+00:00",
+       "result": {
+        "name": "windows-server",
+        "aliases": [
+         "windowsserver"
+        ],
+        "label": "Microsoft Windows Server",
+        "category": "os",
+        "tags": [
+         "microsoft",
+         "os",
+         "windows"
+        ],
+        "versionCommand": "winver",
+        "identifiers": [],
+        "labels": {
+         "eoas": "Active Support",
+         "discontinued": null,
+         "eol": "Security Support",
+         "eoes": "Extended Security Updates"
+        },
+        "links": {
+         "icon": null,
+         "html": "https://endoflife.date/windows-server",
+         "releasePolicy": "https://learn.microsoft.com/lifecycle/products/?terms=Windows%20Server"
+        },
+        "releases": [
+         {
+          "name": "2025",
+          "codename": null,
+          "label": "Windows Server 2025 (LTSC)",
+          "releaseDate": "2024-11-01",
+          "isLts": true,
+          "ltsFrom": null,
+          "isEoas": false,
+          "eoasFrom": "2029-11-13",
+          "isEol": false,
+          "eolFrom": "2034-11-14",
+          "isEoes": null,
+          "eoesFrom": null,
+          "isMaintained": true,
+          "latest": {
+           "name": "10.0.26100",
+           "date": null,
+           "link": "https://learn.microsoft.com/windows/release-health/windows-server-release-info"
+          },
+          "custom": null
+         },
+         {
+          "name": "2022",
+          "codename": null,
+          "label": "Windows Server 2022 (LTSC)",
+          "releaseDate": "2021-08-18",
+          "isLts": true,
+          "ltsFrom": null,
+          "isEoas": true,
+          "eoasFrom": "2026-10-13",
+          "isEol": false,
+          "eolFrom": "2031-10-14",
+          "isEoes": null,
+          "eoesFrom": null,
+          "isMaintained": true,
+          "latest": {
+           "name": "10.0.20348",
+           "date": null,
+           "link": "https://learn.microsoft.com/windows/release-health/windows-server-release-info"
+          },
+          "custom": null
+         },
+         {
+          "name": "2019",
+          "codename": null,
+          "label": "Windows Server 2019 (LTSC)",
+          "releaseDate": "2018-11-13",
+          "isLts": true,
+          "ltsFrom": null,
+          "isEoas": true,
+          "eoasFrom": "2024-01-09",
+          "isEol": false,
+          "eolFrom": "2029-01-09",
+          "isEoes": null,
+          "eoesFrom": null,
+          "isMaintained": true,
+          "latest": {
+           "name": "10.0.17763",
+           "date": null,
+           "link": "https://learn.microsoft.com/windows/release-health/windows-server-release-info"
+          },
+          "custom": null
+         },
+         {
+          "name": "2012-r2",
+          "codename": null,
+          "label": "Windows Server 2012 R2 (LTSC)",
+          "releaseDate": "2013-11-25",
+          "isLts": true,
+          "ltsFrom": null,
+          "isEoas": true,
+          "eoasFrom": "2018-10-09",
+          "isEol": true,
+          "eolFrom": "2023-10-10",
+          "isEoes": true,
+          "eoesFrom": "2026-10-13",
+          "isMaintained": false,
+          "latest": {
+           "name": "6.3.9600",
+           "date": null,
+           "link": "https://learn.microsoft.com/lifecycle/products/windows-server-2012-r2"
+          },
+          "custom": null
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Microsoft Windows Server 2019: support and end of life",
+      "url": "https://endoflife.date/windows-server",
+      "date": "2026-11-11",
+      "kind": "data",
+      "id": "Microsoft Windows Server 2019",
+      "text": "Microsoft Windows Server 2019 reaches its end of life on 2029-01-09. Microsoft Windows Server 2019 still gets support. The active support of Microsoft Windows Server 2019 ended on 2024-01-09. Microsoft Windows Server 2019 was released on 2018-11-13. Microsoft Windows Server 2019 is a version with long-term support (LTS). The newest release of Microsoft Windows Server 2019 is 10.0.17763. The newest version of Microsoft Windows Server is Windows Server 2025, released on 2024-11-01. Versions of Microsoft Windows Server that have not reached their end of life: Windows Server 2025 (LTS, end of life 2034-11-14), Windows Server 2022 (LTS, end of life 2031-10-14), Windows Server 2019 (LTS, end of life 2029-01-09).",
+      "snippet": "Microsoft Windows Server 2019 reaches its end of life on 2029-01-09. Microsoft Windows Server 2019 still gets support. The active support of Microsoft Windows Server 2019 ended on 2024-01-09. Microsoft Windows Server 2019 was released on 2018-11-13. Microsoft Windows Server 2019 is a version ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "a version that does not exist",
+   "note": "computed from the public data of endoflife.date (MIT licence) by the rules of its own generator, as of 2026-12-27; cut to a few products and versions; the time of the last change is made",
+   "input": {
+    "query": "go 9.7"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "total": 8,
+       "result": [
+        {
+         "name": "android",
+         "aliases": [
+          "aosp",
+          "androidos"
+         ],
+         "label": "Android OS",
+         "category": "os",
+         "tags": [
+          "google",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/android/"
+        },
+        {
+         "name": "angular",
+         "aliases": [],
+         "label": "Angular",
+         "category": "framework",
+         "tags": [
+          "framework",
+          "google",
+          "herodevs",
+          "javascript-runtime"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/angular/"
+        },
+        {
+         "name": "apache-kafka",
+         "aliases": [
+          "kafka"
+         ],
+         "label": "Apache Kafka",
+         "category": "server-app",
+         "tags": [
+          "apache",
+          "java-runtime",
+          "server-app"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/apache-kafka/"
+        },
+        {
+         "name": "fedora",
+         "aliases": [],
+         "label": "Fedora Linux",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/fedora/"
+        },
+        {
+         "name": "go",
+         "aliases": [
+          "golang"
+         ],
+         "label": "Go",
+         "category": "lang",
+         "tags": [
+          "google",
+          "lang"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/go/"
+        },
+        {
+         "name": "iphone",
+         "aliases": [],
+         "label": "Apple iPhone",
+         "category": "device",
+         "tags": [
+          "apple",
+          "device",
+          "mobile-phone"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/iphone/"
+        },
+        {
+         "name": "kubernetes",
+         "aliases": [
+          "k8s"
+         ],
+         "label": "Kubernetes",
+         "category": "server-app",
+         "tags": [
+          "linux-foundation",
+          "server-app"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/kubernetes/"
+        },
+        {
+         "name": "python",
+         "aliases": [],
+         "label": "Python",
+         "category": "lang",
+         "tags": [
+          "lang"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/python/"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/go/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "last_modified": "2026-12-08T22:10:05+00:00",
+       "result": {
+        "name": "go",
+        "aliases": [
+         "golang"
+        ],
+        "label": "Go",
+        "category": "lang",
+        "tags": [
+         "google",
+         "lang"
+        ],
+        "versionCommand": "go version",
+        "identifiers": [
+         {
+          "type": "repology",
+          "id": "go"
+         }
+        ],
+        "labels": {
+         "eoas": null,
+         "discontinued": null,
+         "eol": "Supported",
+         "eoes": null
+        },
+        "links": {
+         "icon": "https://cdn.jsdelivr.net/npm/simple-icons/icons/go.svg",
+         "html": "https://endoflife.date/go",
+         "releasePolicy": "https://go.dev/doc/devel/release#policy"
+        },
+        "releases": [
+         {
+          "name": "1.27",
+          "codename": null,
+          "label": "1.27",
+          "releaseDate": "2026-08-19",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEol": false,
+          "eolFrom": null,
+          "isMaintained": true,
+          "latest": {
+           "name": "1.27.5",
+           "date": "2026-12-08",
+           "link": "https://go.dev/doc/go1.27"
+          },
+          "custom": null
+         },
+         {
+          "name": "1.26",
+          "codename": null,
+          "label": "1.26",
+          "releaseDate": "2026-02-10",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEol": false,
+          "eolFrom": null,
+          "isMaintained": true,
+          "latest": {
+           "name": "1.26.12",
+           "date": "2026-12-08",
+           "link": "https://go.dev/doc/go1.26"
+          },
+          "custom": null
+         },
+         {
+          "name": "1.25",
+          "codename": null,
+          "label": "1.25",
+          "releaseDate": "2025-08-12",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEol": true,
+          "eolFrom": "2026-08-19",
+          "isMaintained": false,
+          "latest": {
+           "name": "1.25.14",
+           "date": "2026-08-19",
+           "link": "https://go.dev/doc/devel/release#go1.25.minor"
+          },
+          "custom": null
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Go 1.27: support and end of life",
+      "url": "https://endoflife.date/go",
+      "date": "2026-12-08",
+      "kind": "data",
+      "id": "Go 1.27",
+      "text": "There is no version 9.7 of Go on endoflife.date. Go 1.27 has not reached its end of life, and endoflife.date knows no day for it. Go 1.27 still gets support. Go 1.27 was released on 2026-08-19. The newest release of Go 1.27 is 1.27.5, published on 2026-12-08. Versions of Go that have not reached their end of life: 1.27, 1.26.",
+      "snippet": "There is no version 9.7 of Go on endoflife.date. Go 1.27 has not reached its end of life, and endoflife.date knows no day for it. Go 1.27 still gets support. Go 1.27 was released on 2026-08-19. The newest release of Go 1.27 is 1.27.5, published on 2026-12-08. Versions of Go that have not ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "another way to write the name, and a version whose life is over",
+   "note": "computed from the public data of endoflife.date (MIT licence) by the rules of its own generator, as of 2026-12-27; cut to a few products and versions; the time of the last change is made",
+   "input": {
+    "query": "k8s v1.29"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "total": 8,
+       "result": [
+        {
+         "name": "android",
+         "aliases": [
+          "aosp",
+          "androidos"
+         ],
+         "label": "Android OS",
+         "category": "os",
+         "tags": [
+          "google",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/android/"
+        },
+        {
+         "name": "angular",
+         "aliases": [],
+         "label": "Angular",
+         "category": "framework",
+         "tags": [
+          "framework",
+          "google",
+          "herodevs",
+          "javascript-runtime"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/angular/"
+        },
+        {
+         "name": "apache-kafka",
+         "aliases": [
+          "kafka"
+         ],
+         "label": "Apache Kafka",
+         "category": "server-app",
+         "tags": [
+          "apache",
+          "java-runtime",
+          "server-app"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/apache-kafka/"
+        },
+        {
+         "name": "fedora",
+         "aliases": [],
+         "label": "Fedora Linux",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/fedora/"
+        },
+        {
+         "name": "go",
+         "aliases": [
+          "golang"
+         ],
+         "label": "Go",
+         "category": "lang",
+         "tags": [
+          "google",
+          "lang"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/go/"
+        },
+        {
+         "name": "iphone",
+         "aliases": [],
+         "label": "Apple iPhone",
+         "category": "device",
+         "tags": [
+          "apple",
+          "device",
+          "mobile-phone"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/iphone/"
+        },
+        {
+         "name": "kubernetes",
+         "aliases": [
+          "k8s"
+         ],
+         "label": "Kubernetes",
+         "category": "server-app",
+         "tags": [
+          "linux-foundation",
+          "server-app"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/kubernetes/"
+        },
+        {
+         "name": "python",
+         "aliases": [],
+         "label": "Python",
+         "category": "lang",
+         "tags": [
+          "lang"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/python/"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/kubernetes/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "last_modified": "2026-12-17T03:15:00+00:00",
+       "result": {
+        "name": "kubernetes",
+        "aliases": [
+         "k8s"
+        ],
+        "label": "Kubernetes",
+        "category": "server-app",
+        "tags": [
+         "linux-foundation",
+         "server-app"
+        ],
+        "versionCommand": "kubectl version",
+        "identifiers": [
+         {
+          "type": "purl",
+          "id": "pkg:github/kubernetes/kubernetes"
+         }
+        ],
+        "labels": {
+         "eoas": "Active Support",
+         "discontinued": null,
+         "eol": "Maintenance Support",
+         "eoes": null
+        },
+        "links": {
+         "icon": "https://cdn.jsdelivr.net/npm/simple-icons/icons/kubernetes.svg",
+         "html": "https://endoflife.date/kubernetes",
+         "releasePolicy": "https://kubernetes.io/releases/patch-releases/"
+        },
+        "releases": [
+         {
+          "name": "1.38",
+          "codename": null,
+          "label": "1.38",
+          "releaseDate": "2026-12-16",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEoas": false,
+          "eoasFrom": "2027-12-28",
+          "isEol": false,
+          "eolFrom": "2028-02-28",
+          "isMaintained": true,
+          "latest": {
+           "name": "1.38.0",
+           "date": "2026-12-16",
+           "link": "https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-1.38.md"
+          },
+          "custom": null
+         },
+         {
+          "name": "1.37",
+          "codename": null,
+          "label": "1.37",
+          "releaseDate": "2026-08-26",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEoas": false,
+          "eoasFrom": "2027-08-28",
+          "isEol": false,
+          "eolFrom": "2027-10-28",
+          "isMaintained": true,
+          "latest": {
+           "name": "1.37.4",
+           "date": "2026-12-08",
+           "link": "https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-1.37.md"
+          },
+          "custom": null
+         },
+         {
+          "name": "1.36",
+          "codename": null,
+          "label": "1.36",
+          "releaseDate": "2026-04-22",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEoas": false,
+          "eoasFrom": "2027-04-28",
+          "isEol": false,
+          "eolFrom": "2027-06-28",
+          "isMaintained": true,
+          "latest": {
+           "name": "1.36.8",
+           "date": "2026-12-08",
+           "link": "https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-1.36.md"
+          },
+          "custom": null
+         },
+         {
+          "name": "1.35",
+          "codename": null,
+          "label": "1.35",
+          "releaseDate": "2025-12-17",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEoas": false,
+          "eoasFrom": "2026-12-28",
+          "isEol": false,
+          "eolFrom": "2027-02-28",
+          "isMaintained": true,
+          "latest": {
+           "name": "1.35.12",
+           "date": "2026-12-08",
+           "link": "https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-1.35.md"
+          },
+          "custom": null
+         },
+         {
+          "name": "1.29",
+          "codename": null,
+          "label": "1.29",
+          "releaseDate": "2023-12-13",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEoas": true,
+          "eoasFrom": "2024-12-28",
+          "isEol": true,
+          "eolFrom": "2025-02-28",
+          "isMaintained": false,
+          "latest": {
+           "name": "1.29.15",
+           "date": "2025-03-11",
+           "link": "https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-1.29.md"
+          },
+          "custom": null
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Kubernetes 1.29: support and end of life",
+      "url": "https://endoflife.date/kubernetes",
+      "date": "2026-12-17",
+      "kind": "data",
+      "id": "Kubernetes 1.29",
+      "text": "Kubernetes 1.29 reached its end of life on 2025-02-28. Kubernetes 1.29 gets no support any more. The active support of Kubernetes 1.29 ended on 2024-12-28. Kubernetes 1.29 was released on 2023-12-13. The newest release of Kubernetes 1.29 is 1.29.15, published on 2025-03-11. The newest version of Kubernetes is 1.38, released on 2026-12-16. Versions of Kubernetes that have not reached their end of life: 1.38 (end of life 2028-02-28), 1.37 (end of life 2027-10-28), 1.36 (end of life 2027-06-28), 1.35 (end of life 2027-02-28).",
+      "snippet": "Kubernetes 1.29 reached its end of life on 2025-02-28. Kubernetes 1.29 gets no support any more. The active support of Kubernetes 1.29 ended on 2024-12-28. Kubernetes 1.29 was released on 2023-12-13. The newest release of Kubernetes 1.29 is 1.29.15, published on 2025-03-11. The newest version ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "a device: no last release, an end of sale, and no day for the end of its life",
+   "note": "computed from the public data of endoflife.date (MIT licence) by the rules of its own generator, as of 2026-12-27; cut to a few products and versions; the time of the last change is made",
+   "input": {
+    "query": "Apple iPhone 13 mini"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "total": 8,
+       "result": [
+        {
+         "name": "android",
+         "aliases": [
+          "aosp",
+          "androidos"
+         ],
+         "label": "Android OS",
+         "category": "os",
+         "tags": [
+          "google",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/android/"
+        },
+        {
+         "name": "angular",
+         "aliases": [],
+         "label": "Angular",
+         "category": "framework",
+         "tags": [
+          "framework",
+          "google",
+          "herodevs",
+          "javascript-runtime"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/angular/"
+        },
+        {
+         "name": "apache-kafka",
+         "aliases": [
+          "kafka"
+         ],
+         "label": "Apache Kafka",
+         "category": "server-app",
+         "tags": [
+          "apache",
+          "java-runtime",
+          "server-app"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/apache-kafka/"
+        },
+        {
+         "name": "fedora",
+         "aliases": [],
+         "label": "Fedora Linux",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/fedora/"
+        },
+        {
+         "name": "go",
+         "aliases": [
+          "golang"
+         ],
+         "label": "Go",
+         "category": "lang",
+         "tags": [
+          "google",
+          "lang"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/go/"
+        },
+        {
+         "name": "iphone",
+         "aliases": [],
+         "label": "Apple iPhone",
+         "category": "device",
+         "tags": [
+          "apple",
+          "device",
+          "mobile-phone"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/iphone/"
+        },
+        {
+         "name": "kubernetes",
+         "aliases": [
+          "k8s"
+         ],
+         "label": "Kubernetes",
+         "category": "server-app",
+         "tags": [
+          "linux-foundation",
+          "server-app"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/kubernetes/"
+        },
+        {
+         "name": "python",
+         "aliases": [],
+         "label": "Python",
+         "category": "lang",
+         "tags": [
+          "lang"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/python/"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/iphone/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "last_modified": "2026-10-24T08:00:00+00:00",
+       "result": {
+        "name": "iphone",
+        "aliases": [],
+        "label": "Apple iPhone",
+        "category": "device",
+        "tags": [
+         "apple",
+         "device",
+         "mobile-phone"
+        ],
+        "versionCommand": null,
+        "identifiers": [],
+        "labels": {
+         "eoas": null,
+         "discontinued": "Discontinued",
+         "eol": "Supported",
+         "eoes": null
+        },
+        "links": {
+         "icon": "https://cdn.jsdelivr.net/npm/simple-icons/icons/apple.svg",
+         "html": "https://endoflife.date/iphone",
+         "releasePolicy": null
+        },
+        "releases": [
+         {
+          "name": "duo",
+          "codename": null,
+          "label": "Duo",
+          "releaseDate": "2026-10-23",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEol": false,
+          "eolFrom": null,
+          "isDiscontinued": false,
+          "discontinuedFrom": null,
+          "isMaintained": true,
+          "latest": null,
+          "custom": {
+           "supportedIosVersions": "27"
+          }
+         },
+         {
+          "name": "17",
+          "codename": null,
+          "label": "17",
+          "releaseDate": "2025-09-19",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEol": false,
+          "eolFrom": null,
+          "isDiscontinued": false,
+          "discontinuedFrom": null,
+          "isMaintained": true,
+          "latest": null,
+          "custom": {
+           "supportedIosVersions": "26 - 27"
+          }
+         },
+         {
+          "name": "16",
+          "codename": null,
+          "label": "16",
+          "releaseDate": "2024-09-20",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEol": false,
+          "eolFrom": null,
+          "isDiscontinued": false,
+          "discontinuedFrom": null,
+          "isMaintained": true,
+          "latest": null,
+          "custom": {
+           "supportedIosVersions": "18 - 27"
+          }
+         },
+         {
+          "name": "13",
+          "codename": null,
+          "label": "13",
+          "releaseDate": "2021-09-24",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEol": false,
+          "eolFrom": null,
+          "isDiscontinued": true,
+          "discontinuedFrom": "2024-09-09",
+          "isMaintained": true,
+          "latest": null,
+          "custom": {
+           "supportedIosVersions": "15 - 27"
+          }
+         },
+         {
+          "name": "13-mini",
+          "codename": null,
+          "label": "13 Mini",
+          "releaseDate": "2021-09-24",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEol": false,
+          "eolFrom": null,
+          "isDiscontinued": true,
+          "discontinuedFrom": "2023-09-12",
+          "isMaintained": true,
+          "latest": null,
+          "custom": {
+           "supportedIosVersions": "15 - 27"
+          }
+         },
+         {
+          "name": "8",
+          "codename": null,
+          "label": "8",
+          "releaseDate": "2017-09-22",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEol": true,
+          "eolFrom": "2025-03-31",
+          "isDiscontinued": true,
+          "discontinuedFrom": "2020-04-15",
+          "isMaintained": false,
+          "latest": null,
+          "custom": {
+           "supportedIosVersions": "11 - 16"
+          }
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Apple iPhone 13 Mini: support and end of life",
+      "url": "https://endoflife.date/iphone",
+      "date": "2026-10-24",
+      "kind": "data",
+      "id": "Apple iPhone 13-mini",
+      "text": "Apple iPhone 13 Mini has not reached its end of life, and endoflife.date knows no day for it. Apple iPhone 13 Mini still gets support. Apple iPhone 13 Mini was released on 2021-09-24. Apple iPhone 13 Mini was discontinued on 2023-09-12. The newest version of Apple iPhone is Duo, released on 2026-10-23. Versions of Apple iPhone that have not reached their end of life: Duo, 17, 16, 13, 13 Mini.",
+      "snippet": "Apple iPhone 13 Mini has not reached its end of life, and endoflife.date knows no day for it. Apple iPhone 13 Mini still gets support. Apple iPhone 13 Mini was released on 2021-09-24. Apple iPhone 13 Mini was discontinued on 2023-09-12. The newest version of Apple iPhone is Duo, released on ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "half a version that several have; there is no active support",
+   "note": "computed from the public data of endoflife.date (MIT licence) by the rules of its own generator, as of 2026-12-27; cut to a few products and versions; the time of the last change is made",
+   "input": {
+    "query": "Kafka 4"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "total": 8,
+       "result": [
+        {
+         "name": "android",
+         "aliases": [
+          "aosp",
+          "androidos"
+         ],
+         "label": "Android OS",
+         "category": "os",
+         "tags": [
+          "google",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/android/"
+        },
+        {
+         "name": "angular",
+         "aliases": [],
+         "label": "Angular",
+         "category": "framework",
+         "tags": [
+          "framework",
+          "google",
+          "herodevs",
+          "javascript-runtime"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/angular/"
+        },
+        {
+         "name": "apache-kafka",
+         "aliases": [
+          "kafka"
+         ],
+         "label": "Apache Kafka",
+         "category": "server-app",
+         "tags": [
+          "apache",
+          "java-runtime",
+          "server-app"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/apache-kafka/"
+        },
+        {
+         "name": "fedora",
+         "aliases": [],
+         "label": "Fedora Linux",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/fedora/"
+        },
+        {
+         "name": "go",
+         "aliases": [
+          "golang"
+         ],
+         "label": "Go",
+         "category": "lang",
+         "tags": [
+          "google",
+          "lang"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/go/"
+        },
+        {
+         "name": "iphone",
+         "aliases": [],
+         "label": "Apple iPhone",
+         "category": "device",
+         "tags": [
+          "apple",
+          "device",
+          "mobile-phone"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/iphone/"
+        },
+        {
+         "name": "kubernetes",
+         "aliases": [
+          "k8s"
+         ],
+         "label": "Kubernetes",
+         "category": "server-app",
+         "tags": [
+          "linux-foundation",
+          "server-app"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/kubernetes/"
+        },
+        {
+         "name": "python",
+         "aliases": [],
+         "label": "Python",
+         "category": "lang",
+         "tags": [
+          "lang"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/python/"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/apache-kafka/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "last_modified": "2026-10-14T06:06:06+00:00",
+       "result": {
+        "name": "apache-kafka",
+        "aliases": [
+         "kafka"
+        ],
+        "label": "Apache Kafka",
+        "category": "server-app",
+        "tags": [
+         "apache",
+         "java-runtime",
+         "server-app"
+        ],
+        "versionCommand": "${KAFKA_HOME}/bin/kafka-topics.sh --version",
+        "identifiers": [
+         {
+          "type": "repology",
+          "id": "kafka"
+         }
+        ],
+        "labels": {
+         "eoas": null,
+         "discontinued": null,
+         "eol": "Support",
+         "eoes": "Confluent Enterprise Standard End of Support"
+        },
+        "links": {
+         "icon": "https://cdn.jsdelivr.net/npm/simple-icons/icons/apachekafka.svg",
+         "html": "https://endoflife.date/apache-kafka",
+         "releasePolicy": null
+        },
+        "releases": [
+         {
+          "name": "4.4",
+          "codename": null,
+          "label": "4.4",
+          "releaseDate": "2026-10-13",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEol": false,
+          "eolFrom": null,
+          "isEoes": false,
+          "eoesFrom": "2028-10-27",
+          "isMaintained": true,
+          "latest": {
+           "name": "4.4.0",
+           "date": "2026-10-13",
+           "link": "https://archive.apache.org/dist/kafka/4.4.0/RELEASE_NOTES.html"
+          },
+          "custom": null
+         },
+         {
+          "name": "4.3",
+          "codename": null,
+          "label": "4.3",
+          "releaseDate": "2026-05-20",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEol": false,
+          "eolFrom": null,
+          "isEoes": false,
+          "eoesFrom": "2028-06-17",
+          "isMaintained": true,
+          "latest": {
+           "name": "4.3.2",
+           "date": "2026-10-20",
+           "link": "https://archive.apache.org/dist/kafka/4.3.2/RELEASE_NOTES.html"
+          },
+          "custom": null
+         },
+         {
+          "name": "4.0",
+          "codename": null,
+          "label": "4.0",
+          "releaseDate": "2025-03-18",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEol": true,
+          "eolFrom": "2026-07-03",
+          "isEoes": false,
+          "eoesFrom": "2027-06-11",
+          "isMaintained": true,
+          "latest": {
+           "name": "4.0.2",
+           "date": "2026-03-18",
+           "link": "https://archive.apache.org/dist/kafka/4.0.2/RELEASE_NOTES.html"
+          },
+          "custom": null
+         },
+         {
+          "name": "3.9",
+          "codename": null,
+          "label": "3.9",
+          "releaseDate": "2024-11-06",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEol": true,
+          "eolFrom": "2026-07-03",
+          "isEoes": false,
+          "eoesFrom": "2027-02-19",
+          "isMaintained": true,
+          "latest": {
+           "name": "3.9.2",
+           "date": "2026-02-21",
+           "link": "https://archive.apache.org/dist/kafka/3.9.2/RELEASE_NOTES.html"
+          },
+          "custom": null
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Apache Kafka 4.4: support and end of life",
+      "url": "https://endoflife.date/apache-kafka",
+      "date": "2026-10-14",
+      "kind": "data",
+      "id": "Apache Kafka 4.4",
+      "text": "Apache Kafka 4.4 has not reached its end of life, and endoflife.date knows no day for it. The extended support of Apache Kafka 4.4 (\"Confluent Enterprise Standard End of Support\") ends on 2028-10-27. Apache Kafka 4.4 still gets support. Apache Kafka 4.4 was released on 2026-10-13. The newest release of Apache Kafka 4.4 is 4.4.0, published on 2026-10-13. Other versions of Apache Kafka that begin like this: 4.3, 4.0 (end of life 2026-07-03). Versions of Apache Kafka that have not reached their end of life: 4.4, 4.3.",
+      "snippet": "Apache Kafka 4.4 has not reached its end of life, and endoflife.date knows no day for it. The extended support of Apache Kafka 4.4 (\"Confluent Enterprise Standard End of Support\") ends on 2028-10-27. Apache Kafka 4.4 still gets support. Apache Kafka 4.4 was released on 2026-10-13. The newest ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "the day of the long-term support lies in the future, and the entries are not in order",
+   "note": "computed from the public data of endoflife.date (MIT licence) by the rules of its own generator, as of 2026-12-27; cut to a few products and versions; the time of the last change is made; changed: the days are as they were in August 2026, and the order is made",
+   "input": {
+    "query": "node 26"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "total": 7,
+       "result": [
+        {
+         "name": "almalinux",
+         "aliases": [
+          "alma-linux",
+          "alma"
+         ],
+         "label": "AlmaLinux OS",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/almalinux/"
+        },
+        {
+         "name": "debian",
+         "aliases": [],
+         "label": "Debian",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/debian/"
+        },
+        {
+         "name": "nodejs",
+         "aliases": [
+          "node"
+         ],
+         "label": "Node.js",
+         "category": "framework",
+         "tags": [
+          "framework",
+          "herodevs",
+          "javascript-runtime",
+          "linux-foundation"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/nodejs/"
+        },
+        {
+         "name": "postgresql",
+         "aliases": [
+          "postgres",
+          "pg",
+          "psql",
+          "pgsql"
+         ],
+         "label": "PostgreSQL",
+         "category": "database",
+         "tags": [
+          "database"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/postgresql/"
+        },
+        {
+         "name": "ubuntu",
+         "aliases": [
+          "ubuntu-linux"
+         ],
+         "label": "Ubuntu",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/ubuntu/"
+        },
+        {
+         "name": "windows",
+         "aliases": [],
+         "label": "Microsoft Windows",
+         "category": "os",
+         "tags": [
+          "microsoft",
+          "os",
+          "windows"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/windows/"
+        },
+        {
+         "name": "windows-server",
+         "aliases": [
+          "windowsserver"
+         ],
+         "label": "Microsoft Windows Server",
+         "category": "os",
+         "tags": [
+          "microsoft",
+          "os",
+          "windows"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/windows-server/"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/nodejs/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "last_modified": "2026-08-01T10:00:00+00:00",
+       "result": {
+        "name": "nodejs",
+        "aliases": [
+         "node"
+        ],
+        "label": "Node.js",
+        "category": "framework",
+        "tags": [
+         "framework",
+         "herodevs",
+         "javascript-runtime",
+         "linux-foundation"
+        ],
+        "versionCommand": "node --version",
+        "identifiers": [
+         {
+          "type": "purl",
+          "id": "pkg:generic/node"
+         }
+        ],
+        "labels": {
+         "eoas": "Active Support",
+         "discontinued": null,
+         "eol": "Security Support",
+         "eoes": "Commercial Support"
+        },
+        "links": {
+         "icon": "https://cdn.jsdelivr.net/npm/simple-icons/icons/nodedotjs.svg",
+         "html": "https://endoflife.date/nodejs",
+         "releasePolicy": "https://nodejs.org/en/about/previous-releases"
+        },
+        "releases": [
+         {
+          "name": "22",
+          "codename": null,
+          "label": "22 (LTS)",
+          "releaseDate": "2024-04-24",
+          "isLts": true,
+          "ltsFrom": "2024-10-29",
+          "isEoas": true,
+          "eoasFrom": "2025-10-21",
+          "isEol": false,
+          "eolFrom": "2027-04-30",
+          "isEoes": false,
+          "eoesFrom": null,
+          "isMaintained": true,
+          "latest": {
+           "name": "22.24.0",
+           "date": "2026-12-09",
+           "link": "https://github.com/nodejs/node/blob/main/doc/changelogs/CHANGELOG_V22.md#22.24.0"
+          },
+          "custom": null
+         },
+         {
+          "name": "24",
+          "codename": null,
+          "label": "24 (LTS)",
+          "releaseDate": "2025-05-06",
+          "isLts": true,
+          "ltsFrom": "2025-10-28",
+          "isEoas": true,
+          "eoasFrom": "2026-10-20",
+          "isEol": false,
+          "eolFrom": "2028-04-30",
+          "isEoes": null,
+          "eoesFrom": null,
+          "isMaintained": true,
+          "latest": {
+           "name": "24.24.0",
+           "date": "2026-12-09",
+           "link": "https://github.com/nodejs/node/blob/main/doc/changelogs/CHANGELOG_V24.md#24.24.0"
+          },
+          "custom": null
+         },
+         {
+          "name": "26",
+          "codename": null,
+          "label": "26 (Upcoming LTS)",
+          "releaseDate": "2026-05-05",
+          "isLts": false,
+          "ltsFrom": "2026-10-28",
+          "isEoas": false,
+          "eoasFrom": "2027-10-27",
+          "isEol": false,
+          "eolFrom": "2029-04-30",
+          "isEoes": null,
+          "eoesFrom": null,
+          "isMaintained": true,
+          "latest": {
+           "name": "26.5.0",
+           "date": "2026-07-21",
+           "link": null
+          },
+          "custom": null
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Node.js 26: support and end of life",
+      "url": "https://endoflife.date/nodejs",
+      "date": "2026-08-01",
+      "kind": "data",
+      "id": "Node.js 26",
+      "text": "Node.js 26 reaches its end of life on 2029-04-30. Node.js 26 still gets support. The active support of Node.js 26 ends on 2027-10-27. Node.js 26 was released on 2026-05-05. Node.js 26 becomes a version with long-term support (LTS) on 2026-10-28. The newest release of Node.js 26 is 26.5.0, published on 2026-07-21. Versions of Node.js that have not reached their end of life: 26 (end of life 2029-04-30), 24 (LTS, end of life 2028-04-30), 22 (LTS, end of life 2027-04-30).",
+      "snippet": "Node.js 26 reaches its end of life on 2029-04-30. Node.js 26 still gets support. The active support of Node.js 26 ends on 2027-10-27. Node.js 26 was released on 2026-05-05. Node.js 26 becomes a version with long-term support (LTS) on 2026-10-28. The newest release of Node.js 26 is 26.5.0, ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "the whole name, whose first word alone is a name too",
+   "note": "computed from the public data of endoflife.date (MIT licence) by the rules of its own generator, as of 2026-12-27; cut to a few products and versions; the time of the last change is made",
+   "input": {
+    "query": "Fedora Linux 42"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "total": 8,
+       "result": [
+        {
+         "name": "android",
+         "aliases": [
+          "aosp",
+          "androidos"
+         ],
+         "label": "Android OS",
+         "category": "os",
+         "tags": [
+          "google",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/android/"
+        },
+        {
+         "name": "angular",
+         "aliases": [],
+         "label": "Angular",
+         "category": "framework",
+         "tags": [
+          "framework",
+          "google",
+          "herodevs",
+          "javascript-runtime"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/angular/"
+        },
+        {
+         "name": "apache-kafka",
+         "aliases": [
+          "kafka"
+         ],
+         "label": "Apache Kafka",
+         "category": "server-app",
+         "tags": [
+          "apache",
+          "java-runtime",
+          "server-app"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/apache-kafka/"
+        },
+        {
+         "name": "fedora",
+         "aliases": [],
+         "label": "Fedora Linux",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/fedora/"
+        },
+        {
+         "name": "go",
+         "aliases": [
+          "golang"
+         ],
+         "label": "Go",
+         "category": "lang",
+         "tags": [
+          "google",
+          "lang"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/go/"
+        },
+        {
+         "name": "iphone",
+         "aliases": [],
+         "label": "Apple iPhone",
+         "category": "device",
+         "tags": [
+          "apple",
+          "device",
+          "mobile-phone"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/iphone/"
+        },
+        {
+         "name": "kubernetes",
+         "aliases": [
+          "k8s"
+         ],
+         "label": "Kubernetes",
+         "category": "server-app",
+         "tags": [
+          "linux-foundation",
+          "server-app"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/kubernetes/"
+        },
+        {
+         "name": "python",
+         "aliases": [],
+         "label": "Python",
+         "category": "lang",
+         "tags": [
+          "lang"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/python/"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/fedora/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "last_modified": "2026-11-26T09:00:00+00:00",
+       "result": {
+        "name": "fedora",
+        "aliases": [],
+        "label": "Fedora Linux",
+        "category": "os",
+        "tags": [
+         "linux-distribution",
+         "os"
+        ],
+        "versionCommand": "cat /etc/fedora-release",
+        "identifiers": [
+         {
+          "type": "cpe",
+          "id": "cpe:/o:fedoraproject:fedora"
+         }
+        ],
+        "labels": {
+         "eoas": null,
+         "discontinued": null,
+         "eol": "Security Support",
+         "eoes": null
+        },
+        "links": {
+         "icon": "https://cdn.jsdelivr.net/npm/simple-icons/icons/fedora.svg",
+         "html": "https://endoflife.date/fedora",
+         "releasePolicy": "https://docs.fedoraproject.org/en-US/releases/lifecycle/"
+        },
+        "releases": [
+         {
+          "name": "44",
+          "codename": null,
+          "label": "44",
+          "releaseDate": "2026-04-28",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEol": false,
+          "eolFrom": "2027-06-02",
+          "isMaintained": true,
+          "latest": null,
+          "custom": null
+         },
+         {
+          "name": "43",
+          "codename": null,
+          "label": "43",
+          "releaseDate": "2025-10-28",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEol": true,
+          "eolFrom": "2026-12-02",
+          "isMaintained": false,
+          "latest": null,
+          "custom": null
+         },
+         {
+          "name": "42",
+          "codename": "Adams",
+          "label": "42 (Adams)",
+          "releaseDate": "2025-04-15",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEol": true,
+          "eolFrom": "2026-05-27",
+          "isMaintained": false,
+          "latest": null,
+          "custom": null
+         },
+         {
+          "name": "41",
+          "codename": null,
+          "label": "41",
+          "releaseDate": "2024-10-29",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEol": true,
+          "eolFrom": "2025-12-15",
+          "isMaintained": false,
+          "latest": null,
+          "custom": null
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Fedora Linux 42: support and end of life",
+      "url": "https://endoflife.date/fedora",
+      "date": "2026-11-26",
+      "kind": "data",
+      "id": "Fedora Linux 42",
+      "text": "Fedora Linux 42 reached its end of life on 2026-05-27. Fedora Linux 42 gets no support any more. Fedora Linux 42 was released on 2025-04-15. Fedora Linux 42 is also called \"Adams\". The newest version of Fedora Linux is 44, released on 2026-04-28. Versions of Fedora Linux that have not reached their end of life: 44 (end of life 2027-06-02).",
+      "snippet": "Fedora Linux 42 reached its end of life on 2026-05-27. Fedora Linux 42 gets no support any more. Fedora Linux 42 was released on 2025-04-15. Fedora Linux 42 is also called \"Adams\". The newest version of Fedora Linux is 44, released on 2026-04-28. Versions of Fedora Linux that have not reached ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "a product that the list does not have",
+   "note": "computed from the public data of endoflife.date (MIT licence) by the rules of its own generator, as of 2026-12-27; cut to a few products and versions; the time of the last change is made",
+   "input": {
+    "query": "tide table 3"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "total": 7,
+       "result": [
+        {
+         "name": "almalinux",
+         "aliases": [
+          "alma-linux",
+          "alma"
+         ],
+         "label": "AlmaLinux OS",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/almalinux/"
+        },
+        {
+         "name": "debian",
+         "aliases": [],
+         "label": "Debian",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/debian/"
+        },
+        {
+         "name": "nodejs",
+         "aliases": [
+          "node"
+         ],
+         "label": "Node.js",
+         "category": "framework",
+         "tags": [
+          "framework",
+          "herodevs",
+          "javascript-runtime",
+          "linux-foundation"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/nodejs/"
+        },
+        {
+         "name": "postgresql",
+         "aliases": [
+          "postgres",
+          "pg",
+          "psql",
+          "pgsql"
+         ],
+         "label": "PostgreSQL",
+         "category": "database",
+         "tags": [
+          "database"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/postgresql/"
+        },
+        {
+         "name": "ubuntu",
+         "aliases": [
+          "ubuntu-linux"
+         ],
+         "label": "Ubuntu",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/ubuntu/"
+        },
+        {
+         "name": "windows",
+         "aliases": [],
+         "label": "Microsoft Windows",
+         "category": "os",
+         "tags": [
+          "microsoft",
+          "os",
+          "windows"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/windows/"
+        },
+        {
+         "name": "windows-server",
+         "aliases": [
+          "windowsserver"
+         ],
+         "label": "Microsoft Windows Server",
+         "category": "os",
+         "tags": [
+          "microsoft",
+          "os",
+          "windows"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/windows-server/"
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": []
+   }
+  },
+  {
+   "name": "an error inside a good answer: the list",
+   "note": "form made",
+   "input": {
+    "query": "angular 19"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/"
+     },
+     "response": {
+      "body": {
+       "error": "the list is being built"
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "a good answer without the versions",
+   "note": "made",
+   "input": {
+    "query": "angular 18"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "total": 8,
+       "result": [
+        {
+         "name": "android",
+         "aliases": [
+          "aosp",
+          "androidos"
+         ],
+         "label": "Android OS",
+         "category": "os",
+         "tags": [
+          "google",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/android/"
+        },
+        {
+         "name": "angular",
+         "aliases": [],
+         "label": "Angular",
+         "category": "framework",
+         "tags": [
+          "framework",
+          "google",
+          "herodevs",
+          "javascript-runtime"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/angular/"
+        },
+        {
+         "name": "apache-kafka",
+         "aliases": [
+          "kafka"
+         ],
+         "label": "Apache Kafka",
+         "category": "server-app",
+         "tags": [
+          "apache",
+          "java-runtime",
+          "server-app"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/apache-kafka/"
+        },
+        {
+         "name": "fedora",
+         "aliases": [],
+         "label": "Fedora Linux",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/fedora/"
+        },
+        {
+         "name": "go",
+         "aliases": [
+          "golang"
+         ],
+         "label": "Go",
+         "category": "lang",
+         "tags": [
+          "google",
+          "lang"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/go/"
+        },
+        {
+         "name": "iphone",
+         "aliases": [],
+         "label": "Apple iPhone",
+         "category": "device",
+         "tags": [
+          "apple",
+          "device",
+          "mobile-phone"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/iphone/"
+        },
+        {
+         "name": "kubernetes",
+         "aliases": [
+          "k8s"
+         ],
+         "label": "Kubernetes",
+         "category": "server-app",
+         "tags": [
+          "linux-foundation",
+          "server-app"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/kubernetes/"
+        },
+        {
+         "name": "python",
+         "aliases": [],
+         "label": "Python",
+         "category": "lang",
+         "tags": [
+          "lang"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/python/"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/angular/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "last_modified": "2026-12-27T00:12:09+00:00",
+       "result": {
+        "name": "angular",
+        "label": "Angular",
+        "aliases": [],
+        "labels": {},
+        "links": {
+         "html": "https://endoflife.date/angular"
+        }
+       }
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "a product that is in the list has no page of its own",
+   "note": "the site answers with a page, not with JSON",
+   "input": {
+    "query": "android 15"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "total": 8,
+       "result": [
+        {
+         "name": "android",
+         "aliases": [
+          "aosp",
+          "androidos"
+         ],
+         "label": "Android OS",
+         "category": "os",
+         "tags": [
+          "google",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/android/"
+        },
+        {
+         "name": "angular",
+         "aliases": [],
+         "label": "Angular",
+         "category": "framework",
+         "tags": [
+          "framework",
+          "google",
+          "herodevs",
+          "javascript-runtime"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/angular/"
+        },
+        {
+         "name": "apache-kafka",
+         "aliases": [
+          "kafka"
+         ],
+         "label": "Apache Kafka",
+         "category": "server-app",
+         "tags": [
+          "apache",
+          "java-runtime",
+          "server-app"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/apache-kafka/"
+        },
+        {
+         "name": "fedora",
+         "aliases": [],
+         "label": "Fedora Linux",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/fedora/"
+        },
+        {
+         "name": "go",
+         "aliases": [
+          "golang"
+         ],
+         "label": "Go",
+         "category": "lang",
+         "tags": [
+          "google",
+          "lang"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/go/"
+        },
+        {
+         "name": "iphone",
+         "aliases": [],
+         "label": "Apple iPhone",
+         "category": "device",
+         "tags": [
+          "apple",
+          "device",
+          "mobile-phone"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/iphone/"
+        },
+        {
+         "name": "kubernetes",
+         "aliases": [
+          "k8s"
+         ],
+         "label": "Kubernetes",
+         "category": "server-app",
+         "tags": [
+          "linux-foundation",
+          "server-app"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/kubernetes/"
+        },
+        {
+         "name": "python",
+         "aliases": [],
+         "label": "Python",
+         "category": "lang",
+         "tags": [
+          "lang"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/python/"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/android/"
+     },
+     "response": {
+      "status": 404,
+      "headers": {
+       "content-type": "text/html"
+      },
+      "body": "<!DOCTYPE html><html><title>Page not found</title></html>"
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "too many requests",
+   "note": "real form, made",
+   "input": {
+    "query": "almalinux 9"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "total": 7,
+       "result": [
+        {
+         "name": "almalinux",
+         "aliases": [
+          "alma-linux",
+          "alma"
+         ],
+         "label": "AlmaLinux OS",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/almalinux/"
+        },
+        {
+         "name": "debian",
+         "aliases": [],
+         "label": "Debian",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/debian/"
+        },
+        {
+         "name": "nodejs",
+         "aliases": [
+          "node"
+         ],
+         "label": "Node.js",
+         "category": "framework",
+         "tags": [
+          "framework",
+          "herodevs",
+          "javascript-runtime",
+          "linux-foundation"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/nodejs/"
+        },
+        {
+         "name": "postgresql",
+         "aliases": [
+          "postgres",
+          "pg",
+          "psql",
+          "pgsql"
+         ],
+         "label": "PostgreSQL",
+         "category": "database",
+         "tags": [
+          "database"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/postgresql/"
+        },
+        {
+         "name": "ubuntu",
+         "aliases": [
+          "ubuntu-linux"
+         ],
+         "label": "Ubuntu",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/ubuntu/"
+        },
+        {
+         "name": "windows",
+         "aliases": [],
+         "label": "Microsoft Windows",
+         "category": "os",
+         "tags": [
+          "microsoft",
+          "os",
+          "windows"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/windows/"
+        },
+        {
+         "name": "windows-server",
+         "aliases": [
+          "windowsserver"
+         ],
+         "label": "Microsoft Windows Server",
+         "category": "os",
+         "tags": [
+          "microsoft",
+          "os",
+          "windows"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/windows-server/"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/almalinux/"
+     },
+     "response": {
+      "status": 429,
+      "headers": {
+       "retry-after": "60"
+      },
+      "body": "Too many requests"
+     }
+    }
+   ],
+   "expectError": "RateLimited"
+  }
+ ]
+}

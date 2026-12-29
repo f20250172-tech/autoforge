@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { createReplay, differencesOf, placeInSource } from '../../../src/capabilities/replay.js';
+import { createReplay, differencesOf, linesOf, placeInSource } from '../../../src/capabilities/replay.js';
 import { useTempDir } from '../../helpers/tmp.js';
 
 const API = 'https://api.source.example/search';
@@ -106,8 +106,9 @@ test('kept-back answers stay unknown: no value, no address and no path in a fail
   const said = replay.problems.join('\n');
   assert.doesNotMatch(said, /tidalpower|pypi|harbour|déjà|d%C3|"7"|other=|elsewhere|api\.source/);
   for (const part of [
-    'the method must be POST, not GET', 'the path is another one', 'the server is another one', 'the parameter "rows" is missing',
-    'the parameter "q" does not have the value that belongs to the input', 'a parameter is sent that is not known to this source',
+    'the method must be POST, not GET', 'the path is not the one that the facts and the input give',
+    'the server is not the one that the facts name', 'the parameter "rows" is missing',
+    'the parameter "q" does not have the value that the input or the facts give it', 'a parameter is sent that is not known to this source',
     'the body does not have the values', 'complete address', 'one more request than needed',
   ]) assert.ok(said.includes(part), `${part} in ${said}`);
 });
@@ -146,14 +147,117 @@ test('differences of two results', () => {
   const want = { results: [{ title: 'A', url: 'u' }, { title: 'B', url: 'v' }], total: 2 };
   assert.deepEqual(differencesOf(want, { total: 2, results: [{ url: 'u', title: 'A' }, { title: 'B', url: 'v' }] }), []);
   assert.deepEqual(differencesOf(want, { results: [{ title: 'A' }, { title: 'x', url: 'v', date: 1 }], total: '2' }), [
-    { at: 'result.results[0].url', want: '"u"', got: 'nothing' },
-    { at: 'result.results[1].title', want: '"B"', got: '"x"' },
-    { at: 'result.results[1].date', want: 'nothing', got: '1' },
-    { at: 'result.total', want: '2', got: '"2"' },
+    { at: 'result.results[0].url', want: '"u"', got: 'nothing', why: '' },
+    { at: 'result.results[1].title', want: '"B"', got: '"x"', why: '' },
+    { at: 'result.results[1].date', want: 'nothing', got: '1', why: '' },
+    { at: 'result.total', want: '2', got: '"2"', why: '' },
   ]);
-  assert.deepEqual(differencesOf(want.results, []), [{ at: 'result', want: '2 entries', got: '0 entries' }]);
-  assert.deepEqual(differencesOf([], null), [{ at: 'result', want: '[]', got: 'null' }]);
-  assert.deepEqual(differencesOf([1], { 0: 1 }), [{ at: 'result', want: '[1]', got: '{"0":1}' }]);
+  assert.deepEqual(differencesOf(want.results, []), [{ at: 'result', want: '2 entries', got: '0 entries', why: '' }]);
+  assert.deepEqual(differencesOf([], null), [{ at: 'result', want: '[]', got: 'null', why: '' }]);
+  assert.deepEqual(differencesOf([1], { 0: 1 }), [{ at: 'result', want: '[1]', got: '{"0":1}', why: '' }]);
+});
+
+/** What is said about one request, shown and kept back. @param {string} want @param {string} sent as it stands in the address */
+async function saidAbout(want, sent) {
+  const texts = [];
+  for (const reveal of [true, false]) {
+    const replay = createReplay([exchange({ query: { q: want } })], { reveal });
+    await replay.fetch(`${API}?q=${sent}`).catch(() => {});
+    texts.push(replay.problems.join());
+  }
+  return texts;
+}
+
+test('a wrong parameter names its kind of mistake, and only the shown one its values', async () => {
+  const C = 'C++ & C#';
+  for (const [want, sent, kind] of [
+    [C, 'C++ & C#', 'it is not escaped: build the address with new URL(...)'],
+    ['a+b', 'a+b', 'it is not escaped'],
+    [C, encodeURIComponent(encodeURIComponent(C)), 'it is escaped twice: give url.searchParams.set(name, value) the plain text'],
+    ['10.1000/x(1)y', '10.1000/x', 'its end is missing: the code reads only its beginning from the input'],
+    ['10.1000/x(1)', 'doi:10.1000/x(1)', 'it holds more than the value'],
+    ['10.1000/AbC', '10.1000/abc', 'only capital and small letters differ'],
+    ['two  words', 'two+words', 'only the spaces differ'],
+  ]) {
+    const [shown, kept] = await saidAbout(want, sent);
+    for (const text of [shown, kept]) assert.ok(text.includes(`(${kind}`), `${kind} in ${text}`);
+    assert.ok(shown.includes(`must be ${JSON.stringify(want)}`), shown);
+    assert.ok(![want, sent, 'C++', '10.1000', 'words'].some((value) => kept.includes(value)), kept);
+  }
+  // Where nothing explains it, nothing is claimed.
+  for (const [want, sent] of [['2', '25'], ['25', '2'], ['tides', 'moon']]) {
+    assert.deepEqual((await saidAbout(want, sent)).map((text) => /\(it|\(only/.test(text)), [false, false], sent);
+  }
+});
+
+test('a wrong path names its kind of mistake, and two spellings of one path are the same', async () => {
+  const at = (/** @type {string} */ name) => `https://api.source.example/works/${name}/json`;
+  const made = exchange({ url: at('a%3Fb%25'), query: undefined });
+  for (const [sent, kind] of [['a?b%', 'a value in it is not escaped: put encodeURIComponent(value)'], ['a%253Fb%2525', 'a part of it is escaped twice']]) {
+    for (const reveal of [true, false]) {
+      const replay = createReplay([made], { reveal });
+      const { message } = await errorOf(() => replay.fetch(at(sent)));
+      assert.ok(message.includes(kind), message);
+      assert.equal(message.includes('works'), reveal);
+    }
+  }
+  assert.equal((await createReplay([exchange({ url: at('a(1),b'), query: undefined })]).fetch(at('a%281%29%2Cb'))).status, 200);
+});
+
+test('names in any order', async () => {
+  const some = exchange({ query: { fields: { $set: 'id,title,year' } } });
+  const ask = (/** @type {string} */ names, reveal = true) => createReplay([some], { reveal }).fetch(`${API}?fields=${names}`);
+  assert.equal((await ask('year,id,%20title')).status, 200);
+  assert.match((await errorOf(() => ask('id,year'))).message, /the parameter "fields" lacks title$/);
+  assert.match((await errorOf(() => ask('id,title,year,all'))).message, /the parameter "fields" holds all, which is not wanted there$/);
+  assert.match((await errorOf(() => ask('id', false))).message, /the parameter "fields" does not hold exactly the names that the facts list$/);
+  assert.match((await errorOf(() => createReplay([some]).fetch(API))).message, /"fields" is missing \(here it must be "id,title,year"\)/);
+});
+
+test('after "wait" nobody asks again', async () => {
+  const replay = createReplay([exchange({}, { response: { status: 429, body: '' } })], { reveal: false });
+  await replay.fetch(`${API}?q=black+holes&rows=2`);
+  const { message } = await errorOf(() => replay.fetch(`${API}?q=black+holes&rows=2`));
+  assert.match(message, /: the source answered 429 \(wait\), and after that no further request may be sent/);
+});
+
+test('a wrong result names its kind of mistake', () => {
+  const kinds = (/** @type {string} */ want, /** @type {string} */ got, at = 'result.text') => differencesOf(want, got, at).map(({ why }) => why);
+  assert.deepEqual(kinds('CO2 & more', 'CO<sub>2</sub> &amp; more'), ['it still holds tags or entities: use textOf(...) of lib/html.js']);
+  assert.deepEqual(kinds('2024-05-17', '2024-05-17T10:00:00Z'), ['only the day is wanted: the first 10 characters']);
+  assert.deepEqual(kinds('a b', ' a\nb'), ['only the spaces differ']);
+  assert.deepEqual(kinds('one two', 'one'), ['its end is missing: only its beginning is there']);
+  assert.deepEqual(kinds('two', 'one two'), ['it holds more than the value: something before or after it must be taken off']);
+  assert.deepEqual(kinds('left', 'right'), ['']);
+  const page = (/** @type {string} */ name) => `https://a.example/wiki/${name}`;
+  for (const same of ['Me%2C_you%3A_%28us%29', 'Me,_you:_(us)']) assert.deepEqual(kinds(page('Me,_you:_(us)'), page(same), 'result.url'), []);
+  for (const wrong of ['What?', 'What%253F']) {
+    assert.deepEqual(kinds(page('What%3F'), page(wrong), 'results[0].url'), ['a part of it is not escaped, or is escaped twice: use encodeURIComponent once for it']);
+  }
+});
+
+test('a text whose wording is free', () => {
+  const want = { note: { $any: 'text' } };
+  assert.deepEqual(differencesOf(want, { note: 'whatever' }), []);
+  for (const got of [{ note: ' ' }, {}, { note: 5 }]) assert.equal(differencesOf(want, got)[0].want, 'a short text');
+});
+
+test('one line for each field, with its values or without any', () => {
+  const entry = (/** @type {object} */ more) => ({ title: 'Tides', url: 'https://a.example/1', snippet: 'moon', text: 'moon and sun', ...more });
+  const want = { results: [entry({ date: '2024' }), entry({}), entry({})] };
+  const got = { results: [entry({ title: '<b>Tides</b>' }), entry({ title: 'x', note: 'extra' }), entry({ snippet: 'm', text: 'm' })] };
+  assert.deepEqual(linesOf(differencesOf(want, got)), [
+    'results[0].title must be "Tides", not "<b>Tides</b>" (it still holds tags or entities: use textOf(...) of lib/html.js) (the same field is wrong in 1 more)',
+    'results[0].date is missing: here it must be "2024"',
+    'results[1].note must be left out here, because the source has no value for it; it is "extra"',
+    'results[2].text must be "moon and sun", not "m" (its end is missing: only its beginning is there)',
+  ]);
+  assert.deepEqual(linesOf(differencesOf(want, got), false), [
+    'results[n].title is not what belongs to the answer of the source (it still holds tags or entities: use textOf(...) of lib/html.js)',
+    'results[n].date is missing, although the source has a value for it',
+    'results[n].note must be left out here, because the source has no value for it',
+    'results[n].text is not what belongs to the answer of the source (its end is missing: only its beginning is there)',
+  ]);
 });
 
 test('long texts are shown from the place where they part', () => {

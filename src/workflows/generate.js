@@ -97,7 +97,7 @@ Step types (? = optional) and what steps.<id>.output holds afterwards:
 - foreach: items (list or one template that yields a list), steps, as? (default "item"), maxItems? (default 50)
   → list with the output of the last inner step per item. Inside, {{ item }} (or the "as" name) and {{ index }} exist
 - build: request (what software to build, in plain language), kind? (app|capability|workflow) → build result
-- research: question, depth? (quick|standard|deep) → { answerMd, citations }
+- research: question, depth? (quick|standard|deep), size? (small|medium|large, only with depth deep) → { answerMd, citations }
 - workflow: workflow (id of an existing workflow), input? → its output
 - wait: ms → null
 - set: values (object) → stores variables, available as {{ vars.<name> }}

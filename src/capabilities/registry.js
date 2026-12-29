@@ -275,7 +275,7 @@ export function createCapabilityRegistry({ db, clock, paths, logger, getServices
         registerRuntime(record);
         const isKnown = previous !== undefined && (previous.status !== 'disabled' || previous.origin.startAgain !== undefined);
         const continues = isKnown
-          && ((options.isSameFiles && isSameVersion) || originKey(previous.origin) === originKey(record.origin));
+          && ((options.isSameFiles && isSameVersion) || isSameOrigin(previous.origin, record.origin));
         const notices = saveWorkflows(record, options.workflowMode ?? 'install', {
           continues, pausedOn: previous?.origin.startAgain, lastOn: options.workflowMode === 'enable' ? undefined : lastOn,
         });
@@ -313,10 +313,10 @@ export function createCapabilityRegistry({ db, clock, paths, logger, getServices
    * @param {CapabilityRecord} next @param {CapabilityRecord} inUse what it takes the place of
    */
   function needsMarker(next, inUse) {
-    if (originKey(next.origin) !== originKey(inUse.origin)) return true;
+    if (!isSameOrigin(next.origin, inUse.origin)) return true;
     const below = versionsOf(next.name)
       .find((r) => r.status !== 'failed' && compareVersions(r.version, next.version) < 0);
-    return below !== undefined && below.version !== inUse.version && originKey(below.origin) !== originKey(next.origin);
+    return below !== undefined && below.version !== inUse.version && !isSameOrigin(below.origin, next.origin);
   }
 
   /** The version that a rollback activates. @param {CapabilityRecord} now */
@@ -343,7 +343,7 @@ export function createCapabilityRegistry({ db, clock, paths, logger, getServices
     const manifest = readManifest(source);
     const { name, version } = manifest;
     const owner = current(name);
-    if (owner && !replace && originKey(owner.origin) !== originKey(origin)) throw nameTaken(owner, origin, source);
+    if (owner && !replace && !isSameOrigin(owner.origin, origin)) throw nameTaken(owner, origin, source);
     await fsp.mkdir(paths.tmpDir, { recursive: true });
     const scratch = await fsp.mkdtemp(path.join(paths.tmpDir, 'cap-'));
     try {
@@ -357,7 +357,7 @@ export function createCapabilityRegistry({ db, clock, paths, logger, getServices
       const known = versionsOf(name).find((r) => r.version === version);
       if (known && known.status !== 'failed' && (await hashDir(snapshot)) === (await hashDir(known.dir))) {
         // The same files passed all checks before. Installing them again still means "use this version".
-        const isSame = originKey(known.origin) === originKey(origin);
+        const isSame = isSameOrigin(known.origin, origin);
         return known.status === 'active' && isSame ? known
           : await activate(isSame ? known : { ...known, origin }, { isInstall: true, isSameFiles: true });
       }
@@ -961,6 +961,12 @@ function prepareInput(spec, input, label) {
 function originKey(origin) {
   return origin.builtIn ? 'builtin' : origin.projectId ? `project ${origin.projectId}` : 'folder';
 }
+
+/**
+ * Every build of a kit has its own project, but the tool of the next one takes the place of the last one.
+ * @param {CapabilityRecord['origin']} a @param {CapabilityRecord['origin']} b
+ */
+const isSameOrigin = (a, b) => originKey(a) === originKey(b) || (a.kit !== undefined && a.kit === b.kit);
 
 /** @param {string} name */
 const sourceOf = (name) => `capability:${name}`;

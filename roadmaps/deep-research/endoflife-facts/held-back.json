@@ -1,0 +1,2422 @@
+{
+ "cases": [
+  {
+   "name": "a correction with a v in front; two kinds of support are over",
+   "note": "computed from the public data of endoflife.date (MIT licence) by the rules of its own generator, as of 2026-12-27; cut to a few products and versions; the time of the last change is made",
+   "input": {
+    "query": "MySQL v8.0.36"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "total": 7,
+       "result": [
+        {
+         "name": "dotnet",
+         "aliases": [
+          "dotnetcore"
+         ],
+         "label": "Microsoft .NET",
+         "category": "framework",
+         "tags": [
+          "framework",
+          "microsoft"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/dotnet/"
+        },
+        {
+         "name": "fedora",
+         "aliases": [],
+         "label": "Fedora Linux",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/fedora/"
+        },
+        {
+         "name": "mariadb",
+         "aliases": [],
+         "label": "MariaDB",
+         "category": "database",
+         "tags": [
+          "database"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/mariadb/"
+        },
+        {
+         "name": "mysql",
+         "aliases": [],
+         "label": "MySQL",
+         "category": "database",
+         "tags": [
+          "database",
+          "oracle"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/mysql/"
+        },
+        {
+         "name": "postgresql",
+         "aliases": [
+          "postgres",
+          "pg",
+          "psql",
+          "pgsql"
+         ],
+         "label": "PostgreSQL",
+         "category": "database",
+         "tags": [
+          "database"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/postgresql/"
+        },
+        {
+         "name": "rhel",
+         "aliases": [
+          "redhat",
+          "redhatlinux"
+         ],
+         "label": "Red Hat Enterprise Linux",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os",
+          "red-hat"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/rhel/"
+        },
+        {
+         "name": "opensuse",
+         "aliases": [
+          "opensuseleap"
+         ],
+         "label": "openSUSE",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/opensuse/"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/mysql/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "last_modified": "2026-10-21T04:40:00+00:00",
+       "result": {
+        "name": "mysql",
+        "aliases": [],
+        "label": "MySQL",
+        "category": "database",
+        "tags": [
+         "database",
+         "oracle"
+        ],
+        "versionCommand": "mysqld --version",
+        "identifiers": [
+         {
+          "type": "repology",
+          "id": "mysql"
+         }
+        ],
+        "labels": {
+         "eoas": "Premier Support",
+         "discontinued": null,
+         "eol": "Extended Support",
+         "eoes": null
+        },
+        "links": {
+         "icon": "https://cdn.jsdelivr.net/npm/simple-icons/icons/mysql.svg",
+         "html": "https://endoflife.date/mysql",
+         "releasePolicy": "https://www.oracle.com/us/support/library/lifetime-support-technology-069183.pdf"
+        },
+        "releases": [
+         {
+          "name": "26.10",
+          "codename": null,
+          "label": "26.10",
+          "releaseDate": "2026-10-20",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEoas": false,
+          "eoasFrom": null,
+          "isEol": false,
+          "eolFrom": null,
+          "isMaintained": true,
+          "latest": {
+           "name": "26.10.0",
+           "date": "2026-10-20",
+           "link": "https://dev.mysql.com/doc/relnotes/mysql/26.10/en/news-26-10-0.html"
+          },
+          "custom": null
+         },
+         {
+          "name": "9.7",
+          "codename": null,
+          "label": "9.7 (LTS)",
+          "releaseDate": "2026-04-21",
+          "isLts": true,
+          "ltsFrom": null,
+          "isEoas": false,
+          "eoasFrom": "2031-04-30",
+          "isEol": false,
+          "eolFrom": "2034-04-30",
+          "isMaintained": true,
+          "latest": {
+           "name": "9.7.4",
+           "date": "2026-10-20",
+           "link": "https://dev.mysql.com/doc/relnotes/mysql/9.7/en/news-9-7-0.html"
+          },
+          "custom": null
+         },
+         {
+          "name": "8.4",
+          "codename": null,
+          "label": "8.4 (LTS)",
+          "releaseDate": "2024-04-30",
+          "isLts": true,
+          "ltsFrom": null,
+          "isEoas": false,
+          "eoasFrom": "2029-04-30",
+          "isEol": false,
+          "eolFrom": "2032-04-30",
+          "isMaintained": true,
+          "latest": {
+           "name": "8.4.13",
+           "date": "2026-09-30",
+           "link": null
+          },
+          "custom": null
+         },
+         {
+          "name": "8.0",
+          "codename": null,
+          "label": "8.0 (LTS)",
+          "releaseDate": "2018-04-19",
+          "isLts": true,
+          "ltsFrom": "2023-07-18",
+          "isEoas": true,
+          "eoasFrom": "2025-04-30",
+          "isEol": true,
+          "eolFrom": "2026-04-30",
+          "isMaintained": false,
+          "latest": {
+           "name": "8.0.46",
+           "date": "2026-04-07",
+           "link": null
+          },
+          "custom": null
+         },
+         {
+          "name": "5.7",
+          "codename": null,
+          "label": "5.7",
+          "releaseDate": "2015-10-09",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEoas": true,
+          "eoasFrom": "2020-10-31",
+          "isEol": true,
+          "eolFrom": "2023-10-31",
+          "isMaintained": false,
+          "latest": {
+           "name": "5.7.44",
+           "date": "2023-09-20",
+           "link": null
+          },
+          "custom": null
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "MySQL 8.0: support and end of life",
+      "url": "https://endoflife.date/mysql",
+      "date": "2026-10-21",
+      "kind": "data",
+      "id": "MySQL 8.0",
+      "text": "MySQL 8.0 reached its end of life on 2026-04-30. MySQL 8.0 gets no support any more. The active support of MySQL 8.0 (\"Premier Support\") ended on 2025-04-30. MySQL 8.0 was released on 2018-04-19. MySQL 8.0 is a version with long-term support (LTS) since 2023-07-18. The newest release of MySQL 8.0 is 8.0.46, published on 2026-04-07. The newest version of MySQL is 26.10, released on 2026-10-20. Versions of MySQL that have not reached their end of life: 26.10, 9.7 (LTS, end of life 2034-04-30), 8.4 (LTS, end of life 2032-04-30).",
+      "snippet": "MySQL 8.0 reached its end of life on 2026-04-30. MySQL 8.0 gets no support any more. The active support of MySQL 8.0 (\"Premier Support\") ended on 2025-04-30. MySQL 8.0 was released on 2018-04-19. MySQL 8.0 is a version with long-term support (LTS) since 2023-07-18. The newest release of MySQL ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "the maker is left out, and only the paid support is left",
+   "note": "computed from the public data of endoflife.date (MIT licence) by the rules of its own generator, as of 2026-12-27; cut to a few products and versions; the time of the last change is made",
+   "input": {
+    "query": "RHEL 7.9"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "total": 7,
+       "result": [
+        {
+         "name": "dotnet",
+         "aliases": [
+          "dotnetcore"
+         ],
+         "label": "Microsoft .NET",
+         "category": "framework",
+         "tags": [
+          "framework",
+          "microsoft"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/dotnet/"
+        },
+        {
+         "name": "fedora",
+         "aliases": [],
+         "label": "Fedora Linux",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/fedora/"
+        },
+        {
+         "name": "mariadb",
+         "aliases": [],
+         "label": "MariaDB",
+         "category": "database",
+         "tags": [
+          "database"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/mariadb/"
+        },
+        {
+         "name": "mysql",
+         "aliases": [],
+         "label": "MySQL",
+         "category": "database",
+         "tags": [
+          "database",
+          "oracle"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/mysql/"
+        },
+        {
+         "name": "postgresql",
+         "aliases": [
+          "postgres",
+          "pg",
+          "psql",
+          "pgsql"
+         ],
+         "label": "PostgreSQL",
+         "category": "database",
+         "tags": [
+          "database"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/postgresql/"
+        },
+        {
+         "name": "rhel",
+         "aliases": [
+          "redhat",
+          "redhatlinux"
+         ],
+         "label": "Red Hat Enterprise Linux",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os",
+          "red-hat"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/rhel/"
+        },
+        {
+         "name": "opensuse",
+         "aliases": [
+          "opensuseleap"
+         ],
+         "label": "openSUSE",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/opensuse/"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/rhel/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "last_modified": "2026-06-02T12:00:00+00:00",
+       "result": {
+        "name": "rhel",
+        "aliases": [
+         "redhat",
+         "redhatlinux"
+        ],
+        "label": "Red Hat Enterprise Linux",
+        "category": "os",
+        "tags": [
+         "linux-distribution",
+         "os",
+         "red-hat"
+        ],
+        "versionCommand": "cat /etc/redhat-release",
+        "identifiers": [
+         {
+          "type": "cpe",
+          "id": "cpe:/o:redhat:enterprise_linux"
+         }
+        ],
+        "labels": {
+         "eoas": "Full Support",
+         "discontinued": null,
+         "eol": "Maintenance Support",
+         "eoes": "Extended Life Cycle Support"
+        },
+        "links": {
+         "icon": "https://cdn.jsdelivr.net/npm/simple-icons/icons/redhat.svg",
+         "html": "https://endoflife.date/rhel",
+         "releasePolicy": "https://access.redhat.com/support/policy/updates/errata"
+        },
+        "releases": [
+         {
+          "name": "10",
+          "codename": null,
+          "label": "10 (Upcoming ELS)",
+          "releaseDate": "2025-05-20",
+          "isLts": false,
+          "ltsFrom": "2035-05-31",
+          "isEoas": false,
+          "eoasFrom": "2030-05-31",
+          "isEol": false,
+          "eolFrom": "2035-05-31",
+          "isEoes": false,
+          "eoesFrom": "2039-05-31",
+          "isMaintained": true,
+          "latest": {
+           "name": "10.3",
+           "date": "2026-11-11",
+           "link": "https://access.redhat.com/documentation/en-us/red_hat_enterprise_linux/10/html/10.3_release_notes/index"
+          },
+          "custom": null
+         },
+         {
+          "name": "9",
+          "codename": null,
+          "label": "9 (Upcoming ELS)",
+          "releaseDate": "2022-05-18",
+          "isLts": false,
+          "ltsFrom": "2032-05-31",
+          "isEoas": false,
+          "eoasFrom": "2027-05-31",
+          "isEol": false,
+          "eolFrom": "2032-05-31",
+          "isEoes": false,
+          "eoesFrom": "2036-05-31",
+          "isMaintained": true,
+          "latest": {
+           "name": "9.9",
+           "date": "2026-11-11",
+           "link": "https://access.redhat.com/documentation/en-us/red_hat_enterprise_linux/9/html/9.9_release_notes/index"
+          },
+          "custom": null
+         },
+         {
+          "name": "8",
+          "codename": null,
+          "label": "8 (Upcoming ELS)",
+          "releaseDate": "2019-05-07",
+          "isLts": false,
+          "ltsFrom": "2029-05-31",
+          "isEoas": true,
+          "eoasFrom": "2024-05-31",
+          "isEol": false,
+          "eolFrom": "2029-05-31",
+          "isEoes": false,
+          "eoesFrom": "2033-05-31",
+          "isMaintained": true,
+          "latest": {
+           "name": "8.10",
+           "date": "2024-05-22",
+           "link": "https://access.redhat.com/documentation/en-us/red_hat_enterprise_linux/8/html/8.10_release_notes/index"
+          },
+          "custom": null
+         },
+         {
+          "name": "7",
+          "codename": null,
+          "label": "7 (ELS)",
+          "releaseDate": "2014-06-10",
+          "isLts": true,
+          "ltsFrom": "2024-06-30",
+          "isEoas": true,
+          "eoasFrom": "2019-08-06",
+          "isEol": true,
+          "eolFrom": "2024-06-30",
+          "isEoes": false,
+          "eoesFrom": "2029-05-31",
+          "isMaintained": true,
+          "latest": {
+           "name": "7.9",
+           "date": "2020-09-29",
+           "link": "https://access.redhat.com/documentation/en-us/red_hat_enterprise_linux/7/html/7.9_release_notes/index"
+          },
+          "custom": null
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Red Hat Enterprise Linux 7: support and end of life",
+      "url": "https://endoflife.date/rhel",
+      "date": "2026-06-02",
+      "kind": "data",
+      "id": "Red Hat Enterprise Linux 7",
+      "text": "Red Hat Enterprise Linux 7 reached its end of life on 2024-06-30. The extended support of Red Hat Enterprise Linux 7 (\"Extended Life Cycle Support\") ends on 2029-05-31. After its end of life Red Hat Enterprise Linux 7 only gets the extended support. The active support of Red Hat Enterprise Linux 7 (\"Full Support\") ended on 2019-08-06. Red Hat Enterprise Linux 7 was released on 2014-06-10. Red Hat Enterprise Linux 7 is a version with long-term support (LTS) since 2024-06-30. The newest release of Red Hat Enterprise Linux 7 is 7.9, published on 2020-09-29. The newest version of Red Hat Enterprise Linux is 10, released on 2025-05-20. Versions of Red Hat Enterprise Linux that have not reached their end of life: 10 (end of life 2035-05-31), 9 (end of life 2032-05-31), 8 (end of life 2029-05-31).",
+      "snippet": "Red Hat Enterprise Linux 7 reached its end of life on 2024-06-30. The extended support of Red Hat Enterprise Linux 7 (\"Extended Life Cycle Support\") ends on 2029-05-31. After its end of life Red Hat Enterprise Linux 7 only gets the extended support. The active support of Red Hat Enterprise ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "a codename without the maker",
+   "note": "computed from the public data of endoflife.date (MIT licence) by the rules of its own generator, as of 2026-12-27; cut to a few products and versions; the time of the last change is made",
+   "input": {
+    "query": "macOS Sonoma"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "total": 8,
+       "result": [
+        {
+         "name": "django",
+         "aliases": [],
+         "label": "Django",
+         "category": "framework",
+         "tags": [
+          "framework",
+          "python-runtime"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/django/"
+        },
+        {
+         "name": "macos",
+         "aliases": [
+          "mac"
+         ],
+         "label": "Apple macOS",
+         "category": "os",
+         "tags": [
+          "apple",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/macos/"
+        },
+        {
+         "name": "openssl",
+         "aliases": [],
+         "label": "OpenSSL",
+         "category": "framework",
+         "tags": [
+          "framework"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/openssl/"
+        },
+        {
+         "name": "pixel",
+         "aliases": [],
+         "label": "Google Pixel",
+         "category": "device",
+         "tags": [
+          "device",
+          "google",
+          "mobile-phone"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/pixel/"
+        },
+        {
+         "name": "php",
+         "aliases": [],
+         "label": "PHP",
+         "category": "lang",
+         "tags": [
+          "lang"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/php/"
+        },
+        {
+         "name": "redis",
+         "aliases": [],
+         "label": "Redis",
+         "category": "database",
+         "tags": [
+          "database"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/redis/"
+        },
+        {
+         "name": "ruby",
+         "aliases": [],
+         "label": "Ruby",
+         "category": "lang",
+         "tags": [
+          "lang"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/ruby/"
+        },
+        {
+         "name": "windows",
+         "aliases": [],
+         "label": "Microsoft Windows",
+         "category": "os",
+         "tags": [
+          "microsoft",
+          "os",
+          "windows"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/windows/"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/macos/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "last_modified": "2026-12-22T19:00:00+00:00",
+       "result": {
+        "name": "macos",
+        "aliases": [
+         "mac"
+        ],
+        "label": "Apple macOS",
+        "category": "os",
+        "tags": [
+         "apple",
+         "os"
+        ],
+        "versionCommand": "sw_vers",
+        "identifiers": [
+         {
+          "type": "cpe",
+          "id": "cpe:/o:apple:macos"
+         }
+        ],
+        "labels": {
+         "eoas": null,
+         "discontinued": null,
+         "eol": "Service Status",
+         "eoes": null
+        },
+        "links": {
+         "icon": "https://cdn.jsdelivr.net/npm/simple-icons/icons/macos.svg",
+         "html": "https://endoflife.date/macos",
+         "releasePolicy": null
+        },
+        "releases": [
+         {
+          "name": "27",
+          "codename": "Golden Gate",
+          "label": "macOS 27 (Golden Gate)",
+          "releaseDate": "2026-09-14",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEol": false,
+          "eolFrom": null,
+          "isMaintained": true,
+          "latest": {
+           "name": "27.3.1",
+           "date": "2026-12-21",
+           "link": "https://developer.apple.com/documentation/macos-release-notes/macos-27-release-notes"
+          },
+          "custom": null
+         },
+         {
+          "name": "26",
+          "codename": "Tahoe",
+          "label": "macOS 26 (Tahoe)",
+          "releaseDate": "2025-09-15",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEol": false,
+          "eolFrom": null,
+          "isMaintained": true,
+          "latest": {
+           "name": "26.7.5",
+           "date": "2026-12-21",
+           "link": "https://developer.apple.com/documentation/macos-release-notes/macos-26-release-notes"
+          },
+          "custom": null
+         },
+         {
+          "name": "15",
+          "codename": "Sequoia",
+          "label": "macOS 15 (Sequoia)",
+          "releaseDate": "2024-09-16",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEol": false,
+          "eolFrom": null,
+          "isMaintained": true,
+          "latest": {
+           "name": "15.8.5",
+           "date": "2026-12-21",
+           "link": "https://developer.apple.com/documentation/macos-release-notes/macos-15-release-notes"
+          },
+          "custom": null
+         },
+         {
+          "name": "14",
+          "codename": "Sonoma",
+          "label": "macOS 14 (Sonoma)",
+          "releaseDate": "2023-09-26",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEol": true,
+          "eolFrom": "2026-09-14",
+          "isMaintained": false,
+          "latest": {
+           "name": "14.8.10",
+           "date": "2026-12-21",
+           "link": "https://developer.apple.com/documentation/macos-release-notes/macos-14-release-notes"
+          },
+          "custom": null
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Apple macOS 14: support and end of life",
+      "url": "https://endoflife.date/macos",
+      "date": "2026-12-22",
+      "kind": "data",
+      "id": "Apple macOS 14",
+      "text": "Apple macOS 14 reached its end of life on 2026-09-14. Apple macOS 14 gets no support any more. Apple macOS 14 was released on 2023-09-26. Apple macOS 14 is also called \"Sonoma\". The newest release of Apple macOS 14 is 14.8.10, published on 2026-12-21. The newest version of Apple macOS is macOS 27, released on 2026-09-14. Versions of Apple macOS that have not reached their end of life: macOS 27, macOS 26, macOS 15.",
+      "snippet": "Apple macOS 14 reached its end of life on 2026-09-14. Apple macOS 14 gets no support any more. Apple macOS 14 was released on 2023-09-26. Apple macOS 14 is also called \"Sonoma\". The newest release of Apple macOS 14 is 14.8.10, published on 2026-12-21. The newest version of Apple macOS is macOS ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "no version; several are supported",
+   "note": "computed from the public data of endoflife.date (MIT licence) by the rules of its own generator, as of 2026-12-27; cut to a few products and versions; the time of the last change is made",
+   "input": {
+    "query": ".NET"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "total": 7,
+       "result": [
+        {
+         "name": "dotnet",
+         "aliases": [
+          "dotnetcore"
+         ],
+         "label": "Microsoft .NET",
+         "category": "framework",
+         "tags": [
+          "framework",
+          "microsoft"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/dotnet/"
+        },
+        {
+         "name": "fedora",
+         "aliases": [],
+         "label": "Fedora Linux",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/fedora/"
+        },
+        {
+         "name": "mariadb",
+         "aliases": [],
+         "label": "MariaDB",
+         "category": "database",
+         "tags": [
+          "database"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/mariadb/"
+        },
+        {
+         "name": "mysql",
+         "aliases": [],
+         "label": "MySQL",
+         "category": "database",
+         "tags": [
+          "database",
+          "oracle"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/mysql/"
+        },
+        {
+         "name": "postgresql",
+         "aliases": [
+          "postgres",
+          "pg",
+          "psql",
+          "pgsql"
+         ],
+         "label": "PostgreSQL",
+         "category": "database",
+         "tags": [
+          "database"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/postgresql/"
+        },
+        {
+         "name": "rhel",
+         "aliases": [
+          "redhat",
+          "redhatlinux"
+         ],
+         "label": "Red Hat Enterprise Linux",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os",
+          "red-hat"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/rhel/"
+        },
+        {
+         "name": "opensuse",
+         "aliases": [
+          "opensuseleap"
+         ],
+         "label": "openSUSE",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/opensuse/"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/dotnet/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "last_modified": "2026-12-09T01:02:03+00:00",
+       "result": {
+        "name": "dotnet",
+        "aliases": [
+         "dotnetcore"
+        ],
+        "label": "Microsoft .NET",
+        "category": "framework",
+        "tags": [
+         "framework",
+         "microsoft"
+        ],
+        "versionCommand": "dotnet --version",
+        "identifiers": [
+         {
+          "type": "repology",
+          "id": "dotnet"
+         }
+        ],
+        "labels": {
+         "eoas": null,
+         "discontinued": null,
+         "eol": "Support Status",
+         "eoes": null
+        },
+        "links": {
+         "icon": "https://cdn.jsdelivr.net/npm/simple-icons/icons/dotnet.svg",
+         "html": "https://endoflife.date/dotnet",
+         "releasePolicy": "https://dotnet.microsoft.com/platform/support/policy/dotnet-core"
+        },
+        "releases": [
+         {
+          "name": "11",
+          "codename": null,
+          "label": "11",
+          "releaseDate": "2026-11-10",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEol": false,
+          "eolFrom": "2028-11-14",
+          "isMaintained": true,
+          "latest": {
+           "name": "11.0.1",
+           "date": "2026-12-08",
+           "link": null
+          },
+          "custom": null
+         },
+         {
+          "name": "10",
+          "codename": null,
+          "label": "10 (LTS)",
+          "releaseDate": "2025-11-11",
+          "isLts": true,
+          "ltsFrom": null,
+          "isEol": false,
+          "eolFrom": "2028-11-14",
+          "isMaintained": true,
+          "latest": {
+           "name": "10.0.16",
+           "date": "2026-12-08",
+           "link": null
+          },
+          "custom": null
+         },
+         {
+          "name": "9",
+          "codename": null,
+          "label": "9",
+          "releaseDate": "2024-11-12",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEol": true,
+          "eolFrom": "2026-11-10",
+          "isMaintained": false,
+          "latest": {
+           "name": "9.0.23",
+           "date": "2026-11-10",
+           "link": null
+          },
+          "custom": null
+         },
+         {
+          "name": "8",
+          "codename": null,
+          "label": "8 (LTS)",
+          "releaseDate": "2023-11-14",
+          "isLts": true,
+          "ltsFrom": null,
+          "isEol": true,
+          "eolFrom": "2026-11-10",
+          "isMaintained": false,
+          "latest": {
+           "name": "8.0.34",
+           "date": "2026-11-10",
+           "link": null
+          },
+          "custom": null
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Microsoft .NET 11: support and end of life",
+      "url": "https://endoflife.date/dotnet",
+      "date": "2026-12-09",
+      "kind": "data",
+      "id": "Microsoft .NET 11",
+      "text": "Microsoft .NET 11 reaches its end of life on 2028-11-14. Microsoft .NET 11 still gets support. Microsoft .NET 11 was released on 2026-11-10. Microsoft .NET 11 is not a version with long-term support (LTS). The newest release of Microsoft .NET 11 is 11.0.1, published on 2026-12-08. Versions of Microsoft .NET that have not reached their end of life: 11 (end of life 2028-11-14), 10 (LTS, end of life 2028-11-14).",
+      "snippet": "Microsoft .NET 11 reaches its end of life on 2028-11-14. Microsoft .NET 11 still gets support. Microsoft .NET 11 was released on 2026-11-10. Microsoft .NET 11 is not a version with long-term support (LTS). The newest release of Microsoft .NET 11 is 11.0.1, published on 2026-12-08. Versions of ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "a device with a letter in its version, and several ends",
+   "note": "computed from the public data of endoflife.date (MIT licence) by the rules of its own generator, as of 2026-12-27; cut to a few products and versions; the time of the last change is made",
+   "input": {
+    "query": "Pixel 6a"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "total": 8,
+       "result": [
+        {
+         "name": "django",
+         "aliases": [],
+         "label": "Django",
+         "category": "framework",
+         "tags": [
+          "framework",
+          "python-runtime"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/django/"
+        },
+        {
+         "name": "macos",
+         "aliases": [
+          "mac"
+         ],
+         "label": "Apple macOS",
+         "category": "os",
+         "tags": [
+          "apple",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/macos/"
+        },
+        {
+         "name": "openssl",
+         "aliases": [],
+         "label": "OpenSSL",
+         "category": "framework",
+         "tags": [
+          "framework"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/openssl/"
+        },
+        {
+         "name": "pixel",
+         "aliases": [],
+         "label": "Google Pixel",
+         "category": "device",
+         "tags": [
+          "device",
+          "google",
+          "mobile-phone"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/pixel/"
+        },
+        {
+         "name": "php",
+         "aliases": [],
+         "label": "PHP",
+         "category": "lang",
+         "tags": [
+          "lang"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/php/"
+        },
+        {
+         "name": "redis",
+         "aliases": [],
+         "label": "Redis",
+         "category": "database",
+         "tags": [
+          "database"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/redis/"
+        },
+        {
+         "name": "ruby",
+         "aliases": [],
+         "label": "Ruby",
+         "category": "lang",
+         "tags": [
+          "lang"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/ruby/"
+        },
+        {
+         "name": "windows",
+         "aliases": [],
+         "label": "Microsoft Windows",
+         "category": "os",
+         "tags": [
+          "microsoft",
+          "os",
+          "windows"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/windows/"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/pixel/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "last_modified": "2026-08-21T08:08:08+00:00",
+       "result": {
+        "name": "pixel",
+        "aliases": [],
+        "label": "Google Pixel",
+        "category": "device",
+        "tags": [
+         "device",
+         "google",
+         "mobile-phone"
+        ],
+        "versionCommand": "Settings -> About Phone -> Regulatory labels",
+        "identifiers": [],
+        "labels": {
+         "eoas": "Android Updates",
+         "discontinued": "Discontinued",
+         "eol": "Security Updates",
+         "eoes": null
+        },
+        "links": {
+         "icon": "https://cdn.jsdelivr.net/npm/simple-icons/icons/google.svg",
+         "html": "https://endoflife.date/pixel",
+         "releasePolicy": "https://support.google.com/nexus/answer/4457705"
+        },
+        "releases": [
+         {
+          "name": "11",
+          "codename": null,
+          "label": "Pixel 11",
+          "releaseDate": "2026-08-20",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEoas": false,
+          "eoasFrom": "2033-08-01",
+          "isEol": false,
+          "eolFrom": "2033-08-01",
+          "isDiscontinued": false,
+          "discontinuedFrom": null,
+          "isMaintained": true,
+          "latest": null,
+          "custom": {
+           "supportedAndroidVersions": "17"
+          }
+         },
+         {
+          "name": "9a",
+          "codename": null,
+          "label": "Pixel 9a",
+          "releaseDate": "2025-04-10",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEoas": false,
+          "eoasFrom": "2032-04-01",
+          "isEol": false,
+          "eolFrom": "2032-04-01",
+          "isDiscontinued": false,
+          "discontinuedFrom": null,
+          "isMaintained": true,
+          "latest": null,
+          "custom": {
+           "supportedAndroidVersions": "15 - 17"
+          }
+         },
+         {
+          "name": "6a",
+          "codename": null,
+          "label": "Pixel 6a",
+          "releaseDate": "2022-07-28",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEoas": false,
+          "eoasFrom": "2027-07-01",
+          "isEol": false,
+          "eolFrom": "2027-07-01",
+          "isDiscontinued": true,
+          "discontinuedFrom": null,
+          "isMaintained": true,
+          "latest": null,
+          "custom": {
+           "supportedAndroidVersions": "12 - 17"
+          }
+         },
+         {
+          "name": "5a",
+          "codename": null,
+          "label": "Pixel 5a",
+          "releaseDate": "2021-08-26",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEoas": true,
+          "eoasFrom": "2024-08-01",
+          "isEol": true,
+          "eolFrom": "2024-08-01",
+          "isDiscontinued": true,
+          "discontinuedFrom": "2022-07-21",
+          "isMaintained": false,
+          "latest": null,
+          "custom": {
+           "supportedAndroidVersions": "11 - 14"
+          }
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Google Pixel 6a: support and end of life",
+      "url": "https://endoflife.date/pixel",
+      "date": "2026-08-21",
+      "kind": "data",
+      "id": "Google Pixel 6a",
+      "text": "Google Pixel 6a reaches its end of life on 2027-07-01. Google Pixel 6a still gets support. The active support of Google Pixel 6a (\"Android Updates\") ends on 2027-07-01. Google Pixel 6a was released on 2022-07-28. Google Pixel 6a has been discontinued. The newest version of Google Pixel is Pixel 11, released on 2026-08-20. Versions of Google Pixel that have not reached their end of life: Pixel 11 (end of life 2033-08-01), Pixel 9a (end of life 2032-04-01), Pixel 6a (end of life 2027-07-01).",
+      "snippet": "Google Pixel 6a reaches its end of life on 2027-07-01. Google Pixel 6a still gets support. The active support of Google Pixel 6a (\"Android Updates\") ends on 2027-07-01. Google Pixel 6a was released on 2022-07-28. Google Pixel 6a has been discontinued. The newest version of Google Pixel is Pixel ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "a short name, and a version that does not exist yet",
+   "note": "computed from the public data of endoflife.date (MIT licence) by the rules of its own generator, as of 2026-12-27; cut to a few products and versions; the time of the last change is made",
+   "input": {
+    "query": "postgres 42"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "total": 7,
+       "result": [
+        {
+         "name": "dotnet",
+         "aliases": [
+          "dotnetcore"
+         ],
+         "label": "Microsoft .NET",
+         "category": "framework",
+         "tags": [
+          "framework",
+          "microsoft"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/dotnet/"
+        },
+        {
+         "name": "fedora",
+         "aliases": [],
+         "label": "Fedora Linux",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/fedora/"
+        },
+        {
+         "name": "mariadb",
+         "aliases": [],
+         "label": "MariaDB",
+         "category": "database",
+         "tags": [
+          "database"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/mariadb/"
+        },
+        {
+         "name": "mysql",
+         "aliases": [],
+         "label": "MySQL",
+         "category": "database",
+         "tags": [
+          "database",
+          "oracle"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/mysql/"
+        },
+        {
+         "name": "postgresql",
+         "aliases": [
+          "postgres",
+          "pg",
+          "psql",
+          "pgsql"
+         ],
+         "label": "PostgreSQL",
+         "category": "database",
+         "tags": [
+          "database"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/postgresql/"
+        },
+        {
+         "name": "rhel",
+         "aliases": [
+          "redhat",
+          "redhatlinux"
+         ],
+         "label": "Red Hat Enterprise Linux",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os",
+          "red-hat"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/rhel/"
+        },
+        {
+         "name": "opensuse",
+         "aliases": [
+          "opensuseleap"
+         ],
+         "label": "openSUSE",
+         "category": "os",
+         "tags": [
+          "linux-distribution",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/opensuse/"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/postgresql/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "last_modified": "2026-11-20T10:10:10+00:00",
+       "result": {
+        "name": "postgresql",
+        "aliases": [
+         "postgres",
+         "pg",
+         "psql",
+         "pgsql"
+        ],
+        "label": "PostgreSQL",
+        "category": "database",
+        "tags": [
+         "database"
+        ],
+        "versionCommand": "psql -c \"SELECT version();\"",
+        "identifiers": [
+         {
+          "type": "repology",
+          "id": "postgresql"
+         }
+        ],
+        "labels": {
+         "eoas": null,
+         "discontinued": null,
+         "eol": "Support Status",
+         "eoes": null
+        },
+        "links": {
+         "icon": "https://cdn.jsdelivr.net/npm/simple-icons/icons/postgresql.svg",
+         "html": "https://endoflife.date/postgresql",
+         "releasePolicy": "https://www.postgresql.org/support/versioning/"
+        },
+        "releases": [
+         {
+          "name": "19",
+          "codename": null,
+          "label": "19",
+          "releaseDate": "2026-11-19",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEol": false,
+          "eolFrom": "2031-11-19",
+          "isMaintained": true,
+          "latest": {
+           "name": "19.0",
+           "date": "2026-11-16",
+           "link": "https://www.postgresql.org/docs/release/19.0/"
+          },
+          "custom": null
+         },
+         {
+          "name": "18",
+          "codename": null,
+          "label": "18",
+          "releaseDate": "2025-09-25",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEol": false,
+          "eolFrom": "2030-11-14",
+          "isMaintained": true,
+          "latest": {
+           "name": "18.7",
+           "date": "2026-11-09",
+           "link": "https://www.postgresql.org/docs/release/18.7/"
+          },
+          "custom": null
+         },
+         {
+          "name": "17",
+          "codename": null,
+          "label": "17",
+          "releaseDate": "2024-09-26",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEol": false,
+          "eolFrom": "2029-11-08",
+          "isMaintained": true,
+          "latest": {
+           "name": "17.12",
+           "date": "2026-11-09",
+           "link": "https://www.postgresql.org/docs/release/17.12/"
+          },
+          "custom": null
+         },
+         {
+          "name": "13",
+          "codename": null,
+          "label": "13",
+          "releaseDate": "2020-09-24",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEol": true,
+          "eolFrom": "2025-11-13",
+          "isMaintained": false,
+          "latest": {
+           "name": "13.23",
+           "date": "2025-11-10",
+           "link": "https://www.postgresql.org/docs/release/13.23/"
+          },
+          "custom": null
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "PostgreSQL 19: support and end of life",
+      "url": "https://endoflife.date/postgresql",
+      "date": "2026-11-20",
+      "kind": "data",
+      "id": "PostgreSQL 19",
+      "text": "There is no version 42 of PostgreSQL on endoflife.date. PostgreSQL 19 reaches its end of life on 2031-11-19. PostgreSQL 19 still gets support. PostgreSQL 19 was released on 2026-11-19. The newest release of PostgreSQL 19 is 19.0, published on 2026-11-16. Versions of PostgreSQL that have not reached their end of life: 19 (end of life 2031-11-19), 18 (end of life 2030-11-14), 17 (end of life 2029-11-08).",
+      "snippet": "There is no version 42 of PostgreSQL on endoflife.date. PostgreSQL 19 reaches its end of life on 2031-11-19. PostgreSQL 19 still gets support. PostgreSQL 19 was released on 2026-11-19. The newest release of PostgreSQL 19 is 19.0, published on 2026-11-16. Versions of PostgreSQL that have not ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "the newest with long-term support, asked for without a number",
+   "note": "computed from the public data of endoflife.date (MIT licence) by the rules of its own generator, as of 2026-12-27; cut to a few products and versions; the time of the last change is made",
+   "input": {
+    "query": "openssl LTS"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "total": 8,
+       "result": [
+        {
+         "name": "django",
+         "aliases": [],
+         "label": "Django",
+         "category": "framework",
+         "tags": [
+          "framework",
+          "python-runtime"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/django/"
+        },
+        {
+         "name": "macos",
+         "aliases": [
+          "mac"
+         ],
+         "label": "Apple macOS",
+         "category": "os",
+         "tags": [
+          "apple",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/macos/"
+        },
+        {
+         "name": "openssl",
+         "aliases": [],
+         "label": "OpenSSL",
+         "category": "framework",
+         "tags": [
+          "framework"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/openssl/"
+        },
+        {
+         "name": "pixel",
+         "aliases": [],
+         "label": "Google Pixel",
+         "category": "device",
+         "tags": [
+          "device",
+          "google",
+          "mobile-phone"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/pixel/"
+        },
+        {
+         "name": "php",
+         "aliases": [],
+         "label": "PHP",
+         "category": "lang",
+         "tags": [
+          "lang"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/php/"
+        },
+        {
+         "name": "redis",
+         "aliases": [],
+         "label": "Redis",
+         "category": "database",
+         "tags": [
+          "database"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/redis/"
+        },
+        {
+         "name": "ruby",
+         "aliases": [],
+         "label": "Ruby",
+         "category": "lang",
+         "tags": [
+          "lang"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/ruby/"
+        },
+        {
+         "name": "windows",
+         "aliases": [],
+         "label": "Microsoft Windows",
+         "category": "os",
+         "tags": [
+          "microsoft",
+          "os",
+          "windows"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/windows/"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/openssl/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "last_modified": "2026-10-25T00:30:00+00:00",
+       "result": {
+        "name": "openssl",
+        "aliases": [],
+        "label": "OpenSSL",
+        "category": "framework",
+        "tags": [
+         "framework"
+        ],
+        "versionCommand": "openssl version",
+        "identifiers": [
+         {
+          "type": "purl",
+          "id": "pkg:github/openssl/openssl"
+         }
+        ],
+        "labels": {
+         "eoas": null,
+         "discontinued": null,
+         "eol": "Supported",
+         "eoes": "Premium support"
+        },
+        "links": {
+         "icon": "https://cdn.jsdelivr.net/npm/simple-icons/icons/openssl.svg",
+         "html": "https://endoflife.date/openssl",
+         "releasePolicy": "https://openssl-library.org/policies/releasestrat/index.html"
+        },
+        "releases": [
+         {
+          "name": "4.1",
+          "codename": null,
+          "label": "4.1",
+          "releaseDate": "2026-10-23",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEol": false,
+          "eolFrom": "2027-11-23",
+          "isEoes": null,
+          "eoesFrom": null,
+          "isMaintained": true,
+          "latest": {
+           "name": "4.1.1",
+           "date": "2026-12-01",
+           "link": "https://github.com/openssl/openssl/blob/master/CHANGES.md#openssl-41"
+          },
+          "custom": null
+         },
+         {
+          "name": "4.0",
+          "codename": null,
+          "label": "4.0",
+          "releaseDate": "2026-04-14",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEol": false,
+          "eolFrom": "2027-05-14",
+          "isEoes": null,
+          "eoesFrom": null,
+          "isMaintained": true,
+          "latest": {
+           "name": "4.0.4",
+           "date": "2026-12-01",
+           "link": "https://github.com/openssl/openssl/blob/master/CHANGES.md#openssl-40"
+          },
+          "custom": null
+         },
+         {
+          "name": "3.5",
+          "codename": null,
+          "label": "3.5 (LTS)",
+          "releaseDate": "2025-04-08",
+          "isLts": true,
+          "ltsFrom": null,
+          "isEol": false,
+          "eolFrom": "2030-04-08",
+          "isEoes": null,
+          "eoesFrom": null,
+          "isMaintained": true,
+          "latest": {
+           "name": "3.5.10",
+           "date": "2026-12-01",
+           "link": "https://github.com/openssl/openssl/blob/master/CHANGES.md#openssl-35"
+          },
+          "custom": null
+         },
+         {
+          "name": "3.0",
+          "codename": null,
+          "label": "3.0 (LTS)",
+          "releaseDate": "2021-09-07",
+          "isLts": true,
+          "ltsFrom": null,
+          "isEol": true,
+          "eolFrom": "2026-09-07",
+          "isEoes": false,
+          "eoesFrom": null,
+          "isMaintained": true,
+          "latest": {
+           "name": "3.0.22",
+           "date": "2026-08-25",
+           "link": "https://openssl-library.org/news/openssl-3.0-notes/index.html"
+          },
+          "custom": null
+         },
+         {
+          "name": "1.1.1",
+          "codename": null,
+          "label": "1.1.1 (LTS)",
+          "releaseDate": "2018-09-11",
+          "isLts": true,
+          "ltsFrom": null,
+          "isEol": true,
+          "eolFrom": "2023-09-11",
+          "isEoes": false,
+          "eoesFrom": null,
+          "isMaintained": true,
+          "latest": {
+           "name": "1.1.1w",
+           "date": "2023-09-12",
+           "link": "https://openssl-library.org/news/vulnerabilities-1.1.1/"
+          },
+          "custom": null
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "OpenSSL 3.5: support and end of life",
+      "url": "https://endoflife.date/openssl",
+      "date": "2026-10-25",
+      "kind": "data",
+      "id": "OpenSSL 3.5",
+      "text": "OpenSSL 3.5 reaches its end of life on 2030-04-08. OpenSSL 3.5 still gets support. OpenSSL 3.5 was released on 2025-04-08. OpenSSL 3.5 is a version with long-term support (LTS). The newest release of OpenSSL 3.5 is 3.5.10, published on 2026-12-01. The newest version of OpenSSL is 4.1, released on 2026-10-23. Versions of OpenSSL that have not reached their end of life: 4.1 (end of life 2027-11-23), 4.0 (end of life 2027-05-14), 3.5 (LTS, end of life 2030-04-08).",
+      "snippet": "OpenSSL 3.5 reaches its end of life on 2030-04-08. OpenSSL 3.5 still gets support. OpenSSL 3.5 was released on 2025-04-08. OpenSSL 3.5 is a version with long-term support (LTS). The newest release of OpenSSL 3.5 is 3.5.10, published on 2026-12-01. The newest version of OpenSSL is 4.1, released ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "the first number of a version",
+   "note": "computed from the public data of endoflife.date (MIT licence) by the rules of its own generator, as of 2026-12-27; cut to a few products and versions; the time of the last change is made",
+   "input": {
+    "query": "Django 4"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "total": 8,
+       "result": [
+        {
+         "name": "django",
+         "aliases": [],
+         "label": "Django",
+         "category": "framework",
+         "tags": [
+          "framework",
+          "python-runtime"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/django/"
+        },
+        {
+         "name": "macos",
+         "aliases": [
+          "mac"
+         ],
+         "label": "Apple macOS",
+         "category": "os",
+         "tags": [
+          "apple",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/macos/"
+        },
+        {
+         "name": "openssl",
+         "aliases": [],
+         "label": "OpenSSL",
+         "category": "framework",
+         "tags": [
+          "framework"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/openssl/"
+        },
+        {
+         "name": "pixel",
+         "aliases": [],
+         "label": "Google Pixel",
+         "category": "device",
+         "tags": [
+          "device",
+          "google",
+          "mobile-phone"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/pixel/"
+        },
+        {
+         "name": "php",
+         "aliases": [],
+         "label": "PHP",
+         "category": "lang",
+         "tags": [
+          "lang"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/php/"
+        },
+        {
+         "name": "redis",
+         "aliases": [],
+         "label": "Redis",
+         "category": "database",
+         "tags": [
+          "database"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/redis/"
+        },
+        {
+         "name": "ruby",
+         "aliases": [],
+         "label": "Ruby",
+         "category": "lang",
+         "tags": [
+          "lang"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/ruby/"
+        },
+        {
+         "name": "windows",
+         "aliases": [],
+         "label": "Microsoft Windows",
+         "category": "os",
+         "tags": [
+          "microsoft",
+          "os",
+          "windows"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/windows/"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/django/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "last_modified": "2026-12-03T13:00:00+00:00",
+       "result": {
+        "name": "django",
+        "aliases": [],
+        "label": "Django",
+        "category": "framework",
+        "tags": [
+         "framework",
+         "python-runtime"
+        ],
+        "versionCommand": "python -c \"import django; print(django.get_version())\"",
+        "identifiers": [
+         {
+          "type": "repology",
+          "id": "python:django"
+         }
+        ],
+        "labels": {
+         "eoas": "Active Support",
+         "discontinued": null,
+         "eol": "Security Support",
+         "eoes": null
+        },
+        "links": {
+         "icon": "https://cdn.jsdelivr.net/npm/simple-icons/icons/django.svg",
+         "html": "https://endoflife.date/django",
+         "releasePolicy": "https://www.djangoproject.com/download/#supported-versions"
+        },
+        "releases": [
+         {
+          "name": "6.1",
+          "codename": null,
+          "label": "6.1",
+          "releaseDate": "2026-08-05",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEoas": false,
+          "eoasFrom": "2027-04-30",
+          "isEol": false,
+          "eolFrom": "2027-12-31",
+          "isMaintained": true,
+          "latest": {
+           "name": "6.1.4",
+           "date": "2026-12-02",
+           "link": "https://docs.djangoproject.com/en/6.1/releases/6.1.4/"
+          },
+          "custom": {
+           "supportedPythonVersions": "3.12 - 3.15 (added in 6.1.3)"
+          }
+         },
+         {
+          "name": "6.0",
+          "codename": null,
+          "label": "6.0",
+          "releaseDate": "2025-12-03",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEoas": true,
+          "eoasFrom": "2026-08-04",
+          "isEol": false,
+          "eolFrom": "2027-04-30",
+          "isMaintained": true,
+          "latest": {
+           "name": "6.0.11",
+           "date": "2026-12-02",
+           "link": "https://docs.djangoproject.com/en/6.0/releases/6.0.11/"
+          },
+          "custom": {
+           "supportedPythonVersions": "3.12 - 3.14"
+          }
+         },
+         {
+          "name": "5.2",
+          "codename": null,
+          "label": "5.2 (LTS)",
+          "releaseDate": "2025-04-02",
+          "isLts": true,
+          "ltsFrom": null,
+          "isEoas": true,
+          "eoasFrom": "2025-12-03",
+          "isEol": false,
+          "eolFrom": "2028-04-30",
+          "isMaintained": true,
+          "latest": {
+           "name": "5.2.20",
+           "date": "2026-12-02",
+           "link": "https://docs.djangoproject.com/en/5.2/releases/5.2.20/"
+          },
+          "custom": {
+           "supportedPythonVersions": "3.10 - 3.14 (added in 5.2.8)"
+          }
+         },
+         {
+          "name": "4.2",
+          "codename": null,
+          "label": "4.2 (LTS)",
+          "releaseDate": "2023-04-03",
+          "isLts": true,
+          "ltsFrom": null,
+          "isEoas": true,
+          "eoasFrom": "2023-12-04",
+          "isEol": true,
+          "eolFrom": "2026-04-07",
+          "isMaintained": false,
+          "latest": {
+           "name": "4.2.30",
+           "date": "2026-04-07",
+           "link": "https://docs.djangoproject.com/en/4.2/releases/4.2.30/"
+          },
+          "custom": {
+           "supportedPythonVersions": "3.8 - 3.12 (added in 4.2.8)"
+          }
+         },
+         {
+          "name": "4.1",
+          "codename": null,
+          "label": "4.1",
+          "releaseDate": "2022-08-03",
+          "isLts": false,
+          "ltsFrom": null,
+          "isEoas": true,
+          "eoasFrom": "2023-04-05",
+          "isEol": true,
+          "eolFrom": "2023-12-01",
+          "isMaintained": false,
+          "latest": {
+           "name": "4.1.13",
+           "date": "2023-11-01",
+           "link": "https://docs.djangoproject.com/en/4.1/releases/4.1.13/"
+          },
+          "custom": {
+           "supportedPythonVersions": "3.8 - 3.11 (added in 4.1.3)"
+          }
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Django 4.2: support and end of life",
+      "url": "https://endoflife.date/django",
+      "date": "2026-12-03",
+      "kind": "data",
+      "id": "Django 4.2",
+      "text": "Django 4.2 reached its end of life on 2026-04-07. Django 4.2 gets no support any more. The active support of Django 4.2 ended on 2023-12-04. Django 4.2 was released on 2023-04-03. Django 4.2 is a version with long-term support (LTS). The newest release of Django 4.2 is 4.2.30, published on 2026-04-07. Other versions of Django that begin like this: 4.1 (end of life 2023-12-01). The newest version of Django is 6.1, released on 2026-08-05. Versions of Django that have not reached their end of life: 6.1 (end of life 2027-12-31), 6.0 (end of life 2027-04-30), 5.2 (LTS, end of life 2028-04-30).",
+      "snippet": "Django 4.2 reached its end of life on 2026-04-07. Django 4.2 gets no support any more. The active support of Django 4.2 ended on 2023-12-04. Django 4.2 was released on 2023-04-03. Django 4.2 is a version with long-term support (LTS). The newest release of Django 4.2 is 4.2.30, published on ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "nothing that is like a product",
+   "note": "computed from the public data of endoflife.date (MIT licence) by the rules of its own generator, as of 2026-12-27; cut to a few products and versions; the time of the last change is made",
+   "input": {
+    "query": "sourdough bread 2"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "total": 8,
+       "result": [
+        {
+         "name": "django",
+         "aliases": [],
+         "label": "Django",
+         "category": "framework",
+         "tags": [
+          "framework",
+          "python-runtime"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/django/"
+        },
+        {
+         "name": "macos",
+         "aliases": [
+          "mac"
+         ],
+         "label": "Apple macOS",
+         "category": "os",
+         "tags": [
+          "apple",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/macos/"
+        },
+        {
+         "name": "openssl",
+         "aliases": [],
+         "label": "OpenSSL",
+         "category": "framework",
+         "tags": [
+          "framework"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/openssl/"
+        },
+        {
+         "name": "pixel",
+         "aliases": [],
+         "label": "Google Pixel",
+         "category": "device",
+         "tags": [
+          "device",
+          "google",
+          "mobile-phone"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/pixel/"
+        },
+        {
+         "name": "php",
+         "aliases": [],
+         "label": "PHP",
+         "category": "lang",
+         "tags": [
+          "lang"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/php/"
+        },
+        {
+         "name": "redis",
+         "aliases": [],
+         "label": "Redis",
+         "category": "database",
+         "tags": [
+          "database"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/redis/"
+        },
+        {
+         "name": "ruby",
+         "aliases": [],
+         "label": "Ruby",
+         "category": "lang",
+         "tags": [
+          "lang"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/ruby/"
+        },
+        {
+         "name": "windows",
+         "aliases": [],
+         "label": "Microsoft Windows",
+         "category": "os",
+         "tags": [
+          "microsoft",
+          "os",
+          "windows"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/windows/"
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": []
+   }
+  },
+  {
+   "name": "an error inside a good answer: the product",
+   "note": "form made",
+   "input": {
+    "query": "redis 7.2"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "total": 8,
+       "result": [
+        {
+         "name": "django",
+         "aliases": [],
+         "label": "Django",
+         "category": "framework",
+         "tags": [
+          "framework",
+          "python-runtime"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/django/"
+        },
+        {
+         "name": "macos",
+         "aliases": [
+          "mac"
+         ],
+         "label": "Apple macOS",
+         "category": "os",
+         "tags": [
+          "apple",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/macos/"
+        },
+        {
+         "name": "openssl",
+         "aliases": [],
+         "label": "OpenSSL",
+         "category": "framework",
+         "tags": [
+          "framework"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/openssl/"
+        },
+        {
+         "name": "pixel",
+         "aliases": [],
+         "label": "Google Pixel",
+         "category": "device",
+         "tags": [
+          "device",
+          "google",
+          "mobile-phone"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/pixel/"
+        },
+        {
+         "name": "php",
+         "aliases": [],
+         "label": "PHP",
+         "category": "lang",
+         "tags": [
+          "lang"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/php/"
+        },
+        {
+         "name": "redis",
+         "aliases": [],
+         "label": "Redis",
+         "category": "database",
+         "tags": [
+          "database"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/redis/"
+        },
+        {
+         "name": "ruby",
+         "aliases": [],
+         "label": "Ruby",
+         "category": "lang",
+         "tags": [
+          "lang"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/ruby/"
+        },
+        {
+         "name": "windows",
+         "aliases": [],
+         "label": "Microsoft Windows",
+         "category": "os",
+         "tags": [
+          "microsoft",
+          "os",
+          "windows"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/windows/"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/redis/"
+     },
+     "response": {
+      "body": {
+       "error": "come back later"
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "a good answer without its list",
+   "note": "made",
+   "input": {
+    "query": "ruby 3.3"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "total": 0
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "a product whose list of versions is empty",
+   "note": "made",
+   "input": {
+    "query": "php 8.2"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "total": 8,
+       "result": [
+        {
+         "name": "django",
+         "aliases": [],
+         "label": "Django",
+         "category": "framework",
+         "tags": [
+          "framework",
+          "python-runtime"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/django/"
+        },
+        {
+         "name": "macos",
+         "aliases": [
+          "mac"
+         ],
+         "label": "Apple macOS",
+         "category": "os",
+         "tags": [
+          "apple",
+          "os"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/macos/"
+        },
+        {
+         "name": "openssl",
+         "aliases": [],
+         "label": "OpenSSL",
+         "category": "framework",
+         "tags": [
+          "framework"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/openssl/"
+        },
+        {
+         "name": "pixel",
+         "aliases": [],
+         "label": "Google Pixel",
+         "category": "device",
+         "tags": [
+          "device",
+          "google",
+          "mobile-phone"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/pixel/"
+        },
+        {
+         "name": "php",
+         "aliases": [],
+         "label": "PHP",
+         "category": "lang",
+         "tags": [
+          "lang"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/php/"
+        },
+        {
+         "name": "redis",
+         "aliases": [],
+         "label": "Redis",
+         "category": "database",
+         "tags": [
+          "database"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/redis/"
+        },
+        {
+         "name": "ruby",
+         "aliases": [],
+         "label": "Ruby",
+         "category": "lang",
+         "tags": [
+          "lang"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/ruby/"
+        },
+        {
+         "name": "windows",
+         "aliases": [],
+         "label": "Microsoft Windows",
+         "category": "os",
+         "tags": [
+          "microsoft",
+          "os",
+          "windows"
+         ],
+         "uri": "https://endoflife.date/api/v1/products/windows/"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/php/"
+     },
+     "response": {
+      "body": {
+       "schema_version": "1.2.0",
+       "generated_at": "2026-12-27T00:12:09+00:00",
+       "last_modified": "2026-12-27T00:12:09+00:00",
+       "result": {
+        "name": "php",
+        "aliases": [],
+        "label": "PHP",
+        "category": "lang",
+        "tags": [
+         "lang"
+        ],
+        "versionCommand": "php --version",
+        "identifiers": [],
+        "labels": {
+         "eoas": "Active Support",
+         "discontinued": null,
+         "eol": "Security Support",
+         "eoes": null
+        },
+        "links": {
+         "icon": "https://cdn.jsdelivr.net/npm/simple-icons/icons/php.svg",
+         "html": "https://endoflife.date/php",
+         "releasePolicy": "https://www.php.net/supported-versions.php"
+        },
+        "releases": []
+       }
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "the server fails",
+   "note": "made",
+   "input": {
+    "query": "mariadb 11.4"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://endoflife.date/api/v1/products/"
+     },
+     "response": {
+      "status": 400,
+      "body": "<html><title>Bad request</title></html>"
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  }
+ ]
+}

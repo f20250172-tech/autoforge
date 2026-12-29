@@ -6,9 +6,9 @@ The operator says that the night train takes 11 hours, while a newspaper says 9.
 
 ## How sure is this?
 
-- **Travel time:** Supported by the maker or operator. No second independent source was found. But the sources do not agree, see below. Newest source: 1 June 2026. [1][2]
-- **Passengers in a year:** Supported by the maker or operator. No second independent source was found. Newest source: 1 June 2026. [3][5]
-- **Whether it runs every night:** Supported by the maker or operator. No second independent source was found. But the sources do not agree, see below. Newest source: 1 June 2026. [4][6]
+- **Travel time:** The maker or operator itself says this. No independent source was found that confirms it. But the sources do not agree, see below. Newest source: 1 June 2026. [1][2]
+- **Passengers in a year:** The maker or operator itself says this. No independent source was found that confirms it. Newest source: 1 June 2026. [3][5]
+- **Whether it runs every night:** The maker or operator itself says this. No independent source was found that confirms it. But the sources do not agree, see below. Newest source: 1 June 2026. [4][6]
 
 ## How long the trip takes
 
@@ -40,7 +40,7 @@ The number rose from 140,000 in 2023 to 182,000 in 2025 [3][5].
 - **Date:** 15 December 2026
 - **Searches:** 3 in 2 rounds: “night train Vessa Orlund”, “Orlundrail night train passengers”, “night train Vessa Orlund timetable winter”
 - **Sources asked:** Web search (18 results), News (6 results). The tools for these were built by AutoForge: News
-- **Sources with problems:** Statistics: resting until 14:00 after too many requests
+- **Sources with problems:** Statistics: not asked any more, because it had got too many requests
 - **Pages:** 3 read; 1 copy of the same text left out; 1 could not be read: [stats.orlund.example](https://stats.orlund.example/rail.pdf) (it is a PDF file)
 - **Questions to the language model:** 11 of at most 15 (2 for planning, 4 for reading, 3 for checking, 2 for writing), by small-model-1, small-model-2
 - **Who wrote what:** A language model chose the sentences in the pages and worded the statements. The program copied the quotations, links and dates from the pages itself, and compared numbers, dates and names with them. To be sure, read the quotation next to a statement.

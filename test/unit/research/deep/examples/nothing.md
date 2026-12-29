@@ -4,7 +4,7 @@ This is what the sources say, without a summary of our own:
 
 - “I think it was only two people in 2023.” [1]
 
-**Please note:** We found nothing about “Who paid for the work”. What we found about “The number of people in 2023” is not certain.
+**Please note:** We found nothing about “Who paid for the work”. One page that the search gave us could not be read, and it may say more. What we found about “The number of people in 2023” is not certain.
 
 ## How sure is this?
 
@@ -12,13 +12,13 @@ This is what the sources say, without a summary of our own:
 
 ## What we did not find
 
-- **Who paid for the work:** We searched for “How many people worked on the program Tinypad in 2023, and who paid them?”, “Tinypad funding”, “Tinypad sponsor OR donation”.
+- **Who paid for the work:** We searched for “How many people worked on the program Tinypad in 2023, and who paid them?”, “Tinypad funding”, “Tinypad sponsor OR donation”. One page from these searches could not be read, so an answer may stand where we could not look.
 
 ## The evidence
 
 | No. | What it says | Word for word | Source | Kind and date |
 |---|---|---|---|---|
-| 1 | (as quoted) | “I think it was only two people in 2023.” | [news.ycombinator.com](https://news.ycombinator.com/item?id=1) | comment or forum, 9 January 2024 |
+| 1 | (as quoted) | “I think it was only two people in 2023.” | [Tinypad: a small editor](https://news.ycombinator.com/item?id=1) (news.ycombinator.com) | comment or forum, 9 January 2024 |
 
 ## How this was made
 

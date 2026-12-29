@@ -14,6 +14,13 @@ export const RESEARCH_FIELDS = Object.freeze([
   'general', 'science', 'medicine', 'software', 'experience', 'numbers', 'law', 'books', 'news', 'archive',
 ]);
 
+/**
+ * How a source wants to be asked: with the words of a search; with few, because it only finds what has every word; or
+ * with the name of one thing, as in a register.
+ * @type {readonly import('../types.js').ResearchAsk[]}
+ */
+export const RESEARCH_ASKS = Object.freeze(['words', 'few words', 'name']);
+
 const NOT_EMPTY = '\\S';
 const COMPLETE_LINK = '^https?://[^\\s/]+(?:/\\S*)?$';
 const ISO_DATE = '^\\d{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\\d|3[01]))?)?$';

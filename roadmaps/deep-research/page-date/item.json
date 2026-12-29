@@ -1,0 +1,103 @@
+{
+ "form": "date",
+ "facts": "A page tells when it was published and last changed in up to five places. Ask them in this order; the first that gives a day counts.\n\n| WHERE | published | changed |\n|---|---|---|\n| `its data for search engines` | `dayInData(data, 'datePublished', url)` | `dayInData(data, 'dateModified', url)` |\n| `its own details (NAME)` | meta tags, see below | meta tags, see below |\n| `a marked date in its text` | `onlyDay` of the `times` that mean \"published\" | `onlyDay` of those that mean \"changed\" |\n| `its address` | `dayInAddress(url)` | - |\n| `the only marked date in its text` | `onlyDay` of all `times`, whatever they mean | - |\n\nMeta tags, by name. The first name in this order that gives a day counts, and NAME is that name.\n- published: article:published_time, og:article:published_time, article:published, citation_online_date, citation_publication_date, citation_date, datepublished, dc.date.issued, dcterms.issued, parsely-pub-date, pubdate, publish_date, date, dc.date, dcterms.date, dcterms.created\n- changed: article:modified_time, og:article:modified_time, article:modified, og:updated_time, datemodified, dcterms.modified, last-modified, lastmod\n- Never use another name: article:expiration_time, for example, is the day on which the page ends.\n\nLook for the published day and for the changed day, each in its own places, then:\n- The changed day is later than the published one, or only the changed one is known: date is the changed day, and from is\n  `last changed, says the page in WHERE`, followed by `; first published on DAY` when the published day is known.\n- Otherwise date is the published day, and from is `published, says the page in WHERE`. Many pages name a changed day that is before the published one: it does not count.\n- No day at all: `{ date: null }`.",
+ "manifest": {
+  "name": "page-date",
+  "version": "1.0.0",
+  "kind": "tool",
+  "title": "Find the day of a web page",
+  "description": "Finds the day on which a web page was published or last changed from its HTML, without a request, and says where it stands.",
+  "entry": "index.js",
+  "tools": [
+   {
+    "name": "date",
+    "description": "Finds the day on which a web page was published or last changed.",
+    "inputSchema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "url",
+      "html"
+     ],
+     "properties": {
+      "url": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 2000,
+       "description": "the address of the page"
+      },
+      "html": {
+       "type": "string",
+       "maxLength": 2000000,
+       "description": "the HTML of the page, or its beginning"
+      }
+     }
+    },
+    "risk": "safe",
+    "offers": {
+     "role": "research.date",
+     "goodFor": [
+      "general"
+     ],
+     "hosts": [],
+     "contract": "recorded/cases.json"
+    }
+   }
+  ],
+  "test": {
+   "cmd": "node",
+   "args": [
+    "--test",
+    "test/foundation/contract.test.js",
+    "test/foundation/source-rules.test.js"
+   ]
+  }
+ },
+ "spec": {
+  "title": "Find the day of a web page",
+  "summary": "A tool that finds the day on which a web page was published or last changed, from its HTML, and says where the day stands.",
+  "users": [
+   "the research bot"
+  ],
+  "features": [
+   {
+    "id": "F1",
+    "title": "Find the day",
+    "description": "Reads what a page says about its own dates and returns the one that counts.",
+    "acceptance": [
+     "The places are asked in the order of the facts, and the first one that gives a day counts",
+     "A changed day that is later than the published one is returned, and from names both; an earlier one does not count",
+     "Only things of the data that are a page count, not its pictures, films and comments",
+     "When a place names several days and does not say which one belongs to this page, it gives none",
+     "A page without a day gives { date: null } and no from"
+    ]
+   }
+  ],
+  "dataModel": [],
+  "interfaces": [],
+  "nonGoals": [
+   "No request, no setting, no guess from the visible text."
+  ],
+  "assumptions": [],
+  "risks": []
+ },
+ "plan": {
+  "overview": "One module that reads the dates of a page in a fixed order and returns one of them.",
+  "testStrategy": "The contract tests of the kit run it against pages with a known result.",
+  "files": [
+   {
+    "path": "src/date.js",
+    "kind": "source",
+    "purpose": "Finds the published and the changed day of a page and returns the one that counts, with a sentence about where it stands.",
+    "exports": [
+     "date({ url, html }) → { date: string | null, from?: string }"
+    ],
+    "dependsOn": [],
+    "approxLines": 45,
+    "covers": [
+     "F1"
+    ]
+   }
+  ]
+ }
+}

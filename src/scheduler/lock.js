@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ConfigError, ConflictError, errorMessage } from '../core/errors.js';
+import { processExists } from '../core/proc.js';
 import { safeJsonParse } from '../core/util.js';
 
 /**
@@ -139,16 +140,6 @@ function isHeld(file, lock, options) {
   // Our own pid on a lock we do not hold: a restarted container gives the daemon the same pid every time.
   if (lock.pid === options.pid && lock.host === environment(options).host) return held.has(`${lock.pid} ${file}`);
   return holderIsAlive(lock, options);
-}
-
-/** @param {number} pid */
-function processExists(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return err.code === 'EPERM'; // it exists but belongs to somebody else
-  }
 }
 
 /** @returns {string | undefined} Linux only; elsewhere the uptime has to do */

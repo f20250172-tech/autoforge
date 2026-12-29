@@ -1,0 +1,197 @@
+{
+ "form": "search",
+ "facts": "The search of Wikipedia (MediaWiki). Each language has its own server: `https://<language>.wikipedia.org`, for example en or de.\n\nRequest: GET `/w/api.php` with these parameters\n| name | value |\n|---|---|\n| action | query |\n| list | search |\n| srsearch | the words |\n| srlimit | how many hits at most |\n| format | json |\n| formatversion | 2 |\n\nAnswer (shortened):\n```json\n{ \"query\": { \"searchinfo\": { \"totalhits\": 632 }, \"search\": [\n  { \"ns\": 0, \"title\": \"Tidal power\", \"pageid\": 1000001, \"size\": 71290,\n    \"snippet\": \"sea. <span class=\\\"searchmatch\\\">Tidal</span> &amp; wave power ...\", \"timestamp\": \"2026-03-07T11:20:05Z\" } ] } }\n```\n- The list of hits is `query.search`. It is an empty array when nothing was found.\n- An error comes with HTTP status 200 as `{ \"error\": { \"code\": \"...\", \"info\": \"a sentence\" } }`, and then there is no `query`.\n- `title` is plain text. `snippet` holds tags and entities; it can be empty or not there.\n- `timestamp` is the last change of the article; it can be missing. The result needs only its day.\n\nThe page of an article: the same server, `/wiki/`, then the title with \"_\" in place of every space. Characters of the title that mean something in an address (such as ? & % # +) must be escaped there; for / and : both forms open the page.\n\nThe result: title, url, snippet, date (that day), kind (always \"encyclopaedia\"), id (`pageid` as text).",
+ "manifest": {
+  "name": "wikipedia-search",
+  "version": "1.0.0",
+  "kind": "tool",
+  "title": "Search in Wikipedia",
+  "description": "Finds articles of Wikipedia in 41 languages: background, terms and names, not proof.",
+  "entry": "index.js",
+  "tools": [
+   {
+    "name": "search",
+    "description": "Finds Wikipedia articles for words.",
+    "inputSchema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "query"
+     ],
+     "properties": {
+      "query": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 300,
+       "description": "words to look for"
+      },
+      "limit": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 20,
+       "default": 5,
+       "description": "how many results at most"
+      },
+      "language": {
+       "type": "string",
+       "enum": [
+        "en",
+        "ar",
+        "bg",
+        "ca",
+        "cs",
+        "da",
+        "de",
+        "el",
+        "es",
+        "et",
+        "eu",
+        "fa",
+        "fi",
+        "fr",
+        "he",
+        "hi",
+        "hr",
+        "hu",
+        "hy",
+        "id",
+        "it",
+        "ja",
+        "ko",
+        "lt",
+        "lv",
+        "ms",
+        "nl",
+        "no",
+        "pl",
+        "pt",
+        "ro",
+        "ru",
+        "sk",
+        "sl",
+        "sr",
+        "sv",
+        "th",
+        "tr",
+        "uk",
+        "vi",
+        "zh"
+       ],
+       "default": "en",
+       "description": "code of the language, as in the address of that Wikipedia"
+      }
+     }
+    },
+    "risk": "network",
+    "offers": {
+     "role": "research.search",
+     "goodFor": [
+      "general"
+     ],
+     "hosts": [
+      "en.wikipedia.org",
+      "ar.wikipedia.org",
+      "bg.wikipedia.org",
+      "ca.wikipedia.org",
+      "cs.wikipedia.org",
+      "da.wikipedia.org",
+      "de.wikipedia.org",
+      "el.wikipedia.org",
+      "es.wikipedia.org",
+      "et.wikipedia.org",
+      "eu.wikipedia.org",
+      "fa.wikipedia.org",
+      "fi.wikipedia.org",
+      "fr.wikipedia.org",
+      "he.wikipedia.org",
+      "hi.wikipedia.org",
+      "hr.wikipedia.org",
+      "hu.wikipedia.org",
+      "hy.wikipedia.org",
+      "id.wikipedia.org",
+      "it.wikipedia.org",
+      "ja.wikipedia.org",
+      "ko.wikipedia.org",
+      "lt.wikipedia.org",
+      "lv.wikipedia.org",
+      "ms.wikipedia.org",
+      "nl.wikipedia.org",
+      "no.wikipedia.org",
+      "pl.wikipedia.org",
+      "pt.wikipedia.org",
+      "ro.wikipedia.org",
+      "ru.wikipedia.org",
+      "sk.wikipedia.org",
+      "sl.wikipedia.org",
+      "sr.wikipedia.org",
+      "sv.wikipedia.org",
+      "th.wikipedia.org",
+      "tr.wikipedia.org",
+      "uk.wikipedia.org",
+      "vi.wikipedia.org",
+      "zh.wikipedia.org"
+     ],
+     "limits": {
+      "pauseMs": 6000
+     },
+     "contract": "recorded/cases.json"
+    }
+   }
+  ],
+  "test": {
+   "cmd": "node",
+   "args": [
+    "--test",
+    "test/foundation/contract.test.js",
+    "test/foundation/source-rules.test.js"
+   ]
+  }
+ },
+ "spec": {
+  "title": "Wikipedia search",
+  "summary": "A tool that finds Wikipedia articles for words and returns title, address, snippet and day of the last change.",
+  "users": [
+   "the research bot"
+  ],
+  "features": [
+   {
+    "id": "F1",
+    "title": "Search",
+    "description": "Asks the search of one Wikipedia and returns its hits.",
+    "acceptance": [
+     "Every hit of the answer becomes one result, in the same order",
+     "Title and snippet are plain text",
+     "The address opens the article, also when its title holds ?, &, %, + or a space",
+     "No hits give { results: [] }",
+     "An error inside the answer, and an answer without the list of hits, leave the function as a SourceError"
+    ]
+   }
+  ],
+  "dataModel": [],
+  "interfaces": [],
+  "nonGoals": [
+   "No cache, no second source, no setting."
+  ],
+  "assumptions": [],
+  "risks": []
+ },
+ "plan": {
+  "overview": "One module that asks the source and turns its answer into the result.",
+  "testStrategy": "The contract tests of the kit run it against recorded answers.",
+  "files": [
+   {
+    "path": "src/search.js",
+    "kind": "source",
+    "purpose": "Asks the search of Wikipedia for the words and returns its hits as results: title, url, snippet, date, kind and id.",
+    "exports": [
+     "search({ query, limit, language }) → Promise<{ results: Array<object> }>"
+    ],
+    "dependsOn": [],
+    "approxLines": 40,
+    "covers": [
+     "F1"
+    ]
+   }
+  ]
+ }
+}

@@ -1,0 +1,417 @@
+{
+ "cases": [
+  {
+   "name": "plus, ampersand and number sign",
+   "input": {
+    "query": "C++ & C#",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://en.wikipedia.org/w/api.php",
+      "query": {
+       "action": "query",
+       "list": "search",
+       "srsearch": "C++ & C#",
+       "srlimit": 3,
+       "format": "json",
+       "formatversion": 2
+      },
+      "optional": [
+       "srprop",
+       "utf8",
+       "srnamespace"
+      ]
+     },
+     "response": {
+      "body": {
+       "batchcomplete": true,
+       "continue": {
+        "sroffset": 3,
+        "continue": "-||"
+       },
+       "query": {
+        "searchinfo": {
+         "totalhits": 1910768
+        },
+        "search": [
+         {
+          "ns": 0,
+          "title": "C",
+          "pageid": 5200013,
+          "size": 32513,
+          "wordcount": 2687,
+          "snippet": "the mid-1950s. ⟨<span class=\"searchmatch\">C</span>⟩ with diacritics: <span class=\"searchmatch\">Ć</span> <span class=\"searchmatch\">ć</span> <span class=\"searchmatch\">Ĉ</span> <span class=\"searchmatch\">ĉ</span> <span class=\"searchmatch\">Č</span> <span class=\"searchmatch\">č</span> <span class=\"searchmatch\">Ċ</span> <span class=\"searchmatch\">ċ</span> <span class=\"searchmatch\">Ḉ</span> <span class=\"searchmatch\">ḉ</span> <span class=\"searchmatch\">Ƈ</span> <span class=\"searchmatch\">ƈ</span> <span class=\"searchmatch\">C̈</span> <span class=\"searchmatch\">c̈</span> <span class=\"searchmatch\">Ȼ</span> <span class=\"searchmatch\">ȼ</span> <span class=\"searchmatch\">Ç</span> <span class=\"searchmatch\">ç</span> Ꞔ ꞔ Ꞓ ꞓ ⟨<span class=\"searchmatch\">Ↄ</span>⟩ ⟨<span class=\"searchmatch\">ↄ</span>⟩ : Claudian letters © : copyright symbol °<span class=\"searchmatch\">C</span> : degree Celsius",
+          "timestamp": "2026-12-28T00:14:26Z"
+         },
+         {
+          "ns": 0,
+          "title": "C (programming language)",
+          "pageid": 6021,
+          "size": 104232,
+          "wordcount": 11203,
+          "snippet": "<span class=\"searchmatch\">C</span> is a general-purpose programming language created in 1972 by Dennis Ritchie. By design, <span class=\"searchmatch\">C</span> gives programmers relatively direct access to the features",
+          "timestamp": "2026-12-21T15:04:55Z"
+         },
+         {
+          "ns": 0,
+          "title": "C++",
+          "pageid": 72038,
+          "size": 65455,
+          "wordcount": 5388,
+          "snippet": "<span class=\"searchmatch\">C</span>++ is a high-level, general-purpose programming language created by Danish computer scientist Bjarne Stroustrup. First released in 1985 as an extension",
+          "timestamp": "2026-12-19T08:40:54Z"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "C",
+      "url": "https://en.wikipedia.org/wiki/C",
+      "snippet": "the mid-1950s. ⟨C⟩ with diacritics: Ć ć Ĉ ĉ Č č Ċ ċ Ḉ ḉ Ƈ ƈ C̈ c̈ Ȼ ȼ Ç ç Ꞔ ꞔ Ꞓ ꞓ ⟨Ↄ⟩ ⟨ↄ⟩ : Claudian letters © : copyright symbol °C : degree Celsius",
+      "date": "2026-12-28",
+      "kind": "encyclopaedia",
+      "id": "5200013"
+     },
+     {
+      "title": "C (programming language)",
+      "url": "https://en.wikipedia.org/wiki/C_(programming_language)",
+      "snippet": "C is a general-purpose programming language created in 1972 by Dennis Ritchie. By design, C gives programmers relatively direct access to the features",
+      "date": "2026-12-21",
+      "kind": "encyclopaedia",
+      "id": "6021"
+     },
+     {
+      "title": "C++",
+      "url": "https://en.wikipedia.org/wiki/C%2B%2B",
+      "snippet": "C++ is a high-level, general-purpose programming language created by Danish computer scientist Bjarne Stroustrup. First released in 1985 as an extension",
+      "date": "2026-12-19",
+      "kind": "encyclopaedia",
+      "id": "72038"
+     }
+    ]
+   }
+  },
+  {
+   "name": "nothing found",
+   "input": {
+    "query": "qqzzxjkv wptlmn",
+    "limit": 7
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://en.wikipedia.org/w/api.php",
+      "query": {
+       "action": "query",
+       "list": "search",
+       "srsearch": "qqzzxjkv wptlmn",
+       "srlimit": 7,
+       "format": "json",
+       "formatversion": 2
+      },
+      "optional": [
+       "srprop",
+       "utf8",
+       "srnamespace"
+      ]
+     },
+     "response": {
+      "body": {
+       "batchcomplete": true,
+       "query": {
+        "searchinfo": {
+         "totalhits": 0
+        },
+        "search": []
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": []
+   }
+  },
+  {
+   "name": "one hit in another language",
+   "note": "real form, made",
+   "input": {
+    "query": "東京 タワー",
+    "limit": 1,
+    "language": "ja"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://ja.wikipedia.org/w/api.php",
+      "query": {
+       "action": "query",
+       "list": "search",
+       "srsearch": "東京 タワー",
+       "srlimit": 1,
+       "format": "json",
+       "formatversion": 2
+      },
+      "optional": [
+       "srprop",
+       "utf8",
+       "srnamespace"
+      ]
+     },
+     "response": {
+      "body": {
+       "batchcomplete": true,
+       "continue": {
+        "sroffset": 3,
+        "continue": "-||"
+       },
+       "query": {
+        "searchinfo": {
+         "totalhits": 2665
+        },
+        "search": [
+         {
+          "ns": 0,
+          "title": "東京 タワー",
+          "pageid": 5123,
+          "size": 40210,
+          "wordcount": 3100,
+          "snippet": "<span class=\"searchmatch\">東京</span>&nbsp;タワー",
+          "timestamp": "2024-12-31T23:59:59Z"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "東京 タワー",
+      "url": "https://ja.wikipedia.org/wiki/%E6%9D%B1%E4%BA%AC_%E3%82%BF%E3%83%AF%E3%83%BC",
+      "snippet": "東京 タワー",
+      "date": "2024-12-31",
+      "kind": "encyclopaedia",
+      "id": "5123"
+     }
+    ]
+   }
+  },
+  {
+   "name": "an empty snippet, none at all, an entity and no time",
+   "note": "real form, second and third hit made",
+   "input": {
+    "query": "salt & pepper \"100%\"",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://en.wikipedia.org/w/api.php",
+      "query": {
+       "action": "query",
+       "list": "search",
+       "srsearch": "salt & pepper \"100%\"",
+       "srlimit": 3,
+       "format": "json",
+       "formatversion": 2
+      },
+      "optional": [
+       "srprop",
+       "utf8",
+       "srnamespace"
+      ]
+     },
+     "response": {
+      "body": {
+       "batchcomplete": true,
+       "continue": {
+        "sroffset": 4,
+        "continue": "-||"
+       },
+       "query": {
+        "searchinfo": {
+         "totalhits": 8336
+        },
+        "search": [
+         {
+          "ns": 0,
+          "title": "AC/DC discography",
+          "pageid": 4354534,
+          "size": 107246,
+          "wordcount": 4730,
+          "snippet": "",
+          "timestamp": "2026-12-15T20:55:27Z"
+         },
+         {
+          "ns": 0,
+          "title": "Salt & Pepper \"100%\"",
+          "pageid": 1157807,
+          "size": 39885,
+          "wordcount": 3133,
+          "snippet": "a &lt;b&gt; <span class=\"searchmatch\">Salt</span> &amp; pepper"
+         },
+         {
+          "ns": 0,
+          "title": "Pepper #5: a/b",
+          "pageid": 1000003,
+          "size": 900,
+          "wordcount": 90,
+          "timestamp": "2020-01-31T23:59:59Z"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "AC/DC discography",
+      "url": "https://en.wikipedia.org/wiki/AC%2FDC_discography",
+      "snippet": "",
+      "date": "2026-12-15",
+      "kind": "encyclopaedia",
+      "id": "4354534"
+     },
+     {
+      "title": "Salt & Pepper \"100%\"",
+      "url": "https://en.wikipedia.org/wiki/Salt_%26_Pepper_%22100%25%22",
+      "snippet": "a < b> Salt & pepper",
+      "kind": "encyclopaedia",
+      "id": "1157807"
+     },
+     {
+      "title": "Pepper #5: a/b",
+      "url": "https://en.wikipedia.org/wiki/Pepper_%235%3A_a%2Fb",
+      "snippet": "",
+      "date": "2020-01-31",
+      "kind": "encyclopaedia",
+      "id": "1000003"
+     }
+    ]
+   }
+  },
+  {
+   "name": "an error inside a good answer",
+   "note": "real form, made",
+   "input": {
+    "query": "glacier",
+    "limit": 6
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://en.wikipedia.org/w/api.php",
+      "query": {
+       "action": "query",
+       "list": "search",
+       "srsearch": "glacier",
+       "srlimit": 6,
+       "format": "json",
+       "formatversion": 2
+      },
+      "optional": [
+       "srprop",
+       "utf8",
+       "srnamespace"
+      ]
+     },
+     "response": {
+      "body": {
+       "error": {
+        "code": "search-error",
+        "info": "An error has occurred while searching: the index is not available."
+       },
+       "servedby": "mw1"
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "a good answer without its list",
+   "note": "made",
+   "input": {
+    "query": "coral reef",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://en.wikipedia.org/w/api.php",
+      "query": {
+       "action": "query",
+       "list": "search",
+       "srsearch": "coral reef",
+       "srlimit": 2,
+       "format": "json",
+       "formatversion": 2
+      },
+      "optional": [
+       "srprop",
+       "utf8",
+       "srnamespace"
+      ]
+     },
+     "response": {
+      "body": {
+       "batchcomplete": true,
+       "query": {
+        "searchinfo": {
+         "suggestion": "coral reefs"
+        }
+       }
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "a page instead of JSON",
+   "input": {
+    "query": "wind turbine",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://en.wikipedia.org/w/api.php",
+      "query": {
+       "action": "query",
+       "list": "search",
+       "srsearch": "wind turbine",
+       "srlimit": 3,
+       "format": "json",
+       "formatversion": 2
+      },
+      "optional": [
+       "srprop",
+       "utf8",
+       "srnamespace"
+      ]
+     },
+     "response": {
+      "status": 200,
+      "headers": {
+       "content-type": "text/html"
+      },
+      "body": "<!DOCTYPE html><html><head><title>Maintenance</title></head><body>We will be back soon.</body></html>"
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  }
+ ]
+}

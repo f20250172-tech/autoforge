@@ -1,0 +1,834 @@
+{
+ "cases": [
+  {
+   "name": "two, other order",
+   "note": "the questions are real, names of persons are made; the answers have the real form, their texts are made",
+   "input": {
+    "query": "sqlite concurrency android",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.stackexchange.com/2.3/search/advanced",
+      "query": {
+       "q": "sqlite concurrency android",
+       "site": "stackoverflow",
+       "sort": "relevance",
+       "order": "desc",
+       "pagesize": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "items": [
+        {
+         "tags": [
+          "android",
+          "database",
+          "sqlite"
+         ],
+         "owner": {
+          "user_id": 101,
+          "user_type": "registered",
+          "reputation": 2000,
+          "display_name": "Ben Example",
+          "link": "https://stackoverflow.com/users/101"
+         },
+         "is_answered": true,
+         "view_count": 240842,
+         "protected_date": 1391939450,
+         "accepted_answer_id": 3689883,
+         "answer_count": 10,
+         "score": 727,
+         "last_activity_date": 1781615959,
+         "creation_date": 1269270812,
+         "last_edit_date": 1635565186,
+         "question_id": 2493331,
+         "content_license": "CC BY-SA 4.0",
+         "link": "https://stackoverflow.com/questions/2493331/how-can-i-avoid-concurrency-problems-when-using-sqlite-on-android",
+         "title": "How can I avoid concurrency problems when using SQLite on Android?"
+        },
+        {
+         "tags": [
+          "sqlite",
+          "database-locking"
+         ],
+         "owner": {
+          "user_id": 100,
+          "user_type": "registered",
+          "reputation": 1000,
+          "display_name": "Ada Example",
+          "link": "https://stackoverflow.com/users/100"
+         },
+         "is_answered": true,
+         "view_count": 683944,
+         "protected_date": 1516580667,
+         "accepted_answer_id": 3481134,
+         "answer_count": 40,
+         "score": 349,
+         "last_activity_date": 1737022544,
+         "creation_date": 1222727749,
+         "last_edit_date": 1732044851,
+         "question_id": 151026,
+         "content_license": "CC BY-SA 4.0",
+         "link": "https://stackoverflow.com/questions/151026/how-do-i-unlock-an-sqlite-database",
+         "title": "How do I unlock an SQLite database?"
+        }
+       ],
+       "has_more": true,
+       "quota_max": 300,
+       "quota_remaining": 299
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.stackexchange.com/2.3/answers/3689883;3481134",
+      "query": {
+       "site": "stackoverflow",
+       "filter": "withbody"
+      },
+      "optional": [
+       "order",
+       "sort",
+       "pagesize",
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "items": [
+        {
+         "owner": {
+          "user_type": "registered",
+          "user_id": 95,
+          "display_name": "Gil Example"
+         },
+         "is_accepted": true,
+         "score": 10,
+         "last_activity_date": 1361700000,
+         "creation_date": 1281700000,
+         "answer_id": 3481134,
+         "question_id": 151026,
+         "content_license": "CC BY-SA 4.0",
+         "body": "<p>Here a text is made for the kit, with <a href=\"https://example.org/lock\">a link</a>.</p>\n",
+         "last_edit_date": 1647000000
+        },
+        {
+         "owner": {
+          "user_type": "registered",
+          "user_id": 3,
+          "display_name": "Hope Example"
+         },
+         "is_accepted": true,
+         "score": 632,
+         "last_activity_date": 1364100000,
+         "creation_date": 1284100000,
+         "answer_id": 3689883,
+         "question_id": 2493331,
+         "content_license": "CC BY-SA 4.0",
+         "body": "<p>Here is another one:</p>\n\n<ol>\n<li>open it once</li>\n<li>keep it</li>\n</ol>\n"
+        }
+       ],
+       "has_more": false,
+       "quota_max": 300,
+       "quota_remaining": 299
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "How can I avoid concurrency problems when using SQLite on Android?",
+      "url": "https://stackoverflow.com/questions/2493331/how-can-i-avoid-concurrency-problems-when-using-sqlite-on-android",
+      "date": "2010-09-10",
+      "kind": "question",
+      "id": "2493331",
+      "snippet": "Asked on 2010-03-22, score 727, 10 answers.",
+      "text": "Here is another one: open it once keep it",
+      "authors": "Hope Example"
+     },
+     {
+      "title": "How do I unlock an SQLite database?",
+      "url": "https://stackoverflow.com/questions/151026/how-do-i-unlock-an-sqlite-database",
+      "date": "2010-08-13",
+      "kind": "question",
+      "id": "151026",
+      "snippet": "Asked on 2008-09-29, score 349, 40 answers.",
+      "text": "Here a text is made for the kit, with a link.",
+      "authors": "Gil Example"
+     }
+    ]
+   }
+  },
+  {
+   "name": "nothing, no limit",
+   "note": "real answer",
+   "input": {
+    "query": "kite string from glass and fog"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.stackexchange.com/2.3/search/advanced",
+      "query": {
+       "q": "kite string from glass and fog",
+       "site": "stackoverflow",
+       "sort": "relevance",
+       "order": "desc",
+       "pagesize": 5
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "items": [],
+       "has_more": false,
+       "quota_max": 300,
+       "quota_remaining": 299
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": []
+   }
+  },
+  {
+   "name": "special characters, none accepted",
+   "note": "real form, made with the help of the documentation",
+   "input": {
+    "query": "c# x += y; a?b:c 50%",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.stackexchange.com/2.3/search/advanced",
+      "query": {
+       "q": "c# x += y; a?b:c 50%",
+       "site": "stackoverflow",
+       "sort": "relevance",
+       "order": "desc",
+       "pagesize": 3
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "items": [
+        {
+         "tags": [
+          "example"
+         ],
+         "owner": {
+          "user_id": 200,
+          "user_type": "registered",
+          "display_name": "Someone Who Asks"
+         },
+         "is_answered": true,
+         "view_count": 1234,
+         "answer_count": 4,
+         "score": 7,
+         "last_activity_date": 1478534399,
+         "creation_date": 1388534399,
+         "question_id": 9300001,
+         "content_license": "CC BY-SA 4.0",
+         "link": "https://stackoverflow.com/questions/9300001/c-x-y-threads",
+         "title": "C# &quot;x += y&quot; &amp; threads"
+        },
+        {
+         "tags": [
+          "example"
+         ],
+         "owner": {
+          "user_id": 200,
+          "user_type": "registered",
+          "display_name": "Someone Who Asks"
+         },
+         "is_answered": false,
+         "view_count": 1234,
+         "answer_count": 0,
+         "score": 1,
+         "last_activity_date": 1494172800,
+         "creation_date": 1404172800,
+         "question_id": 9300002,
+         "content_license": "CC BY-SA 4.0",
+         "link": "https://stackoverflow.com/questions/9300002/is-list-b-slow",
+         "title": "Is List&lt;b&gt; slow?"
+        }
+       ],
+       "has_more": false,
+       "quota_max": 300,
+       "quota_remaining": 299
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "C# \"x += y\" & threads",
+      "url": "https://stackoverflow.com/questions/9300001/c-x-y-threads",
+      "date": "2013-12-31",
+      "kind": "question",
+      "id": "9300001",
+      "snippet": "Asked on 2013-12-31, score 7, 4 answers.",
+      "warning": "No answer to this question was accepted."
+     },
+     {
+      "title": "Is List< b> slow?",
+      "url": "https://stackoverflow.com/questions/9300002/is-list-b-slow",
+      "date": "2014-07-01",
+      "kind": "question",
+      "id": "9300002",
+      "snippet": "Asked on 2014-07-01, score 1, 0 answers.",
+      "warning": "No answer to this question was accepted."
+     }
+    ]
+   }
+  },
+  {
+   "name": "mixed, pause asked for",
+   "note": "real form, made with the help of the documentation",
+   "input": {
+    "query": "arrange tuples in rust",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.stackexchange.com/2.3/search/advanced",
+      "query": {
+       "q": "arrange tuples in rust",
+       "site": "stackoverflow",
+       "sort": "relevance",
+       "order": "desc",
+       "pagesize": 3
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "items": [
+        {
+         "tags": [
+          "example"
+         ],
+         "owner": {
+          "user_id": 200,
+          "user_type": "registered",
+          "display_name": "Someone Who Asks"
+         },
+         "is_answered": true,
+         "view_count": 1234,
+         "accepted_answer_id": 9400003,
+         "answer_count": 2,
+         "score": 12,
+         "last_activity_date": 1573228800,
+         "creation_date": 1483228800,
+         "question_id": 9300003,
+         "content_license": "CC BY-SA 4.0",
+         "link": "https://stackoverflow.com/questions/9300003/sort-by-two-keys",
+         "title": "Sort by two keys"
+        },
+        {
+         "tags": [
+          "example"
+         ],
+         "owner": {
+          "user_id": 200,
+          "user_type": "registered",
+          "display_name": "Someone Who Asks"
+         },
+         "is_answered": true,
+         "view_count": 1234,
+         "answer_count": 5,
+         "score": 30,
+         "last_activity_date": 1604764799,
+         "creation_date": 1514764799,
+         "question_id": 9300004,
+         "content_license": "CC BY-SA 4.0",
+         "link": "https://stackoverflow.com/questions/9300004/sort-in-place",
+         "title": "Sort in place"
+        },
+        {
+         "tags": [
+          "example"
+         ],
+         "owner": {
+          "user_id": 200,
+          "user_type": "registered",
+          "display_name": "Someone Who Asks"
+         },
+         "is_answered": true,
+         "view_count": 1234,
+         "accepted_answer_id": 9400005,
+         "answer_count": 1,
+         "score": 3,
+         "last_activity_date": 1636300800,
+         "creation_date": 1546300800,
+         "question_id": 9300005,
+         "content_license": "CC BY-SA 4.0",
+         "link": "https://stackoverflow.com/questions/9300005/sort-stable",
+         "title": "Sort &#39;stable&#39;"
+        }
+       ],
+       "has_more": false,
+       "backoff": 30,
+       "quota_max": 300,
+       "quota_remaining": 299
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.stackexchange.com/2.3/answers/9400003;9400005",
+      "query": {
+       "site": "stackoverflow",
+       "filter": "withbody"
+      },
+      "optional": [
+       "order",
+       "sort",
+       "pagesize",
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "items": [
+        {
+         "owner": {
+          "user_type": "registered",
+          "user_id": 26,
+          "display_name": "Ida &amp; Jo Example"
+         },
+         "is_accepted": true,
+         "score": 4,
+         "last_activity_date": 1626387199,
+         "creation_date": 1546387199,
+         "answer_id": 9400005,
+         "question_id": 9300005,
+         "content_license": "CC BY-SA 4.0",
+         "body": "<p>It keeps equal ones in their order &ndash; always.</p>"
+        },
+        {
+         "owner": {
+          "user_type": "registered",
+          "user_id": 24,
+          "display_name": "Kai Example"
+         },
+         "is_accepted": true,
+         "score": 18,
+         "last_activity_date": 1563315200,
+         "creation_date": 1483315200,
+         "answer_id": 9400003,
+         "question_id": 9300003,
+         "content_license": "CC BY-SA 4.0",
+         "body": "<p>Make a <em>pair</em> of both keys.</p>\n<pre><code>(a, b)</code></pre>",
+         "last_edit_date": 1610000000
+        }
+       ],
+       "has_more": false,
+       "quota_max": 300,
+       "quota_remaining": 299
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Sort by two keys",
+      "url": "https://stackoverflow.com/questions/9300003/sort-by-two-keys",
+      "date": "2017-01-02",
+      "kind": "question",
+      "id": "9300003",
+      "snippet": "Asked on 2017-01-01, score 12, 2 answers.",
+      "text": "Make a pair of both keys. (a, b)",
+      "authors": "Kai Example"
+     },
+     {
+      "title": "Sort in place",
+      "url": "https://stackoverflow.com/questions/9300004/sort-in-place",
+      "date": "2017-12-31",
+      "kind": "question",
+      "id": "9300004",
+      "snippet": "Asked on 2017-12-31, score 30, 5 answers.",
+      "warning": "No answer to this question was accepted."
+     },
+     {
+      "title": "Sort 'stable'",
+      "url": "https://stackoverflow.com/questions/9300005/sort-stable",
+      "date": "2019-01-01",
+      "kind": "question",
+      "id": "9300005",
+      "snippet": "Asked on 2019-01-01, score 3, 1 answers.",
+      "text": "It keeps equal ones in their order – always.",
+      "authors": "Ida & Jo Example"
+     }
+    ]
+   }
+  },
+  {
+   "name": "missing answer, missing names",
+   "note": "real form, made with the help of the documentation",
+   "input": {
+    "query": "break strings in golang",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.stackexchange.com/2.3/search/advanced",
+      "query": {
+       "q": "break strings in golang",
+       "site": "stackoverflow",
+       "sort": "relevance",
+       "order": "desc",
+       "pagesize": 3
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "items": [
+        {
+         "tags": [
+          "example"
+         ],
+         "owner": {
+          "user_id": 200,
+          "user_type": "registered",
+          "display_name": "Someone Who Asks"
+         },
+         "is_answered": true,
+         "view_count": 1234,
+         "accepted_answer_id": 9400006,
+         "answer_count": 1,
+         "score": 5,
+         "last_activity_date": 1446998400,
+         "creation_date": 1356998400,
+         "question_id": 9300006,
+         "content_license": "CC BY-SA 4.0",
+         "link": "https://stackoverflow.com/questions/9300006/split-at-commas",
+         "title": "Split at commas"
+        },
+        {
+         "tags": [
+          "example"
+         ],
+         "owner": {
+          "user_id": 200,
+          "user_type": "registered",
+          "display_name": "Someone Who Asks"
+         },
+         "is_answered": true,
+         "view_count": 1234,
+         "accepted_answer_id": 9400007,
+         "answer_count": 1,
+         "score": 6,
+         "last_activity_date": 1447084800,
+         "creation_date": 1357084800,
+         "question_id": 9300007,
+         "content_license": "CC BY-SA 4.0",
+         "link": "https://stackoverflow.com/questions/9300007/split-at-lines",
+         "title": "Split at lines"
+        },
+        {
+         "tags": [
+          "example"
+         ],
+         "owner": {
+          "user_id": 200,
+          "user_type": "registered",
+          "display_name": "Someone Who Asks"
+         },
+         "is_answered": true,
+         "view_count": 1234,
+         "accepted_answer_id": 9400008,
+         "answer_count": 9,
+         "score": 77,
+         "last_activity_date": 1447171200,
+         "creation_date": 1357171200,
+         "question_id": 9300008,
+         "content_license": "CC BY-SA 4.0",
+         "link": "https://stackoverflow.com/questions/9300008/split-at-words",
+         "title": "Split at words"
+        }
+       ],
+       "has_more": false,
+       "quota_max": 300,
+       "quota_remaining": 299
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.stackexchange.com/2.3/answers/9400006;9400007;9400008",
+      "query": {
+       "site": "stackoverflow",
+       "filter": "withbody"
+      },
+      "optional": [
+       "order",
+       "sort",
+       "pagesize",
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "items": [
+        {
+         "is_accepted": true,
+         "score": 5,
+         "last_activity_date": 1437257600,
+         "creation_date": 1357257600,
+         "answer_id": 9400008,
+         "question_id": 9300008,
+         "content_license": "CC BY-SA 4.0",
+         "body": "<p>Use <code>strings.Fields(s)</code>.</p>"
+        },
+        {
+         "owner": {
+          "user_type": "registered",
+          "user_id": 27
+         },
+         "is_accepted": true,
+         "score": 5,
+         "last_activity_date": 1468534400,
+         "creation_date": 1388534400,
+         "answer_id": 9400006,
+         "question_id": 9300006,
+         "content_license": "CC BY-SA 4.0",
+         "body": "<p>Use <code>strings.Split(s, \",\")</code>.</p>"
+        }
+       ],
+       "has_more": false,
+       "quota_max": 300,
+       "quota_remaining": 299
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Split at commas",
+      "url": "https://stackoverflow.com/questions/9300006/split-at-commas",
+      "date": "2014-01-01",
+      "kind": "question",
+      "id": "9300006",
+      "snippet": "Asked on 2013-01-01, score 5, 1 answers.",
+      "text": "Use strings.Split(s, \",\")."
+     },
+     {
+      "title": "Split at lines",
+      "url": "https://stackoverflow.com/questions/9300007/split-at-lines",
+      "date": "2013-01-02",
+      "kind": "question",
+      "id": "9300007",
+      "snippet": "Asked on 2013-01-02, score 6, 1 answers."
+     },
+     {
+      "title": "Split at words",
+      "url": "https://stackoverflow.com/questions/9300008/split-at-words",
+      "date": "2013-01-04",
+      "kind": "question",
+      "id": "9300008",
+      "snippet": "Asked on 2013-01-03, score 77, 9 answers.",
+      "text": "Use strings.Fields(s)."
+     }
+    ]
+   }
+  },
+  {
+   "name": "error in a good answer",
+   "note": "real form, made",
+   "input": {
+    "query": "kite weather"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.stackexchange.com/2.3/search/advanced",
+      "query": {
+       "q": "kite weather",
+       "site": "stackoverflow",
+       "sort": "relevance",
+       "order": "desc",
+       "pagesize": 5
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "error_id": 503,
+       "error_message": "come back later",
+       "error_name": "temporarily_unavailable"
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "no list",
+   "note": "made",
+   "input": {
+    "query": "kite festivals"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.stackexchange.com/2.3/search/advanced",
+      "query": {
+       "q": "kite festivals",
+       "site": "stackoverflow",
+       "sort": "relevance",
+       "order": "desc",
+       "pagesize": 5
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "items": null,
+       "has_more": false
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "second answer without its list",
+   "note": "made",
+   "input": {
+    "query": "kite patterns"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.stackexchange.com/2.3/search/advanced",
+      "query": {
+       "q": "kite patterns",
+       "site": "stackoverflow",
+       "sort": "relevance",
+       "order": "desc",
+       "pagesize": 5
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "items": [
+        {
+         "tags": [
+          "example"
+         ],
+         "owner": {
+          "user_id": 200,
+          "user_type": "registered",
+          "display_name": "Someone Who Asks"
+         },
+         "is_answered": true,
+         "view_count": 1234,
+         "accepted_answer_id": 9400009,
+         "answer_count": 1,
+         "score": 3,
+         "last_activity_date": 1352304000,
+         "creation_date": 1262304000,
+         "question_id": 9300009,
+         "content_license": "CC BY-SA 4.0",
+         "link": "https://stackoverflow.com/questions/9300009/how-to-fold-paper",
+         "title": "How to fold paper?"
+        }
+       ],
+       "has_more": false,
+       "quota_max": 300,
+       "quota_remaining": 299
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.stackexchange.com/2.3/answers/9400009",
+      "query": {
+       "site": "stackoverflow",
+       "filter": "withbody"
+      },
+      "optional": [
+       "order",
+       "sort",
+       "pagesize",
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "has_more": false,
+       "quota_max": 300,
+       "quota_remaining": 3
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "too many requests",
+   "note": "form from the documentation, the sentence is made",
+   "input": {
+    "query": "kite strings"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.stackexchange.com/2.3/search/advanced",
+      "query": {
+       "q": "kite strings",
+       "site": "stackoverflow",
+       "sort": "relevance",
+       "order": "desc",
+       "pagesize": 5
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "status": 400,
+      "body": {
+       "error_id": 502,
+       "error_message": "more requests available in 3600 seconds",
+       "error_name": "throttle_violation"
+      }
+     }
+    }
+   ],
+   "expectError": "RateLimited"
+  }
+ ]
+}

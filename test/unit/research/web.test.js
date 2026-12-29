@@ -124,7 +124,7 @@ test('searxng, brave and tavily are queried with their own protocols', async (t)
   ]);
   assert.equal(calls[0].url, 'http://localhost:8080/sx/search?q=q%26a&format=json');
 
-  assert.deepEqual(await use('brave'), [], 'no key: skipped');
+  await assert.rejects(use('brave'), { code: 'E_SEARCH_FAILED' }, 'no key: not asked');
   assert.equal(calls.length, 1);
   secrets.set('research.brave.key', 'brave-secret-key');
   secrets.set('research.tavily.key', 'tavily-secret-key');
@@ -161,7 +161,7 @@ test('the FreeLLMAPI proxy is used when an enabled provider exists', async (t) =
   assert.deepEqual(seen, [['POST', '/v1/search', 'Bearer proxy-key-123', { query: 'hello', max_results: 3 }]]);
 });
 
-test('failing engines are logged and skipped; search never throws for lack of results', async (t) => {
+test('failing engines are logged and skipped; when none answers, that is said, not "nothing found"', async (t) => {
   const answers = [ // duckduckgo and searxng in turn
     () => new Response('challenge-form', { status: 202 }),
     () => Promise.reject(new TypeError('fetch failed', { cause: new Error('ECONNREFUSED') })),
@@ -169,21 +169,29 @@ test('failing engines are logged and skipped; search never throws for lack of re
     () => new Response('<html>not json', { status: 200 }),
     () => page('<p>No results.</p>'),
     () => json({ results: 'nope' }),
+    () => page('<p>No results.</p>'),
+    () => json({ results: [], unresponsive_engines: [['google', 'CAPTCHA'], ['bing', 'timeout']] }),
   ];
   const { web, logs, settings } = setup(t, {
     research: { engines: ['nonsense', 'constructor', 'duckduckgo', 'searxng'], searxngUrl: 'http://s.example' },
     fetch: () => /** @type {any} */ (answers.shift())(),
   });
-  for (let i = 0; i < 3; i++) assert.deepEqual(await web.search('x'), []);
+  const failed = { code: 'E_SEARCH_FAILED' };
+  await assert.rejects(web.search('x'), {
+    ...failed, message: /No search engine answered \(duckduckgo: .*HTTP 202.*; searxng: .*ECONNREFUSED/,
+  });
+  await assert.rejects(web.search('x'), { ...failed, message: /human check.*not JSON/ });
+  assert.deepEqual(await web.search('x'), [], 'both answered, and found nothing');
+  assert.deepEqual(await web.search('x'), [], 'one answered, and found nothing');
   const all = logs.join('\n');
-  for (const part of ['HTTP 202', 'human check', 'nonsense', 'constructor', 'ECONNREFUSED', 'not JSON']) {
+  for (const part of ['google CAPTCHA, bing timeout', 'HTTP 202', 'human check', 'nonsense', 'constructor', 'ECONNREFUSED', 'not JSON']) {
     assert.ok(all.includes(part), part);
   }
   assert.equal(answers.length, 0);
   settings.set('research', { engines: 'duckduckgo' });
-  assert.deepEqual(await web.search('x'), []);
+  await assert.rejects(web.search('x'), { ...failed, message: /No search engine is set up/ });
   settings.set('research', { engines: ['searxng'], searxngUrl: 'not a url' });
-  assert.deepEqual(await web.search('x'), []);
+  await assert.rejects(web.search('x'), failed);
   assert.deepEqual(await web.search('  '), []);
 });
 

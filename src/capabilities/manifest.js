@@ -6,7 +6,7 @@
 import { isLocalName } from '../core/netguard.js';
 import { patternProblem } from '../core/safe-pattern.js';
 import { validate } from '../core/schema-validate.js';
-import { RESEARCH_FIELDS, ROLES } from './roles.js';
+import { RESEARCH_ASKS, RESEARCH_FIELDS, ROLES } from './roles.js';
 
 /** @typedef {import('../types.js').JsonSchema} JsonSchema */
 /** @typedef {import('../types.js').ValidationIssue} ValidationIssue */
@@ -47,6 +47,7 @@ const OFFERS = {
   properties: {
     role: { enum: Object.keys(ROLES) },
     goodFor: { type: 'array', minItems: 1, items: { enum: [...RESEARCH_FIELDS] } },
+    asks: { enum: [...RESEARCH_ASKS] },
     hosts: { type: 'array', maxItems: 50, items: TEXT },
     contract: TEXT,
     limits: {
@@ -336,8 +337,11 @@ const HOST_NAME = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z](?:[a-z0-9-]*[a-z
  * @param {import('../types.js').CapabilityToolSpec} tool @param {import('../types.js').ToolOffer} offer
  * @param {string} path @param {Report} report
  */
-function checkOffer({ risk, timeoutMs = 0, inputSchema }, { role, hosts, contract }, path, report) {
+function checkOffer({ risk, timeoutMs = 0, inputSchema }, { role, hosts, contract, asks }, path, report) {
   const { input, risks, maxTimeoutMs } = ROLES[role];
+  if (asks && role !== 'research.search') {
+    report(`${path}.offers.asks`, `is only for the role research.search, not for ${role}`);
+  }
   hosts.forEach((host, i) => {
     if (!HOST_NAME.test(host) || isLocalName(new URL(`https://${host}/`))) {
       report(`${path}.offers.hosts.${i}`, 'must be the plain name of a public host in lower case, such as "api.example.org", '

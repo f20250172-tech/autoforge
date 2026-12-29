@@ -5,11 +5,24 @@ import { countsOf, openIn, partialLabel } from '../builder/growth.js';
 import { RELEASE_OPEN } from '../builder/standing.js';
 import { cleanText, oneLine } from './output.js';
 import { findDaemon, followRun, isFinished, statusText } from './follow.js';
+import { isDeepReport, reportLines } from './report-text.js';
 
 /** @typedef {import('../app.js').App} App */
 /** @typedef {import('../types.js').Run} Run */
 /** @typedef {import('../types.js').Project} Project */
 /** @typedef {import('./context.js').CommandContext} CommandContext */
+
+/**
+ * Why nothing works on what is waiting, and what to do about it.
+ * @param {CommandContext} ctx @param {App} app @param {boolean} needsModel
+ * @returns {string | null} null when AutoForge is working
+ */
+export function whatIsMissing(ctx, app, needsModel) {
+  if (needsModel && !app.services.llm.status().configured) {
+    return `No language model is set up yet, and nothing works without one. Set one up with: ${ctx.cmd('setup')}`;
+  }
+  return findDaemon(ctx) ? null : `Nothing is working on it yet. Start AutoForge with: ${ctx.cmd('start')}`;
+}
 
 /**
  * @param {CommandContext} ctx @param {App} app @param {Run} run @param {boolean} wait
@@ -18,15 +31,13 @@ import { findDaemon, followRun, isFinished, statusText } from './follow.js';
 export async function handleRun(ctx, app, run, wait) {
   const { out } = ctx;
   if (!wait) {
-    const hasDaemon = findDaemon(ctx) !== null;
-    if (out.json({ run, daemonRunning: hasDaemon })) return 0;
+    if (out.json({ run, daemonRunning: findDaemon(ctx) !== null })) return 0;
     out.print(`Queued: ${oneLine(run.title)}`);
     out.print(`Run id: ${run.id}`);
-    out.info(
-      hasDaemon
-        ? `AutoForge is running and will work on it. Watch it with: ${ctx.cmd(`logs ${run.id} --follow`)}`
-        : `Nothing is working on it yet. Start AutoForge with: ${ctx.cmd('start')}`,
-    );
+    // Some workflows need no model.
+    out.info(whatIsMissing(ctx, app, run.kind !== 'workflow')
+      ?? `AutoForge is running and will work on it. Watch it with: ${ctx.cmd(`logs ${run.id} --follow`)}`);
+    if (run.kind === 'research') out.info(`The answer is kept. Read it later with: ${ctx.cmd('research notes')}`);
     return 0;
   }
   out.info(`Run id: ${run.id}`);
@@ -214,16 +225,23 @@ export function printProject(ctx, project) {
 }
 
 /**
+ * An answer with its sources. A deep report names them itself, with the words that were used; in a window its wide table
+ * is set as a list, and a file or another program gets it as it was written.
  * @param {CommandContext} ctx
  * @param {{ answerMd?: string, citations?: Array<{ n: number, title: string, uri: string }> }} output
  */
-export function printAnswer(ctx, output) {
-  ctx.out.print(cleanText(output.answerMd ?? '').trim() || 'There is no answer.');
-  if (!output.citations?.length) return;
-  ctx.out.print();
-  ctx.out.print('Sources:', 'bold');
-  for (const { n, title, uri } of output.citations) {
-    ctx.out.print(`  [${n}] ${oneLine(title)}${uri ? ` - ${oneLine(uri)}` : ''}`);
+export function printAnswer({ out }, { answerMd = '', citations = [] }) {
+  const isReport = isDeepReport(answerMd);
+  if (isReport && Number.isFinite(out.width)) {
+    for (const { text, style } of reportLines(answerMd, out.width)) out.print(text, style);
+  } else {
+    out.print(cleanText(answerMd).trim() || 'There is no answer.');
+  }
+  if (isReport || citations.length === 0) return;
+  out.print();
+  out.print('Sources:', 'bold');
+  for (const { n, title, uri } of citations) {
+    out.print(`  [${n}] ${oneLine(title)}${uri ? ` - ${oneLine(uri)}` : ''}`);
   }
 }
 

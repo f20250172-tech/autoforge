@@ -5,81 +5,162 @@
  * The model names the sentences and code copies the quote, because weak models invent quotes and links but point at the
  * right sentence most of the time. Nothing a page says is ever an order here: it is only text that gets quoted.
  */
-import { compareClaims, differentPlace, differentTime, differentUnit, sameContext, words } from './agreement.js';
+import { compareClaims, sameContext } from './agreement.js';
+import { canStandIn, isNamedIn, stands, valueOf } from './claim-fields.js';
 import { independentOrigins } from './copies.js';
-import { factsIn, namesIn, readableDate, sameQuantity } from './facts.js';
-import { siteOf } from './source-class.js';
+import { findSlot, slotOf } from './disagreements.js';
+import { isAboutOrders, isForProgram, titleOf } from './guard-orders.js';
+import { guard as realGuard, signsOf } from './guard.js';
+import { languageOf } from './language.js';
+import { ownNameOf } from './names.js';
+import { doubtsOfThing, jumpsToAnother, nameNotThere, settleThing, withFullName } from './own-thing.js';
+import { asOfOf } from './page-age.js';
+import { thatAnswer, withDescription, withHeadings } from './quote-places.js';
+import { readableRows } from './rows.js';
+import { contextOf, quoteOf } from './sentences.js';
+import { canBeName, listOf, thingsOf } from './things.js';
+
+export { conflictsOf, readableValue } from './disagreements.js';
 
 /**
  * @typedef {import('./shapes.js').Brief} Brief
  * @typedef {import('./shapes.js').Claim} Claim
  * @typedef {import('./shapes.js').ClaimGroup} ClaimGroup
- * @typedef {import('./shapes.js').Conflict} Conflict
  * @typedef {import('./shapes.js').Page} Page
- * @typedef {import('./shapes.js').Sentence} Sentence
  * @typedef {import('./shapes.js').Slot} Slot
- * @typedef {(claim: { text: string, value?: string, unit?: string, year?: string }, quote: string)
- *   => { ok: boolean, problems: string[] }} Guard whether the quote says all that the claim says
+ * @typedef {typeof import('./guard.js').guard} Guard
+ * @typedef {import('./sentences.js').Unit} Unit
  */
 
 const MAX_CLAIMS = 12;
-const MAX_SENTENCES = 3;
-const MAX_QUOTE = 600;
+/** A page with a list says several things about each entry. */
+const MAX_CLAIMS_OF_LIST = 24;
+const MAX_SENTENCES = 12;
+/** What a reader still compares with a claim. The sentences that the model named last are left out first. */
+const MAX_QUOTE = 1500;
 const MAX_TEXT = 300;
-const GAP = ' [...] ';
+const ONLY_KEYWORDS = 'a keyword only says under which word something wants to be found';
+const TWO_THINGS = 'between its sentences the page goes on to another one';
+const TO_A_PROGRAM = 'the sentence speaks to a program that reads the page, not to a reader';
 
 /**
  * Turns what a model returned for one page into claims.
  *
- * A claim that says more than its sentences is not lost: the quote takes its place, when it can answer the point.
+ * The quote comes from the page by the numbers of its sentences. Then the guard compares the wording of the model with
+ * the quote, and there are three ways on:
+ * - Nothing hard, no sign: the claim keeps its words (`isQuote` false, `signs` empty).
+ * - Only signs: the claim keeps its words, and `signs` holds a question for each kind. The call that checks the claim
+ *   gets them together with `text`, `quote` and `context`, because code cannot decide them.
+ * - Something hard: the wording is lost, and the quote takes its place (`isQuote` true, `text` is `quote`, `signs`
+ *   empty). What the model had written stands in `replaced`. The same happens without a wording, or with an essay. When
+ *   the bare quote cannot answer the point, the item is refused.
+ * A sentence that speaks to a program and not to a reader is refused, unless just that was asked about.
+ *
+ * `support` is "not asked" in every claim that comes from here.
  * @param {object} input
- * @param {unknown} input.items as the model returned them: `{ slot, sentences, claim, value?, unit?, year?, place? }`
- * @param {Page} input.page
- * @param {Sentence[]} input.sentences of the page
+ * @param {unknown} input.items as the model returned them:
+ *   `{ slot, sentences, claim, value?, unit?, year?, place?, thing? }`
+ * @param {Page} input.page `live`: an entry of a register, asked for in this run
+ * @param {string} input.text of the page, as it is stored
+ * @param {Unit[]} input.sentences `splitSentences(text)`, all of them, even when the model read only a part
  * @param {Brief} input.brief
  * @param {number} input.nextId number of the first new claim
- * @param {Guard} input.guard
+ * @param {Guard} [input.guard] another one only in tests
  * @returns {{ claims: Claim[], refused: Array<{ why: string, item: unknown }>,
- *   replaced: Array<{ id: string, said: string, problems: string[] }> }} `why` can be shown to a reader; `replaced`:
- *   what the model had written where now the quote stands
+ *   replaced: Array<{ id: string, said: string, problems: string[] }> }} `why` can be shown to a reader; `problems`:
+ *   what was hard, such as "number: 9 million"
  */
-export function bindClaims({ items, page, sentences, brief, nextId, guard }) {
+export function bindClaims({ items, page, text: pageText, sentences, brief, nextId, guard = realGuard }) {
   /** @type {ReturnType<typeof bindClaims>} */
   const result = { claims: [], refused: [], replaced: [] };
+  const lang = languageOf(pageText);
+  // The manual of a program often names it in the address only.
+  const site = URL.canParse(page.url) ? `(${new URL(page.url).hostname})` : '';
+  const ownTitle = titleOf(page, brief.question);
+  const title = [ownTitle, site].filter((part, i) => part !== '' && (i === 0 || site !== `(${ownTitle})`)).join(' ');
   const seen = new Set();
-  for (const item of Array.isArray(items) ? items : []) {
+  const most = listOf(brief) ? MAX_CLAIMS_OF_LIST : MAX_CLAIMS;
+  const all = (Array.isArray(items) ? items : []).map((item) => ({ item, fields: readItem(item) }));
+  const known = [...new Set(all.flatMap(({ fields }) => (fields
+    && (givenThing(fields, findSlot(brief, fields.slot)?.slot) || fields.thing)) || []))]
+    .filter((name) => canBeName(name) && isNamedIn(name, `${title}\n${pageText}`));
+  for (const { item, fields } of all) {
     const refuse = (/** @type {string} */ why) => void result.refused.push({ why, item });
-    const fields = readItem(item);
     const point = fields && findSlot(brief, fields.slot);
     if (!fields || !point) { refuse('it fits none of the points we looked for'); continue; }
-    const quoted = quoteOf(sentences, fields.sentences, fields.value);
-    if (!quoted) { refuse('the sentences it rests on do not exist'); continue; }
-    const mark = [point.slot.id, fields.claim, fields.claim ? '' : quoted.quote].join('\n').toLowerCase();
+    const isOnList = point.slot.kind === 'list';
+    const named = thatAnswer(sentences, fields.sentences, point.slot);
+    if (named.length === 0 && fields.sentences.length > 0) { refuse(ONLY_KEYWORDS); continue; }
+    const { numbers, quote, text: asRead, heading } = shortQuote(pageText, sentences,
+      isOnList && page.live ? withDescription(sentences, named) : named);
+    if (quote === '') { refuse('the sentences it rests on do not exist'); continue; }
+    const context = contextOf(sentences, numbers, title);
+    const above = context.split('\n').slice(title === '' ? 0 : 1);
+    if (!isAboutOrders(brief.question) && isForProgram(asRead, above)) { refuse(TO_A_PROGRAM); continue; }
+    const isAboutThing = isOnList || point.slot.of !== undefined;
+    const said = withFullName(fields.claim, {
+      units: sentences, numbers, title: ownTitle, question: brief.question, isOfList: isAboutThing,
+    });
+    const given = givenThing(fields, point.slot);
+    if (jumpsToAnother(given, { units: sentences, numbers, known, lang })) { refuse(TWO_THINGS); continue; }
+    // One sentence can name three things of a list.
+    const mark = [point.slot.id, given, said || quote].join('\n').toLowerCase();
     if (seen.has(mark)) { refuse('the page had said it already'); continue; }
-    if (result.claims.length >= MAX_CLAIMS) { refuse('the page had said enough already'); continue; }
-    const year = stands(fields.year, quoted.quote) ? fields.year : '';
-    const place = fields.place && has(words(quoted.quote), words(fields.place)) ? fields.place : '';
-    const { claim: text, value, unit } = fields;
-    const when = year && { year };
-    const wordable = /\p{L}/u.test(text) && text.length <= MAX_TEXT;
-    const check = wordable
-      ? guard({ text, ...(value && { value }), ...(value && unit && { unit }), ...when }, quoted.quote)
+    if (result.claims.length >= most) { refuse('the page had said enough already'); continue; }
+    const isWording = /\p{L}/u.test(said) && said.length <= MAX_TEXT;
+    const { ok, problems } = isWording
+      ? guard(said, asRead, { context, page: `${pageText}\n${page.url}`, lang })
       : { ok: false, problems: [] };
-    if (!check.ok && !answers(point, quoted.quote)) {
-      refuse('the page does not say it');
-      continue;
-    }
+    // "The city has 24,171 inhabitants" does not show that it is the Paris in Texas.
+    const hasFullName = said !== fields.claim;
+    if (!ok && (hasFullName || !canStandIn(point, asRead, lang, above.join('\n'))
+      || nameNotThere(said, brief.question, `${context}\n${asRead}`))) { refuse('the page does not say it'); continue; }
     seen.add(mark);
     const id = `C${nextId + result.claims.length}`;
-    const keepsValue = value !== '' && (check.ok || stands(`${value} ${unit}`, quoted.quote));
-    if (!check.ok) result.replaced.push({ id, said: text, problems: check.problems });
-    result.claims.push({
-      id, slot: point.slot.id, text: check.ok ? text : quoted.quote,
-      ...(keepsValue && { value, ...(unit && { unit }) }), ...when, ...(place && { place }),
-      page: page.id, ...quoted, isQuote: !check.ok, support: 'not asked',
+    if (!ok) {
+      const why = problems.filter(({ hard }) => hard).map(({ kind, words: what }) => `${kind}: ${what}`);
+      result.replaced.push({ id, said, problems: why });
+    }
+    const text = ok ? said : quote;
+    const thing = isAboutThing
+      ? settleThing(given, { page, title: ownTitle, text, units: sentences, numbers, known, lang }) : '';
+    const value = valueOf(fields, point.slot, {
+      text: ok ? said : asRead, lang: ok ? languageOf(said) ?? lang : lang, quote: asRead, quoteLang: lang,
+    }, { thing, names: [thing, ownNameOf(page)], known, isQuote: !ok });
+    const isIn = (/** @type {string} */ wanted) => stands(wanted, asRead, lang);
+    const doubts = doubtsOfThing({
+      units: sentences, numbers, title: ownTitle, thing, question: brief.question, lang,
     });
+    const shown = readableRows(sentences, numbers);
+    const asOf = asOfOf({
+      page, heading, text: `${text} ${value.value ?? ''} ${asRead}`, question: brief.question, today: brief.today,
+    });
+    /** @type {Claim} */
+    const claim = {
+      id, slot: point.slot.id, text, ...value,
+      ...(isIn(fields.year) && { year: fields.year }), ...(isIn(fields.place) && { place: fields.place }),
+      page: page.id, sentences: numbers, quote, context, signs: [...(ok ? signsOf(problems) : []), ...doubts], lang,
+      isQuote: !ok, support: 'not asked', ...(thing && { thing }), ...(shown && { shown }), ...(asOf && { asOf }),
+    };
+    result.claims.push(claim);
   }
   return result;
+}
+
+/**
+ * The quote for the sentences that a model named, no longer than a reader can compare.
+ * @param {string} text
+ * @param {Unit[]} units
+ * @param {number[]} named
+ */
+function shortQuote(text, units, named) {
+  const wanted = [...new Set(named)].filter((n) => units[n - 1]).slice(0, MAX_SENTENCES);
+  let found = quoteOf(text, units, withHeadings(units, wanted));
+  while (wanted.length > 1 && found.quote.length > MAX_QUOTE) {
+    wanted.pop();
+    found = quoteOf(text, units, withHeadings(units, wanted));
+  }
+  return found;
 }
 
 /** @param {unknown} item */
@@ -96,81 +177,29 @@ function readItem(item) {
     sentences: list.map((n) => Number(String(n).replace(/[^\d-]/g, '') || Number.NaN)),
     // The model likes to add the numbers of the sentences to its text.
     claim: text('claim').replace(/\s*\[\d+(?:,\s*\d+)*\]/g, '').trim(),
-    value: text('value'), unit: text('unit'), year: text('year'), place: text('place'),
+    value: text('value'), unit: text('unit'), year: text('year'), place: text('place'), thing: text('thing'),
   };
 }
 
-/** @param {Brief} brief @param {string} id */
-function findSlot(brief, id) {
-  for (const part of brief.parts) {
-    const slot = part.slots.find((candidate) => candidate.id.toUpperCase() === id);
-    if (slot) return { slot, part };
-  }
-  return null;
-}
-
 /**
- * @param {Sentence[]} sentences
- * @param {number[]} wanted
- * @param {string} value the piece around it is taken when a single sentence is too long
- * @returns {{ sentences: number[], quote: string } | null} null when no wanted sentence exists
+ * The thing that the model names. Some models give the name as the value, as they do for every other point.
+ * @param {{ thing: string, value: string }} fields
+ * @param {Slot} [slot]
  */
-function quoteOf(sentences, wanted, value) {
-  const found = [...new Set(wanted)].flatMap((n) => sentences.find((sentence) => sentence.n === n) ?? [])
-    .slice(0, MAX_SENTENCES).sort((a, b) => a.n - b.n);
-  if (found.length === 0) return null;
-  const join = () => found.reduce((quote, { n, text }, i) =>
-    (i === 0 ? text : `${quote}${n === found[i - 1].n + 1 ? ' ' : GAP}${text}`), '');
-  while (found.length > 1 && join().length > MAX_QUOTE) found.pop();
-  return { sentences: found.map(({ n }) => n), quote: pieceOf(join(), value) };
-}
-
-/** @param {string} text @param {string} value */
-function pieceOf(text, value) {
-  if (text.length <= MAX_QUOTE) return text;
-  const at = Math.max(0, text.indexOf(value), value ? text.indexOf(value.split(' ')[0]) : 0);
-  const from = Math.max(0, Math.min(at - MAX_QUOTE / 2, text.length - MAX_QUOTE));
-  let piece = text.slice(from, from + MAX_QUOTE);
-  if (from > 0) piece = `[...] ${piece.replace(/^\S*\s+/, '')}`;
-  return from + MAX_QUOTE < text.length ? `${piece.replace(/\s+\S*$/, '')} [...]` : piece;
-}
-
-/** Whether a number, a date or a name really stands in the quote. @param {string} value @param {string} quote */
-function stands(value, quote) {
-  const [said, known] = [factsIn(value).quantities, factsIn(quote).quantities];
-  if (said.length > 0) return said.every((quantity) => known.some((other) => sameQuantity(quantity, other)));
-  return has(words(quote), words(value));
-}
-
-/** @param {string[]} all @param {string[]} wanted */
-const has = (all, wanted) => wanted.length > 0 && wanted.every((word) => all.includes(word));
-
-/**
- * Whether the bare words of a page can answer a point.
- * @param {{ slot: Slot, part: import('./shapes.js').Part }} point
- * @param {string} quote
- */
-function answers({ slot, part }, quote) {
-  const { dates, quantities } = factsIn(quote);
-  if (slot.kind === 'number') return quantities.length > 0;
-  if (slot.kind === 'date') {
-    return dates.length > 0 || quantities.some(({ written, plain }) => plain && /^[12]\d{3}$/.test(written));
-  }
-  if (slot.kind === 'name') return namesIn(quote).length > 0;
-  const asked = words(`${slot.ask} ${part.question}`);
-  return words(quote).some((word) => asked.includes(word));
+function givenThing({ thing, value }, slot) {
+  if (slot?.kind === 'list') return thing || value;
+  return slot?.of === undefined ? '' : thing;
 }
 
 /* ───────────── the same, or not ───────────── */
 
 /** Who is quoted first when several say the same. @type {readonly import('./shapes.js').SourceClass[]} */
 const BEST_FIRST = ['authority', 'study', 'data', 'maker', 'reference', 'press', 'unknown', 'community', 'shop'];
-/** Here a new page takes back an old one. Two studies, or two comments, stand side by side. */
-const REPLACING = new Set(['authority', 'data', 'maker', 'reference', 'press']);
 
 /**
  * Puts claims together that say the same about the same slot. A claim has to agree with every member of a group.
- * Withdrawn papers stay visible, but are no evidence.
+ * Withdrawn papers stay visible, but are no evidence. In a list two programs with the same licence are two statements,
+ * and whatever says that a thing is on the list says the same.
  * @param {Claim[]} claims
  * @param {Page[]} pages
  * @param {Brief} brief
@@ -179,28 +208,29 @@ const REPLACING = new Set(['authority', 'data', 'maker', 'reference', 'press']);
 export function mergeClaims(claims, pages, brief) {
   /** @type {Claim[][]} */
   const groups = [];
+  const things = thingsOf(brief, claims, pages);
   for (const claim of claims) {
     if (claim.support === 'no') continue;
-    const kind = kindOf(brief, claim.slot);
+    const { kind, ask } = slotOf(brief, claim.slot);
+    const thing = things.get(claim.id);
     const group = groups.find((members) => members.every((other) =>
-      other.slot === claim.slot && sameContext(other, claim) && compareClaims(other, claim, kind) === 'same'));
+      other.slot === claim.slot && things.get(other.id) === thing && ((kind === 'list' && Boolean(thing))
+        || (sameContext(other, claim, kind) && compareClaims(other, claim, kind, ask) === 'same'))));
     if (group) group.push(claim);
     else groups.push([claim]);
   }
   const pageOf = new Map(pages.map((page) => [page.id, page]));
   return groups.map((members, i) => {
+    const thing = things.get(members[0].id);
     const sound = members.flatMap(({ page }) => pageOf.get(page) ?? [])
       .filter(({ warning }) => warning !== 'withdrawn');
     return {
       id: `G${i + 1}`, slot: members[0].slot, lead: leadOf(members, pageOf).id, claims: members.map(({ id }) => id),
       origins: independentOrigins(sound), classes: [...new Set(sound.map((page) => page.class))],
-      newest: sound.flatMap(({ date }) => date ?? []).sort().at(-1) ?? null,
+      newest: sound.flatMap(({ date }) => date ?? []).sort().at(-1) ?? null, ...(thing !== undefined && { thing }),
     };
   });
 }
-
-/** @param {Brief} brief @param {string} id */
-const kindOf = (brief, id) => findSlot(brief, id.toUpperCase())?.slot.kind ?? 'explanation';
 
 /** @param {Claim[]} members @param {Map<string, Page>} pageOf */
 function leadOf(members, pageOf) {
@@ -213,98 +243,4 @@ function leadOf(members, pageOf) {
     const at = x.findIndex((value, i) => value !== y[i]);
     return at === -1 ? 0 : x[at] - y[at];
   })[0];
-}
-
-/**
- * Where groups of one slot do not agree. What the fields explain gets its sentence here; the rest is `open`.
- * @param {ClaimGroup[]} groups
- * @param {Page[]} pages
- * @param {Claim[]} claims
- * @param {Brief} brief
- * @returns {Conflict[]} at most one of each sort for a slot, the open one first
- */
-export function conflictsOf(groups, pages, claims, brief) {
-  const claimOf = new Map(claims.map((claim) => [claim.id, claim]));
-  const pageOf = new Map(pages.map((page) => [page.id, page]));
-  /** @type {Voice[]} */
-  const voices = groups.filter(({ classes }) => classes.length > 0).map((group) => ({
-    group, lead: /** @type {Claim} */ (claimOf.get(group.lead)),
-    newest: group.claims.flatMap((id) => pageOf.get(claimOf.get(id)?.page ?? '') ?? [])
-      .find(({ date, warning }) => date !== null && date === group.newest && warning !== 'withdrawn') ?? null,
-  }));
-  return [...new Set(voices.map(({ group }) => group.slot))].flatMap((slot) => {
-    const kind = kindOf(brief, slot);
-    if (kind === 'list') return []; // several answers are what was asked for
-    const ofSlot = voices.filter(({ group }) => group.slot === slot);
-    /** @type {Map<Conflict['likely'], Set<Voice>>} */
-    const found = new Map([['open', new Set()]]);
-    for (const [i, a] of ofSlot.entries()) {
-      for (const b of ofSlot.slice(i + 1)) {
-        if (compareClaims(a.lead, b.lead, kind) !== 'different') continue;
-        const likely = reasonOf(a, b);
-        found.set(likely, (found.get(likely) ?? new Set()).add(a).add(b));
-      }
-    }
-    return [...found].filter(([, set]) => set.size > 0).map(([likely, set]) => {
-      const involved = ofSlot.filter((voice) => set.has(voice));
-      return { slot, groups: involved.map(({ group }) => group.id), likely, sentence: explain(likely, involved, kind) };
-    });
-  });
-}
-
-/** @typedef {{ group: ClaimGroup, lead: Claim, newest: Page | null }} Voice `newest`: the page with the newest date */
-
-/** @param {Voice} a @param {Voice} b @returns {Conflict['likely']} */
-function reasonOf(a, b) {
-  if (differentUnit(a.lead, b.lead)) return 'other unit';
-  if (differentTime(a.lead, b.lead)) return 'other time';
-  if (differentPlace(a.lead, b.lead)) return 'other place';
-  return a.newest && b.newest && replaces(a.newest, b.newest) ? 'replaced' : 'open';
-}
-
-/**
- * Whether one of two pages takes back the other: the same sort of source, or the same site, and plainly newer.
- * @param {Page} a
- * @param {Page} b
- */
-function replaces(a, b) {
-  const site = (/** @type {Page} */ { url }) => (URL.canParse(url) ? siteOf(new URL(url).hostname) : url);
-  const alike = REPLACING.has(a.class) && REPLACING.has(b.class) && (a.class === b.class || site(a) === site(b));
-  return alike && isNewer(String(a.date), String(b.date)) !== isNewer(String(b.date), String(a.date));
-}
-
-/** As far as both dates are known: April 2024 is not newer than 2024. @param {string} a @param {string} b */
-function isNewer(a, b) {
-  const length = Math.min(a.length, b.length);
-  return a.slice(0, length) > b.slice(0, length);
-}
-
-/** @param {Conflict['likely']} likely @param {Voice[]} voices @param {import('./shapes.js').SlotKind} kind */
-function explain(likely, voices, kind) {
-  const what = kind === 'number' ? 'numbers' : 'answers';
-  const list = (/** @type {Voice[]} */ some, /** @type {(voice: Voice) => string} */ note) =>
-    some.map((voice) => `${readableValue(voice.lead)}${note(voice)}`).join(', ');
-  if (likely === 'other unit') return `The sources count in different units: ${list(voices, () => '')}.`;
-  if (likely === 'other time') {
-    const inOrder = voices.toSorted((a, b) => String(a.lead.year).localeCompare(String(b.lead.year)));
-    const years = list(inOrder, ({ lead }) => ` (${lead.year ?? 'year not named'})`);
-    return `The ${what} are from different times: ${years}.`;
-  }
-  if (likely === 'other place') {
-    const places = list(voices, ({ lead }) => ` (${lead.place ?? 'place not named'})`);
-    return `The ${what} are about different places: ${places}.`;
-  }
-  if (likely === 'open') return '';
-  const day = (/** @type {Voice} */ { newest }) => readableDate(String(newest?.date));
-  const [first, ...older] = voices.toSorted((a, b) =>
-    (isNewer(String(a.newest?.date), String(b.newest?.date)) ? -1 : 1));
-  const others = older.length === 1 ? 'An older one of the same kind says' : 'Older ones of the same kind say';
-  return `The newest source (${day(first)}) says ${readableValue(first.lead)}. ${others} ${
-    list(older, (voice) => ` (${day(voice)})`)}.`;
-}
-
-/** @param {Pick<Claim, 'value' | 'unit' | 'text'>} claim */
-export function readableValue({ value, unit, text }) {
-  if (!value) return `“${text}”`;
-  return unit === '%' ? `${value}%` : [value, unit].filter(Boolean).join(' ');
 }

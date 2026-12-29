@@ -1,0 +1,112 @@
+{
+ "form": "support",
+ "facts": "endoflife.date, a list of products and of the days on which the support of their versions ends. `source` is \"endoflife.date\".\n\nFirst request: GET `https://endoflife.date/api/v1/products/`, without parameters. It lists all products (shortened):\n```json\n{ \"schema_version\": \"1.2.0\", \"generated_at\": \"2026-05-06T00:10:00+00:00\", \"total\": 1,\n  \"result\": [ { \"name\": \"tide-os\", \"label\": \"Harbour Tide OS\", \"aliases\": [\"tideos\"] } ] }\n```\n`name` is the `id` of a product; its `label` and all its `aliases` are other ways to write it.\n\nSecond request, only when the product is known: GET `https://endoflife.date/api/v1/products/`, the `id`, and `/` at the end. Answer (shortened):\n```json\n{ \"schema_version\": \"1.2.0\", \"generated_at\": \"2026-05-06T00:10:00+00:00\", \"last_modified\": \"2026-04-30T09:00:00+00:00\",\n  \"result\": { \"name\": \"tide-os\", \"label\": \"Harbour Tide OS\",\n    \"labels\": { \"eoas\": \"Active Support\", \"discontinued\": null, \"eol\": \"Security Support\", \"eoes\": \"Paid Support\" },\n    \"links\": { \"html\": \"https://endoflife.date/tide-os\", \"releasePolicy\": \"https://tide.example/policy\" },\n    \"releases\": [\n      { \"name\": \"4\", \"codename\": \"Ebb\", \"label\": \"4 'Ebb' (LTS)\", \"releaseDate\": \"2024-02-01\", \"isLts\": true, \"ltsFrom\": \"2024-08-01\",\n        \"isEoas\": true, \"eoasFrom\": \"2025-02-01\", \"isEol\": false, \"eolFrom\": \"2027-02-01\", \"isEoes\": false, \"eoesFrom\": null,\n        \"isMaintained\": true, \"latest\": { \"name\": \"4.7\", \"date\": \"2026-04-28\", \"link\": null } },\n      { \"name\": \"3\", \"codename\": null, \"label\": \"3\", \"releaseDate\": \"2022-02-01\", \"isLts\": false, \"ltsFrom\": null,\n        \"isEol\": true, \"eolFrom\": \"2024-02-01\", \"isMaintained\": false, \"latest\": null } ] } }\n```\n- How a version ends: `isEoas` is true when its active support is over, and `eoasFrom` is the day of that end, past or future. So do `isEol` and `eolFrom` for its life, `isEoes` and `eoesFrom` for the extended support, `isDiscontinued` and `discontinuedFrom` for its sale. A pair is missing when the product has no such thing.\n- `labels` names them for this product: `eoas` the active support, `eoes` the extended one.\n- `isMaintained` is also true when only the extended support is left: of no use here.\n- `latest` is the last release of the version: `name` and `date`. It is null for things such as phones.\n- `last_modified` is when the page of the product was changed. `generated_at` says nothing.\n- An error inside an answer is `{ \"error\": \"a sentence\" }` without a `result`.\n\nurl: `links.html` of the product.",
+ "manifest": {
+  "name": "endoflife-facts",
+  "version": "1.0.0",
+  "kind": "tool",
+  "title": "Until when a version gets support",
+  "description": "Says until when a version of a language, database, system, framework or device gets support, whether it has long-term support, and which versions are supported now.",
+  "entry": "index.js",
+  "tools": [
+   {
+    "name": "search",
+    "description": "States until when one version of a product gets support, and which versions of it do now.",
+    "inputSchema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "query"
+     ],
+     "properties": {
+      "query": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200,
+       "description": "name of one product, and a version when that is asked for: \"ubuntu\" or \"ubuntu 22.04\""
+      },
+      "limit": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 20,
+       "default": 5,
+       "description": "of no use here: there is never more than one result"
+      }
+     }
+    },
+    "risk": "network",
+    "offers": {
+     "role": "research.search",
+     "goodFor": [
+      "software"
+     ],
+     "asks": "name",
+     "hosts": [
+      "endoflife.date"
+     ],
+     "limits": {
+      "pauseMs": 1000,
+      "perDay": 200
+     },
+     "contract": "recorded/cases.json"
+    }
+   }
+  ],
+  "test": {
+   "cmd": "node",
+   "args": [
+    "--test",
+    "test/foundation/contract.test.js",
+    "test/foundation/source-rules.test.js"
+   ]
+  }
+ },
+ "spec": {
+  "title": "Until when a version gets support",
+  "summary": "A tool that looks up one product on endoflife.date by its name and states in full sentences until when its versions get support.",
+  "users": [
+   "the research bot"
+  ],
+  "features": [
+   {
+    "id": "F1",
+    "title": "Support of a version",
+    "description": "Asks endoflife.date for its list of products and then for the one that is meant, and returns one result whose text states the facts.",
+    "acceptance": [
+     "The text says when the asked version came out, whether it has long-term support, and when its active support, its life and its extended support end or ended, or that there is no such version",
+     "The text names the newest release of that version, the newest version, and all versions that have not reached their end of life",
+     "Without a version the text is about the newest one",
+     "A sentence for which the answer has no value is left out",
+     "A product that endoflife.date does not know gives { results: [] } after one request",
+     "An error inside an answer, and an answer without its list or its versions, leave the function as a SourceError"
+    ]
+   }
+  ],
+  "dataModel": [],
+  "interfaces": [],
+  "nonGoals": [
+   "No cache, no guess for an unknown product, no setting."
+  ],
+  "assumptions": [],
+  "risks": []
+ },
+ "plan": {
+  "overview": "One module that asks the source twice and turns its answer into the result.",
+  "testStrategy": "The contract tests of the kit run it against recorded answers.",
+  "files": [
+   {
+    "path": "src/search.js",
+    "kind": "source",
+    "purpose": "Finds the asked product in the list of endoflife.date, asks for its versions and returns one result made by supportResult.",
+    "exports": [
+     "search({ query }) → Promise<{ results: Array<object> }>"
+    ],
+    "dependsOn": [],
+    "approxLines": 45,
+    "covers": [
+     "F1"
+    ]
+   }
+  ]
+ }
+}

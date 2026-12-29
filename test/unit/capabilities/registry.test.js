@@ -255,6 +255,27 @@ describe('versions', () => {
     assert.equal(await version(), '1.0.0');
   });
 
+  test('a tool from a kit is replaced by the next one from the same kit, and by no other', async (t) => {
+    const { root, registry } = setup(t);
+    const version = async () => /** @type {any} */ (await registry.invokeTool('greeter', 'greet', {})).version;
+    await registry.installFromDir(greeter(root, '1.0.0'), { origin: { projectId: 'prj_A', runId: 'run_1', kit: 'tools/one' } });
+    for (const origin of [{ projectId: 'prj_B', kit: 'tools/two' }, { projectId: 'prj_B' }]) {
+      await assert.rejects(registry.installFromDir(greeter(root, '1.1.0'), { origin }), { code: 'E_CONFLICT' });
+    }
+    const next = await registry.installFromDir(greeter(root, '1.1.0'), { origin: { projectId: 'prj_B', runId: 'run_2', kit: 'tools/one' } });
+    assert.deepEqual([await version(), next.origin.kit, next.origin.replacedVersion], ['1.1.0', 'tools/one', undefined]);
+    await registry.rollback('greeter');
+    assert.equal(await version(), '1.0.0');
+
+    // A person who changes the project of the tool and adds it by hand still needs nobody's leave.
+    const byHand = await registry.installFromDir(greeter(root, '1.2.0'), { origin: { projectId: 'prj_A' } });
+    assert.deepEqual([await version(), byHand.origin.kit], ['1.2.0', undefined]);
+    await assert.rejects(
+      registry.installFromDir(greeter(root, '1.3.0'), { origin: { projectId: 'prj_C', kit: 'tools/one' } }),
+      { code: 'E_CONFLICT' }, 'a build does not push aside what a person has changed',
+    );
+  });
+
   test('the first rollback after a replacement by another origin returns to what was in use', async (t) => {
     const { root, registry } = setup(t);
     const A = { projectId: 'prj_A' };

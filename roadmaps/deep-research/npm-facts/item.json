@@ -1,0 +1,113 @@
+{
+ "form": "package",
+ "facts": "npm, the register of packages for Node.js. `source` is \"npm\".\n\nRequest: GET `https://registry.npmjs.org/` and directly after it the asked name, escaped with `encodeURIComponent` (it can hold \"@\" and \"/\"). There are no parameters. \"JSONStream\" and \"jsonstream\" are two packages, so ask for the name as it is written. Only when `findJson` returns null and it has capital letters, ask again in small ones (\"React\" is \"react\").\n\nAnswer (shortened):\n```json\n{ \"name\": \"tide-table\", \"description\": \"Tides of a harbour\", \"keywords\": [\"tides\", \"sea level\"],\n  \"dist-tags\": { \"next\": \"3.0.0-rc.1\", \"latest\": \"2.1.0\" },\n  \"versions\": {\n    \"2.1.0\": { \"version\": \"2.1.0\", \"license\": \"MIT\", \"engines\": { \"node\": \">= 18\" } },\n    \"3.0.0-rc.1\": { \"version\": \"3.0.0-rc.1\", \"deprecated\": \"use 2.1.0\" } },\n  \"time\": { \"created\": \"2014-03-01T08:00:00.000Z\", \"modified\": \"2026-05-05T08:00:00.000Z\",\n    \"2.0.9\": \"2020-01-02T08:00:00.000Z\", \"2.1.0\": \"2021-05-04T08:00:00.000Z\", \"3.0.0-rc.1\": \"2021-07-01T08:00:00.000Z\" },\n  \"repository\": { \"type\": \"git\", \"url\": \"git+ssh://git@github.com/example/tide-table.git\" } }\n```\n- An error inside an answer is `{ \"error\": \"a sentence\" }`. `versions` and `time` are in every good answer.\n- `newest` is `latest` in `dist-tags`, not the last entry of `versions` or `time`.\n- `time` says when each version was published: pass it on as `times`. Its `created` is `first`; ignore its `modified`.\n- A version that is in `time` but not in `versions` was removed from npm. So give `findVersion` all names in `time`, but `packageResult` only the names in the `versions` of the answer.\n- `licence` is `license` in the entry of the newest version: a text, or an object whose `type` is the text, or not there.\n- `program` is \"Node.js\" and `range` is `engines.node` in the entry of the newest version; `engines` and `node` can be missing.\n- `address` is `codeAddress(repository)`, with the whole `repository` of the answer: it can be an object, a text, or not there.\n- `keywords` and `description` are those of the answer, not of a version. Both can be missing.\n\nurl: `https://www.npmjs.com/package/NAME`, with NAME as it is, and `/v/VERSION` after it when `found` is one of `versions`.\nwarning, about VERSION (`found` or else `newest`, never `wanted`). When it was removed: `Version VERSION of NAME was removed from npm.` When the entry of VERSION has a text in `deprecated`: `Version VERSION of NAME is deprecated on npm: \"TEXT\".`. `deprecated` can also be false or \"\", which means nothing.",
+ "manifest": {
+  "name": "npm-facts",
+  "version": "1.1.0",
+  "kind": "tool",
+  "title": "Facts about a package on npm",
+  "description": "Says what npm knows about one package for JavaScript: the day of a version, the newest and last versions, licence, keywords, source code, and a warning when it is deprecated or was removed.",
+  "entry": "index.js",
+  "tools": [
+   {
+    "name": "search",
+    "description": "States the facts about one package of npm and, when asked, one of its versions.",
+    "inputSchema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "query"
+     ],
+     "properties": {
+      "query": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200,
+       "description": "name of one package, and a version when that is asked for: \"vue\" or \"vue 3.4.0\""
+      },
+      "limit": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 20,
+       "default": 5,
+       "description": "of no use here: there is never more than one result"
+      }
+     }
+    },
+    "risk": "network",
+    "offers": {
+     "role": "research.search",
+     "goodFor": [
+      "software"
+     ],
+     "asks": "name",
+     "hosts": [
+      "registry.npmjs.org"
+     ],
+     "limits": {
+      "pauseMs": 1000,
+      "perDay": 200
+     },
+     "contract": "recorded/cases.json"
+    }
+   }
+  ],
+  "test": {
+   "cmd": "node",
+   "args": [
+    "--test",
+    "test/foundation/contract.test.js",
+    "test/foundation/source-rules.test.js"
+   ]
+  }
+ },
+ "spec": {
+  "title": "Facts about a package on npm",
+  "summary": "A tool that looks up one package on npm by its name and states in full sentences what npm knows about it.",
+  "users": [
+   "the research bot"
+  ],
+  "features": [
+   {
+    "id": "F1",
+    "title": "Facts about a package",
+    "description": "Asks npm for one package and returns one result whose text states the facts.",
+    "acceptance": [
+     "The text says on which day the asked version was published, or that there is no such version",
+     "The text names the newest version with its day, the first day on npm, the number of versions, the last five versions with their days, the licence and the address of the source code",
+     "The text gives the keywords that the makers chose for the package, at most twelve",
+     "A sentence for which the answer has no value is left out",
+     "A deprecated or removed version has a warning, every other one has none",
+     "A package that npm does not have gives { results: [] }",
+     "An error inside the answer, and an answer without versions or time, leave the function as a SourceError"
+    ]
+   }
+  ],
+  "dataModel": [],
+  "interfaces": [],
+  "nonGoals": [
+   "No cache, no search for words, no setting."
+  ],
+  "assumptions": [],
+  "risks": []
+ },
+ "plan": {
+  "overview": "One module that asks the source and turns its answer into the result.",
+  "testStrategy": "The contract tests of the kit run it against recorded answers.",
+  "files": [
+   {
+    "path": "src/search.js",
+    "kind": "source",
+    "purpose": "Asks npm for one package and returns one result: title, url, date, kind, id, text (the sentences) and warning.",
+    "exports": [
+     "search({ query }) → Promise<{ results: Array<object> }>"
+    ],
+    "dependsOn": [],
+    "approxLines": 45,
+    "covers": [
+     "F1"
+    ]
+   }
+  ]
+ }
+}

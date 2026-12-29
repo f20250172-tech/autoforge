@@ -5,8 +5,8 @@ The default page size of Riverdb is 16 KiB [1][2][3]. It changed with version 5.
 ## How sure is this?
 
 - **The default page size today:** Well supported: as far as we can tell, three independent sources say the same, among them a study and the maker or operator. Newest source: 2 March 2026. [1][2][3]
-- **The day of the change:** Supported by the maker or operator. No second independent source was found. Newest source: 14 September 2025. [4]
-- **The reason for the change:** As far as we can tell, two independent sources answer this, among them a study and the maker or operator. Newest source: November 2025. [5][6]
+- **The day of the change:** The maker or operator itself says this. No independent source was found that confirms it. Newest source: 14 September 2025. [4]
+- **The reason for the change:** As far as we can tell, two independent sources write about this, among them a study and the maker or operator. A single statement may still rest on only one of them. Newest source: November 2025. [5][6]
 
 ## The page size and when it changed
 

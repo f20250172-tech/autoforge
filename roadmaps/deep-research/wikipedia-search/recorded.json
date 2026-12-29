@@ -1,0 +1,597 @@
+{
+ "cases": [
+  {
+   "name": "three hits",
+   "input": {
+    "query": "heat pump efficiency",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://en.wikipedia.org/w/api.php",
+      "query": {
+       "action": "query",
+       "list": "search",
+       "srsearch": "heat pump efficiency",
+       "srlimit": 3,
+       "format": "json",
+       "formatversion": 2
+      },
+      "optional": [
+       "srprop",
+       "utf8",
+       "srnamespace"
+      ]
+     },
+     "response": {
+      "body": {
+       "batchcomplete": true,
+       "continue": {
+        "sroffset": 3,
+        "continue": "-||"
+       },
+       "query": {
+        "searchinfo": {
+         "totalhits": 2665
+        },
+        "search": [
+         {
+          "ns": 0,
+          "title": "Heat pump",
+          "pageid": 68316,
+          "size": 79768,
+          "wordcount": 9314,
+          "snippet": "A <span class=\"searchmatch\">heat</span> <span class=\"searchmatch\">pump</span> is a device that uses mechanical or electric energy to transfer <span class=\"searchmatch\">heat</span> (as thermal energy) from one space to another. The mechanical <span class=\"searchmatch\">heat</span> pump",
+          "timestamp": "2026-12-15T09:03:23Z"
+         },
+         {
+          "ns": 0,
+          "title": "Air source heat pump",
+          "pageid": 6453717,
+          "size": 59717,
+          "wordcount": 7789,
+          "snippet": "An air source <span class=\"searchmatch\">heat</span> <span class=\"searchmatch\">pump</span> (ASHP), the most common type of <span class=\"searchmatch\">heat</span> <span class=\"searchmatch\">pump</span>, can absorb energy (<span class=\"searchmatch\">heat</span>) sourced from cold ambient air outside a building, and release",
+          "timestamp": "2026-12-13T08:12:51Z"
+         },
+         {
+          "ns": 0,
+          "title": "Ground source heat pump",
+          "pageid": 7096967,
+          "size": 50989,
+          "wordcount": 5709,
+          "snippet": "A ground source <span class=\"searchmatch\">heat</span> <span class=\"searchmatch\">pump</span> (also geothermal <span class=\"searchmatch\">heat</span> <span class=\"searchmatch\">pump</span>) is a heating/cooling system for buildings that use a <span class=\"searchmatch\">heat</span> <span class=\"searchmatch\">pump</span> to transfer <span class=\"searchmatch\">heat</span> to or from the ground",
+          "timestamp": "2026-12-05T07:52:13Z"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Heat pump",
+      "url": "https://en.wikipedia.org/wiki/Heat_pump",
+      "snippet": "A heat pump is a device that uses mechanical or electric energy to transfer heat (as thermal energy) from one space to another. The mechanical heat pump",
+      "date": "2026-12-15",
+      "kind": "encyclopaedia",
+      "id": "68316"
+     },
+     {
+      "title": "Air source heat pump",
+      "url": "https://en.wikipedia.org/wiki/Air_source_heat_pump",
+      "snippet": "An air source heat pump (ASHP), the most common type of heat pump, can absorb energy (heat) sourced from cold ambient air outside a building, and release",
+      "date": "2026-12-13",
+      "kind": "encyclopaedia",
+      "id": "6453717"
+     },
+     {
+      "title": "Ground source heat pump",
+      "url": "https://en.wikipedia.org/wiki/Ground_source_heat_pump",
+      "snippet": "A ground source heat pump (also geothermal heat pump) is a heating/cooling system for buildings that use a heat pump to transfer heat to or from the ground",
+      "date": "2026-12-05",
+      "kind": "encyclopaedia",
+      "id": "7096967"
+     }
+    ]
+   }
+  },
+  {
+   "name": "nothing found, and no limit given",
+   "input": {
+    "query": "zzqxjkvwpt"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://en.wikipedia.org/w/api.php",
+      "query": {
+       "action": "query",
+       "list": "search",
+       "srsearch": "zzqxjkvwpt",
+       "srlimit": 5,
+       "format": "json",
+       "formatversion": 2
+      },
+      "optional": [
+       "srprop",
+       "utf8",
+       "srnamespace"
+      ]
+     },
+     "response": {
+      "body": {
+       "batchcomplete": true,
+       "query": {
+        "searchinfo": {
+         "totalhits": 0
+        },
+        "search": []
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": []
+   }
+  },
+  {
+   "name": "one hit",
+   "note": "the real answer to 4 hits, cut to the first",
+   "input": {
+    "query": "AC/DC 100%",
+    "limit": 1
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://en.wikipedia.org/w/api.php",
+      "query": {
+       "action": "query",
+       "list": "search",
+       "srsearch": "AC/DC 100%",
+       "srlimit": 1,
+       "format": "json",
+       "formatversion": 2
+      },
+      "optional": [
+       "srprop",
+       "utf8",
+       "srnamespace"
+      ]
+     },
+     "response": {
+      "body": {
+       "batchcomplete": true,
+       "continue": {
+        "sroffset": 4,
+        "continue": "-||"
+       },
+       "query": {
+        "searchinfo": {
+         "totalhits": 8336
+        },
+        "search": [
+         {
+          "ns": 0,
+          "title": "AC/DC discography",
+          "pageid": 4354534,
+          "size": 107246,
+          "wordcount": 4730,
+          "snippet": "Australian rock band <span class=\"searchmatch\">AC</span>/<span class=\"searchmatch\">DC</span> have released 17 studio albums, two soundtrack albums, three live albums, one extended play, 57 singles, 11 video albums, 52",
+          "timestamp": "2026-12-15T20:55:27Z"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "AC/DC discography",
+      "url": "https://en.wikipedia.org/wiki/AC%2FDC_discography",
+      "snippet": "Australian rock band AC/DC have released 17 studio albums, two soundtrack albums, three live albums, one extended play, 57 singles, 11 video albums, 52",
+      "date": "2026-12-15",
+      "kind": "encyclopaedia",
+      "id": "4354534"
+     }
+    ]
+   }
+  },
+  {
+   "name": "special characters in the words and in the title",
+   "input": {
+    "query": "What Is Life? Schrödinger",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://en.wikipedia.org/w/api.php",
+      "query": {
+       "action": "query",
+       "list": "search",
+       "srsearch": "What Is Life? Schrödinger",
+       "srlimit": 2,
+       "format": "json",
+       "formatversion": 2
+      },
+      "optional": [
+       "srprop",
+       "utf8",
+       "srnamespace"
+      ]
+     },
+     "response": {
+      "body": {
+       "batchcomplete": true,
+       "continue": {
+        "sroffset": 2,
+        "continue": "-||"
+       },
+       "query": {
+        "searchinfo": {
+         "totalhits": 632
+        },
+        "search": [
+         {
+          "ns": 0,
+          "title": "What Is Life?",
+          "pageid": 2334511,
+          "size": 22922,
+          "wordcount": 2855,
+          "snippet": "<span class=\"searchmatch\">What</span> <span class=\"searchmatch\">Is</span> <span class=\"searchmatch\">Life</span>? The Physical Aspect of the Living Cell <span class=\"searchmatch\">is</span> a 1944 science book written for the lay reader by the physicist Erwin <span class=\"searchmatch\">Schrödinger</span>. The book was",
+          "timestamp": "2026-11-16T15:28:08Z"
+         },
+         {
+          "ns": 0,
+          "title": "Erwin Schrödinger",
+          "pageid": 9942,
+          "size": 70450,
+          "wordcount": 7047,
+          "snippet": "OCLC 47010639. <span class=\"searchmatch\">Schrödinger</span>, Erwin. <span class=\"searchmatch\">What</span> <span class=\"searchmatch\">is</span> <span class=\"searchmatch\">life</span>? Epilogue: On Determinism and Free Will <span class=\"searchmatch\">Schrödinger</span>, Erwin.Mind and Matter <span class=\"searchmatch\">Schrödinger</span>, Erwin. My View",
+          "timestamp": "2026-11-30T20:01:53Z"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "What Is Life?",
+      "url": "https://en.wikipedia.org/wiki/What_Is_Life%3F",
+      "snippet": "What Is Life? The Physical Aspect of the Living Cell is a 1944 science book written for the lay reader by the physicist Erwin Schrödinger. The book was",
+      "date": "2026-11-16",
+      "kind": "encyclopaedia",
+      "id": "2334511"
+     },
+     {
+      "title": "Erwin Schrödinger",
+      "url": "https://en.wikipedia.org/wiki/Erwin_Schr%C3%B6dinger",
+      "snippet": "OCLC 47010639. Schrödinger, Erwin. What is life? Epilogue: On Determinism and Free Will Schrödinger, Erwin.Mind and Matter Schrödinger, Erwin. My View",
+      "date": "2026-11-30",
+      "kind": "encyclopaedia",
+      "id": "9942"
+     }
+    ]
+   }
+  },
+  {
+   "name": "entities in a snippet, a hit without a time, one without a snippet",
+   "note": "real form; the texts of the first and third hit are made, the gaps too",
+   "input": {
+    "query": "research & development",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://en.wikipedia.org/w/api.php",
+      "query": {
+       "action": "query",
+       "list": "search",
+       "srsearch": "research & development",
+       "srlimit": 3,
+       "format": "json",
+       "formatversion": 2
+      },
+      "optional": [
+       "srprop",
+       "utf8",
+       "srnamespace"
+      ]
+     },
+     "response": {
+      "body": {
+       "batchcomplete": true,
+       "continue": {
+        "sroffset": 3,
+        "continue": "-||"
+       },
+       "query": {
+        "searchinfo": {
+         "totalhits": 2665
+        },
+        "search": [
+         {
+          "ns": 0,
+          "title": "Research & development",
+          "pageid": 26032,
+          "size": 79768,
+          "wordcount": 9314,
+          "snippet": "<span class=\"searchmatch\">Research</span> &amp; <span class=\"searchmatch\">development</span> (R&amp;D or R&#039;n&#039;D) is known in the EU as &quot;RTD&quot;, if n &lt; 5",
+          "timestamp": "2026-12-15T09:03:23Z"
+         },
+         {
+          "ns": 0,
+          "title": "Air source heat pump",
+          "pageid": 6453717,
+          "size": 59717,
+          "wordcount": 7789,
+          "snippet": "An air source <span class=\"searchmatch\">heat</span> <span class=\"searchmatch\">pump</span> (ASHP), the most common type of <span class=\"searchmatch\">heat</span> <span class=\"searchmatch\">pump</span>, can absorb energy (<span class=\"searchmatch\">heat</span>) sourced from cold ambient air outside a building, and release"
+         },
+         {
+          "ns": 0,
+          "title": "Skunkworks project",
+          "pageid": 1000002,
+          "size": 59717,
+          "wordcount": 7789,
+          "timestamp": "2025-11-30T08:15:00Z"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Research & development",
+      "url": "https://en.wikipedia.org/wiki/Research_%26_development",
+      "snippet": "Research & development (R&D or R'n'D) is known in the EU as \"RTD\", if n < 5",
+      "date": "2026-12-15",
+      "kind": "encyclopaedia",
+      "id": "26032"
+     },
+     {
+      "title": "Air source heat pump",
+      "url": "https://en.wikipedia.org/wiki/Air_source_heat_pump",
+      "snippet": "An air source heat pump (ASHP), the most common type of heat pump, can absorb energy (heat) sourced from cold ambient air outside a building, and release",
+      "kind": "encyclopaedia",
+      "id": "6453717"
+     },
+     {
+      "title": "Skunkworks project",
+      "url": "https://en.wikipedia.org/wiki/Skunkworks_project",
+      "snippet": "",
+      "date": "2025-11-30",
+      "kind": "encyclopaedia",
+      "id": "1000002"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a good answer without its list",
+   "note": "made",
+   "input": {
+    "query": "peat bog",
+    "limit": 4
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://en.wikipedia.org/w/api.php",
+      "query": {
+       "action": "query",
+       "list": "search",
+       "srsearch": "peat bog",
+       "srlimit": 4,
+       "format": "json",
+       "formatversion": 2
+      },
+      "optional": [
+       "srprop",
+       "utf8",
+       "srnamespace"
+      ]
+     },
+     "response": {
+      "body": {
+       "batchcomplete": true
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "an error inside an answer with status 200",
+   "input": {
+    "query": "solar cell",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://en.wikipedia.org/w/api.php",
+      "query": {
+       "action": "query",
+       "list": "search",
+       "srsearch": "solar cell",
+       "srlimit": 2,
+       "format": "json",
+       "formatversion": 2
+      },
+      "optional": [
+       "srprop",
+       "utf8",
+       "srnamespace"
+      ]
+     },
+     "response": {
+      "body": {
+       "error": {
+        "code": "missingparam",
+        "info": "The \"srsearch\" parameter must be set.",
+        "docref": "See https://en.wikipedia.org/w/api.php for API usage. Subscribe to the mediawiki-api-announce mailing list at &lt;https://lists.wikimedia.org/postorius/lists/mediawiki-api-announce.lists.wikimedia.org/&gt; for notice of API deprecations and breaking changes."
+       },
+       "servedby": "mw-api-ext.codfw.main-798f4665c8-bwq6n"
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError",
+   "note": "the real error answer, which came for a request without words"
+  },
+  {
+   "name": "too many requests",
+   "input": {
+    "query": "tidal power",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://en.wikipedia.org/w/api.php",
+      "query": {
+       "action": "query",
+       "list": "search",
+       "srsearch": "tidal power",
+       "srlimit": 2,
+       "format": "json",
+       "formatversion": 2
+      },
+      "optional": [
+       "srprop",
+       "utf8",
+       "srnamespace"
+      ]
+     },
+     "response": {
+      "status": 429,
+      "headers": {
+       "retry-after": "30"
+      },
+      "body": "Too Many Requests"
+     }
+    }
+   ],
+   "expectError": "RateLimited"
+  },
+  {
+   "name": "another language, and the server fails twice",
+   "input": {
+    "query": "Wärmepumpe Kältemittel",
+    "limit": 2,
+    "language": "de"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://de.wikipedia.org/w/api.php",
+      "query": {
+       "action": "query",
+       "list": "search",
+       "srsearch": "Wärmepumpe Kältemittel",
+       "srlimit": 2,
+       "format": "json",
+       "formatversion": 2
+      },
+      "optional": [
+       "srprop",
+       "utf8",
+       "srnamespace"
+      ]
+     },
+     "response": {
+      "status": 503,
+      "body": "Service Unavailable"
+     },
+     "times": 2
+    },
+    {
+     "request": {
+      "url": "https://de.wikipedia.org/w/api.php",
+      "query": {
+       "action": "query",
+       "list": "search",
+       "srsearch": "Wärmepumpe Kältemittel",
+       "srlimit": 2,
+       "format": "json",
+       "formatversion": 2
+      },
+      "optional": [
+       "srprop",
+       "utf8",
+       "srnamespace"
+      ]
+     },
+     "response": {
+      "body": {
+       "batchcomplete": true,
+       "continue": {
+        "sroffset": 2,
+        "continue": "-||"
+       },
+       "query": {
+        "searchinfo": {
+         "totalhits": 56
+        },
+        "search": [
+         {
+          "ns": 0,
+          "title": "Wärmepumpe",
+          "pageid": 12752,
+          "size": 89263,
+          "wordcount": 9206,
+          "snippet": "<span class=\"searchmatch\">Kältemittel</span> gefüllt Spiralkollektor flächig verlegter Wärmeübertrager mit Soleflüssigkeit befüllt flächig verlegter Wärmeübertrager mit <span class=\"searchmatch\">Kältemittel</span> befüllt",
+          "timestamp": "2026-12-02T06:33:06Z"
+         },
+         {
+          "ns": 0,
+          "title": "Wärmepumpenheizung",
+          "pageid": 325261,
+          "size": 106743,
+          "wordcount": 10861,
+          "snippet": "eingesetzte <span class=\"searchmatch\">Kältemittel</span> und die Füllmenge werden auf dem Herstellerschild der <span class=\"searchmatch\">Wärmepumpe</span> vermerkt. Bislang in Europa betriebene <span class=\"searchmatch\">Wärmepumpen</span> für Haushalt",
+          "timestamp": "2026-12-15T10:22:49Z"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Wärmepumpe",
+      "url": "https://de.wikipedia.org/wiki/W%C3%A4rmepumpe",
+      "snippet": "Kältemittel gefüllt Spiralkollektor flächig verlegter Wärmeübertrager mit Soleflüssigkeit befüllt flächig verlegter Wärmeübertrager mit Kältemittel befüllt",
+      "date": "2026-12-02",
+      "kind": "encyclopaedia",
+      "id": "12752"
+     },
+     {
+      "title": "Wärmepumpenheizung",
+      "url": "https://de.wikipedia.org/wiki/W%C3%A4rmepumpenheizung",
+      "snippet": "eingesetzte Kältemittel und die Füllmenge werden auf dem Herstellerschild der Wärmepumpe vermerkt. Bislang in Europa betriebene Wärmepumpen für Haushalt",
+      "date": "2026-12-15",
+      "kind": "encyclopaedia",
+      "id": "325261"
+     }
+    ]
+   }
+  }
+ ]
+}

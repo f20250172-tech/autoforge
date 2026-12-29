@@ -171,7 +171,7 @@ function researchSection(ctx, body) {
     const engines = [...known, ...others].map((e) => ({ id: e.id, node: checkbox(e.label, chosen.includes(e.id), { hint: e.hint || undefined }) }));
     const searxng = input({ type: 'url', value: value.searxngUrl ?? '', placeholder: 'http://localhost:8080' });
     const searxngField = field('Address of your SearXNG server', searxng, { optional: true });
-    const pages = numberField(value.maxPagesPerQuestion, 1, 30, 'Pages to read per question', 'More pages give better answers and take longer.');
+    const pages = numberField(value.maxPagesPerQuestion, 1, 30, 'Pages to read per question', 'More pages give better answers and take longer. This is for quick and standard answers. How many pages a deep research reads depends on the size you choose for it.');
     const local = checkbox('Allow pages from this computer and the local network', value.allowLocal, { hint: 'Leave this off unless you need it. Web pages could otherwise lead AutoForge to devices in your network.' });
     return {
       title: 'Research', intro: 'How AutoForge finds information.',

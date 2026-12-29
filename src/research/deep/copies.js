@@ -5,7 +5,7 @@
  * About one news article in five is a near copy of another one, and a weak model takes three reprints for three
  * witnesses. The thresholds come from a study of news in English (docs/design/research-bot/DECISIONS.md, R8).
  */
-import { siteOf } from './source-class.js';
+import { originalOf, siteOf } from './source-class.js';
 
 /** @typedef {import('./shapes.js').Page} Page */
 /** @typedef {{ id: string, url: string, text: string, date?: string | null }} Document */
@@ -60,6 +60,7 @@ export function groupCopies(documents) {
  * @param {string} url
  */
 function workOf(url) {
+  url = originalOf(url);
   if (!URL.canParse(url)) return url;
   const { hostname, pathname, port, searchParams } = new URL(url);
   const host = hostname.replace(/^www\./, '');
@@ -123,23 +124,42 @@ function areCopies(a, b) {
 
 /**
  * How many of these pages speak for themselves, as far as can be told: copies count once, and so do several pages of
- * one publisher. A study or a comment has its own author, whoever publishes it.
- * @param {Array<Pick<Page, 'url' | 'origin' | 'class'>>} pages
+ * one publisher. A study or a comment has its own author, whoever publishes it. The entry of a package and the
+ * repository that it names are written by the same people, often in the same words, so both are one voice.
+ * @param {Array<Pick<Page, 'url' | 'origin' | 'class' | 'home'>>} pages
  * @returns {number}
  */
 export function independentOrigins(pages) {
   /** @type {string[][]} the marks of pages that belong together */
   let groups = [];
   for (const page of pages) {
-    const marks = [`text ${page.origin}`, `from ${publisherOf(page)}`];
+    const code = page.home || codeIn(page);
+    const marks = [`text ${page.origin}`, `from ${publisherOf(page)}`, ...(code ? [`code ${code}`] : [])];
     const linked = groups.filter((group) => group.some((mark) => marks.includes(mark)));
     groups = [...groups.filter((group) => !linked.includes(group)), [...linked.flat(), ...marks]];
   }
   return groups.length;
 }
 
+/** The hosts on which "/owner/name" is a project. */
+const CODE_HOST = /(?:^|\.)(?:github|githubusercontent|gitlab|codeberg)\.(?:com|org)$/;
+
+/**
+ * The project whose own page this is. A problem that somebody reported there has an author of its own.
+ * @param {Pick<Page, 'url' | 'class'>} page
+ * @returns {string} "owner/name" in small letters; '' for any other page
+ */
+function codeIn({ url: address, class: kind }) {
+  const url = originalOf(address);
+  if (kind === 'community' || !URL.canParse(url)) return '';
+  const { hostname, pathname } = new URL(url);
+  const [owner, name] = pathname.split('/').filter(Boolean);
+  return CODE_HOST.test(hostname) && owner && name ? `${owner}/${name}`.toLowerCase().replace(/\.git$/, '') : '';
+}
+
 /** @param {Pick<Page, 'url' | 'class'>} page */
-function publisherOf({ url, class: kind }) {
+function publisherOf({ url: address, class: kind }) {
+  const url = originalOf(address);
   if (!URL.canParse(url) || kind === 'study' || kind === 'community') return workOf(url);
   const { hostname, pathname } = new URL(url);
   // One project on a site for code: its pages and its files.

@@ -1,0 +1,681 @@
+{
+ "cases": [
+  {
+   "name": "a known work; the id is no DOI, the address holds it",
+   "input": {
+    "id": "PMID 26017442",
+    "url": "https://doi.org/10.1038/nature14539"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.crossref.org/works",
+      "query": {
+       "filter": "doi:10.1038/nature14539",
+       "select": {
+        "$set": "DOI,title,issued,URL,updated-by"
+       }
+      },
+      "optional": [
+       "rows"
+      ]
+     },
+     "response": {
+      "body": {
+       "status": "ok",
+       "message-type": "work-list",
+       "message-version": "1.0.0",
+       "message": {
+        "facets": {},
+        "total-results": 1,
+        "items": [
+         {
+          "DOI": "10.1038/nature14539",
+          "title": [
+           "Deep learning"
+          ],
+          "issued": {
+           "date-parts": [
+            [
+             2015,
+             5,
+             27
+            ]
+           ]
+          },
+          "container-title": [
+           "Nature"
+          ],
+          "URL": "https://doi.org/10.1038/nature14539",
+          "type": "journal-article"
+         }
+        ],
+        "items-per-page": 20,
+        "query": {
+         "start-index": 0,
+         "search-terms": null
+        }
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "state": "found",
+    "title": "Deep learning",
+    "url": "https://doi.org/10.1038/nature14539",
+    "date": "2015-05-27"
+   }
+  },
+  {
+   "name": "a withdrawn work, given as an address",
+   "input": {
+    "url": "https://doi.org/10.1016/S0140-6736(97)11096-0"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.crossref.org/works",
+      "query": {
+       "filter": "doi:10.1016/S0140-6736(97)11096-0",
+       "select": {
+        "$set": "DOI,title,issued,URL,updated-by"
+       }
+      },
+      "optional": [
+       "rows"
+      ]
+     },
+     "response": {
+      "body": {
+       "status": "ok",
+       "message-type": "work-list",
+       "message-version": "1.0.0",
+       "message": {
+        "facets": {},
+        "total-results": 1,
+        "items": [
+         {
+          "DOI": "10.1016/s0140-6736(97)11096-0",
+          "title": [
+           "RETRACTED: Ileal-lymphoid-nodular hyperplasia, non-specific colitis, and pervasive developmental disorder in children"
+          ],
+          "issued": {
+           "date-parts": [
+            [
+             1998,
+             2
+            ]
+           ]
+          },
+          "container-title": [
+           "The Lancet"
+          ],
+          "URL": "https://doi.org/10.1016/s0140-6736(97)11096-0",
+          "type": "journal-article",
+          "updated-by": [
+           {
+            "DOI": "10.1016/s0140-6736(04)15715-2",
+            "type": "correction",
+            "label": "Correction",
+            "source": "retraction-watch",
+            "updated": {
+             "date-parts": [
+              [
+               2004,
+               3,
+               6
+              ]
+             ],
+             "date-time": "2004-03-06T00:00:00Z",
+             "timestamp": 1078531200000
+            },
+            "record-id": "17269"
+           },
+           {
+            "DOI": "10.1016/s0140-6736(10)60175-4",
+            "type": "retraction",
+            "label": "Retraction",
+            "source": "retraction-watch",
+            "updated": {
+             "date-parts": [
+              [
+               2010,
+               2,
+               6
+              ]
+             ],
+             "date-time": "2010-02-06T00:00:00Z",
+             "timestamp": 1265414400000
+            },
+            "record-id": "4036"
+           }
+          ]
+         }
+        ],
+        "items-per-page": 20,
+        "query": {
+         "start-index": 0,
+         "search-terms": null
+        }
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "state": "withdrawn",
+    "title": "RETRACTED: Ileal-lymphoid-nodular hyperplasia, non-specific colitis, and pervasive developmental disorder in children",
+    "url": "https://doi.org/10.1016/s0140-6736(97)11096-0",
+    "date": "1998-02",
+    "note": "Retraction 2010-02-06"
+   }
+  },
+  {
+   "name": "an unknown DOI with a plain % in it",
+   "note": "real answer, the % is made",
+   "input": {
+    "id": "doi:10.5555/zzqxjkvwpt-100%-nothing"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.crossref.org/works",
+      "query": {
+       "filter": "doi:10.5555/zzqxjkvwpt-100%-nothing",
+       "select": {
+        "$set": "DOI,title,issued,URL,updated-by"
+       }
+      },
+      "optional": [
+       "rows"
+      ]
+     },
+     "response": {
+      "body": {
+       "status": "ok",
+       "message-type": "work-list",
+       "message-version": "1.0.0",
+       "message": {
+        "facets": {},
+        "total-results": 0,
+        "items": [],
+        "items-per-page": 20,
+        "query": {
+         "start-index": 0,
+         "search-terms": null
+        }
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "state": "missing",
+    "note": {
+     "$any": "text"
+    }
+   }
+  },
+  {
+   "name": "corrected, but not withdrawn; only the year is known",
+   "note": "real form, put together from two real works",
+   "input": {
+    "id": "10.1016/S0140-6736(20)30183-5"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.crossref.org/works",
+      "query": {
+       "filter": "doi:10.1016/S0140-6736(20)30183-5",
+       "select": {
+        "$set": "DOI,title,issued,URL,updated-by"
+       }
+      },
+      "optional": [
+       "rows"
+      ]
+     },
+     "response": {
+      "body": {
+       "status": "ok",
+       "message-type": "work-list",
+       "message-version": "1.0.0",
+       "message": {
+        "facets": {},
+        "total-results": 1,
+        "items": [
+         {
+          "DOI": "10.1016/s0140-6736(20)30183-5",
+          "title": [
+           "Clinical features of patients infected with 2019 novel coronavirus in Wuhan, China"
+          ],
+          "issued": {
+           "date-parts": [
+            [
+             2020
+            ]
+           ]
+          },
+          "container-title": [
+           "The Lancet"
+          ],
+          "URL": "https://doi.org/10.1016/s0140-6736(20)30183-5",
+          "type": "journal-article",
+          "updated-by": [
+           {
+            "DOI": "10.1016/s0140-6736(20)31249-6",
+            "type": "correction",
+            "label": "Correction",
+            "source": "retraction-watch",
+            "updated": {
+             "date-parts": [
+              [
+               2020,
+               5,
+               30
+              ]
+             ],
+             "date-time": "2020-05-30T00:00:00Z",
+             "timestamp": 1590796800000
+            },
+            "record-id": "23528"
+           },
+           {
+            "DOI": "10.1016/s0140-6736(20)31324-6",
+            "type": "erratum",
+            "label": "Erratum",
+            "source": "publisher",
+            "updated": {
+             "date-parts": [
+              [
+               2020,
+               6,
+               13
+              ]
+             ],
+             "date-time": "2020-06-13T00:00:00Z",
+             "timestamp": 1592006400000
+            }
+           },
+           {
+            "DOI": "10.1016/s0140-6736(20)31528-2",
+            "type": "erratum",
+            "label": "Erratum",
+            "source": "publisher",
+            "updated": {
+             "date-parts": [
+              [
+               2020,
+               7,
+               18
+              ]
+             ],
+             "date-time": "2020-07-18T00:00:00Z",
+             "timestamp": 1595030400000
+            }
+           },
+           {
+            "DOI": "10.1016/s0140-6736(20)31249-6",
+            "type": "erratum",
+            "label": "Erratum",
+            "source": "publisher",
+            "updated": {
+             "date-parts": [
+              [
+               2020,
+               5,
+               30
+              ]
+             ],
+             "date-time": "2020-05-30T00:00:00Z",
+             "timestamp": 1590796800000
+            }
+           }
+          ]
+         }
+        ],
+        "items-per-page": 20,
+        "query": {
+         "start-index": 0,
+         "search-terms": null
+        }
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "state": "found",
+    "title": "Clinical features of patients infected with 2019 novel coronavirus in Wuhan, China",
+    "url": "https://doi.org/10.1016/s0140-6736(20)30183-5",
+    "date": "2020"
+   }
+  },
+  {
+   "name": "an error inside a good answer",
+   "note": "the body is real, but it came with the status 400",
+   "input": {
+    "id": "10.5555/refused"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.crossref.org/works",
+      "query": {
+       "filter": "doi:10.5555/refused",
+       "select": {
+        "$set": "DOI,title,issued,URL,updated-by"
+       }
+      },
+      "optional": [
+       "rows"
+      ]
+     },
+     "response": {
+      "body": {
+       "status": "failed",
+       "message-type": "validation-failure",
+       "message": [
+        {
+         "type": "integer-not-valid",
+         "value": "abc",
+         "message": "Integer specified as abc but must be a positive integer less than or equal to 1000. "
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "a good answer without its list",
+   "note": "made",
+   "input": {
+    "id": "10.5555/no-list"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.crossref.org/works",
+      "query": {
+       "filter": "doi:10.5555/no-list",
+       "select": {
+        "$set": "DOI,title,issued,URL,updated-by"
+       }
+      },
+      "optional": [
+       "rows"
+      ]
+     },
+     "response": {
+      "body": {
+       "status": "ok",
+       "message-type": "work-list",
+       "message": {
+        "total-results": 1
+       }
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "a known work without title and date",
+   "note": "real form, the gaps are made",
+   "input": {
+    "id": "https://doi.org/10.5555/12345678"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.crossref.org/works",
+      "query": {
+       "filter": "doi:10.5555/12345678",
+       "select": {
+        "$set": "DOI,title,issued,URL,updated-by"
+       }
+      },
+      "optional": [
+       "rows"
+      ]
+     },
+     "response": {
+      "body": {
+       "status": "ok",
+       "message-type": "work-list",
+       "message-version": "1.0.0",
+       "message": {
+        "facets": {},
+        "total-results": 1,
+        "items": [
+         {
+          "DOI": "10.5555/12345678",
+          "container-title": [
+           "Nature"
+          ],
+          "URL": "https://doi.org/10.5555/12345678",
+          "type": "journal-article"
+         }
+        ],
+        "items-per-page": 20,
+        "query": {
+         "start-index": 0,
+         "search-terms": null
+        }
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "state": "found",
+    "url": "https://doi.org/10.5555/12345678"
+   }
+  },
+  {
+   "name": "no DOI, only the address of a publisher, which goes on after one",
+   "input": {
+    "url": "https://publisher.example/doi/10.1002/anie.201915678/full"
+   },
+   "exchanges": [],
+   "expect": {
+    "state": "unclear",
+    "note": {
+     "$any": "text"
+    }
+   }
+  },
+  {
+   "name": "withdrawn, and the day of the notice is not known",
+   "note": "real form, made",
+   "input": {
+    "id": "10.5555/no-day"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.crossref.org/works",
+      "query": {
+       "filter": "doi:10.5555/no-day",
+       "select": {
+        "$set": "DOI,title,issued,URL,updated-by"
+       }
+      },
+      "optional": [
+       "rows"
+      ]
+     },
+     "response": {
+      "body": {
+       "status": "ok",
+       "message-type": "work-list",
+       "message-version": "1.0.0",
+       "message": {
+        "facets": {},
+        "total-results": 1,
+        "items": [
+         {
+          "DOI": "10.5555/no-day",
+          "title": [
+           "A work with a short notice"
+          ],
+          "issued": {
+           "date-parts": [
+            [
+             2008,
+             11
+            ]
+           ]
+          },
+          "container-title": [
+           "Nature"
+          ],
+          "URL": "https://doi.org/10.5555/no-day",
+          "type": "journal-article",
+          "updated-by": [
+           {
+            "DOI": "10.5555/notice",
+            "source": "publisher",
+            "type": "withdrawal",
+            "label": "Withdrawal"
+           }
+          ]
+         }
+        ],
+        "items-per-page": 20,
+        "query": {
+         "start-index": 0,
+         "search-terms": null
+        }
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "state": "withdrawn",
+    "title": "A work with a short notice",
+    "url": "https://doi.org/10.5555/no-day",
+    "date": "2008-11",
+    "note": "Withdrawal"
+   }
+  },
+  {
+   "name": "too many requests",
+   "input": {
+    "id": "10.1000/182"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.crossref.org/works",
+      "query": {
+       "filter": "doi:10.1000/182",
+       "select": {
+        "$set": "DOI,title,issued,URL,updated-by"
+       }
+      },
+      "optional": [
+       "rows"
+      ]
+     },
+     "response": {
+      "status": 429,
+      "headers": {
+       "retry-after": "30"
+      },
+      "body": "Too Many Requests"
+     }
+    }
+   ],
+   "expectError": "RateLimited"
+  },
+  {
+   "name": "& + and ) in the DOI, tags in the title, no day known, and the server fails twice",
+   "note": "real form, title and gap made",
+   "input": {
+    "id": "10.1111/1365&tpj+(99999)"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.crossref.org/works",
+      "query": {
+       "filter": "doi:10.1111/1365&tpj+(99999)",
+       "select": {
+        "$set": "DOI,title,issued,URL,updated-by"
+       }
+      },
+      "optional": [
+       "rows"
+      ]
+     },
+     "response": {
+      "status": 503,
+      "body": "Service Unavailable"
+     },
+     "times": 2
+    },
+    {
+     "request": {
+      "url": "https://api.crossref.org/works",
+      "query": {
+       "filter": "doi:10.1111/1365&tpj+(99999)",
+       "select": {
+        "$set": "DOI,title,issued,URL,updated-by"
+       }
+      },
+      "optional": [
+       "rows"
+      ]
+     },
+     "response": {
+      "body": {
+       "status": "ok",
+       "message-type": "work-list",
+       "message-version": "1.0.0",
+       "message": {
+        "facets": {},
+        "total-results": 1,
+        "items": [
+         {
+          "DOI": "10.1111/1365&tpj+(99999)",
+          "title": [
+           "Light &amp; growth of <i>Arabidopsis thaliana</i>: CO<sub>2</sub> matters"
+          ],
+          "issued": {
+           "date-parts": [
+            [
+             null
+            ]
+           ]
+          },
+          "container-title": [
+           "Nature"
+          ],
+          "URL": "https://doi.org/10.1111/1365&tpj+(99999)",
+          "type": "journal-article"
+         }
+        ],
+        "items-per-page": 20,
+        "query": {
+         "start-index": 0,
+         "search-terms": null
+        }
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "state": "found",
+    "title": "Light & growth of Arabidopsis thaliana: CO2 matters",
+    "url": "https://doi.org/10.1111/1365&tpj+(99999)"
+   }
+  }
+ ]
+}

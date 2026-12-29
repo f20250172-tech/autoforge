@@ -104,7 +104,13 @@ export function createWebClient({ settings, secrets, providers, fetchImpl, logge
       url.searchParams.set('q', query);
       url.searchParams.set('format', 'json');
       const data = await requestJson(url.href, {}, signal);
-      return toResults(data?.results, 'searxng', 'content');
+      const results = toResults(data?.results, 'searxng', 'content');
+      const silent = data?.unresponsive_engines;
+      if (results.length === 0 && Array.isArray(silent) && silent.length > 0) {
+        const names = silent.map((one) => [one].flat().join(' ')).join(', ');
+        throw new ForgeError(`the engines behind SearXNG did not answer: ${oneLine(names, 200)}`);
+      }
+      return results;
     },
 
     async brave({ query, limit, signal }) {
@@ -176,6 +182,9 @@ export function createWebClient({ settings, secrets, providers, fetchImpl, logge
       const { webEnabled, engines: order } = getSetting(settings, 'research');
       if (!webEnabled || text === '') return [];
       const limit = clamp(Math.trunc(Number(options.limit ?? DEFAULT_RESULTS)) || DEFAULT_RESULTS, 1, MAX_RESULTS);
+      let answered = false;
+      /** @type {string[]} */
+      const failures = [];
       for (const name of Array.isArray(order) ? order : []) {
         throwIfAborted(signal);
         if (!Object.hasOwn(engines, name)) {
@@ -185,16 +194,22 @@ export function createWebClient({ settings, secrets, providers, fetchImpl, logge
         try {
           const results = usable(await engines[name]({ query: text, limit, signal }), limit);
           if (results.length > 0) return results;
+          answered = true;
           logger.debug('search engine found nothing', { engine: name });
         } catch (err) {
           throwIfAborted(signal);
           // An engine that is merely not set up is normal; one that fails is worth a warning.
           const level = err instanceof ConfigError ? 'debug' : 'warn';
           logger[level]('search engine skipped', { engine: name, reason: describe(err) });
+          if (level === 'warn') failures.push(`${name}: ${describe(err)}`);
         }
       }
       throwIfAborted(signal);
-      return [];
+      if (answered) return [];
+      // "Nobody could be asked" must not look like "there is nothing about it".
+      throw new ForgeError(failures.length > 0
+        ? `No search engine answered (${failures.join('; ')}).`
+        : 'No search engine is set up. Check the setting research.engines.', { code: 'E_SEARCH_FAILED' });
     },
 
     async fetchPage(url, options = {}) {

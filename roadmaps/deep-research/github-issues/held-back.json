@@ -1,0 +1,1791 @@
+{
+ "cases": [
+  {
+   "name": "turns",
+   "note": "hidden; real form; names, numbers and texts are made",
+   "input": {
+    "query": "grey map sea",
+    "limit": 5
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "grey map sea is:issue in:title,body reactions:>0 state:open",
+       "per_page": 5
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 2,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/kite-club/wind-map/issues/21",
+         "repository_url": "https://api.github.com/repos/kite-club/wind-map",
+         "comments_url": "https://api.github.com/repos/kite-club/wind-map/issues/21/comments",
+         "html_url": "https://github.com/kite-club/wind-map/issues/21",
+         "id": 3000000021,
+         "number": 21,
+         "title": "Map stays grey over the sea",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "open",
+         "locked": false,
+         "comments": 7,
+         "created_at": "2023-03-03T08:12:31Z",
+         "updated_at": "2024-05-06T21:40:07Z",
+         "closed_at": null,
+         "author_association": "NONE",
+         "body": "Only over land there are colours.",
+         "reactions": {
+          "total_count": 12,
+          "+1": 12
+         },
+         "state_reason": null,
+         "score": 1.0
+        },
+        {
+         "url": "https://api.github.com/repos/kite-club/wind-map/issues/35",
+         "repository_url": "https://api.github.com/repos/kite-club/wind-map",
+         "comments_url": "https://api.github.com/repos/kite-club/wind-map/issues/35/comments",
+         "html_url": "https://github.com/kite-club/wind-map/issues/35",
+         "id": 3000000035,
+         "number": 35,
+         "title": "Arrows point the wrong way",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "open",
+         "locked": false,
+         "comments": 2,
+         "created_at": "2024-01-09T08:12:31Z",
+         "updated_at": "2024-01-30T21:40:07Z",
+         "closed_at": null,
+         "author_association": "NONE",
+         "body": "They show where the wind goes to.",
+         "reactions": {
+          "total_count": 2,
+          "+1": 2
+         },
+         "state_reason": null,
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "grey map sea is:issue in:title,body reactions:>0 state:closed",
+       "per_page": 5
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 3,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/kite-club/wind-map/issues/19",
+         "repository_url": "https://api.github.com/repos/kite-club/wind-map",
+         "comments_url": "https://api.github.com/repos/kite-club/wind-map/issues/19/comments",
+         "html_url": "https://github.com/kite-club/wind-map/issues/19",
+         "id": 3000000019,
+         "number": 19,
+         "title": "Grey tiles when zoomed out",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "closed",
+         "locked": false,
+         "comments": 5,
+         "created_at": "2022-11-11T08:12:31Z",
+         "updated_at": "2023-02-02T21:40:07Z",
+         "closed_at": "2023-01-31T19:05:44Z",
+         "author_association": "NONE",
+         "body": "Zoom 4 and smaller.",
+         "reactions": {
+          "total_count": 4,
+          "+1": 4
+         },
+         "state_reason": "completed",
+         "score": 1.0
+        },
+        {
+         "url": "https://api.github.com/repos/example-org/tiles/issues/640",
+         "repository_url": "https://api.github.com/repos/example-org/tiles",
+         "comments_url": "https://api.github.com/repos/example-org/tiles/issues/640/comments",
+         "html_url": "https://github.com/example-org/tiles/issues/640",
+         "id": 3000000640,
+         "number": 640,
+         "title": "Allow grey as a colour of the sea",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "closed",
+         "locked": false,
+         "comments": 13,
+         "created_at": "2020-07-01T08:12:31Z",
+         "updated_at": "2020-07-15T21:40:07Z",
+         "closed_at": "2020-07-14T19:05:44Z",
+         "author_association": "NONE",
+         "body": "It would look calmer.",
+         "reactions": {
+          "total_count": 1,
+          "+1": 1
+         },
+         "state_reason": "not_planned",
+         "score": 1.0
+        },
+        {
+         "url": "https://api.github.com/repos/example-org/tiles/issues/655",
+         "repository_url": "https://api.github.com/repos/example-org/tiles",
+         "comments_url": "https://api.github.com/repos/example-org/tiles/issues/655/comments",
+         "html_url": "https://github.com/example-org/tiles/issues/655",
+         "id": 3000000655,
+         "number": 655,
+         "title": "Sea is grey, land too",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "closed",
+         "locked": false,
+         "comments": 1,
+         "created_at": "2020-09-01T08:12:31Z",
+         "updated_at": "2020-09-03T21:40:07Z",
+         "closed_at": "2020-09-02T19:05:44Z",
+         "author_association": "NONE",
+         "body": "See the picture.",
+         "reactions": {
+          "total_count": 1,
+          "+1": 1
+         },
+         "state_reason": "duplicate",
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Map stays grey over the sea",
+      "url": "https://github.com/kite-club/wind-map/issues/21",
+      "id": "kite-club/wind-map#21",
+      "kind": "question",
+      "date": "2023-03-03",
+      "text": "kite-club/wind-map#21 \"Map stays grey over the sea\" was reported on GitHub on 2023-03-03. kite-club/wind-map#21 is still open and was last changed on 2024-05-06. Comments on kite-club/wind-map#21: 7, reactions: 12. The report says: Only over land there are colours."
+     },
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Grey tiles when zoomed out",
+      "url": "https://github.com/kite-club/wind-map/issues/19",
+      "id": "kite-club/wind-map#19",
+      "kind": "question",
+      "date": "2022-11-11",
+      "text": "kite-club/wind-map#19 \"Grey tiles when zoomed out\" was reported on GitHub on 2022-11-11. kite-club/wind-map#19 was closed on 2023-01-31 as done. Comments on kite-club/wind-map#19: 5, reactions: 4. The report says: Zoom 4 and smaller."
+     },
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Arrows point the wrong way",
+      "url": "https://github.com/kite-club/wind-map/issues/35",
+      "id": "kite-club/wind-map#35",
+      "kind": "question",
+      "date": "2024-01-09",
+      "text": "kite-club/wind-map#35 \"Arrows point the wrong way\" was reported on GitHub on 2024-01-09. kite-club/wind-map#35 is still open and was last changed on 2024-01-30. Comments on kite-club/wind-map#35: 2, reactions: 2. The report says: They show where the wind goes to."
+     },
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Allow grey as a colour of the sea",
+      "url": "https://github.com/example-org/tiles/issues/640",
+      "id": "example-org/tiles#640",
+      "kind": "question",
+      "date": "2020-07-01",
+      "text": "example-org/tiles#640 \"Allow grey as a colour of the sea\" was reported on GitHub on 2020-07-01. example-org/tiles#640 was closed on 2020-07-14 as not planned. Comments on example-org/tiles#640: 13, reactions: 1. The report says: It would look calmer."
+     },
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Sea is grey, land too",
+      "url": "https://github.com/example-org/tiles/issues/655",
+      "id": "example-org/tiles#655",
+      "kind": "question",
+      "date": "2020-09-01",
+      "text": "example-org/tiles#655 \"Sea is grey, land too\" was reported on GitHub on 2020-09-01. example-org/tiles#655 was closed on 2020-09-02 as a duplicate. Comments on example-org/tiles#655: 1, reactions: 1. The report says: See the picture."
+     }
+    ]
+   }
+  },
+  {
+   "name": "no limit, more than five",
+   "note": "hidden; real form; names, numbers and texts are made",
+   "input": {
+    "query": "grey sea tiles"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "grey sea tiles is:issue in:title,body reactions:>0 state:open",
+       "per_page": 5
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 4,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/kite-club/wind-map/issues/21",
+         "repository_url": "https://api.github.com/repos/kite-club/wind-map",
+         "comments_url": "https://api.github.com/repos/kite-club/wind-map/issues/21/comments",
+         "html_url": "https://github.com/kite-club/wind-map/issues/21",
+         "id": 3000000021,
+         "number": 21,
+         "title": "Map stays grey over the sea",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "open",
+         "locked": false,
+         "comments": 7,
+         "created_at": "2023-03-03T08:12:31Z",
+         "updated_at": "2024-05-06T21:40:07Z",
+         "closed_at": null,
+         "author_association": "NONE",
+         "body": "Only over land there are colours.",
+         "reactions": {
+          "total_count": 12,
+          "+1": 12
+         },
+         "state_reason": null,
+         "score": 1.0
+        },
+        {
+         "url": "https://api.github.com/repos/kite-club/wind-map/issues/35",
+         "repository_url": "https://api.github.com/repos/kite-club/wind-map",
+         "comments_url": "https://api.github.com/repos/kite-club/wind-map/issues/35/comments",
+         "html_url": "https://github.com/kite-club/wind-map/issues/35",
+         "id": 3000000035,
+         "number": 35,
+         "title": "Arrows point the wrong way",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "open",
+         "locked": false,
+         "comments": 2,
+         "created_at": "2024-01-09T08:12:31Z",
+         "updated_at": "2024-01-30T21:40:07Z",
+         "closed_at": null,
+         "author_association": "NONE",
+         "body": "They show where the wind goes to.",
+         "reactions": {
+          "total_count": 2,
+          "+1": 2
+         },
+         "state_reason": null,
+         "score": 1.0
+        },
+        {
+         "url": "https://api.github.com/repos/bread-lab/oven/issues/8",
+         "repository_url": "https://api.github.com/repos/bread-lab/oven",
+         "comments_url": "https://api.github.com/repos/bread-lab/oven/issues/8/comments",
+         "html_url": "https://github.com/bread-lab/oven/issues/8",
+         "id": 3000000008,
+         "number": 8,
+         "title": "Timer starts by itself",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "open",
+         "locked": false,
+         "comments": 16,
+         "created_at": "2025-01-01T08:12:31Z",
+         "updated_at": "2026-06-30T21:40:07Z",
+         "closed_at": null,
+         "author_association": "NONE",
+         "body": "Every night at two.",
+         "reactions": {
+          "total_count": 33,
+          "+1": 33
+         },
+         "state_reason": "reopened",
+         "score": 1.0
+        },
+        {
+         "url": "https://api.github.com/repos/example-org/parser/issues/77",
+         "repository_url": "https://api.github.com/repos/example-org/parser",
+         "comments_url": "https://api.github.com/repos/example-org/parser/issues/77/comments",
+         "html_url": "https://github.com/example-org/parser/issues/77",
+         "id": 3000000077,
+         "number": 77,
+         "title": "Parser::next returns nothing",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "open",
+         "locked": false,
+         "comments": 3,
+         "created_at": "2022-02-02T08:12:31Z",
+         "updated_at": "2022-02-22T21:40:07Z",
+         "closed_at": null,
+         "author_association": "NONE",
+         "body": "With an empty file it is right.",
+         "reactions": {
+          "total_count": 2,
+          "+1": 2
+         },
+         "state_reason": null,
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "grey sea tiles is:issue in:title,body reactions:>0 state:closed",
+       "per_page": 5
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 3,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/kite-club/wind-map/issues/19",
+         "repository_url": "https://api.github.com/repos/kite-club/wind-map",
+         "comments_url": "https://api.github.com/repos/kite-club/wind-map/issues/19/comments",
+         "html_url": "https://github.com/kite-club/wind-map/issues/19",
+         "id": 3000000019,
+         "number": 19,
+         "title": "Grey tiles when zoomed out",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "closed",
+         "locked": false,
+         "comments": 5,
+         "created_at": "2022-11-11T08:12:31Z",
+         "updated_at": "2023-02-02T21:40:07Z",
+         "closed_at": "2023-01-31T19:05:44Z",
+         "author_association": "NONE",
+         "body": "Zoom 4 and smaller.",
+         "reactions": {
+          "total_count": 4,
+          "+1": 4
+         },
+         "state_reason": "completed",
+         "score": 1.0
+        },
+        {
+         "url": "https://api.github.com/repos/example-org/tiles/issues/640",
+         "repository_url": "https://api.github.com/repos/example-org/tiles",
+         "comments_url": "https://api.github.com/repos/example-org/tiles/issues/640/comments",
+         "html_url": "https://github.com/example-org/tiles/issues/640",
+         "id": 3000000640,
+         "number": 640,
+         "title": "Allow grey as a colour of the sea",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "closed",
+         "locked": false,
+         "comments": 13,
+         "created_at": "2020-07-01T08:12:31Z",
+         "updated_at": "2020-07-15T21:40:07Z",
+         "closed_at": "2020-07-14T19:05:44Z",
+         "author_association": "NONE",
+         "body": "It would look calmer.",
+         "reactions": {
+          "total_count": 1,
+          "+1": 1
+         },
+         "state_reason": "not_planned",
+         "score": 1.0
+        },
+        {
+         "url": "https://api.github.com/repos/example-org/tiles/issues/655",
+         "repository_url": "https://api.github.com/repos/example-org/tiles",
+         "comments_url": "https://api.github.com/repos/example-org/tiles/issues/655/comments",
+         "html_url": "https://github.com/example-org/tiles/issues/655",
+         "id": 3000000655,
+         "number": 655,
+         "title": "Sea is grey, land too",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "closed",
+         "locked": false,
+         "comments": 1,
+         "created_at": "2020-09-01T08:12:31Z",
+         "updated_at": "2020-09-03T21:40:07Z",
+         "closed_at": "2020-09-02T19:05:44Z",
+         "author_association": "NONE",
+         "body": "See the picture.",
+         "reactions": {
+          "total_count": 1,
+          "+1": 1
+         },
+         "state_reason": "duplicate",
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Map stays grey over the sea",
+      "url": "https://github.com/kite-club/wind-map/issues/21",
+      "id": "kite-club/wind-map#21",
+      "kind": "question",
+      "date": "2023-03-03",
+      "text": "kite-club/wind-map#21 \"Map stays grey over the sea\" was reported on GitHub on 2023-03-03. kite-club/wind-map#21 is still open and was last changed on 2024-05-06. Comments on kite-club/wind-map#21: 7, reactions: 12. The report says: Only over land there are colours."
+     },
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Grey tiles when zoomed out",
+      "url": "https://github.com/kite-club/wind-map/issues/19",
+      "id": "kite-club/wind-map#19",
+      "kind": "question",
+      "date": "2022-11-11",
+      "text": "kite-club/wind-map#19 \"Grey tiles when zoomed out\" was reported on GitHub on 2022-11-11. kite-club/wind-map#19 was closed on 2023-01-31 as done. Comments on kite-club/wind-map#19: 5, reactions: 4. The report says: Zoom 4 and smaller."
+     },
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Arrows point the wrong way",
+      "url": "https://github.com/kite-club/wind-map/issues/35",
+      "id": "kite-club/wind-map#35",
+      "kind": "question",
+      "date": "2024-01-09",
+      "text": "kite-club/wind-map#35 \"Arrows point the wrong way\" was reported on GitHub on 2024-01-09. kite-club/wind-map#35 is still open and was last changed on 2024-01-30. Comments on kite-club/wind-map#35: 2, reactions: 2. The report says: They show where the wind goes to."
+     },
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Allow grey as a colour of the sea",
+      "url": "https://github.com/example-org/tiles/issues/640",
+      "id": "example-org/tiles#640",
+      "kind": "question",
+      "date": "2020-07-01",
+      "text": "example-org/tiles#640 \"Allow grey as a colour of the sea\" was reported on GitHub on 2020-07-01. example-org/tiles#640 was closed on 2020-07-14 as not planned. Comments on example-org/tiles#640: 13, reactions: 1. The report says: It would look calmer."
+     },
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Timer starts by itself",
+      "url": "https://github.com/bread-lab/oven/issues/8",
+      "id": "bread-lab/oven#8",
+      "kind": "question",
+      "date": "2025-01-01",
+      "text": "bread-lab/oven#8 \"Timer starts by itself\" was reported on GitHub on 2025-01-01. bread-lab/oven#8 is still open and was last changed on 2026-06-30. Comments on bread-lab/oven#8: 16, reactions: 33. The report says: Every night at two."
+     }
+    ]
+   }
+  },
+  {
+   "name": "only closed",
+   "note": "hidden; real form; names, numbers and texts are made",
+   "input": {
+    "query": "sea colour legend",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "sea colour legend is:issue in:title,body reactions:>0 state:open",
+       "per_page": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 0,
+       "incomplete_results": false,
+       "items": []
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "sea colour legend is:issue in:title,body reactions:>0 state:closed",
+       "per_page": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 2,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/example-org/tiles/issues/640",
+         "repository_url": "https://api.github.com/repos/example-org/tiles",
+         "comments_url": "https://api.github.com/repos/example-org/tiles/issues/640/comments",
+         "html_url": "https://github.com/example-org/tiles/issues/640",
+         "id": 3000000640,
+         "number": 640,
+         "title": "Allow grey as a colour of the sea",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "closed",
+         "locked": false,
+         "comments": 13,
+         "created_at": "2020-07-01T08:12:31Z",
+         "updated_at": "2020-07-15T21:40:07Z",
+         "closed_at": "2020-07-14T19:05:44Z",
+         "author_association": "NONE",
+         "body": "It would look calmer.",
+         "reactions": {
+          "total_count": 1,
+          "+1": 1
+         },
+         "state_reason": "not_planned",
+         "score": 1.0
+        },
+        {
+         "url": "https://api.github.com/repos/example-org/tiles/issues/655",
+         "repository_url": "https://api.github.com/repos/example-org/tiles",
+         "comments_url": "https://api.github.com/repos/example-org/tiles/issues/655/comments",
+         "html_url": "https://github.com/example-org/tiles/issues/655",
+         "id": 3000000655,
+         "number": 655,
+         "title": "Sea is grey, land too",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "closed",
+         "locked": false,
+         "comments": 1,
+         "created_at": "2020-09-01T08:12:31Z",
+         "updated_at": "2020-09-03T21:40:07Z",
+         "closed_at": "2020-09-02T19:05:44Z",
+         "author_association": "NONE",
+         "body": "See the picture.",
+         "reactions": {
+          "total_count": 1,
+          "+1": 1
+         },
+         "state_reason": "duplicate",
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Allow grey as a colour of the sea",
+      "url": "https://github.com/example-org/tiles/issues/640",
+      "id": "example-org/tiles#640",
+      "kind": "question",
+      "date": "2020-07-01",
+      "text": "example-org/tiles#640 \"Allow grey as a colour of the sea\" was reported on GitHub on 2020-07-01. example-org/tiles#640 was closed on 2020-07-14 as not planned. Comments on example-org/tiles#640: 13, reactions: 1. The report says: It would look calmer."
+     },
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Sea is grey, land too",
+      "url": "https://github.com/example-org/tiles/issues/655",
+      "id": "example-org/tiles#655",
+      "kind": "question",
+      "date": "2020-09-01",
+      "text": "example-org/tiles#655 \"Sea is grey, land too\" was reported on GitHub on 2020-09-01. example-org/tiles#655 was closed on 2020-09-02 as a duplicate. Comments on example-org/tiles#655: 1, reactions: 1. The report says: See the picture."
+     }
+    ]
+   }
+  },
+  {
+   "name": "opened again, closed without a reason",
+   "note": "hidden; real form; names, numbers and texts are made",
+   "input": {
+    "query": "oven timer night",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "oven timer night is:issue in:title,body reactions:>0 state:open",
+       "per_page": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 1,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/bread-lab/oven/issues/8",
+         "repository_url": "https://api.github.com/repos/bread-lab/oven",
+         "comments_url": "https://api.github.com/repos/bread-lab/oven/issues/8/comments",
+         "html_url": "https://github.com/bread-lab/oven/issues/8",
+         "id": 3000000008,
+         "number": 8,
+         "title": "Timer starts by itself",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "open",
+         "locked": false,
+         "comments": 16,
+         "created_at": "2025-01-01T08:12:31Z",
+         "updated_at": "2026-06-30T21:40:07Z",
+         "closed_at": null,
+         "author_association": "NONE",
+         "body": "Every night at two.",
+         "reactions": {
+          "total_count": 33,
+          "+1": 33
+         },
+         "state_reason": "reopened",
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "oven timer night is:issue in:title,body reactions:>0 state:closed",
+       "per_page": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 1,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/bread-lab/oven/issues/3",
+         "repository_url": "https://api.github.com/repos/bread-lab/oven",
+         "comments_url": "https://api.github.com/repos/bread-lab/oven/issues/3/comments",
+         "html_url": "https://github.com/bread-lab/oven/issues/3",
+         "id": 3000000003,
+         "number": 3,
+         "title": "Timer cannot be stopped",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "closed",
+         "locked": false,
+         "comments": 2,
+         "created_at": "2021-04-01T08:12:31Z",
+         "updated_at": "2021-04-09T21:40:07Z",
+         "closed_at": "2021-04-08T19:05:44Z",
+         "author_association": "NONE",
+         "body": "Only by pulling the plug.",
+         "reactions": {
+          "total_count": 6,
+          "+1": 6
+         },
+         "state_reason": null,
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Timer starts by itself",
+      "url": "https://github.com/bread-lab/oven/issues/8",
+      "id": "bread-lab/oven#8",
+      "kind": "question",
+      "date": "2025-01-01",
+      "text": "bread-lab/oven#8 \"Timer starts by itself\" was reported on GitHub on 2025-01-01. bread-lab/oven#8 is still open and was last changed on 2026-06-30. Comments on bread-lab/oven#8: 16, reactions: 33. The report says: Every night at two."
+     },
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Timer cannot be stopped",
+      "url": "https://github.com/bread-lab/oven/issues/3",
+      "id": "bread-lab/oven#3",
+      "kind": "question",
+      "date": "2021-04-01",
+      "text": "bread-lab/oven#3 \"Timer cannot be stopped\" was reported on GitHub on 2021-04-01. bread-lab/oven#3 was closed on 2021-04-08. Comments on bread-lab/oven#3: 2, reactions: 6. The report says: Only by pulling the plug."
+     }
+    ]
+   }
+  },
+  {
+   "name": "limit of one",
+   "note": "hidden; real form; names, numbers and texts are made",
+   "input": {
+    "query": "timer plug",
+    "limit": 1
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "timer plug is:issue in:title,body reactions:>0 state:open",
+       "per_page": 1
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 1,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/bread-lab/oven/issues/8",
+         "repository_url": "https://api.github.com/repos/bread-lab/oven",
+         "comments_url": "https://api.github.com/repos/bread-lab/oven/issues/8/comments",
+         "html_url": "https://github.com/bread-lab/oven/issues/8",
+         "id": 3000000008,
+         "number": 8,
+         "title": "Timer starts by itself",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "open",
+         "locked": false,
+         "comments": 16,
+         "created_at": "2025-01-01T08:12:31Z",
+         "updated_at": "2026-06-30T21:40:07Z",
+         "closed_at": null,
+         "author_association": "NONE",
+         "body": "Every night at two.",
+         "reactions": {
+          "total_count": 33,
+          "+1": 33
+         },
+         "state_reason": "reopened",
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "timer plug is:issue in:title,body reactions:>0 state:closed",
+       "per_page": 1
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 1,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/bread-lab/oven/issues/3",
+         "repository_url": "https://api.github.com/repos/bread-lab/oven",
+         "comments_url": "https://api.github.com/repos/bread-lab/oven/issues/3/comments",
+         "html_url": "https://github.com/bread-lab/oven/issues/3",
+         "id": 3000000003,
+         "number": 3,
+         "title": "Timer cannot be stopped",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "closed",
+         "locked": false,
+         "comments": 2,
+         "created_at": "2021-04-01T08:12:31Z",
+         "updated_at": "2021-04-09T21:40:07Z",
+         "closed_at": "2021-04-08T19:05:44Z",
+         "author_association": "NONE",
+         "body": "Only by pulling the plug.",
+         "reactions": {
+          "total_count": 6,
+          "+1": 6
+         },
+         "state_reason": null,
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Timer starts by itself",
+      "url": "https://github.com/bread-lab/oven/issues/8",
+      "id": "bread-lab/oven#8",
+      "kind": "question",
+      "date": "2025-01-01",
+      "text": "bread-lab/oven#8 \"Timer starts by itself\" was reported on GitHub on 2025-01-01. bread-lab/oven#8 is still open and was last changed on 2026-06-30. Comments on bread-lab/oven#8: 16, reactions: 33. The report says: Every night at two."
+     }
+    ]
+   }
+  },
+  {
+   "name": "commands and filters in the words",
+   "note": "hidden; real form; names, numbers and texts are made",
+   "input": {
+    "query": "Parser::next OR --empty | \"no file\" NOT C#",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "parser next or empty \"no file\" not c# is:issue in:title,body reactions:>0 state:open",
+       "per_page": 3
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 1,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/example-org/parser/issues/77",
+         "repository_url": "https://api.github.com/repos/example-org/parser",
+         "comments_url": "https://api.github.com/repos/example-org/parser/issues/77/comments",
+         "html_url": "https://github.com/example-org/parser/issues/77",
+         "id": 3000000077,
+         "number": 77,
+         "title": "Parser::next returns nothing",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "open",
+         "locked": false,
+         "comments": 3,
+         "created_at": "2022-02-02T08:12:31Z",
+         "updated_at": "2022-02-22T21:40:07Z",
+         "closed_at": null,
+         "author_association": "NONE",
+         "body": "With an empty file it is right.",
+         "reactions": {
+          "total_count": 2,
+          "+1": 2
+         },
+         "state_reason": null,
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "parser next or empty \"no file\" not c# is:issue in:title,body reactions:>0 state:closed",
+       "per_page": 3
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 0,
+       "incomplete_results": false,
+       "items": []
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Parser::next returns nothing",
+      "url": "https://github.com/example-org/parser/issues/77",
+      "id": "example-org/parser#77",
+      "kind": "question",
+      "date": "2022-02-02",
+      "text": "example-org/parser#77 \"Parser::next returns nothing\" was reported on GitHub on 2022-02-02. example-org/parser#77 is still open and was last changed on 2022-02-22. Comments on example-org/parser#77: 3, reactions: 2. The report says: With an empty file it is right."
+     }
+    ]
+   }
+  },
+  {
+   "name": "another script",
+   "note": "hidden; real form; names, numbers and texts are made",
+   "input": {
+    "query": "カレンダー 日付 -ずれる",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "カレンダー 日付 ずれる is:issue in:title,body reactions:>0 state:open",
+       "per_page": 3
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 1,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/example-org/koyomi/issues/6",
+         "repository_url": "https://api.github.com/repos/example-org/koyomi",
+         "comments_url": "https://api.github.com/repos/example-org/koyomi/issues/6/comments",
+         "html_url": "https://github.com/example-org/koyomi/issues/6",
+         "id": 3000000006,
+         "number": 6,
+         "title": "カレンダーの日付がずれる",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "open",
+         "locked": false,
+         "comments": 1,
+         "created_at": "2023-08-08T08:12:31Z",
+         "updated_at": "2023-08-09T21:40:07Z",
+         "closed_at": null,
+         "author_association": "NONE",
+         "body": "時差の計算が違うようです。",
+         "reactions": {
+          "total_count": 2,
+          "+1": 2
+         },
+         "state_reason": null,
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "カレンダー 日付 ずれる is:issue in:title,body reactions:>0 state:closed",
+       "per_page": 3
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 0,
+       "incomplete_results": false,
+       "items": []
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "カレンダーの日付がずれる",
+      "url": "https://github.com/example-org/koyomi/issues/6",
+      "id": "example-org/koyomi#6",
+      "kind": "question",
+      "date": "2023-08-08",
+      "text": "example-org/koyomi#6 \"カレンダーの日付がずれる\" was reported on GitHub on 2023-08-08. example-org/koyomi#6 is still open and was last changed on 2023-08-09. Comments on example-org/koyomi#6: 1, reactions: 2. The report says: 時差の計算が違うようです。"
+     }
+    ]
+   }
+  },
+  {
+   "name": "tags, users, an empty and a long report",
+   "note": "hidden; real form; names, numbers and texts are made",
+   "input": {
+    "query": "greenhouse fan noise",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "greenhouse fan noise is:issue in:title,body reactions:>0 state:open",
+       "per_page": 3
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 1,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/example-org/greenhouse/issues/52",
+         "repository_url": "https://api.github.com/repos/example-org/greenhouse",
+         "comments_url": "https://api.github.com/repos/example-org/greenhouse/issues/52/comments",
+         "html_url": "https://github.com/example-org/greenhouse/issues/52",
+         "id": 3000000052,
+         "number": 52,
+         "title": "Fan &gt; 80 % makes <code>noise</code>",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "open",
+         "locked": false,
+         "comments": 8,
+         "created_at": "2024-10-10T08:12:31Z",
+         "updated_at": "2024-10-12T21:40:07Z",
+         "closed_at": null,
+         "author_association": "NONE",
+         "body": "cc @fan-friend, @lamp2.\r\n\r\n<img width=\"400\" alt=\"fan\" src=\"https://example.org/fan.png\">\r\nInstalled @greenhouse/fan-control. The class has `@Sensor` and\r\n```java\r\n@Fan public int speed;\r\n```\r\n<br>Is it 5&nbsp;V &amp; 2&nbsp;A?",
+         "reactions": {
+          "total_count": 9,
+          "+1": 9
+         },
+         "state_reason": null,
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "greenhouse fan noise is:issue in:title,body reactions:>0 state:closed",
+       "per_page": 3
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 2,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/example-org/greenhouse/issues/47",
+         "repository_url": "https://api.github.com/repos/example-org/greenhouse",
+         "comments_url": "https://api.github.com/repos/example-org/greenhouse/issues/47/comments",
+         "html_url": "https://github.com/example-org/greenhouse/issues/47",
+         "id": 3000000047,
+         "number": 47,
+         "title": "Door sensor",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "closed",
+         "locked": false,
+         "comments": 0,
+         "created_at": "2024-06-01T08:12:31Z",
+         "updated_at": "2024-06-03T21:40:07Z",
+         "closed_at": "2024-06-02T19:05:44Z",
+         "author_association": "NONE",
+         "body": "",
+         "reactions": {
+          "total_count": 2,
+          "+1": 2
+         },
+         "state_reason": "completed",
+         "score": 1.0
+        },
+        {
+         "url": "https://api.github.com/repos/example-org/greenhouse/issues/44",
+         "repository_url": "https://api.github.com/repos/example-org/greenhouse",
+         "comments_url": "https://api.github.com/repos/example-org/greenhouse/issues/44/comments",
+         "html_url": "https://github.com/example-org/greenhouse/issues/44",
+         "id": 3000000044,
+         "number": 44,
+         "title": "All rows",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "closed",
+         "locked": false,
+         "comments": 0,
+         "created_at": "2024-05-01T08:12:31Z",
+         "updated_at": "2024-05-02T21:40:07Z",
+         "closed_at": "2024-05-02T19:05:44Z",
+         "author_association": "NONE",
+         "body": "Row 1: the lamp is on, the fan is off, the door is shut. Row 2: the lamp is on, the fan is off, the door is shut. Row 3: the lamp is on, the fan is off, the door is shut. Row 4: the lamp is on, the fan is off, the door is shut. Row 5: the lamp is on, the fan is off, the door is shut. Row 6: the lamp is on, the fan is off, the door is shut. Row 7: the lamp is on, the fan is off, the door is shut. Row 8: the lamp is on, the fan is off, the door is shut. Row 9: the lamp is on, the fan is off, the door is shut. Row 10: the lamp is on, the fan is off, the door is shut. Row 11: the lamp is on, the fan is off, the door is shut. Row 12: the lamp is on, the fan is off, the door is shut. Row 13: the lamp is on, the fan is off, the door is shut. Row 14: the lamp is on, the fan is off, the door is shut. Row 15: the lamp is on, the fan is off, the door is shut. Row 16: the lamp is on, the fan is off, the door is shut. Row 17: the lamp is on, the fan is off, the door is shut. Row 18: the lamp is on, the fan is off, the door is shut. Row 19: the lamp is on, the fan is off, the door is shut. Row 20: the lamp is on, the fan is off, the door is shut. Row 21: the lamp is on, the fan is off, the door is shut. Row 22: the lamp is on, the fan is off, the door is shut. Row 23: the lamp is on, the fan is off, the door is shut. Row 24: the lamp is on, the fan is off, the door is shut. Row 25: the lamp is on, the fan is off, the door is shut. Row 26: the lamp is on, the fan is off, the door is shut. Row 27: the lamp is on, the fan is off, the door is shut. Row 28: the lamp is on, the fan is off, the door is shut. Row 29: the lamp is on, the fan is off, the door is shut. Row 30: the lamp is on, the fan is off, the door is shut. Row 31: the lamp is on, the fan is off, the door is shut. Row 32: the lamp is on, the fan is off, the door is shut. Row 33: the lamp is on, the fan is off, the door is shut. Row 34: the lamp is on, the fan is off, the door is shut. Row 35: the lamp is on, the fan is off, the door is shut.",
+         "reactions": {
+          "total_count": 1,
+          "+1": 1
+         },
+         "state_reason": "not_planned",
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Fan > 80 % makes noise",
+      "url": "https://github.com/example-org/greenhouse/issues/52",
+      "id": "example-org/greenhouse#52",
+      "kind": "question",
+      "date": "2024-10-10",
+      "text": "example-org/greenhouse#52 \"Fan > 80 % makes noise\" was reported on GitHub on 2024-10-10. example-org/greenhouse#52 is still open and was last changed on 2024-10-12. Comments on example-org/greenhouse#52: 8, reactions: 9. The report says: cc @user, @user. Installed @greenhouse/fan-control. The class has `@Sensor` and ```java @Fan public int speed; ``` Is it 5 V & 2 A?"
+     },
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Door sensor",
+      "url": "https://github.com/example-org/greenhouse/issues/47",
+      "id": "example-org/greenhouse#47",
+      "kind": "question",
+      "date": "2024-06-01",
+      "text": "example-org/greenhouse#47 \"Door sensor\" was reported on GitHub on 2024-06-01. example-org/greenhouse#47 was closed on 2024-06-02 as done. Comments on example-org/greenhouse#47: 0, reactions: 2."
+     },
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "All rows",
+      "url": "https://github.com/example-org/greenhouse/issues/44",
+      "id": "example-org/greenhouse#44",
+      "kind": "question",
+      "date": "2024-05-01",
+      "text": "example-org/greenhouse#44 \"All rows\" was reported on GitHub on 2024-05-01. example-org/greenhouse#44 was closed on 2024-05-02 as not planned. Comments on example-org/greenhouse#44: 0, reactions: 1. The report says: Row 1: the lamp is on, the fan is off, the door is shut. Row 2: the lamp is on, the fan is off, the door is shut. Row 3: the lamp is on, the fan is off, the door is shut. Row 4: the lamp is on, the fan is off, the door is shut. Row 5: the lamp is on, the fan is off, the door is shut. Row 6: the lamp is on, the fan is off, the door is shut. Row 7: the lamp is on, the fan is off, the door is shut. Row 8: the lamp is on, the fan is off, the door is shut. Row 9: the lamp is on, the fan is off, the door is shut. Row 10: the lamp is on, the fan is off, the door is shut. Row 11: the lamp is on, the fan is off, the door is shut. Row 12: the lamp is on, the fan is off, the door is shut. Row 13: the lamp is on, the fan is off, the door is shut. Row 14: the lamp is on, the fan is off, the door is shut. Row 15: the lamp is on, the fan is off, the door is shut. Row 16: the lamp is on, the fan is off, the door is shut. Row 17: the lamp is on, the fan is off, the door is shut. Row 18: the lamp is on, the fan is off, the door is shut. Row 19: the lamp is on, the fan is off, the door is shut. Row 20: the lamp is on, the fan is off, the door is shut. Row 21: the lamp is on, the fan is off, the door is shut. Row 22: the lamp is on, the fan is off, the door is shut. Row 23: the lamp is on, the fan is off, the door is shut. Row 24: the lamp is on, the fan is off, the door is shut. Row 25: the lamp is on, the fan is off, the door is shut. Row 26: the lamp is on, the fan is off, the door is shut. R"
+     }
+    ]
+   }
+  },
+  {
+   "name": "nothing",
+   "note": "hidden; real answer to other words",
+   "input": {
+    "query": "greenhouse vbnmq wwxxy"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "greenhouse vbnmq wwxxy is:issue in:title,body reactions:>0 state:open",
+       "per_page": 5
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 0,
+       "incomplete_results": false,
+       "items": []
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "greenhouse vbnmq wwxxy is:issue in:title,body reactions:>0 state:closed",
+       "per_page": 5
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 0,
+       "incomplete_results": false,
+       "items": []
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": []
+   }
+  },
+  {
+   "name": "out of time, found something",
+   "note": "hidden; real form; names, numbers and texts are made",
+   "input": {
+    "query": "greenhouse rows lamp",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "greenhouse rows lamp is:issue in:title,body reactions:>0 state:open",
+       "per_page": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 1,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/example-org/greenhouse/issues/52",
+         "repository_url": "https://api.github.com/repos/example-org/greenhouse",
+         "comments_url": "https://api.github.com/repos/example-org/greenhouse/issues/52/comments",
+         "html_url": "https://github.com/example-org/greenhouse/issues/52",
+         "id": 3000000052,
+         "number": 52,
+         "title": "Fan &gt; 80 % makes <code>noise</code>",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "open",
+         "locked": false,
+         "comments": 8,
+         "created_at": "2024-10-10T08:12:31Z",
+         "updated_at": "2024-10-12T21:40:07Z",
+         "closed_at": null,
+         "author_association": "NONE",
+         "body": "cc @fan-friend, @lamp2.\r\n\r\n<img width=\"400\" alt=\"fan\" src=\"https://example.org/fan.png\">\r\nInstalled @greenhouse/fan-control. The class has `@Sensor` and\r\n```java\r\n@Fan public int speed;\r\n```\r\n<br>Is it 5&nbsp;V &amp; 2&nbsp;A?",
+         "reactions": {
+          "total_count": 9,
+          "+1": 9
+         },
+         "state_reason": null,
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "greenhouse rows lamp is:issue in:title,body reactions:>0 state:closed",
+       "per_page": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 9,
+       "incomplete_results": true,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/example-org/greenhouse/issues/44",
+         "repository_url": "https://api.github.com/repos/example-org/greenhouse",
+         "comments_url": "https://api.github.com/repos/example-org/greenhouse/issues/44/comments",
+         "html_url": "https://github.com/example-org/greenhouse/issues/44",
+         "id": 3000000044,
+         "number": 44,
+         "title": "All rows",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "closed",
+         "locked": false,
+         "comments": 0,
+         "created_at": "2024-05-01T08:12:31Z",
+         "updated_at": "2024-05-02T21:40:07Z",
+         "closed_at": "2024-05-02T19:05:44Z",
+         "author_association": "NONE",
+         "body": "Row 1: the lamp is on, the fan is off, the door is shut. Row 2: the lamp is on, the fan is off, the door is shut. Row 3: the lamp is on, the fan is off, the door is shut. Row 4: the lamp is on, the fan is off, the door is shut. Row 5: the lamp is on, the fan is off, the door is shut. Row 6: the lamp is on, the fan is off, the door is shut. Row 7: the lamp is on, the fan is off, the door is shut. Row 8: the lamp is on, the fan is off, the door is shut. Row 9: the lamp is on, the fan is off, the door is shut. Row 10: the lamp is on, the fan is off, the door is shut. Row 11: the lamp is on, the fan is off, the door is shut. Row 12: the lamp is on, the fan is off, the door is shut. Row 13: the lamp is on, the fan is off, the door is shut. Row 14: the lamp is on, the fan is off, the door is shut. Row 15: the lamp is on, the fan is off, the door is shut. Row 16: the lamp is on, the fan is off, the door is shut. Row 17: the lamp is on, the fan is off, the door is shut. Row 18: the lamp is on, the fan is off, the door is shut. Row 19: the lamp is on, the fan is off, the door is shut. Row 20: the lamp is on, the fan is off, the door is shut. Row 21: the lamp is on, the fan is off, the door is shut. Row 22: the lamp is on, the fan is off, the door is shut. Row 23: the lamp is on, the fan is off, the door is shut. Row 24: the lamp is on, the fan is off, the door is shut. Row 25: the lamp is on, the fan is off, the door is shut. Row 26: the lamp is on, the fan is off, the door is shut. Row 27: the lamp is on, the fan is off, the door is shut. Row 28: the lamp is on, the fan is off, the door is shut. Row 29: the lamp is on, the fan is off, the door is shut. Row 30: the lamp is on, the fan is off, the door is shut. Row 31: the lamp is on, the fan is off, the door is shut. Row 32: the lamp is on, the fan is off, the door is shut. Row 33: the lamp is on, the fan is off, the door is shut. Row 34: the lamp is on, the fan is off, the door is shut. Row 35: the lamp is on, the fan is off, the door is shut.",
+         "reactions": {
+          "total_count": 1,
+          "+1": 1
+         },
+         "state_reason": "not_planned",
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "Fan > 80 % makes noise",
+      "url": "https://github.com/example-org/greenhouse/issues/52",
+      "id": "example-org/greenhouse#52",
+      "kind": "question",
+      "date": "2024-10-10",
+      "text": "example-org/greenhouse#52 \"Fan > 80 % makes noise\" was reported on GitHub on 2024-10-10. example-org/greenhouse#52 is still open and was last changed on 2024-10-12. Comments on example-org/greenhouse#52: 8, reactions: 9. The report says: cc @user, @user. Installed @greenhouse/fan-control. The class has `@Sensor` and ```java @Fan public int speed; ``` Is it 5 V & 2 A?"
+     },
+     {
+      "snippet": {
+       "$any": "text"
+      },
+      "title": "All rows",
+      "url": "https://github.com/example-org/greenhouse/issues/44",
+      "id": "example-org/greenhouse#44",
+      "kind": "question",
+      "date": "2024-05-01",
+      "text": "example-org/greenhouse#44 \"All rows\" was reported on GitHub on 2024-05-01. example-org/greenhouse#44 was closed on 2024-05-02 as not planned. Comments on example-org/greenhouse#44: 0, reactions: 1. The report says: Row 1: the lamp is on, the fan is off, the door is shut. Row 2: the lamp is on, the fan is off, the door is shut. Row 3: the lamp is on, the fan is off, the door is shut. Row 4: the lamp is on, the fan is off, the door is shut. Row 5: the lamp is on, the fan is off, the door is shut. Row 6: the lamp is on, the fan is off, the door is shut. Row 7: the lamp is on, the fan is off, the door is shut. Row 8: the lamp is on, the fan is off, the door is shut. Row 9: the lamp is on, the fan is off, the door is shut. Row 10: the lamp is on, the fan is off, the door is shut. Row 11: the lamp is on, the fan is off, the door is shut. Row 12: the lamp is on, the fan is off, the door is shut. Row 13: the lamp is on, the fan is off, the door is shut. Row 14: the lamp is on, the fan is off, the door is shut. Row 15: the lamp is on, the fan is off, the door is shut. Row 16: the lamp is on, the fan is off, the door is shut. Row 17: the lamp is on, the fan is off, the door is shut. Row 18: the lamp is on, the fan is off, the door is shut. Row 19: the lamp is on, the fan is off, the door is shut. Row 20: the lamp is on, the fan is off, the door is shut. Row 21: the lamp is on, the fan is off, the door is shut. Row 22: the lamp is on, the fan is off, the door is shut. Row 23: the lamp is on, the fan is off, the door is shut. Row 24: the lamp is on, the fan is off, the door is shut. Row 25: the lamp is on, the fan is off, the door is shut. Row 26: the lamp is on, the fan is off, the door is shut. R"
+     }
+    ]
+   }
+  },
+  {
+   "name": "out of time, nothing",
+   "note": "hidden; real form; names, numbers and texts are made",
+   "input": {
+    "query": "greenhouse roof glass",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "greenhouse roof glass is:issue in:title,body reactions:>0 state:open",
+       "per_page": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 1,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/example-org/greenhouse/issues/52",
+         "repository_url": "https://api.github.com/repos/example-org/greenhouse",
+         "comments_url": "https://api.github.com/repos/example-org/greenhouse/issues/52/comments",
+         "html_url": "https://github.com/example-org/greenhouse/issues/52",
+         "id": 3000000052,
+         "number": 52,
+         "title": "Fan &gt; 80 % makes <code>noise</code>",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "open",
+         "locked": false,
+         "comments": 8,
+         "created_at": "2024-10-10T08:12:31Z",
+         "updated_at": "2024-10-12T21:40:07Z",
+         "closed_at": null,
+         "author_association": "NONE",
+         "body": "cc @fan-friend, @lamp2.\r\n\r\n<img width=\"400\" alt=\"fan\" src=\"https://example.org/fan.png\">\r\nInstalled @greenhouse/fan-control. The class has `@Sensor` and\r\n```java\r\n@Fan public int speed;\r\n```\r\n<br>Is it 5&nbsp;V &amp; 2&nbsp;A?",
+         "reactions": {
+          "total_count": 9,
+          "+1": 9
+         },
+         "state_reason": null,
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "greenhouse roof glass is:issue in:title,body reactions:>0 state:closed",
+       "per_page": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 0,
+       "incomplete_results": true,
+       "items": []
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "error in a good answer",
+   "note": "hidden; real form; names, numbers and texts are made",
+   "input": {
+    "query": "greenhouse heating pipe",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "greenhouse heating pipe is:issue in:title,body reactions:>0 state:open",
+       "per_page": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 1,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/example-org/greenhouse/issues/52",
+         "repository_url": "https://api.github.com/repos/example-org/greenhouse",
+         "comments_url": "https://api.github.com/repos/example-org/greenhouse/issues/52/comments",
+         "html_url": "https://github.com/example-org/greenhouse/issues/52",
+         "id": 3000000052,
+         "number": 52,
+         "title": "Fan &gt; 80 % makes <code>noise</code>",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "open",
+         "locked": false,
+         "comments": 8,
+         "created_at": "2024-10-10T08:12:31Z",
+         "updated_at": "2024-10-12T21:40:07Z",
+         "closed_at": null,
+         "author_association": "NONE",
+         "body": "cc @fan-friend, @lamp2.\r\n\r\n<img width=\"400\" alt=\"fan\" src=\"https://example.org/fan.png\">\r\nInstalled @greenhouse/fan-control. The class has `@Sensor` and\r\n```java\r\n@Fan public int speed;\r\n```\r\n<br>Is it 5&nbsp;V &amp; 2&nbsp;A?",
+         "reactions": {
+          "total_count": 9,
+          "+1": 9
+         },
+         "state_reason": null,
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "greenhouse heating pipe is:issue in:title,body reactions:>0 state:closed",
+       "per_page": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "message": "This service is not available",
+       "status": "503"
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "no list",
+   "note": "hidden; real form; names, numbers and texts are made",
+   "input": {
+    "query": "greenhouse door hinge",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "greenhouse door hinge is:issue in:title,body reactions:>0 state:open",
+       "per_page": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 1,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/example-org/greenhouse/issues/52",
+         "repository_url": "https://api.github.com/repos/example-org/greenhouse",
+         "comments_url": "https://api.github.com/repos/example-org/greenhouse/issues/52/comments",
+         "html_url": "https://github.com/example-org/greenhouse/issues/52",
+         "id": 3000000052,
+         "number": 52,
+         "title": "Fan &gt; 80 % makes <code>noise</code>",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "open",
+         "locked": false,
+         "comments": 8,
+         "created_at": "2024-10-10T08:12:31Z",
+         "updated_at": "2024-10-12T21:40:07Z",
+         "closed_at": null,
+         "author_association": "NONE",
+         "body": "cc @fan-friend, @lamp2.\r\n\r\n<img width=\"400\" alt=\"fan\" src=\"https://example.org/fan.png\">\r\nInstalled @greenhouse/fan-control. The class has `@Sensor` and\r\n```java\r\n@Fan public int speed;\r\n```\r\n<br>Is it 5&nbsp;V &amp; 2&nbsp;A?",
+         "reactions": {
+          "total_count": 9,
+          "+1": 9
+         },
+         "state_reason": null,
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "greenhouse door hinge is:issue in:title,body reactions:>0 state:closed",
+       "per_page": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 12,
+       "incomplete_results": false,
+       "items": null
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "too many requests (429)",
+   "note": "hidden; real form; names, numbers and texts are made",
+   "input": {
+    "query": "greenhouse window",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "greenhouse window is:issue in:title,body reactions:>0 state:open",
+       "per_page": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "total_count": 1,
+       "incomplete_results": false,
+       "items": [
+        {
+         "url": "https://api.github.com/repos/example-org/greenhouse/issues/52",
+         "repository_url": "https://api.github.com/repos/example-org/greenhouse",
+         "comments_url": "https://api.github.com/repos/example-org/greenhouse/issues/52/comments",
+         "html_url": "https://github.com/example-org/greenhouse/issues/52",
+         "id": 3000000052,
+         "number": 52,
+         "title": "Fan &gt; 80 % makes <code>noise</code>",
+         "user": {
+          "login": "example-user",
+          "type": "User"
+         },
+         "labels": [],
+         "state": "open",
+         "locked": false,
+         "comments": 8,
+         "created_at": "2024-10-10T08:12:31Z",
+         "updated_at": "2024-10-12T21:40:07Z",
+         "closed_at": null,
+         "author_association": "NONE",
+         "body": "cc @fan-friend, @lamp2.\r\n\r\n<img width=\"400\" alt=\"fan\" src=\"https://example.org/fan.png\">\r\nInstalled @greenhouse/fan-control. The class has `@Sensor` and\r\n```java\r\n@Fan public int speed;\r\n```\r\n<br>Is it 5&nbsp;V &amp; 2&nbsp;A?",
+         "reactions": {
+          "total_count": 9,
+          "+1": 9
+         },
+         "state_reason": null,
+         "score": 1.0
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.github.com/search/issues",
+      "query": {
+       "q": "greenhouse window is:issue in:title,body reactions:>0 state:closed",
+       "per_page": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "status": 429,
+      "headers": {
+       "retry-after": "60"
+      },
+      "body": {
+       "message": "You have exceeded a secondary rate limit."
+      }
+     }
+    }
+   ],
+   "expectError": "RateLimited"
+  }
+ ]
+}

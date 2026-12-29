@@ -1,0 +1,252 @@
+{
+ "cases": [
+  {
+   "name": "other papers",
+   "note": "Real form, made values.",
+   "input": {
+    "query": "Poincaré \"maps\" - NOT Rössler (3-torus)",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://export.arxiv.org/api/query",
+      "query": {
+       "search_query": "all:poincaré AND all:maps AND all:rössler AND all:3-torus",
+       "max_results": 2
+      },
+      "optional": [
+       "start",
+       "sortBy",
+       "sortOrder"
+      ]
+     },
+     "response": {
+      "headers": {
+       "content-type": "application/atom+xml"
+      },
+      "body": "<?xml version='1.0' encoding='UTF-8'?>\n<feed xmlns:opensearch=\"http://a9.com/-/spec/opensearch/1.1/\" xmlns:arxiv=\"http://arxiv.org/schemas/atom\" xmlns=\"http://www.w3.org/2005/Atom\">\n  <id>https://arxiv.org/api/NxVIHVPLmxJI1gxjl9r4tEWXeCI</id>\n  <title>arXiv Query: search_query=...</title>\n  <updated>2026-12-28T01:58:16Z</updated>\n  <opensearch:totalResults>2</opensearch:totalResults>\n  <opensearch:startIndex>0</opensearch:startIndex>\n  <entry>\n    <id>http://arxiv.org/abs/nlin/0305042v1</id>\n    <title>Chaos &amp; order\n  in a ring</title>\n    <updated>2003-05-20T11:00:00Z</updated>\n    <link href=\"https://arxiv.org/abs/nlin/0305042v1\" rel=\"alternate\" type=\"text/html\"/>\n    <link href=\"https://arxiv.org/pdf/nlin/0305042v1\" rel=\"related\" type=\"application/pdf\" title=\"pdf\"/>\n    <summary>First line.\n  Second line, for x&lt;y and y&gt;3.</summary>\n    <published>2003-05-20T11:00:00Z</published>\n    <arxiv:comment>to appear</arxiv:comment>\n  </entry>\n  <entry>\n    <id>http://arxiv.org/abs/2403.09999v4</id>\n    <title>Return maps</title>\n    <updated>2025-08-01T00:00:00Z</updated>\n    <link href=\"https://arxiv.org/abs/2403.09999v4\" rel=\"alternate\" type=\"text/html\"/>\n    <link href=\"https://arxiv.org/pdf/2403.09999v4\" rel=\"related\" type=\"application/pdf\" title=\"pdf\"/>\n    <summary>Short.</summary>\n    <published>2024-03-15T17:59:59Z</published>\n  </entry>\n</feed>\n"
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Chaos & order in a ring",
+      "url": "https://arxiv.org/abs/nlin/0305042v1",
+      "snippet": "First line. Second line, for x< y and y>3.",
+      "date": "2003-05-20",
+      "kind": "preprint",
+      "id": "nlin/0305042v1",
+      "text": "First line. Second line, for x< y and y>3."
+     },
+     {
+      "title": "Return maps",
+      "url": "https://arxiv.org/abs/2403.09999v4",
+      "snippet": "Short.",
+      "date": "2024-03-15",
+      "kind": "preprint",
+      "id": "2403.09999v4",
+      "text": "Short."
+     }
+    ]
+   }
+  },
+  {
+   "name": "a withdrawn paper without an abstract, and one with a comment",
+   "note": "Real form, made values; the gap too.",
+   "input": {
+    "query": "Which knots do Jones's invariants tell apart",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://export.arxiv.org/api/query",
+      "query": {
+       "search_query": "all:knots AND all:jones AND all:invariants AND all:tell AND all:apart",
+       "max_results": 3
+      },
+      "optional": [
+       "start",
+       "sortBy",
+       "sortOrder"
+      ]
+     },
+     "response": {
+      "headers": {
+       "content-type": "application/atom+xml"
+      },
+      "body": "<?xml version='1.0' encoding='UTF-8'?>\n<feed xmlns:opensearch=\"http://a9.com/-/spec/opensearch/1.1/\" xmlns:arxiv=\"http://arxiv.org/schemas/atom\" xmlns=\"http://www.w3.org/2005/Atom\">\n  <id>https://arxiv.org/api/NxVIHVPLmxJI1gxjl9r4tEWXeCI</id>\n  <title>arXiv Query: search_query=...</title>\n  <updated>2026-12-28T01:58:16Z</updated>\n  <opensearch:totalResults>2</opensearch:totalResults>\n  <opensearch:startIndex>0</opensearch:startIndex>\n  <entry>\n    <id>http://arxiv.org/abs/1707.04444v2</id>\n    <title>A new polynomial</title>\n    <updated>2018-01-01T12:00:00Z</updated>\n    <link href=\"https://arxiv.org/abs/1707.04444v2\" rel=\"alternate\" type=\"text/html\"/>\n    <link href=\"https://arxiv.org/pdf/1707.04444v2\" rel=\"related\" type=\"application/pdf\" title=\"pdf\"/>\n    <published>2017-07-14T12:00:00Z</published>\n    <arxiv:comment>Withdrawn: the main result was known before</arxiv:comment>\n  </entry>\n  <entry>\n    <id>http://arxiv.org/abs/math/9908007v1</id>\n    <title>Old polynomials</title>\n    <updated>1999-08-02T12:00:00Z</updated>\n    <link href=\"https://arxiv.org/abs/math/9908007v1\" rel=\"alternate\" type=\"text/html\"/>\n    <link href=\"https://arxiv.org/pdf/math/9908007v1\" rel=\"related\" type=\"application/pdf\" title=\"pdf\"/>\n    <summary>We draw them.</summary>\n    <published>1999-08-02T12:00:00Z</published>\n    <arxiv:comment>5 figures</arxiv:comment>\n  </entry>\n</feed>\n"
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "A new polynomial",
+      "url": "https://arxiv.org/abs/1707.04444v2",
+      "snippet": "",
+      "date": "2017-07-14",
+      "kind": "preprint",
+      "id": "1707.04444v2",
+      "warning": {
+       "$any": "text"
+      }
+     },
+     {
+      "title": "Old polynomials",
+      "url": "https://arxiv.org/abs/math/9908007v1",
+      "snippet": "We draw them.",
+      "date": "1999-08-02",
+      "kind": "preprint",
+      "id": "math/9908007v1",
+      "text": "We draw them."
+     }
+    ]
+   }
+  },
+  {
+   "name": "an error inside a good answer",
+   "note": "The form of the real error answer, with a made text and the status 200.",
+   "input": {
+    "query": "solar flares",
+    "limit": 6
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://export.arxiv.org/api/query",
+      "query": {
+       "search_query": "all:solar AND all:flares",
+       "max_results": 6
+      },
+      "optional": [
+       "start",
+       "sortBy",
+       "sortOrder"
+      ]
+     },
+     "response": {
+      "body": "<?xml version='1.0' encoding='UTF-8'?>\n<feed xmlns:opensearch=\"http://a9.com/-/spec/opensearch/1.1/\" xmlns:arxiv=\"http://arxiv.org/schemas/atom\" xmlns=\"http://www.w3.org/2005/Atom\">\n  <id>https://arxiv.org/</id>\n  <title>arXiv Search Results</title>\n  <updated>2026-12-28T02:03:42Z</updated>\n  <opensearch:itemsPerPage>1</opensearch:itemsPerPage>\n  <opensearch:totalResults>1</opensearch:totalResults>\n  <opensearch:startIndex>0</opensearch:startIndex>\n  <entry>\n    <id>https://arxiv.org/api/errors#start_must_be_non-negative</id>\n    <title>Error</title>\n    <updated>2026-12-28T02:03:42Z</updated>\n    <link href=\"https://arxiv.org/api/errors#start_must_be_non-negative\" rel=\"alternate\" type=\"text/html\"/>\n    <summary>incorrect id format for 1234</summary>\n    <author>\n      <name>arXiv api core</name>\n    </author>\n  </entry>\n</feed>\n"
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "a good answer without its papers",
+   "note": "Real form, made: neither papers nor their number.",
+   "input": {
+    "query": "ice cores",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://export.arxiv.org/api/query",
+      "query": {
+       "search_query": "all:ice AND all:cores",
+       "max_results": 2
+      },
+      "optional": [
+       "start",
+       "sortBy",
+       "sortOrder"
+      ]
+     },
+     "response": {
+      "body": "<?xml version='1.0' encoding='UTF-8'?>\n<feed xmlns:opensearch=\"http://a9.com/-/spec/opensearch/1.1/\" xmlns:arxiv=\"http://arxiv.org/schemas/atom\" xmlns=\"http://www.w3.org/2005/Atom\">\n  <id>https://arxiv.org/api/NxVIHVPLmxJI1gxjl9r4tEWXeCI</id>\n  <title>arXiv Query: search_query=...</title>\n  <updated>2026-12-28T01:58:16Z</updated>\n  <opensearch:startIndex>0</opensearch:startIndex>\n</feed>\n"
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "fewer papers than none",
+   "note": "Real form, made: 12 papers, and none of them is there.",
+   "input": {
+    "query": "protein folding",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://export.arxiv.org/api/query",
+      "query": {
+       "search_query": "all:protein AND all:folding",
+       "max_results": 2
+      },
+      "optional": [
+       "start",
+       "sortBy",
+       "sortOrder"
+      ]
+     },
+     "response": {
+      "body": "<?xml version='1.0' encoding='UTF-8'?>\n<feed xmlns:opensearch=\"http://a9.com/-/spec/opensearch/1.1/\" xmlns:arxiv=\"http://arxiv.org/schemas/atom\" xmlns=\"http://www.w3.org/2005/Atom\">\n  <id>https://arxiv.org/api/NxVIHVPLmxJI1gxjl9r4tEWXeCI</id>\n  <title>arXiv Query: search_query=...</title>\n  <updated>2026-12-28T01:58:16Z</updated>\n  <opensearch:totalResults>12</opensearch:totalResults>\n  <opensearch:startIndex>0</opensearch:startIndex>\n</feed>\n"
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "nothing found",
+   "note": "Real form.",
+   "input": {
+    "query": "qqzzxjkv wptlmn",
+    "limit": 7
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://export.arxiv.org/api/query",
+      "query": {
+       "search_query": "all:qqzzxjkv AND all:wptlmn",
+       "max_results": 7
+      },
+      "optional": [
+       "start",
+       "sortBy",
+       "sortOrder"
+      ]
+     },
+     "response": {
+      "body": "<?xml version='1.0' encoding='UTF-8'?>\n<feed xmlns:opensearch=\"http://a9.com/-/spec/opensearch/1.1/\" xmlns:arxiv=\"http://arxiv.org/schemas/atom\" xmlns=\"http://www.w3.org/2005/Atom\">\n  <id>https://arxiv.org/api/NxVIHVPLmxJI1gxjl9r4tEWXeCI</id>\n  <title>arXiv Query: search_query=...</title>\n  <updated>2026-12-28T01:58:16Z</updated>\n  <opensearch:totalResults>0</opensearch:totalResults>\n  <opensearch:startIndex>0</opensearch:startIndex>\n</feed>\n"
+     }
+    }
+   ],
+   "expect": {
+    "results": []
+   }
+  },
+  {
+   "name": "an answer that breaks off",
+   "note": "Made.",
+   "input": {
+    "query": "tidal locking",
+    "limit": 1
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://export.arxiv.org/api/query",
+      "query": {
+       "search_query": "all:tidal AND all:locking",
+       "max_results": 1
+      },
+      "optional": [
+       "start",
+       "sortBy",
+       "sortOrder"
+      ]
+     },
+     "response": {
+      "body": "<?xml version='1.0' encoding='UTF-8'?>\n<feed xmlns:opensearch=\"http://a9.com/-/spec/opensearch/1.1/\" xmlns:arxiv=\"http://arxiv.org/schemas/atom\" xmlns=\"http://www.w3.org/2005/Atom\">\n  <id>https://arxiv.org/api/NxVIHVPLmxJI1gxjl9r4tEWXeCI</id>\n  <title>arXiv Query: search_query=...</title>\n  <updated>2026-12-28T01:58:16Z</updated>\n  <opensearch:totalResults>1</opensearch:totalResults>\n  <opensearch:startIndex>0</opensearch:startIndex>\n  <entry>\n    <id>http://arxiv.org/abs/1111.02222v1</id>\n    <title>Tides</title>\n    <updated>2011-11-08T00:00:00Z</updated>\n    <link href=\"https://arxiv.org/abs/1111.02222v1\" rel=\"alternate\" type=\"text/html\"/>\n    <link href=\"https://arxiv.org/pdf/1111.02222v1\" rel=\"related\" type=\"application/pdf\" title=\"pdf\"/>\n    <summary>They slow it.</summary>\n    <pu"
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  }
+ ]
+}

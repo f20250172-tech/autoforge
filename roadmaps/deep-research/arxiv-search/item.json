@@ -1,0 +1,115 @@
+{
+ "form": "search",
+ "facts": "arXiv, a free store of preprints in physics, mathematics and computing. Its answers are XML.\n\nRequest: GET `https://export.arxiv.org/api/query` with these parameters\n| name | value |\n|---|---|\n| search_query | the words in the form below |\n| max_results | how many papers at most |\n\nThe words: only letters of any language and digits make a word, also with hyphens inside it. Everything else, such as quotation marks, brackets, colons, dots or a hyphen that stands alone, separates words, because it belongs to the query language of arXiv. Write words in small letters: AND, OR and ANDNOT in capitals are commands. A paper must hold every word, so leave out words of one character and these: a an and are as at be by can do does for from how in is it not of on or that the to was what when which why with. `all:` stands before each word, ` AND ` between two. \"Heat pumps: GPT-4 or the (COP)\" becomes `all:heat AND all:pumps AND all:gpt-4 AND all:cop`.\n\nAnswer (shortened):\n```xml\n<feed xmlns=\"http://www.w3.org/2005/Atom\">\n  <id>https://arxiv.org/api/x1</id> <title>arXiv Query</title>\n  <opensearch:totalResults>12</opensearch:totalResults>\n  <entry>\n    <id>http://arxiv.org/abs/hep-ex/0101001v2</id>\n    <title>Growth of a\n  crystal</title>\n    <published>2001-01-05T10:11:12Z</published> <updated>2003-04-05T10:11:12Z</updated>\n    <summary>We grow it.</summary>\n    <arxiv:comment>12 pages</arxiv:comment>\n  </entry>\n</feed>\n```\nHow to read it: `getText(url)`, then `parseXml(text)`. `all(node, 'entry')` returns an array of all elements of that name in a node. `textIn(node, 'arxiv:comment')` returns the text of the first such element in a node, already plain and in one line, or \"\".\n- Each `entry` is a paper. The feed has an `id` and a `title` of its own.\n- Nothing was found only when there is no `entry` and `opensearch:totalResults` is 0. No `entry` with any other number, or without that element, is an error.\n- arXiv reports an error as an `entry` whose `id` holds \"/api/errors\"; its `summary` says what is wrong.\n- `summary` and `arxiv:comment` can be missing.\n- A withdrawn paper stays in the list, and its `arxiv:comment` says so with the word \"withdrawn\", in small or capital letters.\n\nThe result: title; url (the `id`, with https: instead of http:); date (the day in `published`; `updated` is the day of a later version); kind \"preprint\"; id (all that follows \"/abs/\"); text (`summary`); warning (only for a withdrawn paper: one sentence that says so). arXiv has no snippet.",
+ "manifest": {
+  "name": "arxiv-search",
+  "version": "1.0.0",
+  "kind": "tool",
+  "title": "Search in arXiv",
+  "description": "Finds preprints of physics, mathematics and computing on arXiv, with abstracts, and warns of withdrawn ones. Slow: arXiv wants long pauses.",
+  "entry": "index.js",
+  "tools": [
+   {
+    "name": "search",
+    "description": "Finds preprints on arXiv for words.",
+    "inputSchema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "query"
+     ],
+     "properties": {
+      "query": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 300,
+       "description": "words to look for"
+      },
+      "limit": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 20,
+       "default": 5,
+       "description": "how many results at most"
+      }
+     }
+    },
+    "risk": "network",
+    "offers": {
+     "role": "research.search",
+     "goodFor": [
+      "science"
+     ],
+     "asks": "few words",
+     "hosts": [
+      "export.arxiv.org"
+     ],
+     "limits": {
+      "pauseMs": 5000,
+      "perDay": 100
+     },
+     "contract": "recorded/cases.json"
+    }
+   }
+  ],
+  "test": {
+   "cmd": "node",
+   "args": [
+    "--test",
+    "test/foundation/contract.test.js",
+    "test/foundation/source-rules.test.js"
+   ]
+  }
+ },
+ "spec": {
+  "title": "arXiv search",
+  "summary": "A tool that finds preprints on arXiv and returns title, address, day of the first version, abstract and a warning when a paper was withdrawn.",
+  "users": [
+   "the research bot"
+  ],
+  "features": [
+   {
+    "id": "F1",
+    "title": "Search",
+    "description": "Asks arXiv for papers that hold all the words and returns them as results.",
+    "acceptance": [
+     "Every paper becomes one result, in the same order",
+     "Every word of the input that says something is asked for, without the characters and commands of the query language of arXiv",
+     "The date is the day of the first version",
+     "The id is complete, also for old papers with a slash in it",
+     "A withdrawn paper has a warning, every other paper has none",
+     "No papers and the number 0 give { results: [] }",
+     "An error inside the answer, and an answer without papers in which the number is not 0, leave the function as a SourceError"
+    ]
+   }
+  ],
+  "dataModel": [],
+  "interfaces": [],
+  "nonGoals": [
+   "No cache, no second source, no setting."
+  ],
+  "assumptions": [],
+  "risks": [
+   "Not tried against the real source: its host could not be reached when this kit was made. The kit rests on answers recorded on 2026-12-28 and on the documentation. No withdrawn paper was recorded: that the comment says \"withdrawn\" is the habit there, not a rule. Answers took up to 27 seconds when they were recorded, and a request of this tool ends after 10."
+  ]
+ },
+ "plan": {
+  "overview": "One module that asks the source and turns its answer into the result.",
+  "testStrategy": "The contract tests of the kit run it against recorded answers.",
+  "files": [
+   {
+    "path": "src/search.js",
+    "kind": "source",
+    "purpose": "Asks arXiv for the words and returns its papers as results: title, url, date, kind, id, text (the abstract) and warning (withdrawn papers).",
+    "exports": [
+     "search({ query, limit }) → Promise<{ results: Array<object> }>"
+    ],
+    "dependsOn": [],
+    "approxLines": 40,
+    "covers": [
+     "F1"
+    ]
+   }
+  ]
+ }
+}

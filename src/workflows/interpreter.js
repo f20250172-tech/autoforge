@@ -555,7 +555,8 @@ function childRun(step, scope, services) {
   }
   const question = requireText(text(step.question), step.id, 'question');
   const collection = step.collection === undefined ? undefined : text(step.collection);
-  const input = { question, depth: step.depth, collection };
+  const { depth, size } = step;
+  const input = { question, depth, size, collection };
   return { kind: 'research', title: `Research: ${firstLine(question)}`, input };
 }
 

@@ -1,0 +1,112 @@
+{
+ "form": "search",
+ "facts": "OpenAlex, a free catalogue of scientific works.\n\nRequest: GET `https://api.openalex.org/works` with these parameters\n| name | value |\n|---|---|\n| search | the words |\n| per_page | how many works at most |\n| select | the wanted fields, joined with commas: id,doi,display_name,publication_year,publication_date,type,is_retracted,primary_location,abstract_inverted_index |\n\nAnswer (shortened):\n```json\n{ \"meta\": { \"count\": 1323, \"notice\": \"...\" },\n  \"results\": [ {\n    \"id\": \"https://openalex.org/W2741809807\",\n    \"doi\": \"https://doi.org/10.7717/peerj.4375\",\n    \"display_name\": \"The state of <i>open</i> access\",\n    \"publication_year\": 2018, \"publication_date\": \"2018-02-13\",\n    \"type\": \"article\", \"is_retracted\": false,\n    \"primary_location\": { \"landing_page_url\": \"https://doi.org/10.7717/peerj.4375\" },\n    \"abstract_inverted_index\": { \"Open\": [0], \"access\": [1, 4], \"helps\": [2], \"because\": [3], \"matters.\": [5] } } ] }\n```\n- The list of works is `results`. It is an empty array when nothing was found. `meta.notice` is advertising: ignore `meta`.\n- An error inside an answer is `{ \"error\": \"in short\", \"message\": \"a sentence\" }`, and then there is no `results`.\n- `display_name` is the title. It can hold tags and entities, and it can be null: leave out a work without a title.\n- `doi` is already a complete address, or null. `primary_location` can be null, and so can its `landing_page_url`.\n- `publication_date` can be null; then only `publication_year` (a number) is known.\n- `abstract_inverted_index` is the abstract, turned around: each word with the positions at which it stands, counted from 0. The example reads \"Open access helps because access matters.\" The words can hold tags and entities, as the title can. It is null or not there when there is no abstract.\n- `is_retracted` is true when the work was withdrawn. A notice about the withdrawal of another work has `type` \"retraction\" and `is_retracted` false: it needs no warning.\n\nThe result: title; url (the first of these that exists: `doi`, `landing_page_url`, `id`); date (`publication_date`, else the year as text); kind (`kindOfWork(type)`); id (the last part of `id`, such as \"W2741809807\"); text (the abstract as one text); warning (only for a withdrawn work: one sentence that says so). OpenAlex has no snippet.",
+ "manifest": {
+  "name": "openalex-search",
+  "version": "1.0.0",
+  "kind": "tool",
+  "title": "Search in OpenAlex",
+  "description": "Finds scientific works of all fields in OpenAlex, with abstracts, and warns of withdrawn ones.",
+  "entry": "index.js",
+  "tools": [
+   {
+    "name": "search",
+    "description": "Finds scientific works for words.",
+    "inputSchema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "query"
+     ],
+     "properties": {
+      "query": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 300,
+       "description": "words to look for"
+      },
+      "limit": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 20,
+       "default": 5,
+       "description": "how many results at most"
+      }
+     }
+    },
+    "risk": "network",
+    "offers": {
+     "role": "research.search",
+     "goodFor": [
+      "science",
+      "medicine"
+     ],
+     "hosts": [
+      "api.openalex.org"
+     ],
+     "limits": {
+      "pauseMs": 200,
+      "perDay": 100
+     },
+     "contract": "recorded/cases.json"
+    }
+   }
+  ],
+  "test": {
+   "cmd": "node",
+   "args": [
+    "--test",
+    "test/foundation/contract.test.js",
+    "test/foundation/source-rules.test.js"
+   ]
+  }
+ },
+ "spec": {
+  "title": "OpenAlex search",
+  "summary": "A tool that finds scientific works for words and returns title, address, day, abstract and a warning when a work was withdrawn.",
+  "users": [
+   "the research bot"
+  ],
+  "features": [
+   {
+    "id": "F1",
+    "title": "Search",
+    "description": "Asks OpenAlex for works and returns them as results.",
+    "acceptance": [
+     "Every work that has a title becomes one result, in the same order; works without a title are left out",
+     "The abstract is rebuilt from the word positions of the answer",
+     "A withdrawn work has a warning, every other work has none",
+     "The address is that of the DOI when there is one",
+     "No works give { results: [] }",
+     "An error inside the answer, and an answer without the list of works, leave the function as a SourceError"
+    ]
+   }
+  ],
+  "dataModel": [],
+  "interfaces": [],
+  "nonGoals": [
+   "No cache, no second source, no setting."
+  ],
+  "assumptions": [],
+  "risks": []
+ },
+ "plan": {
+  "overview": "One module that asks the source and turns its answer into the result.",
+  "testStrategy": "The contract tests of the kit run it against recorded answers.",
+  "files": [
+   {
+    "path": "src/search.js",
+    "kind": "source",
+    "purpose": "Asks OpenAlex for works and returns them as results: title, url, date, kind, id, text (the abstract) and warning (withdrawn works).",
+    "exports": [
+     "search({ query, limit }) → Promise<{ results: Array<object> }>"
+    ],
+    "dependsOn": [],
+    "approxLines": 40,
+    "covers": [
+     "F1"
+    ]
+   }
+  ]
+ }
+}

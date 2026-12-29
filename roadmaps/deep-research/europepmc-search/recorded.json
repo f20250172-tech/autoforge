@@ -1,0 +1,655 @@
+{
+ "cases": [
+  {
+   "name": "three works, one with an abstract",
+   "note": "Real works. The first two were recorded in the short form, which has no abstract and joins the types in one text; they were put into the complete form. The abstract of the third is cut. Names of authors and counters are left out.",
+   "input": {
+    "query": "intermittent fasting randomized trial",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://www.ebi.ac.uk/europepmc/webservices/rest/search",
+      "query": {
+       "query": "intermittent fasting randomized trial",
+       "pageSize": 3,
+       "resultType": "core",
+       "format": "json"
+      },
+      "optional": [
+       "cursorMark",
+       "synonym"
+      ]
+     },
+     "response": {
+      "body": {
+       "version": "6.9",
+       "hitCount": 9916,
+       "request": {
+        "queryString": "intermittent fasting randomized trial",
+        "resultType": "core",
+        "cursorMark": "*",
+        "pageSize": 3,
+        "sort": "",
+        "synonym": false
+       },
+       "resultList": {
+        "result": [
+         {
+          "id": "PMC13856122",
+          "source": "PMC",
+          "pmcid": "PMC13856122",
+          "title": "Intermittent fasting combined with exercise for weight loss and body composition in adults: a systematic review",
+          "journalTitle": "Front Nutr",
+          "pubTypeList": {
+           "pubType": [
+            "systematic-review",
+            "review"
+           ]
+          },
+          "isOpenAccess": "Y",
+          "citedByCount": 0,
+          "firstPublicationDate": "2026-12-12"
+         },
+         {
+          "id": "43229373",
+          "source": "MED",
+          "pmid": "43229373",
+          "doi": "10.1080/15502783.2026.2779917",
+          "title": "Dose-response of leucine intake on body composition and blood health markers during weight loss in young adult men-a randomized controlled trial.",
+          "journalTitle": "J Int Soc Sports Nutr",
+          "pubYear": "2026",
+          "pubTypeList": {
+           "pubType": [
+            "Randomized Controlled Trial",
+            "Journal Article"
+           ]
+          },
+          "isOpenAccess": "N",
+          "citedByCount": 0,
+          "firstPublicationDate": "2026-12-22"
+         },
+         {
+          "id": "43201136",
+          "source": "MED",
+          "pmid": "43201136",
+          "pmcid": "PMC13873816",
+          "doi": "10.3389/fmed.2026.2003516",
+          "title": "Comparative effects of intermittent fasting-related dietary strategies on hepatic and metabolic outcomes in adults with MASLD: a systematic review and network meta-analysis.",
+          "journalTitle": "Front Med (Lausanne)",
+          "pubYear": "2026",
+          "pubTypeList": {
+           "pubType": [
+            "Systematic Review",
+            "systematic-review",
+            "Journal Article"
+           ]
+          },
+          "isOpenAccess": "Y",
+          "citedByCount": 0,
+          "firstPublicationDate": "2026-12-02",
+          "abstractText": "<h4>Background</h4>Comparative effects of intermittent fasting-related dietary strategies in metabolic dysfunction-associated steatotic liver disease (MASLD) remain uncertain. We compared hepatic and metabolic outcomes.<h4>Conclusion</h4>Intermittent fasting-related dietary strategies may reduce hepatic steatosis and adiposity in adults with MASLD, but the magnitude and certainty of benefit vary. Current evidence does not establish superiority over continuous calorie restriction or identify a single optimal regimen.",
+          "language": "eng"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Intermittent fasting combined with exercise for weight loss and body composition in adults: a systematic review",
+      "url": "https://europepmc.org/article/PMC/PMC13856122",
+      "id": "PMC13856122",
+      "snippet": "",
+      "date": "2026-12-12",
+      "kind": "review"
+     },
+     {
+      "title": "Dose-response of leucine intake on body composition and blood health markers during weight loss in young adult men-a randomized controlled trial.",
+      "url": "https://europepmc.org/article/MED/43229373",
+      "id": "10.1080/15502783.2026.2779917",
+      "snippet": "",
+      "date": "2026-12-22",
+      "kind": "paper"
+     },
+     {
+      "title": "Comparative effects of intermittent fasting-related dietary strategies on hepatic and metabolic outcomes in adults with MASLD: a systematic review and network meta-analysis.",
+      "url": "https://europepmc.org/article/MED/43201136",
+      "id": "10.3389/fmed.2026.2003516",
+      "snippet": "Background Comparative effects of intermittent fasting-related dietary strategies in metabolic dysfunction-associated steatotic liver disease (MASLD) remain uncertain. We compared hepatic and metabolic outcomes. Conclusion Intermittent fasting-related dietary strategies may reduce hepatic ...",
+      "date": "2026-12-02",
+      "kind": "review",
+      "text": "Background Comparative effects of intermittent fasting-related dietary strategies in metabolic dysfunction-associated steatotic liver disease (MASLD) remain uncertain. We compared hepatic and metabolic outcomes. Conclusion Intermittent fasting-related dietary strategies may reduce hepatic steatosis and adiposity in adults with MASLD, but the magnitude and certainty of benefit vary. Current evidence does not establish superiority over continuous calorie restriction or identify a single optimal regimen."
+     }
+    ]
+   }
+  },
+  {
+   "name": "nothing found, and no limit given",
+   "note": "The real answer, recorded in the short form.",
+   "input": {
+    "query": "zzqxjkvwptnothing"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://www.ebi.ac.uk/europepmc/webservices/rest/search",
+      "query": {
+       "query": "zzqxjkvwptnothing",
+       "pageSize": 5,
+       "resultType": "core",
+       "format": "json"
+      },
+      "optional": [
+       "cursorMark",
+       "synonym"
+      ]
+     },
+     "response": {
+      "body": {
+       "version": "6.9",
+       "hitCount": 0,
+       "request": {
+        "queryString": "zzqxjkvwptnothing",
+        "resultType": "core",
+        "cursorMark": "*",
+        "pageSize": 5,
+        "sort": "",
+        "synonym": false
+       },
+       "resultList": {
+        "result": []
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": []
+   }
+  },
+  {
+   "name": "special characters in the words, one work",
+   "note": "Real form, made values.",
+   "input": {
+    "query": "\"gut-brain axis\" & IL-6: +50 % (mice)?",
+    "limit": 1
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://www.ebi.ac.uk/europepmc/webservices/rest/search",
+      "query": {
+       "query": "\"gut-brain axis\" & IL-6: +50 % (mice)?",
+       "pageSize": 1,
+       "resultType": "core",
+       "format": "json"
+      },
+      "optional": [
+       "cursorMark",
+       "synonym"
+      ]
+     },
+     "response": {
+      "body": {
+       "version": "6.9",
+       "hitCount": 1,
+       "request": {
+        "queryString": "\"gut-brain axis\" & IL-6: +50 % (mice)?",
+        "resultType": "core",
+        "cursorMark": "*",
+        "pageSize": 1,
+        "sort": "",
+        "synonym": false
+       },
+       "resultList": {
+        "result": [
+         {
+          "id": "30000011",
+          "source": "MED",
+          "doi": "10.1000/gut.11",
+          "title": "IL-6 and the gut-brain axis in mice.",
+          "pubYear": "2018",
+          "pubTypeList": {
+           "pubType": [
+            "Journal Article"
+           ]
+          },
+          "abstractText": "<h4>Aim</h4>To measure IL-6.<h4>Results</h4>It rose by 50 &#37; (p &lt; 0.05).",
+          "firstPublicationDate": "2018-03-02"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "IL-6 and the gut-brain axis in mice.",
+      "url": "https://europepmc.org/article/MED/30000011",
+      "id": "10.1000/gut.11",
+      "snippet": "Aim To measure IL-6. Results It rose by 50 % (p < 0.05).",
+      "date": "2018-03-02",
+      "kind": "paper",
+      "text": "Aim To measure IL-6. Results It rose by 50 % (p < 0.05)."
+     }
+    ]
+   }
+  },
+  {
+   "name": "two preprints, and a review whose first type is another",
+   "note": "Real form, made values.",
+   "input": {
+    "query": "sleep loss memory",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://www.ebi.ac.uk/europepmc/webservices/rest/search",
+      "query": {
+       "query": "sleep loss memory",
+       "pageSize": 3,
+       "resultType": "core",
+       "format": "json"
+      },
+      "optional": [
+       "cursorMark",
+       "synonym"
+      ]
+     },
+     "response": {
+      "body": {
+       "version": "6.9",
+       "hitCount": 3,
+       "request": {
+        "queryString": "sleep loss memory",
+        "resultType": "core",
+        "cursorMark": "*",
+        "pageSize": 3,
+        "sort": "",
+        "synonym": false
+       },
+       "resultList": {
+        "result": [
+         {
+          "id": "PPR500001",
+          "source": "PPR",
+          "doi": "10.1000/ppr.1",
+          "title": "Sleep loss and memory in flies",
+          "pubYear": "2022",
+          "pubTypeList": {
+           "pubType": [
+            "Preprint"
+           ]
+          },
+          "abstractText": "Flies without sleep forget.",
+          "firstPublicationDate": "2022-07-19"
+         },
+         {
+          "id": "PPR500002",
+          "source": "PPR",
+          "title": "Naps and recall",
+          "pubYear": "2022",
+          "firstPublicationDate": "2022-08-01"
+         },
+         {
+          "id": "30000021",
+          "source": "MED",
+          "doi": "10.1000/sleep.21",
+          "title": "Sleep and memory: what is known",
+          "pubYear": "2021",
+          "pubTypeList": {
+           "pubType": [
+            "Journal Article",
+            "Research Support, Non-U.S. Gov't",
+            "Review"
+           ]
+          },
+          "firstPublicationDate": "2021-01-30"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Sleep loss and memory in flies",
+      "url": "https://europepmc.org/article/PPR/PPR500001",
+      "id": "10.1000/ppr.1",
+      "snippet": "Flies without sleep forget.",
+      "date": "2022-07-19",
+      "kind": "preprint",
+      "text": "Flies without sleep forget."
+     },
+     {
+      "title": "Naps and recall",
+      "url": "https://europepmc.org/article/PPR/PPR500002",
+      "id": "PPR500002",
+      "snippet": "",
+      "date": "2022-08-01",
+      "kind": "preprint"
+     },
+     {
+      "title": "Sleep and memory: what is known",
+      "url": "https://europepmc.org/article/MED/30000021",
+      "id": "10.1000/sleep.21",
+      "snippet": "",
+      "date": "2021-01-30",
+      "kind": "review"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a work that was withdrawn, and the notice about it",
+   "note": "Real form, made values. The two types are those of PubMed; no such work was recorded.",
+   "input": {
+    "query": "stem cells heart repair",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://www.ebi.ac.uk/europepmc/webservices/rest/search",
+      "query": {
+       "query": "stem cells heart repair",
+       "pageSize": 2,
+       "resultType": "core",
+       "format": "json"
+      },
+      "optional": [
+       "cursorMark",
+       "synonym"
+      ]
+     },
+     "response": {
+      "body": {
+       "version": "6.9",
+       "hitCount": 2,
+       "request": {
+        "queryString": "stem cells heart repair",
+        "resultType": "core",
+        "cursorMark": "*",
+        "pageSize": 2,
+        "sort": "",
+        "synonym": false
+       },
+       "resultList": {
+        "result": [
+         {
+          "id": "30000031",
+          "source": "MED",
+          "doi": "10.1000/heart.31",
+          "title": "Stem cells repair the heart.",
+          "pubYear": "2011",
+          "pubTypeList": {
+           "pubType": [
+            "Journal Article",
+            "Retracted Publication"
+           ]
+          },
+          "abstractText": "The heart was repaired.",
+          "firstPublicationDate": "2011-11-14"
+         },
+         {
+          "id": "30000032",
+          "source": "MED",
+          "doi": "10.1000/heart.32",
+          "title": "Retraction: Stem cells repair the heart.",
+          "pubYear": "2014",
+          "pubTypeList": {
+           "pubType": [
+            "Retraction of Publication"
+           ]
+          },
+          "firstPublicationDate": "2014-05-06"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Stem cells repair the heart.",
+      "url": "https://europepmc.org/article/MED/30000031",
+      "id": "10.1000/heart.31",
+      "snippet": "The heart was repaired.",
+      "date": "2011-11-14",
+      "kind": "paper",
+      "text": "The heart was repaired.",
+      "warning": {
+       "$any": "text"
+      }
+     },
+     {
+      "title": "Retraction: Stem cells repair the heart.",
+      "url": "https://europepmc.org/article/MED/30000032",
+      "id": "10.1000/heart.32",
+      "snippet": "",
+      "date": "2014-05-06"
+     }
+    ]
+   }
+  },
+  {
+   "name": "tags in a title, a work without a title, one with only a year, one without types",
+   "note": "Real form, made values; the gaps too.",
+   "input": {
+    "query": "iron uptake plants",
+    "limit": 4
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://www.ebi.ac.uk/europepmc/webservices/rest/search",
+      "query": {
+       "query": "iron uptake plants",
+       "pageSize": 4,
+       "resultType": "core",
+       "format": "json"
+      },
+      "optional": [
+       "cursorMark",
+       "synonym"
+      ]
+     },
+     "response": {
+      "body": {
+       "version": "6.9",
+       "hitCount": 4,
+       "request": {
+        "queryString": "iron uptake plants",
+        "resultType": "core",
+        "cursorMark": "*",
+        "pageSize": 4,
+        "sort": "",
+        "synonym": false
+       },
+       "resultList": {
+        "result": [
+         {
+          "id": "30000041",
+          "source": "MED",
+          "title": "Fe<sup>2+</sup> uptake in <i>Arabidopsis</i> &amp; rice.",
+          "pubYear": "1998",
+          "pubTypeList": {
+           "pubType": [
+            "Journal Article",
+            "Comparative Study"
+           ]
+          }
+         },
+         {
+          "id": "30000042",
+          "source": "MED",
+          "doi": "10.1000/iron.42",
+          "pubYear": "1999",
+          "pubTypeList": {
+           "pubType": [
+            "Journal Article"
+           ]
+          },
+          "firstPublicationDate": "1999-02-03"
+         },
+         {
+          "id": "IND20400043",
+          "source": "AGR",
+          "title": "Iron in soils",
+          "firstPublicationDate": "2003-06-01"
+         },
+         {
+          "id": "30000044",
+          "source": "MED",
+          "title": "Iron and light",
+          "pubTypeList": {
+           "pubType": [
+            "Editorial",
+            "Comment"
+           ]
+          }
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Fe2+ uptake in Arabidopsis & rice.",
+      "url": "https://europepmc.org/article/MED/30000041",
+      "id": "30000041",
+      "snippet": "",
+      "date": "1998",
+      "kind": "paper"
+     },
+     {
+      "title": "Iron in soils",
+      "url": "https://europepmc.org/article/AGR/IND20400043",
+      "id": "IND20400043",
+      "snippet": "",
+      "date": "2003-06-01"
+     },
+     {
+      "title": "Iron and light",
+      "url": "https://europepmc.org/article/MED/30000044",
+      "id": "30000044",
+      "snippet": "",
+      "kind": "article"
+     }
+    ]
+   }
+  },
+  {
+   "name": "an error inside a good answer",
+   "note": "The real error answer, which came for a request without words.",
+   "input": {
+    "query": "aspirin dose",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://www.ebi.ac.uk/europepmc/webservices/rest/search",
+      "query": {
+       "query": "aspirin dose",
+       "pageSize": 2,
+       "resultType": "core",
+       "format": "json"
+      },
+      "optional": [
+       "cursorMark",
+       "synonym"
+      ]
+     },
+     "response": {
+      "body": {
+       "errCode": 404,
+       "errMsg": "No search criteria provided. Please provide a search criteria which is less than 1500 characters."
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "a good answer without its list",
+   "note": "Made.",
+   "input": {
+    "query": "vitamin K2",
+    "limit": 4
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://www.ebi.ac.uk/europepmc/webservices/rest/search",
+      "query": {
+       "query": "vitamin K2",
+       "pageSize": 4,
+       "resultType": "core",
+       "format": "json"
+      },
+      "optional": [
+       "cursorMark",
+       "synonym"
+      ]
+     },
+     "response": {
+      "body": {
+       "version": "6.9",
+       "hitCount": 731
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "too many requests",
+   "note": "Made: the source publishes no limit.",
+   "input": {
+    "query": "zinc and colds",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://www.ebi.ac.uk/europepmc/webservices/rest/search",
+      "query": {
+       "query": "zinc and colds",
+       "pageSize": 2,
+       "resultType": "core",
+       "format": "json"
+      },
+      "optional": [
+       "cursorMark",
+       "synonym"
+      ]
+     },
+     "response": {
+      "status": 429,
+      "headers": {
+       "retry-after": "30"
+      },
+      "body": "Too Many Requests"
+     }
+    }
+   ],
+   "expectError": "RateLimited"
+  }
+ ]
+}

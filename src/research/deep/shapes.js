@@ -10,7 +10,8 @@
 /** @typedef {import('../../types.js').ResearchField} ResearchField */
 
 /**
- * @typedef {'fact' | 'comparison' | 'list' | 'latest' | 'claim' | 'explanation'} QuestionKind `claim`: "is it true that…"
+ * @typedef {'fact' | 'comparison' | 'list' | 'latest' | 'claim' | 'explanation'} QuestionKind
+ *   `claim`: "is it true that…"
  * @typedef {'number' | 'date' | 'name' | 'yes or no' | 'list' | 'explanation'} SlotKind
  */
 
@@ -22,6 +23,10 @@
  * @property {SlotKind} kind
  * @property {boolean} key without it the question is not answered
  * @property {'premise'} [about] set when the slot checks something that the question takes for granted
+ * @property {string} [of] a fact that is asked for each thing of a list: the id of the slot that names the things
+ * @property {string} [label] a few words for the head of a column
+ * @property {string} [condition] what the question demands of every thing of a list and this fact shows, in the words
+ *   of the question: "actively maintained" (shown by the day of the last change), "free"
  * @property {number | null} maxAgeMonths a source older than this does not fill the slot; null: age does not matter
  */
 
@@ -40,14 +45,16 @@
  * @property {QuestionKind} kind
  * @property {string} today ISO date
  * @property {Part[]} parts
+ * @property {string[]} [leftOut] points that the plan had and that nobody looks for, because there were too many
+ * @property {boolean} [isAboutProduct] the question is about software or a product: see `productIn` in source-class.js
  */
 
-/** @typedef {{ n: number, text: string, heading?: string }} Sentence numbered from 1 within its page */
-
 /**
- * @typedef {'authority' | 'study' | 'data' | 'maker' | 'reference' | 'press' | 'community' | 'shop' | 'unknown'} SourceClass
- *   authority: law, office, court, standards body; study: paper with a DOI, preprint, review; data: numbers or facts from
- *   a register or an interface; maker: somebody about their own product or project; reference: encyclopaedia, textbook;
+ * @typedef {'authority' | 'study' | 'data' | 'maker' | 'reference' | 'press' | 'community' | 'shop'
+ *   | 'unknown'} SourceClass
+ *   authority: law, office, court, standards body; study: paper with a DOI, preprint, review; data: numbers or facts
+ *   from a register or an interface; maker: somebody about their own product or project; reference: encyclopaedia,
+ *   textbook;
  *   press: news; community: forum, comment, question and answer; shop: sells what it writes about
  */
 
@@ -65,6 +72,10 @@
  * @property {string} origin pages with the same origin are copies of one text
  * @property {string} warning e.g. "withdrawn"; '' without one
  * @property {string} sourceId the page in the research base
+ * @property {string} [home] of a package: where its code lies, as its register says: "owner/name" in small letters
+ * @property {string} [about] of a repository: the name of the package whose register calls it the home of its code,
+ *   when the two have different names
+ * @property {boolean} [live] an entry of a register, asked for in this run: it says how things are today
  */
 
 /**
@@ -76,11 +87,26 @@
  * @property {string} [unit]
  * @property {string} [year] the time the value is about, which is not the date of the page
  * @property {string} [place]
+ * @property {string} [thing] in an answer to a list: the name of the thing it is about, as the page writes it
  * @property {string} page id of the page
  * @property {number[]} sentences numbers of the sentences the claim rests on
- * @property {string} quote those sentences, word for word
+ * @property {string} quote those sentences, word for word; "[...]" where something was left out
+ * @property {string} context what stood around them, one in each line: title with the site, heading, sentence before.
+ *   It tells what "it" or "there" is and belongs to the checks and beside the quote, never into it
+ * @property {string[]} signs questions of the guard for the call that checks the claim; empty when nothing was noticed
+ * @property {string | null} lang language of the page, which decides whether "14,700" is a large number
  * @property {boolean} isQuote the text is the quote, because no wording of the model passed
  * @property {'not asked' | 'all' | 'part' | 'no'} support what a fresh look at claim and quote said
+ * @property {string} [shown] the quote as a reader sees it, when that is another form: a row with the names of its
+ *   columns
+ * @property {boolean} [isShortRight] whether `value` is right when it stands alone, as in the cell of a table. Not set:
+ *   nobody looked at it, and the program goes by the limits that the text has
+ * @property {'now' | 'past' | 'planned' | 'not said'} [when] whether it holds today, as far as the quote and what stands
+ *   around it say. Not set: nobody looked at it
+ * @property {string} [asOf] the year of an old page, from its title, heading or address, when the text names no year
+ * @property {{ said: 'yes' | 'no' | 'not said', limit: string }} [answered] what the checking call answered to the
+ *   question of the slot, and the words of the source that limit it ("for React Native"). `said` decides whether a thing
+ *   fits: "not said" is no "no". `isShortRight` decides only whether `value` may stand alone in a cell
  */
 
 /**
@@ -93,6 +119,7 @@
  * @property {number} origins number of independent texts behind them, as far as can be told
  * @property {SourceClass[]} classes
  * @property {string | null} newest date of the newest page behind them; null when none has a date
+ * @property {string} [thing] in an answer to a list: the name of the thing they are about; '' when that is not known
  */
 
 /**
@@ -100,9 +127,11 @@
  * @typedef {object} Conflict
  * @property {string} slot
  * @property {string[]} groups
- * @property {'other time' | 'other unit' | 'other place' | 'replaced' | 'open'} likely what code can tell from the fields;
- *   `open` is put to the model
+ * @property {'other time' | 'other unit' | 'other place' | 'one page' | 'replaced' | 'open'} likely what code can tell
+ *   from the fields; `one page`: all of it stands on one page or in copies of one text, so that no source contradicts
+ *   another; `open` is put to the model
  * @property {string} sentence what the report says about it; '' until it is known
+ * @property {string} [thing] of a list, that the groups are about
  */
 
 /**
@@ -113,7 +142,14 @@
  * @property {string[]} groups
  * @property {boolean} key as in the slot
  * @property {number} claims how many claims were found for it
- * @property {number} origins independent texts that say the same, of those that are recent enough
+ * @property {number} origins independent texts that say the same, of those that are recent enough. For the things of a
+ *   list, and for a fact about each of them, the smallest of these numbers: independence counts for one thing
+ * @property {boolean} [settled] the one source is the place that decides it, such as the register of a package for its
+ *   newest version, so that a second one would add nothing
+ * @property {string[]} [without] names of the things of a list for which this fact was not found
+ * @property {{ parts: string[], isSure: boolean }} [lacks] of a point that asks for several things at once: those that
+ *   nothing was found about, and whether the rest is well supported
+ * @property {boolean} [undecided] of a yes-or-no point: something was found, and nothing of it says yes or no
  */
 
 /** @typedef {{ text: string, claims: string[] }} WrittenSentence as a model wrote it, with the ids of its claims */
@@ -125,11 +161,12 @@
 
 /**
  * What a model call is for. `plan`: parts, queries, choice of pages, gaps; `read`: one page; `check`: support,
- * doubtful pairs, disagreements; `write`: outline, sections, short answer, second try.
- * @typedef {'plan' | 'read' | 'check' | 'write'} Stage
+ * doubtful pairs, disagreements; `write`: sections, short answer, second try; `finish`: the last look at the finished
+ * sentences. It has a call of its own, and that call is counted under `check`.
+ * @typedef {'plan' | 'read' | 'check' | 'write' | 'finish'} Stage
  */
 
-/** @typedef {{ size: 'small' | 'medium' | 'large', used: Record<Stage, number> }} Budget */
+/** @typedef {{ size: 'small' | 'medium' | 'large', used: Record<Exclude<Stage, 'finish'>, number> }} Budget */
 
 /**
  * How a run went, for the last part of the report.
@@ -142,6 +179,16 @@
  * @property {string[]} dropped why a claim was left out, as it can follow "because"; once for each claim
  * @property {Budget} budget
  * @property {string[]} models
+ * @property {Suggested[]} [suggested] names that the model knew and that were looked up; empty when it knew none
+ */
+
+/**
+ * A name that the model remembered. It is a lead and never a fact.
+ * @typedef {object} Suggested
+ * @property {string} name
+ * @property {'used' | 'not fitting' | 'not read' | 'nothing found' | 'not asked'} state `used`: a statement rests on
+ *   its page; `not fitting`: what was found under this name says nothing of what was asked; `not read`: no call left
+ *   for it; `not asked`: no source that knows such names could be asked
  */
 
 /**
@@ -150,8 +197,18 @@
  * @property {string} title
  * @property {number} calls
  * @property {number} results
- * @property {string} problem e.g. "resting until 14:00 after too many requests"; '' without one
+ * @property {string} problem e.g. "rests until 14:00 UTC, after too many requests"; '' without one
  * @property {boolean} built AutoForge wrote this tool itself
+ * @property {number} [skipped] questions that were left out, because the source allows only few in a short time
+ */
+
+/**
+ * A page whose text the run had in its hands, whether or not the report uses it.
+ * @typedef {object} OpenedPage
+ * @property {string} url that was opened; of a stored copy the address of the copy
+ * @property {string} sourceId its text in the research base
+ * @property {string} tool id of the source that found it, or that a person named it to
+ * @property {number} readAt when, in milliseconds since 1970
  */
 
 /**
@@ -189,7 +246,8 @@
  * @property {number} tools most sources asked per query
  * @property {number[]} pages documents read in each round
  * @property {number} keep
- * @property {number} write of these, the calls for writing, which checking may not use up either
+ * @property {number} write of these, the calls for writing, which checking may not use up either; one of them is for the
+ *   last look at the finished sentences
  */
 
 /** @type {Readonly<Record<'small' | 'medium' | 'large', Readonly<Size>>>} */

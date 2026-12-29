@@ -156,3 +156,18 @@ test('only a capability that is in use counts as installed', (t) => {
   installCapability(db, 'one-tool');
   assert.equal(backlog.isInstalled('one-tool'), true);
 });
+
+test('a tool is out of date when its own kit has a higher version, not when it came from elsewhere', (t) => {
+  const { backlog, db } = setup(t);
+  const kit = 'tools/one';
+  const isUpToDate = (/** @type {string} */ version) => backlog.isInstalled('one-tool', { kit, version });
+  assert.equal(isUpToDate('1.0.0'), false, 'there is none');
+  installCapability(db, 'one-tool', 'active', { version: '1.9.0', kit });
+  assert.deepEqual(['1.8.0', '1.9.0', '1.10.0', '2.0.0'].map(isUpToDate), [true, true, false, false]);
+  installCapability(db, 'one-tool', 'superseded', { version: '1.10.0', kit });
+  assert.equal(isUpToDate('1.10.0'), true, 'a person went back to the older one on purpose');
+  installCapability(db, 'one-tool', 'active', { version: '1.9.0', kit: 'others/one' });
+  assert.equal(isUpToDate('2.0.0'), true, 'another kit does not compare');
+  installCapability(db, 'one-tool', 'active', { version: '1.9.0' });
+  assert.equal(isUpToDate('2.0.0'), true, 'nor does a tool that a person installed');
+});

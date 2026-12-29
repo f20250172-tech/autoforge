@@ -1,8 +1,15 @@
 // @ts-check
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultRoutesFor, normalizeBaseUrl, PROVIDER_PRESETS, suggestModels } from '../../../src/llm/providers.js';
+import path from 'node:path';
+import {
+  createProviderStore, defaultRoutesFor, getPreset, normalizeBaseUrl, PROVIDER_PRESETS, suggestModels,
+} from '../../../src/llm/providers.js';
 import { ValidationError } from '../../../src/core/errors.js';
+import { createSecretStore } from '../../../src/core/secrets.js';
+import { createFakeClock } from '../../../src/core/clock.js';
+import { createTestDb } from '../../helpers/db.js';
+import { useTempDir } from '../../helpers/tmp.js';
 
 const GEMINI = [
   'gemini-2.5-flash-preview-tts', 'gemma-4-31b-it', 'gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-pro-latest', 'gemini-2.5-pro',
@@ -27,6 +34,25 @@ test('hosted services get a limit for the beginning of an answer, models on this
   for (const id of ['gemini', 'groq', 'cerebras', 'openrouter', 'mistral', 'nvidia']) assert.equal(limitOf.get(id), 120_000, id);
   // They load the model first; FreeLLMAPI asks several services before it answers; "custom" may be either.
   for (const id of ['ollama', 'lmstudio', 'freellmapi', 'custom']) assert.equal(limitOf.get(id), undefined, id);
+});
+
+test('a provider that was added before the limit existed gets it too, but not one that asks another address', (t) => {
+  const clock = createFakeClock();
+  const db = createTestDb(clock);
+  t.after(() => db.close());
+  const secrets = createSecretStore(db, path.join(useTempDir(t), 'key'), clock);
+  const providers = createProviderStore({ db, secrets, clock });
+  const preset = /** @type {NonNullable<ReturnType<typeof getPreset>>} */ (getPreset('groq'));
+  const add = (/** @type {string} */ id, /** @type {string} */ baseUrl, options = {}) => {
+    providers.save({ id, label: id, kind: 'openai', baseUrl });
+    // As an earlier version stored it.
+    db.run('UPDATE llm_providers SET options = ? WHERE id = ?', [JSON.stringify(options), id]);
+    return providers.get(id)?.options.headersTimeoutMs;
+  };
+  assert.equal(add('groq', preset.baseUrl), 120_000);
+  assert.equal(add('groq', preset.baseUrl, { headersTimeoutMs: 5_000 }), 5_000);
+  assert.equal(add('gemini', 'http://127.0.0.1:9000/v1'), undefined);
+  assert.equal(add('ollama', 'http://127.0.0.1:11434/v1'), undefined);
 });
 
 test('suggestModels on a mixed catalogue prefers large coding-capable models', () => {

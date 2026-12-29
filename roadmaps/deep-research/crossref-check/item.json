@@ -1,0 +1,108 @@
+{
+ "form": "check",
+ "facts": "Crossref, the register in which publishers enter works by their DOI.\n\nThe work is named by its DOI, a text such as 10.1000/182. The input holds the DOI in `id`; when there is none in `id`, in `url`. Both can hold other things: `findDoi` finds the DOI in either.\n\nRequest: GET `https://api.crossref.org/works` with these parameters\n| name | value |\n|---|---|\n| filter | doi: and directly after it the DOI |\n| select | the wanted fields, joined with commas: DOI,title,issued,URL,updated-by |\n\nAnswer (shortened):\n```json\n{ \"status\": \"ok\", \"message\": { \"total-results\": 1, \"items\": [ {\n  \"DOI\": \"10.1000/abc\", \"title\": [\"Growth of <i>E. coli</i>\"], \"URL\": \"https://doi.org/10.1000/abc\",\n  \"issued\": { \"date-parts\": [[2009, 3, 7]] },\n  \"updated-by\": [\n    { \"type\": \"correction\", \"label\": \"Correction\", \"updated\": { \"date-time\": \"2009-05-01T00:00:00Z\" } },\n    { \"type\": \"retraction\", \"label\": \"Retraction\", \"updated\": { \"date-time\": \"2010-02-06T00:00:00Z\" } } ] } ] } }\n```\n- `status` is \"ok\"; with any other status the answer is an error, and `message` holds no `items`.\n- The list `message.items` holds the work. It is an empty array when Crossref does not know the DOI: the state is \"missing\".\n- `title` is an array; it can be empty or not there. The title can hold tags and entities.\n- `issued.date-parts[0]` holds year, month and day as numbers, or only year and month, or only the year; `[null]` when nothing is known. `issued` can be missing. In the result a month or day has two digits: \"2009-03-07\", \"2009-03\", \"2009\".\n- `updated-by` is only there when notices about the work exist. The work is \"withdrawn\" when one of them has the type \"retraction\", \"withdrawal\" or \"removal\". All other types (correction, erratum, expression_of_concern and more) change nothing: the state is \"found\". A notice can lack its `label` or its `updated`: the work is withdrawn all the same, and the note holds what is there.\n\nThe result: state; title, url (`URL`) and date for \"found\" and \"withdrawn\". note: for \"withdrawn\" the `label` and the day of the first such notice, with one space between them, like \"Retraction 2010-02-06\"; for \"missing\" that Crossref does not know this DOI, and that another register may; for \"unclear\" that there is no DOI. For \"found\" no note.\nWithout a DOI in the input the state is \"unclear\", and no request is sent.",
+ "manifest": {
+  "name": "crossref-check",
+  "version": "1.0.0",
+  "kind": "tool",
+  "title": "Check a DOI in Crossref",
+  "description": "Looks a DOI up in Crossref: does the work exist, and was it withdrawn?",
+  "entry": "index.js",
+  "tools": [
+   {
+    "name": "check",
+    "description": "Says whether a DOI is known, unknown or withdrawn.",
+    "inputSchema": {
+     "type": "object",
+     "additionalProperties": false,
+     "minProperties": 1,
+     "properties": {
+      "id": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 300,
+       "description": "the DOI, also with \"doi:\" in front or as an address"
+      },
+      "url": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 600,
+       "description": "the address of the work, used when there is no id"
+      }
+     }
+    },
+    "risk": "network",
+    "offers": {
+     "role": "research.check",
+     "goodFor": [
+      "science",
+      "medicine"
+     ],
+     "hosts": [
+      "api.crossref.org"
+     ],
+     "limits": {
+      "pauseMs": 1000
+     },
+     "contract": "recorded/cases.json"
+    }
+   }
+  ],
+  "test": {
+   "cmd": "node",
+   "args": [
+    "--test",
+    "test/foundation/contract.test.js",
+    "test/foundation/source-rules.test.js"
+   ]
+  }
+ },
+ "spec": {
+  "title": "Crossref check",
+  "summary": "A tool that looks up a DOI and says whether the work is known, unknown or withdrawn.",
+  "users": [
+   "the research bot"
+  ],
+  "features": [
+   {
+    "id": "F1",
+    "title": "Check",
+    "description": "Finds the DOI in the input, asks Crossref for it, and returns its state.",
+    "acceptance": [
+     "A known work is \"found\", with title, address and date",
+     "A DOI that Crossref does not know is \"missing\", with a note",
+     "A work with a notice of retraction, withdrawal or removal is \"withdrawn\", and the note names the notice and its day",
+     "Corrections, errata and expressions of concern do not make a work withdrawn",
+     "An input without a DOI is \"unclear\", with a note, and nothing is asked",
+     "An error inside the answer, and an answer without the list of works, leave the function as a SourceError"
+    ]
+   }
+  ],
+  "dataModel": [],
+  "interfaces": [],
+  "nonGoals": [
+   "No cache, no second source, no setting."
+  ],
+  "assumptions": [],
+  "risks": []
+ },
+ "plan": {
+  "overview": "One module that asks the source and turns its answer into the result.",
+  "testStrategy": "The contract tests of the kit run it against recorded answers.",
+  "files": [
+   {
+    "path": "src/check.js",
+    "kind": "source",
+    "purpose": "Finds the DOI in id or url, asks Crossref for it, and returns state, title, url, date and note.",
+    "exports": [
+     "check({ id, url }) → Promise<{ state, title, url, date, note }>"
+    ],
+    "dependsOn": [],
+    "approxLines": 40,
+    "covers": [
+     "F1"
+    ]
+   }
+  ]
+ }
+}

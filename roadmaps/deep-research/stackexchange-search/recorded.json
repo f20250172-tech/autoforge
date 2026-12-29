@@ -1,0 +1,875 @@
+{
+ "cases": [
+  {
+   "name": "three questions with accepted answers, which come in another order",
+   "note": "the questions are real, names of persons are made; the answers have the real form, their texts are made",
+   "input": {
+    "query": "sqlite database is locked",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.stackexchange.com/2.3/search/advanced",
+      "query": {
+       "q": "sqlite database is locked",
+       "site": "stackoverflow",
+       "sort": "relevance",
+       "order": "desc",
+       "pagesize": 3
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "items": [
+        {
+         "tags": [
+          "sqlite",
+          "database-locking"
+         ],
+         "owner": {
+          "user_id": 100,
+          "user_type": "registered",
+          "reputation": 1000,
+          "display_name": "Ada Example",
+          "link": "https://stackoverflow.com/users/100"
+         },
+         "is_answered": true,
+         "view_count": 683944,
+         "protected_date": 1516580667,
+         "accepted_answer_id": 3481134,
+         "answer_count": 40,
+         "score": 349,
+         "last_activity_date": 1737022544,
+         "creation_date": 1222727749,
+         "last_edit_date": 1732044851,
+         "question_id": 151026,
+         "content_license": "CC BY-SA 4.0",
+         "link": "https://stackoverflow.com/questions/151026/how-do-i-unlock-an-sqlite-database",
+         "title": "How do I unlock an SQLite database?"
+        },
+        {
+         "tags": [
+          "android",
+          "database",
+          "sqlite"
+         ],
+         "owner": {
+          "user_id": 101,
+          "user_type": "registered",
+          "reputation": 2000,
+          "display_name": "Ben Example",
+          "link": "https://stackoverflow.com/users/101"
+         },
+         "is_answered": true,
+         "view_count": 240842,
+         "protected_date": 1391939450,
+         "accepted_answer_id": 3689883,
+         "answer_count": 10,
+         "score": 727,
+         "last_activity_date": 1781615959,
+         "creation_date": 1269270812,
+         "last_edit_date": 1635565186,
+         "question_id": 2493331,
+         "content_license": "CC BY-SA 4.0",
+         "link": "https://stackoverflow.com/questions/2493331/how-can-i-avoid-concurrency-problems-when-using-sqlite-on-android",
+         "title": "How can I avoid concurrency problems when using SQLite on Android?"
+        },
+        {
+         "tags": [
+          "c++",
+          "database",
+          "sqlite",
+          "qt",
+          "locking"
+         ],
+         "owner": {
+          "user_id": 102,
+          "user_type": "registered",
+          "reputation": 3000,
+          "display_name": "Cara Example",
+          "link": "https://stackoverflow.com/users/102"
+         },
+         "is_answered": true,
+         "view_count": 4864,
+         "accepted_answer_id": 57786662,
+         "answer_count": 1,
+         "score": 3,
+         "last_activity_date": 1568616699,
+         "creation_date": 1567327672,
+         "last_edit_date": 1568616699,
+         "question_id": 57744538,
+         "content_license": "CC BY-SA 4.0",
+         "link": "https://stackoverflow.com/questions/57744538/determine-whether-sqlite-database-is-locked",
+         "title": "Determine whether SQLite database is locked"
+        }
+       ],
+       "has_more": true,
+       "quota_max": 300,
+       "quota_remaining": 299
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.stackexchange.com/2.3/answers/3481134;3689883;57786662",
+      "query": {
+       "site": "stackoverflow",
+       "filter": "withbody"
+      },
+      "optional": [
+       "order",
+       "sort",
+       "pagesize",
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "items": [
+        {
+         "owner": {
+          "user_type": "registered",
+          "user_id": 76,
+          "display_name": "Dana Example"
+         },
+         "is_accepted": true,
+         "score": 4,
+         "last_activity_date": 1647603200,
+         "creation_date": 1567603200,
+         "answer_id": 57786662,
+         "question_id": 57744538,
+         "content_license": "CC BY-SA 4.0",
+         "body": "<p>This text stands in the place of the real answer.</p>\n\n<pre><code>begin immediate;\nrollback;\n</code></pre>\n"
+        },
+        {
+         "owner": {
+          "user_type": "registered",
+          "user_id": 95,
+          "display_name": "Emil Example"
+         },
+         "is_accepted": true,
+         "score": 10,
+         "last_activity_date": 1361744000,
+         "creation_date": 1281744000,
+         "answer_id": 3481134,
+         "question_id": 151026,
+         "content_license": "CC BY-SA 4.0",
+         "body": "<p>This text stands in the place of the first real answer: <strong>close</strong> the program that holds the lock.</p>\n",
+         "last_edit_date": 1647000000
+        },
+        {
+         "owner": {
+          "user_type": "registered",
+          "user_id": 3,
+          "display_name": "Fay Example"
+         },
+         "is_accepted": true,
+         "score": 632,
+         "last_activity_date": 1364163200,
+         "creation_date": 1284163200,
+         "answer_id": 3689883,
+         "question_id": 2493331,
+         "content_license": "CC BY-SA 4.0",
+         "body": "<p>This text stands in the place of the second real answer.</p>\n\n<ul>\n<li>one helper</li>\n<li>one connection</li>\n</ul>\n"
+        }
+       ],
+       "has_more": false,
+       "quota_max": 300,
+       "quota_remaining": 299
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "How do I unlock an SQLite database?",
+      "url": "https://stackoverflow.com/questions/151026/how-do-i-unlock-an-sqlite-database",
+      "date": "2010-08-14",
+      "kind": "question",
+      "id": "151026",
+      "snippet": "Asked on 2008-09-29, score 349, 40 answers.",
+      "text": "This text stands in the place of the first real answer: close the program that holds the lock.",
+      "authors": "Emil Example"
+     },
+     {
+      "title": "How can I avoid concurrency problems when using SQLite on Android?",
+      "url": "https://stackoverflow.com/questions/2493331/how-can-i-avoid-concurrency-problems-when-using-sqlite-on-android",
+      "date": "2010-09-11",
+      "kind": "question",
+      "id": "2493331",
+      "snippet": "Asked on 2010-03-22, score 727, 10 answers.",
+      "text": "This text stands in the place of the second real answer. one helper one connection",
+      "authors": "Fay Example"
+     },
+     {
+      "title": "Determine whether SQLite database is locked",
+      "url": "https://stackoverflow.com/questions/57744538/determine-whether-sqlite-database-is-locked",
+      "date": "2019-09-04",
+      "kind": "question",
+      "id": "57744538",
+      "snippet": "Asked on 2019-09-01, score 3, 1 answers.",
+      "text": "This text stands in the place of the real answer. begin immediate; rollback;",
+      "authors": "Dana Example"
+     }
+    ]
+   }
+  },
+  {
+   "name": "nothing found, and no limit given",
+   "note": "real answer",
+   "input": {
+    "query": "tide table of a harbour nobody knows"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.stackexchange.com/2.3/search/advanced",
+      "query": {
+       "q": "tide table of a harbour nobody knows",
+       "site": "stackoverflow",
+       "sort": "relevance",
+       "order": "desc",
+       "pagesize": 5
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "items": [],
+       "has_more": false,
+       "quota_max": 300,
+       "quota_remaining": 299
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": []
+   }
+  },
+  {
+   "name": "special characters; no question has an accepted answer, so there is no second request",
+   "note": "real form, made with the help of the documentation",
+   "input": {
+    "query": "c++ \"&&\" with 100% & #define",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.stackexchange.com/2.3/search/advanced",
+      "query": {
+       "q": "c++ \"&&\" with 100% & #define",
+       "site": "stackoverflow",
+       "sort": "relevance",
+       "order": "desc",
+       "pagesize": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "items": [
+        {
+         "tags": [
+          "example"
+         ],
+         "owner": {
+          "user_id": 200,
+          "user_type": "registered",
+          "display_name": "Someone Who Asks"
+         },
+         "is_answered": true,
+         "view_count": 1234,
+         "answer_count": 2,
+         "score": 0,
+         "last_activity_date": 1391270400,
+         "creation_date": 1301270400,
+         "question_id": 9100001,
+         "content_license": "CC BY-SA 4.0",
+         "link": "https://stackoverflow.com/questions/9100001/what-does-mean-in-t",
+         "title": "What does &quot;&amp;&amp;&quot; mean in &lt;T&amp;&amp;&gt;?"
+        },
+        {
+         "tags": [
+          "example"
+         ],
+         "owner": {
+          "user_id": 200,
+          "user_type": "registered",
+          "display_name": "Someone Who Asks"
+         },
+         "is_answered": false,
+         "view_count": 1234,
+         "answer_count": 0,
+         "score": -2,
+         "last_activity_date": 1510070399,
+         "creation_date": 1420070399,
+         "question_id": 9100002,
+         "content_license": "CC BY-SA 4.0",
+         "link": "https://stackoverflow.com/questions/9100002/define-with-more",
+         "title": "#define with 100% &amp; more"
+        }
+       ],
+       "has_more": false,
+       "quota_max": 300,
+       "quota_remaining": 299
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "What does \"&&\" mean in < T&&>?",
+      "url": "https://stackoverflow.com/questions/9100001/what-does-mean-in-t",
+      "date": "2011-03-28",
+      "kind": "question",
+      "id": "9100001",
+      "snippet": "Asked on 2011-03-28, score 0, 2 answers.",
+      "warning": "No answer to this question was accepted."
+     },
+     {
+      "title": "#define with 100% & more",
+      "url": "https://stackoverflow.com/questions/9100002/define-with-more",
+      "date": "2014-12-31",
+      "kind": "question",
+      "id": "9100002",
+      "snippet": "Asked on 2014-12-31, score -2, 0 answers.",
+      "warning": "No answer to this question was accepted."
+     }
+    ]
+   }
+  },
+  {
+   "name": "one question with an accepted answer and one without; the server asks for a pause",
+   "note": "real form, made with the help of the documentation",
+   "input": {
+    "query": "read a file in python",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.stackexchange.com/2.3/search/advanced",
+      "query": {
+       "q": "read a file in python",
+       "site": "stackoverflow",
+       "sort": "relevance",
+       "order": "desc",
+       "pagesize": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "items": [
+        {
+         "tags": [
+          "example"
+         ],
+         "owner": {
+          "user_id": 200,
+          "user_type": "registered",
+          "display_name": "Someone Who Asks"
+         },
+         "is_answered": true,
+         "view_count": 1234,
+         "answer_count": 7,
+         "score": 41,
+         "last_activity_date": 1320768000,
+         "creation_date": 1230768000,
+         "question_id": 9100003,
+         "content_license": "CC BY-SA 4.0",
+         "link": "https://stackoverflow.com/questions/9100003/read-a-file-line-by-line",
+         "title": "Read a file line by line"
+        },
+        {
+         "tags": [
+          "example"
+         ],
+         "owner": {
+          "user_id": 200,
+          "user_type": "registered",
+          "display_name": "Someone Who Asks"
+         },
+         "is_answered": true,
+         "view_count": 1234,
+         "accepted_answer_id": 9200004,
+         "answer_count": 3,
+         "score": 15,
+         "last_activity_date": 1415376000,
+         "creation_date": 1325376000,
+         "question_id": 9100004,
+         "content_license": "CC BY-SA 4.0",
+         "link": "https://stackoverflow.com/questions/9100004/read-a-file-that-is-too-large",
+         "title": "Read a file that is &#39;too large&#39;"
+        }
+       ],
+       "has_more": false,
+       "backoff": 10,
+       "quota_max": 300,
+       "quota_remaining": 299
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.stackexchange.com/2.3/answers/9200004",
+      "query": {
+       "site": "stackoverflow",
+       "filter": "withbody"
+      },
+      "optional": [
+       "order",
+       "sort",
+       "pagesize",
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "items": [
+        {
+         "owner": {
+          "user_type": "registered",
+          "user_id": 39,
+          "display_name": "J&#246;rn Example"
+         },
+         "is_accepted": true,
+         "score": 22,
+         "last_activity_date": 1405462399,
+         "creation_date": 1325462399,
+         "answer_id": 9200004,
+         "question_id": 9100004,
+         "content_license": "CC BY-SA 4.0",
+         "body": "<p>Read it in parts &mdash; the size is up to you &amp; your memory.</p>",
+         "last_edit_date": 1500000000
+        }
+       ],
+       "has_more": false,
+       "quota_max": 300,
+       "quota_remaining": 299
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Read a file line by line",
+      "url": "https://stackoverflow.com/questions/9100003/read-a-file-line-by-line",
+      "date": "2009-01-01",
+      "kind": "question",
+      "id": "9100003",
+      "snippet": "Asked on 2009-01-01, score 41, 7 answers.",
+      "warning": "No answer to this question was accepted."
+     },
+     {
+      "title": "Read a file that is 'too large'",
+      "url": "https://stackoverflow.com/questions/9100004/read-a-file-that-is-too-large",
+      "date": "2012-01-01",
+      "kind": "question",
+      "id": "9100004",
+      "snippet": "Asked on 2012-01-01, score 15, 3 answers.",
+      "text": "Read it in parts — the size is up to you & your memory.",
+      "authors": "Jörn Example"
+     }
+    ]
+   }
+  },
+  {
+   "name": "the accepted answer of one question is missing, the other has no owner; one name is missing",
+   "note": "real form, made with the help of the documentation",
+   "input": {
+    "query": "round a number in javascript",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.stackexchange.com/2.3/search/advanced",
+      "query": {
+       "q": "round a number in javascript",
+       "site": "stackoverflow",
+       "sort": "relevance",
+       "order": "desc",
+       "pagesize": 3
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "items": [
+        {
+         "tags": [
+          "example"
+         ],
+         "owner": {
+          "user_id": 200,
+          "user_type": "registered",
+          "display_name": "Someone Who Asks"
+         },
+         "is_answered": true,
+         "view_count": 1234,
+         "accepted_answer_id": 9200005,
+         "answer_count": 60,
+         "score": 2000,
+         "last_activity_date": 1352304000,
+         "creation_date": 1262304000,
+         "question_id": 9100005,
+         "content_license": "CC BY-SA 4.0",
+         "link": "https://stackoverflow.com/questions/9100005/round-to-two-places",
+         "title": "Round to two places"
+        },
+        {
+         "tags": [
+          "example"
+         ],
+         "owner": {
+          "user_id": 200,
+          "user_type": "registered",
+          "display_name": "Someone Who Asks"
+         },
+         "is_answered": true,
+         "view_count": 1234,
+         "accepted_answer_id": 9200006,
+         "answer_count": 2,
+         "score": 9,
+         "last_activity_date": 1352390400,
+         "creation_date": 1262390400,
+         "question_id": 9100006,
+         "content_license": "CC BY-SA 4.0",
+         "link": "https://stackoverflow.com/questions/9100006/round-up",
+         "title": "Round up"
+        },
+        {
+         "tags": [
+          "example"
+         ],
+         "owner": {
+          "user_id": 200,
+          "user_type": "registered",
+          "display_name": "Someone Who Asks"
+         },
+         "is_answered": true,
+         "view_count": 1234,
+         "accepted_answer_id": 9200007,
+         "answer_count": 1,
+         "score": 8,
+         "last_activity_date": 1352476800,
+         "creation_date": 1262476800,
+         "question_id": 9100007,
+         "content_license": "CC BY-SA 4.0",
+         "link": "https://stackoverflow.com/questions/9100007/round-down",
+         "title": "Round down"
+        }
+       ],
+       "has_more": false,
+       "quota_max": 300,
+       "quota_remaining": 299
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.stackexchange.com/2.3/answers/9200005;9200006;9200007",
+      "query": {
+       "site": "stackoverflow",
+       "filter": "withbody"
+      },
+      "optional": [
+       "order",
+       "sort",
+       "pagesize",
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "items": [
+        {
+         "owner": {
+          "user_type": "registered",
+          "user_id": 42
+         },
+         "is_accepted": true,
+         "score": 5,
+         "last_activity_date": 1342563200,
+         "creation_date": 1262563200,
+         "answer_id": 9200007,
+         "question_id": 9100007,
+         "content_license": "CC BY-SA 4.0",
+         "body": "<p>Use <code>Math.floor(x)</code>.</p>"
+        },
+        {
+         "is_accepted": true,
+         "score": 5,
+         "last_activity_date": 1436998400,
+         "creation_date": 1356998400,
+         "answer_id": 9200006,
+         "question_id": 9100006,
+         "content_license": "CC BY-SA 4.0",
+         "body": "<p>Use <code>Math.ceil(x)</code>.</p>"
+        }
+       ],
+       "has_more": false,
+       "quota_max": 300,
+       "quota_remaining": 299
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Round to two places",
+      "url": "https://stackoverflow.com/questions/9100005/round-to-two-places",
+      "date": "2010-01-01",
+      "kind": "question",
+      "id": "9100005",
+      "snippet": "Asked on 2010-01-01, score 2000, 60 answers."
+     },
+     {
+      "title": "Round up",
+      "url": "https://stackoverflow.com/questions/9100006/round-up",
+      "date": "2013-01-01",
+      "kind": "question",
+      "id": "9100006",
+      "snippet": "Asked on 2010-01-02, score 9, 2 answers.",
+      "text": "Use Math.ceil(x)."
+     },
+     {
+      "title": "Round down",
+      "url": "https://stackoverflow.com/questions/9100007/round-down",
+      "date": "2010-01-04",
+      "kind": "question",
+      "id": "9100007",
+      "snippet": "Asked on 2010-01-03, score 8, 1 answers.",
+      "text": "Use Math.floor(x)."
+     }
+    ]
+   }
+  },
+  {
+   "name": "an error inside a good answer",
+   "note": "real form, made",
+   "input": {
+    "query": "tide mills"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.stackexchange.com/2.3/search/advanced",
+      "query": {
+       "q": "tide mills",
+       "site": "stackoverflow",
+       "sort": "relevance",
+       "order": "desc",
+       "pagesize": 5
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "error_id": 500,
+       "error_message": "an error occurred",
+       "error_name": "internal_error"
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "a good answer without its list",
+   "note": "made",
+   "input": {
+    "query": "tide gauges"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.stackexchange.com/2.3/search/advanced",
+      "query": {
+       "q": "tide gauges",
+       "site": "stackoverflow",
+       "sort": "relevance",
+       "order": "desc",
+       "pagesize": 5
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "has_more": false,
+       "quota_max": 300,
+       "quota_remaining": 12
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "the second answer reports an error",
+   "note": "real form, made",
+   "input": {
+    "query": "tide clocks"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.stackexchange.com/2.3/search/advanced",
+      "query": {
+       "q": "tide clocks",
+       "site": "stackoverflow",
+       "sort": "relevance",
+       "order": "desc",
+       "pagesize": 5
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "items": [
+        {
+         "tags": [
+          "example"
+         ],
+         "owner": {
+          "user_id": 200,
+          "user_type": "registered",
+          "display_name": "Someone Who Asks"
+         },
+         "is_answered": true,
+         "view_count": 1234,
+         "accepted_answer_id": 9200008,
+         "answer_count": 1,
+         "score": 3,
+         "last_activity_date": 1352304000,
+         "creation_date": 1262304000,
+         "question_id": 9100008,
+         "content_license": "CC BY-SA 4.0",
+         "link": "https://stackoverflow.com/questions/9100008/how-to-draw-a-clock",
+         "title": "How to draw a clock?"
+        }
+       ],
+       "has_more": false,
+       "quota_max": 300,
+       "quota_remaining": 299
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://api.stackexchange.com/2.3/answers/9200008",
+      "query": {
+       "site": "stackoverflow",
+       "filter": "withbody"
+      },
+      "optional": [
+       "order",
+       "sort",
+       "pagesize",
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "error_id": 503,
+       "error_message": "temporarily unavailable",
+       "error_name": "temporarily_unavailable"
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "the request is refused (400)",
+   "note": "real answer to another request",
+   "input": {
+    "query": "tide tables"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.stackexchange.com/2.3/search/advanced",
+      "query": {
+       "q": "tide tables",
+       "site": "stackoverflow",
+       "sort": "relevance",
+       "order": "desc",
+       "pagesize": 5
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "status": 400,
+      "body": {
+       "error_id": 400,
+       "error_message": "one of tagged or intitle must be set",
+       "error_name": "bad_parameter"
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "too many requests",
+   "note": "form from the documentation, the sentence is made",
+   "input": {
+    "query": "tide charts"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://api.stackexchange.com/2.3/search/advanced",
+      "query": {
+       "q": "tide charts",
+       "site": "stackoverflow",
+       "sort": "relevance",
+       "order": "desc",
+       "pagesize": 5
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "status": 502,
+      "body": {
+       "error_id": 502,
+       "error_message": "too many requests from this IP",
+       "error_name": "throttle_violation"
+      }
+     }
+    }
+   ],
+   "expectError": "RateLimited"
+  }
+ ]
+}

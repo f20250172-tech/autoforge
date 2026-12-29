@@ -6,7 +6,7 @@ import { RUN_STATUSES } from '../core/schema.js';
 import { formatDuration, sleep } from '../core/util.js';
 import { UsageError } from './args.js';
 import { readVersion } from './context.js';
-import { createEventPrinter, findDaemon, isFinished, statusText } from './follow.js';
+import { createEventPrinter, findDaemon, isFinished, stateReader, statusText } from './follow.js';
 import { answerCommands, promptForAnswer, readJsonObject, showTask } from './human.js';
 import { handleRun } from './outcome.js';
 import { formatTime, formatWhen, oneLine } from './output.js';
@@ -92,10 +92,9 @@ function runAction(name, summary, details, act, describe, canWait = false) {
     examples: [`${name} run_01hzx3v9k2abcdefgh12`, ...(canWait ? [`${name} run_01hzx3v9k2abcdefgh12 --wait`] : [])],
     async run(ctx) {
       const app = await ctx.openApp({ capabilities: ctx.flags.wait === true });
-      const before = requireRun(ctx, app);
       // A run whose process was killed still counts as running; without this it could never be cancelled.
       if (!findDaemon(ctx)) app.services.engine.recoverOrphans();
-      const run = act(ctx, app, before);
+      const run = act(ctx, app, requireRun(ctx, app));
       if (ctx.flags.wait) return handleRun(ctx, app, run, true);
       if (ctx.out.json({ run })) return 0;
       ctx.out.print(describe(ctx, run));
@@ -147,7 +146,10 @@ export const runCommands = [
       out.print(`Data:       ${ctx.paths.home}`);
       out.print(`Models:     ${describeModels(ctx, llm)}`);
       out.print(`Hours:      ${describeHours(ctx, scheduler)}`);
+      const { stateOf, hintFor, interrupted } = stateReader(ctx, app);
+      runs.running -= interrupted;
       const states = RUN_STATUSES.filter((s) => runs[s] > 0).map((s) => `${runs[s]} ${statusText(s)}`);
+      if (interrupted > 0) states.push(`${interrupted} interrupted`);
       out.print(`Runs:       ${states.join(', ') || 'none yet'}`);
       out.print(`Projects:   ${projects}`);
       out.print(`Backlog:    ${scheduler.pendingBacklog} waiting`);
@@ -160,9 +162,10 @@ export const runCommands = [
         for (const run of live) {
           out.print(
             `  ${oneLine(run.title)} - `
-              + `${statusText(run.status)}${run.progress.percent ? ` (${Math.round(run.progress.percent)}%)` : ''}`,
+              + `${stateOf(run)}${run.progress.percent ? ` (${Math.round(run.progress.percent)}%)` : ''}`,
           );
         }
+        if (hintFor(live)) out.print(hintFor(live), 'yellow');
       }
       if (tasks.length > 0) {
         out.print();
@@ -183,13 +186,14 @@ export const runCommands = [
     },
     examples: ['runs', 'runs --status failed --limit 5', 'runs --status queued,running'],
     async run(ctx) {
-      const { engine } = (await ctx.openApp()).services;
-      const runs = engine.listRuns({ status: ctx.flags.status, limit: ctx.flags.limit ?? 20 });
+      const app = await ctx.openApp();
+      const runs = app.services.engine.listRuns({ status: ctx.flags.status, limit: ctx.flags.limit ?? 20 });
       if (ctx.out.json({ runs })) return 0;
+      const { stateOf, hintFor } = stateReader(ctx, app);
       ctx.out.table(
         [
           { title: 'RUN', value: (r) => r.id, fixed: true },
-          { title: 'STATE', value: (r) => statusText(r.status) },
+          { title: 'STATE', value: stateOf },
           { title: 'KIND', value: (r) => r.kind },
           { title: 'CREATED', value: (r) => formatTime(r.createdAt), fixed: true },
           { title: 'TITLE', value: (r) => r.title },
@@ -197,6 +201,7 @@ export const runCommands = [
         runs,
         ctx.flags.status ? 'No runs in this state.' : `No runs yet. Start one with: ${ctx.cmd('build "..."')}`,
       );
+      if (hintFor(runs)) ctx.out.info(`\n${hintFor(runs)}`);
       return 0;
     },
   },
@@ -234,7 +239,9 @@ export const runCommands = [
         const run = engine.getRun(id);
         const { startedAt, finishedAt } = run;
         const duration = startedAt && finishedAt ? ` after ${formatDuration(finishedAt - startedAt)}` : '';
-        out.info(`\nThe run is ${statusText(run.status)}${duration}.`);
+        const { stateOf, hintFor } = stateReader(ctx, app);
+        out.info(`\nThe run is ${stateOf(run)}${duration}.`);
+        if (hintFor([run])) out.info(hintFor([run]));
         return 0;
       }
       const interrupt = ctx.interruptible();
@@ -273,6 +280,8 @@ export const runCommands = [
         );
       }
       if (run.status !== 'paused' && !run.pauseRequested && !ctx.flags.wait) {
+        // One whose process was killed is in the queue again by now, and only has to be told how it goes on.
+        if (run.status === 'queued') return run;
         throw new ConflictError(`This run is not paused: it is ${statusText(run.status)}.`);
       }
       return app.services.engine.resumeRun(run.id, { now: Boolean(ctx.flags.wait) });
@@ -280,7 +289,7 @@ export const runCommands = [
     (_ctx, run) => `${run.status === 'queued' ? 'Back in the queue' : 'Continuing'}: ${oneLine(run.title)}`, true),
   runAction('retry', 'Start a failed or cancelled run again',
     'Finished steps are kept, so the work continues where it stopped.',
-    (_ctx, app, run) => app.services.engine.retryRun(run.id),
+    (_ctx, app, run) => (run.status === 'queued' ? run : app.services.engine.retryRun(run.id)),
     (_ctx, run) => `Back in the queue: ${oneLine(run.title)}`, true),
   {
     name: 'inbox',

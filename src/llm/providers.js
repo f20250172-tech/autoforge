@@ -302,6 +302,11 @@ export function createProviderStore({ db, secrets, clock }) {
       );
       options.headers = hideHeaders(names, values);
     }
+    // A provider that was added before its preset had this limit gets it too, as long as it still asks that service.
+    const preset = getPreset(row.id);
+    if (preset?.options.headersTimeoutMs && preset.baseUrl === row.base_url) {
+      options.headersTimeoutMs ??= preset.options.headersTimeoutMs;
+    }
     return {
       id: row.id,
       kind: row.kind,

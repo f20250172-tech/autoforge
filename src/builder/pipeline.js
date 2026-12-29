@@ -33,7 +33,7 @@ import { isBlocking } from './findings.js';
 import { askAboutSpecialCases, unjudgedText } from './fitted-opinion.js';
 import { maskedSecrets, readRequestSecrets, redactSecrets, runTestCommand } from './gates.js';
 import { digestsOf } from './foundation.js';
-import { writeProjectFile } from './generate.js';
+import { readProjectFile, writeProjectFile } from './generate.js';
 import {
   blockedBy, countsOf, findingText, keptFeatures, keptOf, mergeReviews, missStep, nextFeatureId, openIn, partialLabel,
   planOf, rememberTried, skipFeature, specFeature, startGrowth, stepFeature, versionOf, whatIsMissing, whoWrote,
@@ -41,6 +41,7 @@ import {
 import {
   assertUnchanged, changeGrowth, cleanGrowth, cleanSpec, openProject, promotionStore, readStored, secretsOf, settleInProject, settlePending, strikeUnmet, writeCopy,
 } from './growth-store.js';
+import { KIT_PREFIX } from './kits.js';
 import { collectEvidence, learnFromBuild } from './learn.js';
 import {
   chooseLessons, kindOfStack, lessonsGiven, nameLessons, namesIn, readLessons, recommendStack, specLessons, specTopicText,
@@ -298,7 +299,9 @@ async function prepare(ctx, input, name, options, kind) {
   const request = isCapability
     ? `Build a capability (a tool) for AutoForge, to be called by its workflows, agents and builds.\n\n${input.request}`
     : input.request;
-  const stacks = isCapability ? ['forge-capability'] : applicationStacks(ctx);
+  /** Read before anything else, so that a kit that does not exist costs nothing. */
+  const kit = isCapability && input.kit ? requireStack(`${KIT_PREFIX}${input.kit}`, starterSource(services)) : null;
+  const stacks = kit ? [kit.id] : isCapability ? ['forge-capability'] : applicationStacks(ctx);
 
   // Background knowledge: what the research base already knows (cheap), or a full research run when asked.
   const research = await ctx.step('research', async () => {
@@ -322,7 +325,8 @@ async function prepare(ctx, input, name, options, kind) {
   }
 
   ctx.progress({ phase: 'specify', percent: 6, detail: 'writing the specification' });
-  const early = readLessons(ctx, await chooseLessons(ctx, 'lessons:request', {
+  // The rules of a kit are complete. Lessons of other software only distract a weak model from them (decision R10).
+  const early = kit ? [] : readLessons(ctx, await chooseLessons(ctx, 'lessons:request', {
     // The kind is passed on only when it is certain: what an application becomes is decided by the specification.
     text: input.request, ...(isCapability ? { kind: 'capability' } : {}),
   }));
@@ -333,7 +337,7 @@ async function prepare(ctx, input, name, options, kind) {
   };
   /** The names of the lessons are kept with the step that used them. @param {{ feedback?: string, salt?: string, stacks?: string[] }} [more] @returns {Promise<Spec & { given?: import('./lessons.js').LessonName[] }>} */
   const specify = async (more) => ({ ...await writeSpec(ctx, request, { research: notes, ...specOptions, ...more }), given: namesIn(specOptions.lessons, early) });
-  let { given: _given, ...spec } = await ctx.step('spec', () => specify());
+  let { given: _given, ...spec } = await ctx.step('spec', async () => (kit?.fixed ? { ...kit.fixed.spec, given: [] } : specify()));
   /** Built in steps, a wish that the specification leaves out is lost for good, so it is compared with the request. @type {Prepared['coverage']} */
   let coverage = { unmet: [], why: '' };
   /** @param {string} key @param {Spec} of */
@@ -382,7 +386,7 @@ async function prepare(ctx, input, name, options, kind) {
   const stack = requireStack(spec.stack, starterSource(services));
   // Now it is known what is built, so the lessons are chosen again, for this kind of software.
   const kindOfSoftware = kindOfStack(stack);
-  const lessons = readLessons(ctx, await chooseLessons(ctx, 'lessons:spec', {
+  const lessons = kit ? [] : readLessons(ctx, await chooseLessons(ctx, 'lessons:spec', {
     text: specTopicText(spec), kind: kindOfSoftware, without: stack.implementsLessons,
   }));
   if (lessons.length > 0) ctx.log('info', `lessons from earlier projects that fit this build: ${lessons.map(({ lesson }) => lesson.id).join(', ')}`);
@@ -406,7 +410,7 @@ async function buildAtOnce(ctx, { credentials, doubtful, known, spec, stack, les
   const planned = currentPlan(ctx);
   ctx = planned.ctx;
   ctx.progress({ phase: 'plan', percent: 12, detail: 'planning the files' });
-  const plan = await ctx.step('plan', () => writePlan(ctx, spec, stack, { maxFiles: options.maxFiles, failed: planned.failed }));
+  const plan = await ctx.step('plan', async () => stack.fixed?.plan ?? writePlan(ctx, spec, stack, { maxFiles: options.maxFiles, failed: planned.failed }));
   if (options.gates.plan) {
     const body = [plan.overview, '', ...plan.files.map((f) => `- \`${f.path}\` (${f.kind}) — ${f.purpose}`)].join('\n');
     const gate = await approvalGate(ctx, 'gate:plan', `Approve the plan for "${spec.title}" (${plan.files.length} files)?`, body);
@@ -455,7 +459,7 @@ async function buildAtOnce(ctx, { credentials, doubtful, known, spec, stack, les
   const repaired = isGreen(first) ? { verify: first, rounds: 0, reverted: 0, problems: [], incidents: [], notes: [] } : await repairProject(ctx, env, first, { maxRounds: options.maxRepairRounds });
 
   ctx.progress({ phase: 'review', percent: 88, detail: 'independent review' });
-  const review = options.maxReviewRounds > 0 ? await reviewProject(ctx, env, repaired.verify, { maxRounds: options.maxReviewRounds }) : { verify: repaired.verify, issues: [], fixed: [], abstained: true, reason: 'the review is switched off for this build (0 review rounds)', unseen: [], problems: [], incidents: [], verdicts: 0 };
+  const review = options.maxReviewRounds > 0 ? await reviewProject(ctx, env, repaired.verify, { maxRounds: options.maxReviewRounds, remarksOnly: stack.fixed !== undefined }) : { verify: repaired.verify, issues: [], fixed: [], abstained: true, reason: 'the review is switched off for this build (0 review rounds)', unseen: [], problems: [], incidents: [], verdicts: 0 };
 
   return {
     ctx, env, files: generation.files, units: generation.units, repair: { rounds: repaired.rounds, reverted: repaired.reverted }, review,
@@ -983,6 +987,13 @@ function presentState(ctx, id, { steps }) {
 /** The answer to a question that this run has asked before; asking again returns it at once. @param {Ctx} ctx @param {string} key */
 const isAnswered = (ctx, key) => ctx.services.engine.listHumanTasks({ runId: ctx.runId, status: 'answered' }).some((task) => task.stepKey === key);
 
+/** What a capability that was not installed calls itself. @param {string} dir of its project
+ * @returns {{ name: string, version: string }} */
+function capabilityOf(dir) {
+  const { name, version } = Object(safeJsonParse(readProjectFile(dir, 'capability.json') ?? '', null));
+  return { name: String(name ?? ''), version: String(version ?? '') };
+}
+
 /**
  * The last checks, the outcome, installing a capability, lessons, README and report.
  * @param {BuildInput} input @param {Options} options @param {Prepared} prepared @param {Built} built
@@ -1026,8 +1037,9 @@ async function finish(input, options, prepared, built, round = 1) {
   const unjudged = unjudgedText(env);
   const { notReviewed, reviewGap } = reviewState(review, written, { unjudged, notCompared: growth?.notCompared });
   const label = notReviewedLabel(reviewGap);
-  /** Who switches the review off has decided that; a review that could not take place is something else. */
-  const lacksReview = notReviewed !== '' && (options.maxReviewRounds > 0 || unjudged !== '');
+  /** Who switches the review off has decided that; a review that could not take place is something else. A program from a
+   * kit does not wait for one: two sets of recorded answers have measured it, and its review gives only remarks. */
+  const lacksReview = notReviewed !== '' && (options.maxReviewRounds > 0 || unjudged !== '') && !stack.fixed;
   /** @type {string[]} */
   const notes2 = undoProblems.map((problem) => `A rejected change is still in the project. ${problem}`);
   notes2.push(...built.notes, ...(final.notes ?? []));
@@ -1056,7 +1068,9 @@ async function finish(input, options, prepared, built, round = 1) {
       + 'accept it, add it yourself: open the project in the dashboard and choose "Add to AutoForge as a capability".');
   }
   if (isCapability && status === 'verified' && lacksReview && input.install !== false) {
-    notes2.push(`The capability was NOT installed by itself, because ${reviewGap ? 'not all of its code was reviewed' : 'its code was not reviewed'}: ${notReviewed}. Read it. If you accept it, open the `
+    const why = `${reviewGap ? 'not all of its code was reviewed' : 'its code was not reviewed'}: ${notReviewed}`;
+    capability = { ...capabilityOf(project.dir), installed: false, why: `The tool was not installed, because ${why}.` };
+    notes2.push(`The capability was NOT installed by itself, because ${why}. Read it. If you accept it, open the `
       + 'project in the dashboard and choose "Add to AutoForge as a capability", or build it again when a reviewing model is available.');
   }
   if (isCapability && status === 'verified' && !lacksReview && input.install !== false) {
@@ -1065,7 +1079,9 @@ async function finish(input, options, prepared, built, round = 1) {
       try {
         writeReadme(); // the installed copy gets it too
         // Never with `replace`: a build must not push aside a capability that came from somewhere else.
-        const record = await services.capabilities.installFromDir(project.dir, { origin: { projectId: project.id, runId: ctx.runId }, signal: ctx.signal });
+        const record = await services.capabilities.installFromDir(project.dir, {
+          origin: { projectId: project.id, runId: ctx.runId, ...(input.kit && { kit: input.kit }) }, signal: ctx.signal,
+        });
         const switchedOff = record.validation?.checks?.find((check) => check.name === 'automatic workflows');
         return { ok: true, name: record.name, version: record.version, problem: '', notice: switchedOff?.detail ?? '' };
       } catch (err) {
@@ -1080,6 +1096,9 @@ async function finish(input, options, prepared, built, round = 1) {
     } else {
       status = 'unverified';
       reason = `it could not be installed: ${installed.problem}`;
+      capability = {
+        ...capabilityOf(project.dir), installed: false, why: `The tool could not be installed: ${installed.problem.trim().split('\n', 1)[0]}`,
+      };
       notes2.push(`The capability could not be installed: ${installed.problem}`);
     }
   }
@@ -1109,7 +1128,8 @@ async function finish(input, options, prepared, built, round = 1) {
   }
 
   const given = lessonsGiven(ctx);
-  const learned = inSteps?.onlyChecks ? { proposed: [], active: false } : await learnFromBuild(ctx, {
+  // Lessons are for software that a model plans. A program from a kit is not planned, and gets none.
+  const learned = inSteps?.onlyChecks || stack.fixed ? { proposed: [], active: false } : await learnFromBuild(ctx, {
     evidence: collectEvidence({
       incidents,
       issues: review.issues,

@@ -1,0 +1,114 @@
+{
+ "form": "search",
+ "facts": "Issues on GitHub: what people report about a program, mostly errors, and what became of it.\n\nTwo requests, for the open reports and for the closed ones: in one list GitHub would put the open ones in front. Each is GET `https://api.github.com/search/issues` with these parameters\n| name | value |\n|---|---|\n| q | `WORDS is:issue in:title,body reactions:>0 state:open`, in the second request `state:closed` at the end |\n| per_page | how many results at most |\n\nWORDS is `plainWords(query)`; `import { plainWords } from '../lib/words.js';` takes out what GitHub would read as a command or a filter, and changes nothing else.\n\nAnswer (shortened):\n```json\n{ \"total_count\": 41, \"incomplete_results\": false,\n  \"items\": [ {\n    \"html_url\": \"https://github.com/example/tide-table/issues/12\", \"number\": 12,\n    \"repository_url\": \"https://api.github.com/repos/example/tide-table\",\n    \"title\": \"Wrong tide after midnight\", \"state\": \"closed\", \"state_reason\": \"completed\",\n    \"comments\": 7, \"reactions\": { \"total_count\": 3 },\n    \"created_at\": \"2021-03-01T08:00:00Z\", \"updated_at\": \"2021-05-05T08:00:00Z\", \"closed_at\": \"2021-05-04T08:00:00Z\",\n    \"body\": \"The table shows ...\" } ] }\n```\n- The list is `items`, an empty array when nothing was found. When `items` is empty and `incomplete_results` is true, GitHub ran out of time: throw a SourceError.\n- An error inside an answer is `{ \"message\": \"a sentence\" }` without `items`.\n- `body` and `state_reason` can be null.\n\nThe results: first open, first closed, second open, second closed and so on; when one list ends, the rest of the other. At most `limit` together.\nEach: title; url (`html_url`); id (REPO#NUMBER, where REPO is what follows \"/repos/\" in `repository_url`); kind (always \"question\"); date (day of `created_at`);\ntext: these sentences, word for word, with one space between two. ID is the id, DAY is \"YYYY-MM-DD\".\n1. `ID \"TITLE\" was reported on GitHub on DAY.`\n2. open: `ID is still open and was last changed on DAY.` (`updated_at`)\n   closed: `ID was closed on DAY.` (`closed_at`), and before the full stop ` as done` for the reason completed, ` as not planned` for not_planned, ` as a duplicate` for duplicate\n3. `Comments on ID: NUMBER, reactions: NUMBER.`\n4. `The report says: BODY`, left out without a body. BODY is the first 1,500 characters of `textOf(withoutUsers(body))`; `import { withoutUsers } from '../lib/mentions.js';` hides the users, and bears null.",
+ "manifest": {
+  "name": "github-issues",
+  "version": "1.0.0",
+  "kind": "tool",
+  "title": "Search in the problem reports of GitHub",
+  "description": "Finds problems that people reported about programs on GitHub, and says for each whether it is still open or when and why it was closed.",
+  "entry": "index.js",
+  "tools": [
+   {
+    "name": "search",
+    "description": "Finds issues on GitHub for words, open and closed ones.",
+    "inputSchema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "query"
+     ],
+     "properties": {
+      "query": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200,
+       "description": "a few words to look for"
+      },
+      "limit": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 20,
+       "default": 5,
+       "description": "how many results at most"
+      }
+     }
+    },
+    "risk": "network",
+    "offers": {
+     "role": "research.search",
+     "goodFor": [
+      "software",
+      "experience"
+     ],
+     "asks": "few words",
+     "hosts": [
+      "api.github.com"
+     ],
+     "limits": {
+      "pauseMs": 13000,
+      "perDay": 100
+     },
+     "contract": "recorded/cases.json"
+    }
+   }
+  ],
+  "test": {
+   "cmd": "node",
+   "args": [
+    "--test",
+    "test/foundation/contract.test.js",
+    "test/foundation/source-rules.test.js"
+   ]
+  }
+ },
+ "spec": {
+  "title": "Search in the problem reports of GitHub",
+  "summary": "A tool that finds issues on GitHub for words, open and closed ones, and states in full sentences what became of each.",
+  "users": [
+   "the research bot"
+  ],
+  "features": [
+   {
+    "id": "F1",
+    "title": "Search",
+    "description": "Asks GitHub for open and for closed issues and returns them as results.",
+    "acceptance": [
+     "Two requests are made, one for the open and one for the closed issues, and their results take turns",
+     "Together they are never more than the limit, and when one list ends the rest of the other follows",
+     "The words are sent without anything that GitHub takes for a command or a filter",
+     "The text says when it was reported, whether it is still open or when and why it was closed, and begins the report",
+     "No name of a user is in a result",
+     "No issues give { results: [] }, but not when GitHub ran out of time",
+     "An error inside an answer, and an answer without the list of issues, leave the function as a SourceError"
+    ]
+   }
+  ],
+  "dataModel": [],
+  "interfaces": [],
+  "nonGoals": [
+   "No comments, no cache, no second source, no setting."
+  ],
+  "assumptions": [],
+  "risks": []
+ },
+ "plan": {
+  "overview": "One module that asks the source and turns its answers into the result.",
+  "testStrategy": "The contract tests of the kit run it against recorded answers.",
+  "files": [
+   {
+    "path": "src/search.js",
+    "kind": "source",
+    "purpose": "Asks GitHub for open and for closed issues and returns them in turn as results: title, url, id, kind, date and text (the sentences).",
+    "exports": [
+     "search({ query, limit }) → Promise<{ results: Array<object> }>"
+    ],
+    "dependsOn": [],
+    "approxLines": 60,
+    "covers": [
+     "F1"
+    ]
+   }
+  ]
+ }
+}

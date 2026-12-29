@@ -43,6 +43,23 @@ const STATUS_TEXT = {
 /** @param {string} status */
 export const statusText = (status) => STATUS_TEXT[status] ?? status;
 
+/**
+ * The state of runs in words. A run whose process was killed still counts as running, and nobody works on it: with a
+ * daemon it goes on by itself in a moment, without one a person has to know.
+ * @param {CommandContext} ctx @param {App} app
+ */
+export function stateReader(ctx, app) {
+  const interrupted = new Set(findDaemon(ctx) ? [] : app.services.engine.listInterrupted());
+  return {
+    interrupted: interrupted.size,
+    /** @param {Run} run */
+    stateOf: (run) => (interrupted.has(run.id) ? 'interrupted' : statusText(run.status)),
+    /** @param {Run[]} runs what a person can do about it; '' when there is nothing to do */
+    hintFor: (runs) => (runs.some(({ id }) => interrupted.has(id))
+      ? `Interrupted work is not lost. It goes on where it stopped when you run: ${ctx.cmd('start')}` : ''),
+  };
+}
+
 /** The process that works on queued runs, if there is one. @param {CommandContext} ctx */
 export function findDaemon(ctx) {
   const lock = readDaemonLock(ctx.paths.lockFile);
@@ -86,23 +103,24 @@ export function createEventPrinter(ctx, app, runId, options = {}) {
   const print = options.print ?? ((event) => {
     ctx.out.info(formatEvent(event), event.level === 'error' ? 'red' : event.level === 'warn' ? 'yellow' : undefined);
   });
+  // With its own way of printing, progress is not shown, so nothing can stand there twice.
+  const showsProgress = options.progress !== false && !options.print;
   let lastProgress = '';
   let silenced = false;
 
-  function printProgress() {
-    if (options.progress === false) return;
+  function currentProgress() {
     const { phase, percent, detail } = app.services.engine.getRun(runId).progress;
-    const text = [phase, detail].filter(Boolean).map(oneLine).join(': ');
-    if (text === '' || text === lastProgress) return;
-    lastProgress = text;
     const done = Number.isFinite(percent) ? `[${String(Math.round(Number(percent))).padStart(3)}%] ` : '';
-    ctx.out.info(`${done}${text}`, 'cyan');
+    return { text: [phase, detail].filter(Boolean).map(oneLine).join(': '), done };
   }
 
   return {
     pump() {
       if (silenced) return;
-      printProgress();
+      const { text, done } = showsProgress ? currentProgress() : { text: '', done: '' };
+      // A deep research writes each step into its log as well. The line with the percentage says more.
+      const isShown = (/** @type {Run} */ run, /** @type {RunEvent} */ event) => showsProgress && run.id === runId
+        && event.type === 'log' && event.level === 'info' && [text, lastProgress].includes(oneLine(event.message));
       for (const run of runTree(app, runId)) {
         for (;;) {
           const events = app.services.engine.listEvents(run.id, { afterId: lastIds.get(run.id) ?? 0, limit: PAGE });
@@ -110,11 +128,15 @@ export function createEventPrinter(ctx, app, runId, options = {}) {
             lastIds.set(run.id, event.id);
             // Decisions, waiting times and the outcome are explained separately, in more detail.
             if (options.statuses === false && (event.type === 'status' || event.type === 'human')) continue;
-            if (isVisible(event, options.level)) print(event);
+            if (isVisible(event, options.level) && !isShown(run, event)) print(event);
           }
           if (events.length < PAGE) break;
         }
       }
+      // After the events: whoever watches the work of another process sees the older ones first.
+      if (text === '' || text === lastProgress) return;
+      lastProgress = text;
+      ctx.out.info(`${done}${text}`, 'cyan');
     },
     silence() {
       silenced = true;

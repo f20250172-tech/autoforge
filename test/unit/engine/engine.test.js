@@ -1,6 +1,8 @@
 // @ts-check
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { hostname } from 'node:os';
 import { createEngine } from '../../../src/engine/engine.js';
 import { createEventBus } from '../../../src/core/events.js';
 import { createFakeClock } from '../../../src/core/clock.js';
@@ -294,6 +296,22 @@ test('pause takes effect at the next step; resume continues; orphans are recover
   clock.advance(61_000);
   assert.equal(engine.recoverOrphans(), 1);
   assert.equal(engine.getRun(ghost.id).status, 'queued');
+});
+
+test('a run whose process was killed is recovered at once, one of a process that lives is not', async (t) => {
+  const { engine, db, clock } = setup(t);
+  engine.registerKind('two', async () => 'ok');
+  const gone = spawnSync(process.execPath, ['-e', '0']).pid;
+  const ids = [[hostname(), gone], [hostname(), process.ppid], ['other-computer', gone]].map(([host, pid]) => {
+    const { id } = engine.createRun({ kind: 'two', title: 'x' });
+    db.run("UPDATE runs SET status = 'running', locked_by = ?, heartbeat_at = ? WHERE id = ?",
+      [`${host}:${pid}:ab12`, clock.now(), id]);
+    return id;
+  });
+  assert.deepEqual(engine.listInterrupted(), [ids[0]]);
+  assert.equal(engine.recoverOrphans(), 1);
+  assert.deepEqual(ids.map((id) => engine.getRun(id).status), ['queued', 'running', 'running']);
+  assert.deepEqual(engine.listInterrupted(), []);
 });
 
 test('unknown kinds fail clearly and invalid runs are rejected', async (t) => {

@@ -3,11 +3,15 @@
  * What AutoForge can use: capabilities, tools, blueprints and the research base.
  */
 import { NotFoundError, ValidationError } from '../core/errors.js';
+import { progressOf } from '../research/deep/progress.js';
+import { sourceStates, wakeSource } from '../research/deep/source-states.js';
 import { intParam, reportFailuresAs, requireText, strictObject } from './http.js';
-import { RESEARCH_SCHEMA, requireQuestion, titleFrom, toRunView } from './routes-runs.js';
+import { RESEARCH_SCHEMA, requireQuestion, toRunView } from './routes-runs.js';
+import { titleFrom } from './title.js';
 
 /** @typedef {import('./server.js').RouteDeps} RouteDeps */
 /** @typedef {import('./http.js').Router} Router */
+/** @typedef {import('../research/researcher.js').ResearchInput} ResearchInput */
 
 const SOURCE_SCHEMA = strictObject({
   url: { type: 'string', maxLength: 2_000 },
@@ -100,7 +104,20 @@ export function registerResearchRoutes(router, { app }) {
 
   router.add('POST', '/api/research/ask', async ({ json }) => {
     const input = await json(RESEARCH_SCHEMA, 'research request');
-    const title = titleFrom(requireQuestion(input.question));
+    const title = titleFrom(requireQuestion(input));
     return { run: toRunView(engine.createRun({ kind: 'research', title, input })) };
   });
+
+  router.add('GET', '/api/research/runs/:id', ({ params }) => {
+    const run = engine.getRun(params.id);
+    if (run.kind !== 'research') throw new NotFoundError(`research ${params.id}`);
+    const { depth, size } = /** @type {ResearchInput} */ (run.input);
+    // Only a deep research counts its pages and points.
+    return { run: toRunView(run), progress: depth === 'deep' ? progressOf(engine.listSteps(run.id), size) : null };
+  });
+
+  // Where the deep research searches: not "sources", which are the texts of the research base here.
+  router.add('GET', '/api/research/tools', () => sourceStates(app.services));
+
+  router.add('POST', '/api/research/tools/:id/wake', ({ params }) => ({ source: wakeSource(app.services, params.id) }));
 }

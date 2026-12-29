@@ -1,0 +1,114 @@
+{
+ "form": "search",
+ "facts": "Stack Overflow, questions and answers about programming. Its interface is that of Stack Exchange.\n\nRequest 1: GET `https://api.stackexchange.com/2.3/search/advanced` with these parameters\n| name | value |\n|---|---|\n| q | the words |\n| site | stackoverflow |\n| sort | relevance |\n| order | desc |\n| pagesize | how many questions at most |\n\nAnswer (shortened):\n```json\n{ \"items\": [ {\n    \"question_id\": 700, \"title\": \"Why is &quot;high tide&quot; late?\", \"link\": \"https://stackoverflow.com/questions/700/why\",\n    \"creation_date\": 1262304000, \"last_activity_date\": 1700000000, \"score\": 12, \"answer_count\": 3,\n    \"is_answered\": true, \"accepted_answer_id\": 701 } ],\n  \"has_more\": false, \"quota_remaining\": 299 }\n```\nRequest 2 brings the texts of the accepted answers: GET `https://api.stackexchange.com/2.3/answers/701;702`, where the last part is all `accepted_answer_id` of answer 1, joined with \";\". Parameters: site = stackoverflow, filter = withbody. Leave it out when no question has an accepted answer.\n```json\n{ \"items\": [ { \"answer_id\": 701, \"question_id\": 700, \"is_accepted\": true, \"score\": 30,\n    \"creation_date\": 1262390400, \"last_edit_date\": 1600000000,\n    \"body\": \"<p>Because &hellip;</p>\", \"owner\": { \"display_name\": \"A name\" } } ] }\n```\n- The list is `items` in both answers. In answer 1 it is an empty array when nothing was found.\n- The answers come in any order, and one can be missing: find each by its `answer_id`.\n- An error inside an answer, of both requests, is `{ \"error_id\": 400, \"error_name\": \"in short\", \"error_message\": \"a sentence\" }`, and then there is no `items`.\n- `accepted_answer_id` is not there when no answer was accepted, also when `is_answered` is true. `owner` can lack `display_name`, or not be there.\n- Dates are seconds since 1970, in UTC. Edits and activity are of no use here.\n- `title` and `display_name` hold entities, `body` holds HTML.\n\nOne result for each question:\n- title; url (`link`); id (`question_id` as text); kind: always \"question\".\n- snippet: `Asked on DAY, score SCORE, NUMBER answers.` with the day of the question, \"YYYY-MM-DD\".\n- text: the `body` of the accepted answer. authors: its owner. date: the day of the accepted answer; when its text is not there, the day of the question.\n- warning: only when the question has no accepted answer: `No answer to this question was accepted.`",
+ "manifest": {
+  "name": "stackexchange-search",
+  "version": "1.0.0",
+  "kind": "tool",
+  "title": "Search in Stack Overflow",
+  "description": "Finds questions about programming on Stack Overflow, with the text of the accepted answer, and warns when none was accepted.",
+  "entry": "index.js",
+  "tools": [
+   {
+    "name": "search",
+    "description": "Finds questions about programming for words, with their accepted answers.",
+    "inputSchema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "query"
+     ],
+     "properties": {
+      "query": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 300,
+       "description": "a few words to look for, or the message of an error"
+      },
+      "limit": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 20,
+       "default": 5,
+       "description": "how many results at most"
+      }
+     }
+    },
+    "risk": "network",
+    "offers": {
+     "role": "research.search",
+     "goodFor": [
+      "software",
+      "experience"
+     ],
+     "asks": "few words",
+     "hosts": [
+      "api.stackexchange.com"
+     ],
+     "limits": {
+      "pauseMs": 10000,
+      "perDay": 120
+     },
+     "contract": "recorded/cases.json"
+    }
+   }
+  ],
+  "test": {
+   "cmd": "node",
+   "args": [
+    "--test",
+    "test/foundation/contract.test.js",
+    "test/foundation/source-rules.test.js"
+   ]
+  }
+ },
+ "spec": {
+  "title": "Search in Stack Overflow",
+  "summary": "A tool that finds questions on Stack Overflow for words and returns each with the text of its accepted answer.",
+  "users": [
+   "the research bot"
+  ],
+  "features": [
+   {
+    "id": "F1",
+    "title": "Search",
+    "description": "Asks Stack Overflow for questions, then for the accepted answers, and returns them as results.",
+    "acceptance": [
+     "Every question becomes one result, in the same order",
+     "The text is that of the accepted answer, which is found by its number, and authors and date belong to it",
+     "Without that text the date is the day of the question",
+     "A question without an accepted answer has a warning, every other one has none",
+     "When no question has an accepted answer, there is no second request",
+     "No questions give { results: [] }",
+     "An error inside one of the two answers, and an answer without its list, leave the function as a SourceError"
+    ]
+   }
+  ],
+  "dataModel": [],
+  "interfaces": [],
+  "nonGoals": [
+   "No cache, no other site, no setting."
+  ],
+  "assumptions": [],
+  "risks": []
+ },
+ "plan": {
+  "overview": "One module that asks the source and turns its answer into the result.",
+  "testStrategy": "The contract tests of the kit run it against recorded answers.",
+  "files": [
+   {
+    "path": "src/search.js",
+    "kind": "source",
+    "purpose": "Asks Stack Overflow for questions and their accepted answers and returns them as results: title, url, snippet, date, kind, id, authors, text and warning.",
+    "exports": [
+     "search({ query, limit }) → Promise<{ results: Array<object> }>"
+    ],
+    "dependsOn": [],
+    "approxLines": 60,
+    "covers": [
+     "F1"
+    ]
+   }
+  ]
+ }
+}

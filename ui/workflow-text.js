@@ -132,7 +132,8 @@ function describeStep(step, depth) {
       [kind, text] = ['Build', `Builds software: ${shorten(s.request, 200)}`];
       break;
     case 'research':
-      [kind, text] = ['Research', `Researches: ${shorten(s.question, 200)}`];
+      // How much work it is decides how many calls of the models are left for other things that day.
+      [kind, text] = ['Research', `${s.depth === 'deep' ? `Researches deeply (size ${s.size ?? 'medium'})` : 'Researches'}: ${shorten(s.question, 200)}`];
       break;
     case 'workflow':
       [kind, text] = ['Workflow', `Runs the workflow "${s.workflow ?? '?'}"`];

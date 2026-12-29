@@ -1,0 +1,114 @@
+{
+ "form": "search",
+ "facts": "Our World in Data, a collection of charts about health, energy, population, poverty and more, each with its source. This is its search for charts. It says what a chart shows and where its numbers come from; the numbers themselves stand only in the chart.\n\nRequest: GET `https://ourworldindata.org/api/search` with these parameters\n| name | value |\n|---|---|\n| q | the words |\n| type | charts |\n| hitsPerPage | how many charts at most |\n\nAnswer (shortened):\n```json\n{ \"nbHits\": 7, \"results\": [\n  { \"title\": \"Child deaths\", \"slug\": \"child-deaths\", \"type\": \"chart\",\n    \"subtitle\": \"Deaths of children under five.\", \"variantName\": \"since 1950\", \"source\": \"UN (2024)\",\n    \"availableEntities\": [\"Chile\", \"Kenya\"],\n    \"publishedAt\": \"2015-07-31T04:53:22.000Z\", \"updatedAt\": \"2025-10-22T22:29:04.000Z\",\n    \"url\": \"https://ourworldindata.org/grapher/child-deaths\" },\n  { \"title\": \"Clean water\", \"slug\": \"water\", \"type\": \"multiDimView\", \"queryParams\": \"?view=total\",\n    \"source\": \"WHO (2025)\",\n    \"url\": \"https://ourworldindata.org/grapher/water?view=total\" } ] }\n```\n- The list is `results`. It is an empty array when nothing was found.\n- An error inside an answer is `{ \"error\": \"in short\", \"details\": \"a sentence\" }`, and then there are no `results`.\n- `url` is complete. Do not build it from `slug`: several charts can share one, and then only `url` leads to the right one.\n- `subtitle` says what exactly was measured. `variantName` tells charts with the same title apart.\n- `subtitle`, `variantName`, `source`, `publishedAt` and `updatedAt` can each be missing. A field without a value is not there.\n- `availableEntities` is a long list of countries: leave it out.\n\nThe result: title (`title`; when there is a `variantName`, a space and the name in round brackets follow: \"Child deaths (since 1950)\"); url; date (the day in `updatedAt`, on which the chart was last changed; never `publishedAt`); kind \"data\"; id (`slug`); snippet (`subtitle`, a space, then \"Source: \" and `source`: \"Deaths of children under five. Source: UN (2024)\"; when one of the two is missing only the other, without a space around it). Set no `text`: that would mean that nobody has to open the chart.",
+ "manifest": {
+  "name": "owid-search",
+  "version": "1.0.0",
+  "kind": "tool",
+  "title": "Search in Our World in Data",
+  "description": "Finds charts of Our World in Data: what was measured, from which source, and where the chart is. The numbers stand in the chart. The search is not strict: judge a hit by its title.",
+  "entry": "index.js",
+  "tools": [
+   {
+    "name": "search",
+    "description": "Finds charts with numbers about the world for words.",
+    "inputSchema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "query"
+     ],
+     "properties": {
+      "query": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 300,
+       "description": "words to look for"
+      },
+      "limit": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 20,
+       "default": 5,
+       "description": "how many results at most"
+      }
+     }
+    },
+    "risk": "network",
+    "offers": {
+     "role": "research.search",
+     "goodFor": [
+      "numbers"
+     ],
+     "hosts": [
+      "ourworldindata.org"
+     ],
+     "limits": {
+      "pauseMs": 1500,
+      "perDay": 300
+     },
+     "contract": "recorded/cases.json"
+    }
+   }
+  ],
+  "test": {
+   "cmd": "node",
+   "args": [
+    "--test",
+    "test/foundation/contract.test.js",
+    "test/foundation/source-rules.test.js"
+   ]
+  }
+ },
+ "spec": {
+  "title": "Our World in Data search",
+  "summary": "A tool that finds charts for words and returns title, address, what was measured, the source of the numbers and the day of the last change.",
+  "users": [
+   "the research bot"
+  ],
+  "features": [
+   {
+    "id": "F1",
+    "title": "Search",
+    "description": "Asks the search of Our World in Data for charts and returns them as results.",
+    "acceptance": [
+     "Every chart becomes one result, in the same order",
+     "The title tells apart charts of the same name",
+     "The address is the one of the answer, so that it opens the right view",
+     "The snippet says what was measured and where the numbers come from, and there is no text, so that the chart is opened for its numbers",
+     "The date is the day of the last change",
+     "No charts give { results: [] }",
+     "An error inside the answer, and an answer without the list of charts, leave the function as a SourceError"
+    ]
+   }
+  ],
+  "dataModel": [],
+  "interfaces": [],
+  "nonGoals": [
+   "No cache, no second source, no setting."
+  ],
+  "assumptions": [],
+  "risks": [
+   "Not tried against the real source: its host could not be reached when this kit was made. The kit rests on answers recorded on 2026-12-28 and on the documentation. The source calls this interface unfinished, so it may change."
+  ]
+ },
+ "plan": {
+  "overview": "One module that asks the source and turns its answer into the result.",
+  "testStrategy": "The contract tests of the kit run it against recorded answers.",
+  "files": [
+   {
+    "path": "src/search.js",
+    "kind": "source",
+    "purpose": "Asks the search of Our World in Data for charts and returns them as results: title, url, date, kind, id and snippet (what was measured, and the source).",
+    "exports": [
+     "search({ query, limit }) → Promise<{ results: Array<object> }>"
+    ],
+    "dependsOn": [],
+    "approxLines": 40,
+    "covers": [
+     "F1"
+    ]
+   }
+  ]
+ }
+}

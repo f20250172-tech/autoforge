@@ -153,6 +153,30 @@ test('without the roadmap at hand the pause is twelve hours, counted from the en
   await one.close();
 });
 
+test('the tool of an older kit does not end the build of the new one', async (t) => {
+  const root = useTempDir(t);
+  writeRoadmap(root, { items: ['one'], version: '1.1.0' });
+  const clock = createFakeClock(START);
+  let isGood = false;
+  const one = openProcess(root, clock, (_ctx, { name, kit, kitVersion }) => {
+    if (!isGood) return notInstalled();
+    installCapability(one.db, name, 'superseded', { kit });
+    installCapability(one.db, name, 'active', { kit, version: kitVersion });
+    return notInstalled({ status: 'verified' });
+  });
+  installCapability(one.db, 'one-tool', 'active', { kit: 'tools/one' });
+  startRoadmap(one.services, 'tools');
+  await one.tick();
+  assert.equal(one.rows(), 'one: pending 1', 'it is tried again after the pause');
+  assert.ok(one.backlog.isInstalled('one-tool'), 'the old one stays in use');
+  isGood = true;
+  clock.advance(12 * HOUR);
+  await one.tick();
+  assert.equal(one.rows(), 'one: done 2');
+  assert.equal(one.status()[0].state, 'installed');
+  await one.close();
+});
+
 test('a build that a person cancels is not tried again', async (t) => {
   const root = useTempDir(t);
   writeRoadmap(root, { items: ['one', 'two'] });

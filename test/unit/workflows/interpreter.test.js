@@ -388,14 +388,18 @@ test('build, research and workflow run as children', async (t) => {
     { id: 'b', type: 'build', request: 'a {{ inputs.what }}\nsecond line', mode: 'auto', gates: { spec: true } },
     { id: 'r', type: 'research', question: 'why {{ steps.b.output.projectId }}', depth: 'quick' },
     { id: 'c', type: 'workflow', workflow: 'child', input: { x: '{{ inputs.n }}' } },
+    { id: 'd', type: 'research', question: 'all of it', depth: 'deep', size: 'small' },
   ];
   const run = await w.run(steps, {}, { what: 'shop', n: 4 });
   assert.equal(run.status, 'succeeded', JSON.stringify(run.error));
-  assert.deepEqual(run.output, { b: { projectId: 'p9', status: 'verified' }, r: { answerMd: 'A' }, c: [4, 5] });
-  assert.deepEqual(inputs, [{ request: 'a shop\nsecond line', mode: 'auto', gates: { spec: true } }, { question: 'why p9', depth: 'quick' }]);
+  assert.deepEqual(run.output, { b: { projectId: 'p9', status: 'verified' }, r: { answerMd: 'A' }, c: [4, 5], d: { answerMd: 'A' } });
+  assert.deepEqual(inputs, [
+    { request: 'a shop\nsecond line', mode: 'auto', gates: { spec: true } }, { question: 'why p9', depth: 'quick' },
+    { question: 'all of it', depth: 'deep', size: 'small' },
+  ]);
   const children = w.engine.listRuns({ parentRunId: run.id });
   assert.deepEqual(children.map((c) => [c.kind, c.title, c.workflowId]).sort(), [
-    ['build', 'Build: a shop', null], ['research', 'Research: why p9', null], ['workflow', 'Child', 'child'],
+    ['build', 'Build: a shop', null], ['research', 'Research: all of it', null], ['research', 'Research: why p9', null], ['workflow', 'Child', 'child'],
   ]);
   assert.match((await w.run(steps, {}, { what: 'x', n: 'text' })).error?.message ?? '', /Invalid input for the workflow "child"/);
   w.workflows.setEnabled('child', false);

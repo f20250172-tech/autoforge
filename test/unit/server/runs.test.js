@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createEventBus } from '../../../src/core/events.js';
 import { createServer } from '../../../src/server/server.js';
-import { titleFrom } from '../../../src/server/routes-runs.js';
+import { titleFrom } from '../../../src/server/title.js';
 import { createEventStream } from '../../../src/server/sse.js';
 import { rawRequest, startWorld, until } from './helpers.js';
 
@@ -159,6 +159,9 @@ test('builds and research can be requested', async (t) => {
   assert.deepEqual([research.json.run.kind, research.json.run.title], ['research', 'My title']);
   const ask = await api('POST', '/api/research/ask', { question: 'What is WAL mode?' });
   assert.deepEqual([ask.json.run.kind, ask.json.run.title], ['research', 'What is WAL mode?']);
+  const deep = { question: 'What is WAL mode?', depth: 'deep', size: 'large' };
+  assert.deepEqual((await api('POST', '/api/research/ask', deep)).json.run.input, deep);
+  assert.deepEqual((await api('POST', '/api/runs', { kind: 'research', input: deep })).json.run.input, deep);
   const blueprint = services.blueprints.list()[0].manifest.name;
   const known = await api('POST', '/api/runs', { kind: 'build', input: { request: 'a shop', blueprint } });
   assert.equal(known.status, 200);
@@ -174,12 +177,17 @@ test('builds and research can be requested', async (t) => {
     build({ mood: 'x' }),
     { ...build({}), priority: 1.5 }, { ...build({}), ignoreWindow: 'no' }, { ...build({}), title: 5 },
     { kind: 'research', input: { question: ' ' } }, { kind: 'research', input: { question: 'x', depth: 'max' } },
+    { kind: 'research', input: { ...deep, size: 'huge' } }, { kind: 'research', input: { ...deep, depth: 'quick' } },
+    { kind: 'research', input: { question: 'x', size: 'small' } },
   ]) {
     const reply = await api('POST', '/api/runs', body);
     assert.equal(reply.status, 400, JSON.stringify(body).slice(0, 200));
     assert.ok(reply.json.error.details.errors.length > 0);
   }
   assert.equal((await api('POST', '/api/research/ask', {})).status, 400);
+  const sized = await api('POST', '/api/research/ask', { question: 'x', size: 'small' });
+  assert.equal(sized.status, 400);
+  assert.match(sized.json.error.message, /Only a deep research has a size/);
   assert.equal(services.engine.listRuns().length, before);
 });
 

@@ -1,0 +1,1327 @@
+{
+ "cases": [
+  {
+   "name": "no version is asked for; the newest one is deprecated",
+   "note": "real answer, cut to a few versions; the owner of the code is a made name",
+   "input": {
+    "query": "left-pad",
+    "limit": 1
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/left-pad"
+     },
+     "response": {
+      "body": {
+       "_id": "left-pad",
+       "name": "left-pad",
+       "dist-tags": {
+        "latest": "1.3.0"
+       },
+       "versions": {
+        "1.0.0": {
+         "name": "left-pad",
+         "version": "1.0.0",
+         "license": "WTFPL",
+         "deprecated": "use String.prototype.padStart()"
+        },
+        "0.0.3": {
+         "name": "left-pad",
+         "version": "0.0.3",
+         "license": "WTFPL",
+         "deprecated": "use String.prototype.padStart()"
+        },
+        "1.1.0": {
+         "name": "left-pad",
+         "version": "1.1.0",
+         "license": "WTFPL",
+         "deprecated": "use String.prototype.padStart()"
+        },
+        "1.1.1": {
+         "name": "left-pad",
+         "version": "1.1.1",
+         "license": "WTFPL",
+         "deprecated": "use String.prototype.padStart()"
+        },
+        "1.1.2": {
+         "name": "left-pad",
+         "version": "1.1.2",
+         "license": "WTFPL",
+         "deprecated": "use String.prototype.padStart()"
+        },
+        "1.1.3": {
+         "name": "left-pad",
+         "version": "1.1.3",
+         "license": "WTFPL",
+         "deprecated": "use String.prototype.padStart()"
+        },
+        "1.2.0": {
+         "name": "left-pad",
+         "version": "1.2.0",
+         "license": "WTFPL",
+         "deprecated": "use String.prototype.padStart()"
+        },
+        "1.3.0": {
+         "name": "left-pad",
+         "version": "1.3.0",
+         "license": "WTFPL",
+         "deprecated": "use String.prototype.padStart()"
+        }
+       },
+       "time": {
+        "created": "2014-03-14T09:09:20.762Z",
+        "modified": "2026-11-18T13:37:02.787Z",
+        "1.0.0": "2016-03-22T21:42:18.002Z",
+        "0.0.3": "2016-03-22T21:51:19.774Z",
+        "1.1.0": "2016-05-01T11:06:11.595Z",
+        "1.1.1": "2016-07-08T11:25:40.531Z",
+        "1.1.2": "2016-09-24T10:25:01.998Z",
+        "1.1.3": "2016-10-01T08:01:07.703Z",
+        "1.2.0": "2017-11-17T05:48:38.934Z",
+        "1.3.0": "2018-04-09T01:10:45.796Z"
+       },
+       "bugs": {
+        "url": "https://github.com/example/left-pad/issues"
+       },
+       "license": "WTFPL",
+       "homepage": "https://github.com/example/left-pad#readme",
+       "keywords": [
+        "leftpad",
+        "left",
+        "pad",
+        "padding",
+        "string",
+        "repeat"
+       ],
+       "repository": {
+        "url": "git+ssh://git@github.com/example/left-pad.git",
+        "type": "git"
+       },
+       "description": "String left pad"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "left-pad 1.3.0",
+      "url": "https://www.npmjs.com/package/left-pad",
+      "date": "2018-04-09",
+      "kind": "package",
+      "id": "left-pad@1.3.0",
+      "text": "The newest version of left-pad on npm is 1.3.0, published on 2018-04-09. The first day of left-pad on npm was 2014-03-14. The number of versions of left-pad on npm is 8. The last versions of left-pad on npm: 1.3.0 (2018-04-09), 1.2.0 (2017-11-17), 1.1.3 (2016-10-01), 1.1.2 (2016-09-24), 1.1.1 (2016-07-08). The licence of left-pad 1.3.0 is WTFPL. The address https://github.com/example/left-pad holds the source code of left-pad. The description of left-pad on npm is \"String left pad\". The makers of left-pad gave it the keywords \"leftpad, left, pad, padding, string, repeat\". Version 1.3.0 of left-pad is deprecated on npm: \"use String.prototype.padStart()\".",
+      "warning": "Version 1.3.0 of left-pad is deprecated on npm: \"use String.prototype.padStart()\".",
+      "snippet": "The newest version of left-pad on npm is 1.3.0, published on 2018-04-09. The first day of left-pad on npm was 2014-03-14. The number of versions of left-pad on npm is 8. The last versions of left-pad on npm: 1.3.0 (2018-04-09), 1.2.0 (2017-11-17), 1.1.3 (2016-10-01), 1.1.2 (2016-09-24), 1.1.1 ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "the day of one version; there are trial versions",
+   "note": "real answer, cut to a few versions",
+   "input": {
+    "query": "vite 5.0.0",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/vite"
+     },
+     "response": {
+      "body": {
+       "_id": "vite",
+       "name": "vite",
+       "dist-tags": {
+        "beta": "8.5.0-beta.0",
+        "latest": "8.4.6"
+       },
+       "versions": {
+        "5.0.0-beta.1": {
+         "name": "vite",
+         "version": "5.0.0-beta.1",
+         "license": "MIT",
+         "engines": {
+          "node": "^18.0.0 || >=20.0.0"
+         }
+        },
+        "4.5.0": {
+         "name": "vite",
+         "version": "4.5.0",
+         "license": "MIT",
+         "engines": {
+          "node": "^14.18.0 || >=16.0.0"
+         }
+        },
+        "5.0.0": {
+         "name": "vite",
+         "version": "5.0.0",
+         "license": "MIT",
+         "engines": {
+          "node": "^18.0.0 || >=20.0.0"
+         }
+        },
+        "5.0.1": {
+         "name": "vite",
+         "version": "5.0.1",
+         "license": "MIT",
+         "engines": {
+          "node": "^18.0.0 || >=20.0.0"
+         }
+        },
+        "6.0.0": {
+         "name": "vite",
+         "version": "6.0.0",
+         "license": "MIT",
+         "engines": {
+          "node": "^18.0.0 || ^20.0.0 || >=22.0.0"
+         }
+        },
+        "7.0.0": {
+         "name": "vite",
+         "version": "7.0.0",
+         "license": "MIT",
+         "engines": {
+          "node": "^20.19.0 || >=22.12.0"
+         }
+        },
+        "8.4.5": {
+         "name": "vite",
+         "version": "8.4.5",
+         "license": "MIT",
+         "engines": {
+          "node": "^20.19.0 || >=22.12.0"
+         }
+        },
+        "8.4.6": {
+         "name": "vite",
+         "version": "8.4.6",
+         "license": "MIT",
+         "engines": {
+          "node": "^20.19.0 || >=22.12.0"
+         }
+        },
+        "8.5.0-beta.0": {
+         "name": "vite",
+         "version": "8.5.0-beta.0",
+         "license": "MIT",
+         "engines": {
+          "node": "^20.19.0 || >=22.12.0"
+         }
+        }
+       },
+       "time": {
+        "created": "2020-04-21T05:05:15.476Z",
+        "modified": "2026-12-24T11:09:44.779Z",
+        "5.0.0-beta.1": "2023-09-08T15:10:06.192Z",
+        "4.5.0": "2023-10-18T09:13:23.804Z",
+        "5.0.0": "2023-11-16T10:18:56.685Z",
+        "5.0.1": "2023-11-21T10:41:02.414Z",
+        "6.0.0": "2024-11-26T09:35:53.231Z",
+        "7.0.0": "2025-06-24T09:18:05.353Z",
+        "8.4.5": "2026-12-21T08:26:27.367Z",
+        "8.4.6": "2026-12-24T05:15:29.329Z",
+        "8.5.0-beta.0": "2026-12-24T11:09:44.422Z"
+       },
+       "bugs": {
+        "url": "https://github.com/vitejs/vite/issues"
+       },
+       "license": "MIT",
+       "homepage": "https://vite.dev",
+       "keywords": [
+        "build-tool",
+        "dev-server",
+        "framework",
+        "frontend",
+        "hmr",
+        "vite"
+       ],
+       "repository": {
+        "url": "git+https://github.com/vitejs/vite.git",
+        "type": "git",
+        "directory": "packages/vite"
+       },
+       "description": "Native-ESM powered web dev build tool"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "vite 5.0.0",
+      "url": "https://www.npmjs.com/package/vite/v/5.0.0",
+      "date": "2023-11-16",
+      "kind": "package",
+      "id": "vite@5.0.0",
+      "text": "Version 5.0.0 of vite was published on npm on 2023-11-16. The newest version of vite on npm is 8.4.6, published on 2026-12-24. The first day of vite on npm was 2020-04-21. The number of versions of vite on npm is 9. The last versions of vite on npm: 8.4.6 (2026-12-24), 8.4.5 (2026-12-21), 7.0.0 (2025-06-24), 6.0.0 (2024-11-26), 5.0.1 (2023-11-21). The licence of vite 8.4.6 is MIT. Version 8.4.6 of vite needs Node.js ^20.19.0 || >=22.12.0. The address https://github.com/vitejs/vite holds the source code of vite. The description of vite on npm is \"Native-ESM powered web dev build tool\". The makers of vite gave it the keywords \"build-tool, dev-server, framework, frontend, hmr, vite\".",
+      "snippet": "Version 5.0.0 of vite was published on npm on 2023-11-16. The newest version of vite on npm is 8.4.6, published on 2026-12-24. The first day of vite on npm was 2020-04-21. The number of versions of vite on npm is 9. The last versions of vite on npm: 8.4.6 (2026-12-24), 8.4.5 (2026-12-21), 7.0.0 ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "the asked version was removed from npm",
+   "note": "real answer, cut to a few versions; the owner of the code is a made name",
+   "input": {
+    "query": "ua-parser-js@0.7.29"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/ua-parser-js"
+     },
+     "response": {
+      "body": {
+       "_id": "ua-parser-js",
+       "name": "ua-parser-js",
+       "dist-tags": {
+        "latest": "2.0.11",
+        "legacy": "1.0.42"
+       },
+       "versions": {
+        "0.7.28": {
+         "name": "ua-parser-js",
+         "version": "0.7.28",
+         "license": "MIT",
+         "deprecated": "You are using an outdated version of ua-parser-js. Please update to ua-parser-js v0.7.33 / v1.0.33 / v2.0.0 (or later) to avoid ReDoS vulnerability [CVE-2022-25927](https://github.com/advisories/GHSA-fhg7-m89q-25r3)",
+         "engines": {
+          "node": "*"
+         }
+        },
+        "0.7.30": {
+         "name": "ua-parser-js",
+         "version": "0.7.30",
+         "license": "MIT",
+         "deprecated": "You are using an outdated version of ua-parser-js. Please update to ua-parser-js v0.7.33 / v1.0.33 / v2.0.0 (or later) to avoid ReDoS vulnerability [CVE-2022-25927](https://github.com/advisories/GHSA-fhg7-m89q-25r3)",
+         "engines": {
+          "node": "*"
+         }
+        },
+        "2.0.10": {
+         "name": "ua-parser-js",
+         "version": "2.0.10",
+         "license": "AGPL-3.0-or-later",
+         "engines": {
+          "node": "*"
+         }
+        },
+        "1.0.42": {
+         "name": "ua-parser-js",
+         "version": "1.0.42",
+         "license": "MIT",
+         "engines": {
+          "node": "*"
+         }
+        },
+        "2.0.11": {
+         "name": "ua-parser-js",
+         "version": "2.0.11",
+         "license": "AGPL-3.0-or-later",
+         "engines": {
+          "node": "*"
+         }
+        }
+       },
+       "time": {
+        "created": "2012-07-28T20:54:42.902Z",
+        "modified": "2026-12-08T05:23:56.948Z",
+        "0.7.28": "2021-04-10T14:42:47.159Z",
+        "0.7.29": "2021-10-22T12:15:21.378Z",
+        "0.7.30": "2021-10-22T16:16:08.807Z",
+        "2.0.10": "2026-05-21T06:32:19.841Z",
+        "1.0.42": "2026-12-03T05:50:09.735Z",
+        "2.0.11": "2026-12-08T05:23:56.565Z"
+       },
+       "bugs": {
+        "url": "https://github.com/example/ua-parser-js/issues"
+       },
+       "license": "AGPL-3.0-or-later",
+       "homepage": "https://uaparser.dev",
+       "keywords": [
+        "user-agent",
+        "client-hints",
+        "browser",
+        "engine",
+        "os",
+        "device",
+        "cpu",
+        "ua-parser-js",
+        "browser-detection",
+        "device-detection",
+        "os-detection",
+        "bot-detection",
+        "ai-detection",
+        "app-detection",
+        "crawler-detection"
+       ],
+       "repository": {
+        "url": "git+https://github.com/example/ua-parser-js.git",
+        "type": "git"
+       },
+       "description": "Detect Browser, Engine, OS, CPU, and Device type/model from User-Agent & Client Hints data. Supports browser & node.js environment"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "ua-parser-js 0.7.29",
+      "url": "https://www.npmjs.com/package/ua-parser-js",
+      "date": "2021-10-22",
+      "kind": "package",
+      "id": "ua-parser-js@0.7.29",
+      "text": "Version 0.7.29 of ua-parser-js was published on npm on 2021-10-22. The newest version of ua-parser-js on npm is 2.0.11, published on 2026-12-08. The first day of ua-parser-js on npm was 2012-07-28. The number of versions of ua-parser-js on npm is 5. The last versions of ua-parser-js on npm: 2.0.11 (2026-12-08), 1.0.42 (2026-12-03), 2.0.10 (2026-05-21), 0.7.30 (2021-10-22), 0.7.28 (2021-04-10). The licence of ua-parser-js 2.0.11 is AGPL-3.0-or-later. Version 2.0.11 of ua-parser-js needs Node.js *. The address https://github.com/example/ua-parser-js holds the source code of ua-parser-js. The description of ua-parser-js on npm is \"Detect Browser, Engine, OS, CPU, and Device type/model from User-Agent & Client Hints data. Supports browser & node.js environment\". The makers of ua-parser-js gave it the keywords \"user-agent, client-hints, browser, engine, os, device, cpu, ua-parser-js, browser-detection, device-detection, os-detection, bot-detection\". Version 0.7.29 of ua-parser-js was removed from npm.",
+      "warning": "Version 0.7.29 of ua-parser-js was removed from npm.",
+      "snippet": "Version 0.7.29 of ua-parser-js was published on npm on 2021-10-22. The newest version of ua-parser-js on npm is 2.0.11, published on 2026-12-08. The first day of ua-parser-js on npm was 2012-07-28. The number of versions of ua-parser-js on npm is 5. The last versions of ua-parser-js on npm: ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "a name with @ and /, and a version that does not exist",
+   "note": "real answer, cut to a few versions",
+   "input": {
+    "query": "@types/node 99"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/%40types%2Fnode"
+     },
+     "response": {
+      "body": {
+       "_id": "@types/node",
+       "name": "@types/node",
+       "dist-tags": {
+        "ts7.0": "26.6.12",
+        "ts5.8": "26.6.12",
+        "latest": "26.6.12",
+        "ts6.0": "26.6.12",
+        "ts5.6": "26.6.12",
+        "ts5.9": "26.6.12",
+        "ts5.7": "26.6.12",
+        "ts7.1": "26.6.12",
+        "old-version": "22.20.8"
+       },
+       "versions": {
+        "18.0.0": {
+         "name": "@types/node",
+         "version": "18.0.0",
+         "license": "MIT"
+        },
+        "22.20.7": {
+         "name": "@types/node",
+         "version": "22.20.7",
+         "license": "MIT"
+        },
+        "26.6.11": {
+         "name": "@types/node",
+         "version": "26.6.11",
+         "license": "MIT"
+        },
+        "25.9.13": {
+         "name": "@types/node",
+         "version": "25.9.13",
+         "license": "MIT"
+        },
+        "24.19.5": {
+         "name": "@types/node",
+         "version": "24.19.5",
+         "license": "MIT"
+        },
+        "22.20.8": {
+         "name": "@types/node",
+         "version": "22.20.8",
+         "license": "MIT"
+        },
+        "26.6.12": {
+         "name": "@types/node",
+         "version": "26.6.12",
+         "license": "MIT"
+        }
+       },
+       "time": {
+        "created": "2016-05-17T18:26:38.670Z",
+        "modified": "2026-12-10T11:38:44.581Z",
+        "18.0.0": "2022-06-15T23:01:41.709Z",
+        "22.20.7": "2026-11-25T11:34:24.378Z",
+        "26.6.11": "2026-11-26T00:49:59.710Z",
+        "25.9.13": "2026-12-10T11:36:36.397Z",
+        "24.19.5": "2026-12-10T11:36:44.796Z",
+        "22.20.8": "2026-12-10T11:36:52.552Z",
+        "26.6.12": "2026-12-10T11:38:42.682Z"
+       },
+       "license": "MIT",
+       "homepage": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/node",
+       "repository": {
+        "url": "https://github.com/DefinitelyTyped/DefinitelyTyped.git",
+        "type": "git",
+        "directory": "types/node"
+       },
+       "description": "TypeScript definitions for node"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "@types/node 26.6.12",
+      "url": "https://www.npmjs.com/package/@types/node",
+      "date": "2026-12-10",
+      "kind": "package",
+      "id": "@types/node@26.6.12",
+      "text": "There is no version 99 of @types/node on npm. The newest version of @types/node on npm is 26.6.12, published on 2026-12-10. The first day of @types/node on npm was 2016-05-17. The number of versions of @types/node on npm is 7. The last versions of @types/node on npm: 26.6.12 (2026-12-10), 22.20.8 (2026-12-10), 24.19.5 (2026-12-10), 25.9.13 (2026-12-10), 26.6.11 (2026-11-26). The licence of @types/node 26.6.12 is MIT. The address https://github.com/DefinitelyTyped/DefinitelyTyped holds the source code of @types/node. The description of @types/node on npm is \"TypeScript definitions for node\".",
+      "snippet": "There is no version 99 of @types/node on npm. The newest version of @types/node on npm is 26.6.12, published on 2026-12-10. The first day of @types/node on npm was 2016-05-17. The number of versions of @types/node on npm is 7. The last versions of @types/node on npm: 26.6.12 (2026-12-10), ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "capital letters and half a version; the newest is not the one published last",
+   "note": "real answer, cut to a few versions; false in deprecated is real",
+   "input": {
+    "query": "React 16.14"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/React"
+     },
+     "response": {
+      "status": 404,
+      "body": {
+       "error": "Not found"
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/react"
+     },
+     "response": {
+      "body": {
+       "_id": "react",
+       "name": "react",
+       "dist-tags": {
+        "latest": "19.3.1",
+        "backport": "19.1.10",
+        "experimental": "0.0.0-experimental-0572957b-20261221",
+        "canary": "19.3.0-canary-0572957b-20261221"
+       },
+       "versions": {
+        "16.13.1": {
+         "name": "react",
+         "version": "16.13.1",
+         "license": "MIT",
+         "engines": {
+          "node": ">=0.10.0"
+         }
+        },
+        "16.14.0": {
+         "name": "react",
+         "version": "16.14.0",
+         "license": "MIT",
+         "deprecated": false,
+         "engines": {
+          "node": ">=0.10.0"
+         }
+        },
+        "17.0.0": {
+         "name": "react",
+         "version": "17.0.0",
+         "license": "MIT",
+         "engines": {
+          "node": ">=0.10.0"
+         }
+        },
+        "19.3.0": {
+         "name": "react",
+         "version": "19.3.0",
+         "license": "MIT",
+         "engines": {
+          "node": ">=0.10.0"
+         }
+        },
+        "19.3.1": {
+         "name": "react",
+         "version": "19.3.1",
+         "license": "MIT",
+         "engines": {
+          "node": ">=0.10.0"
+         }
+        },
+        "19.0.9": {
+         "name": "react",
+         "version": "19.0.9",
+         "license": "MIT",
+         "engines": {
+          "node": ">=0.10.0"
+         }
+        },
+        "19.2.9": {
+         "name": "react",
+         "version": "19.2.9",
+         "license": "MIT",
+         "engines": {
+          "node": ">=0.10.0"
+         }
+        },
+        "19.1.10": {
+         "name": "react",
+         "version": "19.1.10",
+         "license": "MIT",
+         "engines": {
+          "node": ">=0.10.0"
+         }
+        },
+        "19.3.0-canary-0572957b-20261221": {
+         "name": "react",
+         "version": "19.3.0-canary-0572957b-20261221",
+         "license": "MIT",
+         "engines": {
+          "node": ">=0.10.0"
+         }
+        },
+        "0.0.0-experimental-0572957b-20261221": {
+         "name": "react",
+         "version": "0.0.0-experimental-0572957b-20261221",
+         "license": "MIT",
+         "engines": {
+          "node": ">=0.10.0"
+         }
+        }
+       },
+       "time": {
+        "created": "2011-10-26T17:46:21.942Z",
+        "modified": "2026-12-22T16:21:55.137Z",
+        "16.13.1": "2020-03-19T19:53:13.309Z",
+        "16.14.0": "2020-10-14T19:38:05.812Z",
+        "17.0.0": "2020-10-20T20:11:47.327Z",
+        "19.3.0": "2026-09-09T17:21:30.071Z",
+        "19.3.1": "2026-10-14T16:47:15.290Z",
+        "19.0.9": "2026-10-14T16:48:37.103Z",
+        "19.2.9": "2026-10-14T16:54:43.794Z",
+        "19.1.10": "2026-10-14T16:54:54.500Z",
+        "19.3.0-canary-0572957b-20261221": "2026-12-22T16:18:32.159Z",
+        "0.0.0-experimental-0572957b-20261221": "2026-12-22T16:21:54.837Z"
+       },
+       "bugs": {
+        "url": "https://github.com/react/react/issues"
+       },
+       "license": "MIT",
+       "homepage": "https://react.dev/",
+       "keywords": [
+        "react"
+       ],
+       "repository": {
+        "url": "git+https://github.com/react/react.git",
+        "type": "git",
+        "directory": "packages/react"
+       },
+       "description": "React is a JavaScript library for building user interfaces."
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "react 16.14.0",
+      "url": "https://www.npmjs.com/package/react/v/16.14.0",
+      "date": "2020-10-14",
+      "kind": "package",
+      "id": "react@16.14.0",
+      "text": "Version 16.14.0 of react was published on npm on 2020-10-14. The newest version of react on npm is 19.3.1, published on 2026-10-14. The first day of react on npm was 2011-10-26. The number of versions of react on npm is 10. The last versions of react on npm: 19.1.10 (2026-10-14), 19.2.9 (2026-10-14), 19.0.9 (2026-10-14), 19.3.1 (2026-10-14), 19.3.0 (2026-09-09). The licence of react 19.3.1 is MIT. Version 19.3.1 of react needs Node.js >=0.10.0. The address https://github.com/react/react holds the source code of react. The description of react on npm is \"React is a JavaScript library for building user interfaces.\". The makers of react gave it the keywords \"react\".",
+      "snippet": "Version 16.14.0 of react was published on npm on 2020-10-14. The newest version of react on npm is 19.3.1, published on 2026-10-14. The first day of react on npm was 2011-10-26. The number of versions of react on npm is 10. The last versions of react on npm: 19.1.10 (2026-10-14), 19.2.9 ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "two packages differ only in capital letters",
+   "note": "real answer, cut to a few versions; the owner of the code is a made name; \"base64\" is another package",
+   "input": {
+    "query": "Base64 1.1"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/Base64"
+     },
+     "response": {
+      "body": {
+       "_id": "Base64",
+       "name": "Base64",
+       "dist-tags": {
+        "latest": "1.3.0"
+       },
+       "versions": {
+        "1.0.2": {
+         "name": "Base64",
+         "version": "1.0.2",
+         "license": "(Apache-2.0 OR WTFPL)"
+        },
+        "1.1.0": {
+         "name": "Base64",
+         "version": "1.1.0",
+         "license": "(Apache-2.0 OR WTFPL)"
+        },
+        "1.2.0": {
+         "name": "Base64",
+         "version": "1.2.0",
+         "license": "(Apache-2.0 OR WTFPL)"
+        },
+        "1.3.0": {
+         "name": "Base64",
+         "version": "1.3.0",
+         "license": "(Apache-2.0 OR WTFPL)"
+        }
+       },
+       "time": {
+        "modified": "2023-09-18T21:40:40.541Z",
+        "created": "2012-06-10T01:50:06.514Z",
+        "1.0.2": "2019-02-12T17:19:55.481Z",
+        "1.1.0": "2019-11-02T20:08:11.470Z",
+        "1.2.0": "2023-02-22T16:05:06.585Z",
+        "1.3.0": "2023-09-18T21:40:40.376Z"
+       },
+       "repository": {
+        "url": "git://github.com/example/Base64.js.git",
+        "type": "git"
+       },
+       "description": "Base64 encoding and decoding"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Base64 1.1.0",
+      "url": "https://www.npmjs.com/package/Base64/v/1.1.0",
+      "date": "2019-11-02",
+      "kind": "package",
+      "id": "Base64@1.1.0",
+      "text": "Version 1.1.0 of Base64 was published on npm on 2019-11-02. The newest version of Base64 on npm is 1.3.0, published on 2023-09-18. The first day of Base64 on npm was 2012-06-10. The number of versions of Base64 on npm is 4. The last versions of Base64 on npm: 1.3.0 (2023-09-18), 1.2.0 (2023-02-22), 1.1.0 (2019-11-02), 1.0.2 (2019-02-12). The licence of Base64 1.3.0 is (Apache-2.0 OR WTFPL). The address https://github.com/example/Base64.js holds the source code of Base64. The description of Base64 on npm is \"Base64 encoding and decoding\".",
+      "snippet": "Version 1.1.0 of Base64 was published on npm on 2019-11-02. The newest version of Base64 on npm is 1.3.0, published on 2023-09-18. The first day of Base64 on npm was 2012-06-10. The number of versions of Base64 on npm is 4. The last versions of Base64 on npm: 1.3.0 (2023-09-18), 1.2.0 ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "an old version that is deprecated, while the newest is not",
+   "note": "real answer, cut to a few versions",
+   "input": {
+    "query": "eslint@8.0"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/eslint"
+     },
+     "response": {
+      "body": {
+       "_id": "eslint",
+       "name": "eslint",
+       "dist-tags": {
+        "maintenance": "9.39.5",
+        "latest": "10.17.0"
+       },
+       "versions": {
+        "7.32.0": {
+         "name": "eslint",
+         "version": "7.32.0",
+         "license": "MIT",
+         "deprecated": "This version is no longer supported. Please see https://eslint.org/version-support for other options.",
+         "engines": {
+          "node": "^10.12.0 || >=12.0.0"
+         },
+         "description": "An AST-based pattern checker for JavaScript."
+        },
+        "8.0.0-rc.0": {
+         "name": "eslint",
+         "version": "8.0.0-rc.0",
+         "license": "MIT",
+         "deprecated": "This version is no longer supported. Please see https://eslint.org/version-support for other options.",
+         "engines": {
+          "node": "^12.22.0 || ^14.17.0 || >=16.0.0"
+         },
+         "description": "An old text about eslint."
+        },
+        "8.0.0": {
+         "name": "eslint",
+         "version": "8.0.0",
+         "license": "MIT",
+         "deprecated": "This version is no longer supported. Please see https://eslint.org/version-support for other options.",
+         "engines": {
+          "node": "^12.22.0 || ^14.17.0 || >=16.0.0"
+         },
+         "description": "An old text about eslint."
+        },
+        "8.57.1": {
+         "name": "eslint",
+         "version": "8.57.1",
+         "license": "MIT",
+         "deprecated": "This version is no longer supported. Please see https://eslint.org/version-support for other options.",
+         "engines": {
+          "node": "^12.22.0 || ^14.17.0 || >=16.0.0"
+         },
+         "description": "An AST-based pattern checker for JavaScript."
+        },
+        "9.39.5": {
+         "name": "eslint",
+         "version": "9.39.5",
+         "license": "MIT",
+         "deprecated": "This version is no longer supported. Please see https://eslint.org/version-support for other options.",
+         "engines": {
+          "node": "^18.18.0 || ^20.9.0 || >=21.1.0"
+         },
+         "description": "An AST-based pattern checker for JavaScript."
+        },
+        "10.16.0": {
+         "name": "eslint",
+         "version": "10.16.0",
+         "license": "MIT",
+         "engines": {
+          "node": "^20.19.0 || ^22.13.0 || >=24"
+         },
+         "description": "An AST-based pattern checker for JavaScript."
+        },
+        "10.17.0": {
+         "name": "eslint",
+         "version": "10.17.0",
+         "license": "MIT",
+         "engines": {
+          "node": "^20.19.0 || ^22.13.0 || >=24"
+         },
+         "description": "An AST-based pattern checker for JavaScript."
+        }
+       },
+       "time": {
+        "created": "2013-07-04T17:01:29.347Z",
+        "modified": "2026-12-11T19:40:36.339Z",
+        "7.32.0": "2021-07-30T22:46:46.636Z",
+        "8.0.0-rc.0": "2021-09-24T21:54:35.063Z",
+        "8.0.0": "2021-10-09T20:46:13.874Z",
+        "8.57.1": "2024-09-16T15:20:44.208Z",
+        "9.39.5": "2026-07-10T20:41:47.507Z",
+        "10.16.0": "2026-11-27T16:23:21.440Z",
+        "10.17.0": "2026-12-11T19:40:36.107Z"
+       },
+       "bugs": {
+        "url": "https://github.com/eslint/eslint/issues/"
+       },
+       "license": "MIT",
+       "homepage": "https://eslint.org",
+       "keywords": [
+        "ast",
+        "lint",
+        "javascript",
+        "ecmascript",
+        "espree"
+       ],
+       "repository": {
+        "url": "git+https://github.com/eslint/eslint.git",
+        "type": "git"
+       },
+       "description": "An AST-based pattern checker for JavaScript."
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "eslint 8.0.0",
+      "url": "https://www.npmjs.com/package/eslint/v/8.0.0",
+      "date": "2021-10-09",
+      "kind": "package",
+      "id": "eslint@8.0.0",
+      "text": "Version 8.0.0 of eslint was published on npm on 2021-10-09. The newest version of eslint on npm is 10.17.0, published on 2026-12-11. The first day of eslint on npm was 2013-07-04. The number of versions of eslint on npm is 7. The last versions of eslint on npm: 10.17.0 (2026-12-11), 10.16.0 (2026-11-27), 9.39.5 (2026-07-10), 8.57.1 (2024-09-16), 8.0.0 (2021-10-09). The licence of eslint 10.17.0 is MIT. Version 10.17.0 of eslint needs Node.js ^20.19.0 || ^22.13.0 || >=24. The address https://github.com/eslint/eslint holds the source code of eslint. The description of eslint on npm is \"An AST-based pattern checker for JavaScript.\". The makers of eslint gave it the keywords \"ast, lint, javascript, ecmascript, espree\". Version 8.0.0 of eslint is deprecated on npm: \"This version is no longer supported. Please see https://eslint.org/version-support for other options.\".",
+      "warning": "Version 8.0.0 of eslint is deprecated on npm: \"This version is no longer supported. Please see https://eslint.org/version-support for other options.\".",
+      "snippet": "Version 8.0.0 of eslint was published on npm on 2021-10-09. The newest version of eslint on npm is 10.17.0, published on 2026-12-11. The first day of eslint on npm was 2013-07-04. The number of versions of eslint on npm is 7. The last versions of eslint on npm: 10.17.0 (2026-12-11), 10.16.0 ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "a package that does not exist",
+   "note": "real answer",
+   "input": {
+    "query": "tide-table-of-a-harbour"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/tide-table-of-a-harbour"
+     },
+     "response": {
+      "status": 404,
+      "body": {
+       "error": "Not found"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": []
+   }
+  },
+  {
+   "name": "special characters in the name",
+   "note": "the answer is the real one for an unknown name",
+   "input": {
+    "query": "a&b#c%d/é?"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/a%26b%23c%25d%2F%C3%A9%3F"
+     },
+     "response": {
+      "status": 404,
+      "body": {
+       "error": "Not found"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": []
+   }
+  },
+  {
+   "name": "the licence is an object, the repository is a text, there is no description",
+   "note": "real answer, changed: old packages have licence and repository in this form",
+   "input": {
+    "query": "jsonstream"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/jsonstream"
+     },
+     "response": {
+      "body": {
+       "_id": "jsonstream",
+       "name": "jsonstream",
+       "dist-tags": {
+        "latest": "1.0.3"
+       },
+       "versions": {
+        "1.0.3": {
+         "name": "jsonstream",
+         "version": "1.0.3",
+         "deprecated": "",
+         "license": {
+          "type": "MIT",
+          "url": "https://github.com/example/JSONStream/blob/master/LICENSE"
+         }
+        }
+       },
+       "time": {
+        "modified": "2022-06-19T06:48:26.671Z",
+        "created": "2013-06-11T13:36:11.463Z",
+        "1.0.3": "2015-04-30T00:17:50.625Z"
+       },
+       "bugs": {
+        "url": "https://github.com/example/JSONStream/issues"
+       },
+       "homepage": "http://github.com/example/JSONStream",
+       "keywords": [
+        "json",
+        "stream",
+        "streaming",
+        "parser",
+        "async",
+        "parsing"
+       ],
+       "repository": "git://github.com/example/JSONStream.git"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "jsonstream 1.0.3",
+      "url": "https://www.npmjs.com/package/jsonstream",
+      "date": "2015-04-30",
+      "kind": "package",
+      "id": "jsonstream@1.0.3",
+      "text": "The newest version of jsonstream on npm is 1.0.3, published on 2015-04-30. The first day of jsonstream on npm was 2013-06-11. The number of versions of jsonstream on npm is 1. The last versions of jsonstream on npm: 1.0.3 (2015-04-30). The licence of jsonstream 1.0.3 is MIT. The address https://github.com/example/JSONStream holds the source code of jsonstream. The makers of jsonstream gave it the keywords \"json, stream, streaming, parser, async, parsing\".",
+      "snippet": "The newest version of jsonstream on npm is 1.0.3, published on 2015-04-30. The first day of jsonstream on npm was 2013-06-11. The number of versions of jsonstream on npm is 1. The last versions of jsonstream on npm: 1.0.3 (2015-04-30). The licence of jsonstream 1.0.3 is MIT. The address ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "the repository in the short form of npm, and keywords that were once others",
+   "note": "real answer, cut to a few versions; the owner of the code is a made name",
+   "input": {
+    "query": "node-xlsx 0.2.2"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/node-xlsx"
+     },
+     "response": {
+      "body": {
+       "_id": "node-xlsx",
+       "name": "node-xlsx",
+       "dist-tags": {
+        "latest": "0.25.0"
+       },
+       "versions": {
+        "0.2.2": {
+         "name": "node-xlsx",
+         "version": "0.2.2",
+         "keywords": [
+          "excel",
+          "xml"
+         ],
+         "license": "Microsoft Office Extensible File License",
+         "repository": {
+          "url": "https://github.com/example/node-xlsx.git",
+          "type": "git"
+         }
+        },
+        "0.24.0": {
+         "name": "node-xlsx",
+         "version": "0.24.0",
+         "keywords": [
+          "excel",
+          "parser",
+          "builder",
+          "xlsx",
+          "xls"
+         ],
+         "license": "Apache-2.0",
+         "repository": {
+          "url": "git+https://github.com/example/node-xlsx.git",
+          "type": "git"
+         },
+         "engines": {
+          "node": ">=10.0.0"
+         }
+        },
+        "0.25.0": {
+         "name": "node-xlsx",
+         "version": "0.25.0",
+         "keywords": [
+          "builder",
+          "excel",
+          "parser",
+          "xls",
+          "xlsx"
+         ],
+         "license": "Apache-2.0",
+         "repository": "github:example/node-xlsx",
+         "engines": {
+          "node": ">=18"
+         }
+        }
+       },
+       "time": {
+        "created": "2013-04-22T15:43:24.980Z",
+        "modified": "2026-11-09T14:27:46.151Z",
+        "0.2.2": "2013-04-22T15:43:38.825Z",
+        "0.24.0": "2024-04-15T08:51:56.690Z",
+        "0.25.0": "2026-11-09T14:27:45.986Z"
+       },
+       "license": "Apache-2.0",
+       "keywords": [
+        "builder",
+        "excel",
+        "parser",
+        "xls",
+        "xlsx"
+       ],
+       "repository": "github:example/node-xlsx",
+       "description": "NodeJS Excel files parser & builder"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "node-xlsx 0.2.2",
+      "url": "https://www.npmjs.com/package/node-xlsx/v/0.2.2",
+      "date": "2013-04-22",
+      "kind": "package",
+      "id": "node-xlsx@0.2.2",
+      "text": "Version 0.2.2 of node-xlsx was published on npm on 2013-04-22. The newest version of node-xlsx on npm is 0.25.0, published on 2026-11-09. The first day of node-xlsx on npm was 2013-04-22. The number of versions of node-xlsx on npm is 3. The last versions of node-xlsx on npm: 0.25.0 (2026-11-09), 0.24.0 (2024-04-15), 0.2.2 (2013-04-22). The licence of node-xlsx 0.25.0 is Apache-2.0. Version 0.25.0 of node-xlsx needs Node.js >=18. The address https://github.com/example/node-xlsx holds the source code of node-xlsx. The description of node-xlsx on npm is \"NodeJS Excel files parser & builder\". The makers of node-xlsx gave it the keywords \"builder, excel, parser, xls, xlsx\".",
+      "snippet": "Version 0.2.2 of node-xlsx was published on npm on 2013-04-22. The newest version of node-xlsx on npm is 0.25.0, published on 2026-11-09. The first day of node-xlsx on npm was 2013-04-22. The number of versions of node-xlsx on npm is 3. The last versions of node-xlsx on npm: 0.25.0 ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "some keywords have two words",
+   "note": "real answer, cut to a few versions",
+   "input": {
+    "query": "pdfkit"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/pdfkit"
+     },
+     "response": {
+      "body": {
+       "_id": "pdfkit",
+       "name": "pdfkit",
+       "dist-tags": {
+        "latest": "0.21.0"
+       },
+       "versions": {
+        "0.19.0": {
+         "name": "pdfkit",
+         "version": "0.19.0",
+         "keywords": [
+          "pdf",
+          "pdf writer",
+          "pdf generator",
+          "graphics",
+          "document",
+          "vector"
+         ],
+         "license": "MIT",
+         "repository": {
+          "url": "git+https://github.com/foliojs/pdfkit.git",
+          "type": "git"
+         }
+        },
+        "0.20.0": {
+         "name": "pdfkit",
+         "version": "0.20.0",
+         "keywords": [
+          "pdf",
+          "pdf writer",
+          "pdf generator",
+          "graphics",
+          "document",
+          "vector"
+         ],
+         "license": "MIT",
+         "repository": {
+          "url": "git+https://github.com/foliojs/pdfkit.git",
+          "type": "git"
+         }
+        },
+        "0.21.0": {
+         "name": "pdfkit",
+         "version": "0.21.0",
+         "keywords": [
+          "pdf",
+          "pdf writer",
+          "pdf generator",
+          "graphics",
+          "document",
+          "vector"
+         ],
+         "license": "MIT",
+         "repository": {
+          "url": "git+https://github.com/foliojs/pdfkit.git",
+          "type": "git"
+         }
+        }
+       },
+       "time": {
+        "created": "2011-07-11T15:10:53.305Z",
+        "modified": "2026-11-20T03:58:22.821Z",
+        "0.19.0": "2026-06-07T11:38:53.948Z",
+        "0.20.0": "2026-08-23T13:44:48.010Z",
+        "0.21.0": "2026-11-20T03:58:22.664Z"
+       },
+       "license": "MIT",
+       "keywords": [
+        "pdf",
+        "pdf writer",
+        "pdf generator",
+        "graphics",
+        "document",
+        "vector"
+       ],
+       "repository": {
+        "url": "git+https://github.com/foliojs/pdfkit.git",
+        "type": "git"
+       },
+       "description": "A JavaScript PDF generation library"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "pdfkit 0.21.0",
+      "url": "https://www.npmjs.com/package/pdfkit",
+      "date": "2026-11-20",
+      "kind": "package",
+      "id": "pdfkit@0.21.0",
+      "text": "The newest version of pdfkit on npm is 0.21.0, published on 2026-11-20. The first day of pdfkit on npm was 2011-07-11. The number of versions of pdfkit on npm is 3. The last versions of pdfkit on npm: 0.21.0 (2026-11-20), 0.20.0 (2026-08-23), 0.19.0 (2026-06-07). The licence of pdfkit 0.21.0 is MIT. The address https://github.com/foliojs/pdfkit holds the source code of pdfkit. The description of pdfkit on npm is \"A JavaScript PDF generation library\". The makers of pdfkit gave it the keywords \"pdf, pdf writer, pdf generator, graphics, document, vector\".",
+      "snippet": "The newest version of pdfkit on npm is 0.21.0, published on 2026-11-20. The first day of pdfkit on npm was 2011-07-11. The number of versions of pdfkit on npm is 3. The last versions of pdfkit on npm: 0.21.0 (2026-11-20), 0.20.0 (2026-08-23), 0.19.0 (2026-06-07). The licence of pdfkit 0.21.0 is ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "no licence, no address of the code, no keywords, no need of Node.js",
+   "note": "real answer, changed: the gaps are made; the links are made",
+   "input": {
+    "query": "left-pad 1.3"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/left-pad"
+     },
+     "response": {
+      "body": {
+       "_id": "left-pad",
+       "name": "left-pad",
+       "dist-tags": {
+        "latest": "1.3.0"
+       },
+       "versions": {
+        "1.2.0": {
+         "name": "left-pad",
+         "version": "1.2.0",
+         "license": "WTFPL",
+         "deprecated": "use String.prototype.padStart()"
+        },
+        "1.3.0": {
+         "name": "left-pad",
+         "version": "1.3.0",
+         "deprecated": false,
+         "engines": {
+          "npm": ">= 5"
+         }
+        }
+       },
+       "time": {
+        "created": "2014-03-14T09:09:20.762Z",
+        "modified": "2026-11-18T13:37:02.787Z",
+        "1.2.0": "2017-11-17T05:48:38.934Z",
+        "1.3.0": "2018-04-09T01:10:45.796Z"
+       },
+       "license": "WTFPL",
+       "keywords": [],
+       "repository": {
+        "type": "git",
+        "url": ""
+       },
+       "description": "String left pad",
+       "homepage": "https://github.com/example-5/left-pad#readme",
+       "bugs": {
+        "url": "https://github.com/example-5/left-pad/issues"
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "left-pad 1.3.0",
+      "url": "https://www.npmjs.com/package/left-pad/v/1.3.0",
+      "date": "2018-04-09",
+      "kind": "package",
+      "id": "left-pad@1.3.0",
+      "text": "Version 1.3.0 of left-pad was published on npm on 2018-04-09. The newest version of left-pad on npm is 1.3.0, published on 2018-04-09. The first day of left-pad on npm was 2014-03-14. The number of versions of left-pad on npm is 2. The last versions of left-pad on npm: 1.3.0 (2018-04-09), 1.2.0 (2017-11-17). The description of left-pad on npm is \"String left pad\".",
+      "snippet": "Version 1.3.0 of left-pad was published on npm on 2018-04-09. The newest version of left-pad on npm is 1.3.0, published on 2018-04-09. The first day of left-pad on npm was 2014-03-14. The number of versions of left-pad on npm is 2. The last versions of left-pad on npm: 1.3.0 (2018-04-09), 1.2.0 ..."
+     }
+    ]
+   }
+  },
+  {
+   "name": "a page says 404, not the register: nobody knows whether the package exists",
+   "note": "made; a server in between that is out of order answers like this, not the register itself",
+   "input": {
+    "query": "webpack-notifier"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/webpack-notifier"
+     },
+     "response": {
+      "status": 404,
+      "body": "<html><head><title>404 Not Found</title></head><body><h1>404 Not Found</h1><hr>nginx</body></html>"
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "an error inside a good answer",
+   "note": "real form, made",
+   "input": {
+    "query": "webpack-cli"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/webpack-cli"
+     },
+     "response": {
+      "body": {
+       "error": "the register is being repaired"
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "a good answer without the versions",
+   "note": "made; the register sends an empty object for some addresses",
+   "input": {
+    "query": "webpack-merge"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/webpack-merge"
+     },
+     "response": {
+      "body": {}
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "too many requests",
+   "note": "real form, made",
+   "input": {
+    "query": "webpack-sources"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://registry.npmjs.org/webpack-sources"
+     },
+     "response": {
+      "status": 429,
+      "headers": {
+       "retry-after": "60"
+      },
+      "body": {
+       "error": "too many requests"
+      }
+     }
+    }
+   ],
+   "expectError": "RateLimited"
+  }
+ ]
+}

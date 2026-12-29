@@ -138,3 +138,78 @@ On 24 pairs of claim and quote that nobody had used to correct it, the guard cau
 - What the guard is not sure about goes to that call as a question ("the quote says 'up to'. Is it lost in the claim?").
 - The misses of these 24 pairs stay listed in `test/unit/research/deep/guard-pairs.test.js` and are not tuned away. Who
   improves the guard writes new pairs first and measures with those, once.
+
+## R12. A tool is asked in the way it needs
+
+Eleven of twelve tools were built, but the bot asked all of them the same thing: a phrase of 6 to 14 words. A register
+of packages knows no phrases, and GitHub finds only what contains every word: phrases of 6 to 8 words found nothing or
+almost nothing in 5 of 6 questions.
+
+- The manifest says how: `offers.asks` is `"words"` (when it is left out), `"few words"` or `"name"`.
+- A pause that a source wants is waited for, up to 15 seconds. Quality matters more than speed.
+- Tools that ask the same host share its pause, because the host counts their requests together.
+- A question in the wrong form is our fault. The source does not rest for it.
+- "Nobody could be asked" is not "nothing was found". The web search says which of the two it was.
+- A stored copy of a page counts for the site it was taken from, not for the archive.
+
+## R13. What models keep getting wrong goes into the tested base
+
+The tool for PyPI was refused three times, each time in another field: the order of versions, the trial versions, a day.
+The facts said all of it. A longer text would not have helped, because a model that writes 200 lines makes a mistake in
+one of them.
+
+- What two kits have in common, or what fails twice in the same place, becomes a tested function of the base. Here it is
+  `packageResult()`: it sorts, dates and words what a model hands over.
+- What is left to the model is what only this source needs: where each value stands in its answer.
+- After that both package tools were right at the first try in three separate homes each, and a third shorter.
+- A tool that passes its kit can still be wrong. The first GitHub tool dropped Chinese and Russian words, which only a try
+  on the real GitHub showed. The case is in the kit now.
+
+## R14. Names that a model remembers are leads, never facts
+
+Two real runs with the tools that AutoForge built. "Which job queues for Node.js are maintained?" gave five rows, one of
+them no job queue, and none of the four that most people use. The bot had even searched for their names, all in one
+phrase, and GitHub finds only what contains every word. A register of packages cannot be searched at all: it only
+answers to a name.
+
+- When a question asks for things of a kind, the plan may suggest up to eight names that the model knows.
+- They are used as questions only: one look-up for each name, in the sources that take a name or a few words.
+- A thing gets into the report only when a page says that it is what was asked for, with the same checks as all others.
+- The report says which names the model suggested, and which of them nothing was found about.
+- "Which npm packages …" asks for packages. There a project on GitHub counts only when the register names its address,
+  as long as the register has told anything at all. Otherwise apps, examples and copies of a package get on the list.
+  This costs a right row now and then, when a package does not say where its code is.
+- What was read for one page is kept only when its quotation stands on that page. A run that goes on after an update can
+  have numbered its pages in another way, and would cite a true quotation with the wrong address.
+
+## R15. A better kit replaces the tool that was built from an older one
+
+The first npm kit asked for every name in small letters. "JSONStream" and "jsonstream" are two packages, so the finished
+tool answered with the wrong one. A roadmap that looks only at whether a tool is installed would have kept it for ever.
+
+- The `version` of a kit is raised when the kit became better. Then its item counts as missing again.
+- The old tool stays in use until the new one has passed and is installed in its place. A rollback leads back.
+- What a person installed or changed is never replaced by a build.
+
+## R16. Nothing is shown that was not judged in the form in which it is shown
+
+A second independent check read 62 made-up runs and five real ones. The facts of the real reports were right. What went
+wrong stood behind the checked statements, where the program made something new of them that nobody looked at again: "3
+euros" in the cell of a table while the statement said "for children under 14"; a price in the row of the pool that the
+title of the page names; an archived project that counted as "actively maintained" because its last day was recent; a
+point called "supported" by statements that do not say yes or no.
+
+- A statement knows its thing before it is checked, not after. The checking call sees all that a reader will see: the
+  thing, the point, and the short answer that is to stand in the table.
+- The call says whether the short answer is right when it stands alone. If not, or if nobody looked, and the statement
+  has a limit that the point does not have (for whom, since when, until when, under which condition), the statement
+  stands there instead.
+- The call says whether the statement holds today, held in the past or is planned. A thing that had something, or only
+  plans it, is named below the list with its statement, and is not counted.
+- For a point that asks yes or no, the call answers yes, no or "not said" from the quotation. Without a yes or no the
+  point stays open, whatever else was found about it.
+- A refusal of the call is never overruled by the program. It may be asked once more with more of the page.
+- What a source says about its own state (archived, deprecated, inactive, ended) comes before every date.
+- The words of the plan are the words of a model. In a report they hold no number, year or cause that the question does
+  not have.
+- Two addresses of one project (its entry in a register and its repository) are one source.

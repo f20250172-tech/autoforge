@@ -17,7 +17,10 @@ import {
 import { assertValid } from '../core/schema-validate.js';
 import { getSetting } from '../core/settings.js';
 import { concernsSoftware } from '../lessons/topics.js';
-import { DEFAULT_COLLECTION, LESSONS_COLLECTION, LESSON_URI_PREFIX, chunkText } from './kb.js';
+import { runDeepResearch } from './deep/run.js';
+import { SIZES } from './deep/shapes.js';
+import { LESSONS_COLLECTION, LESSON_URI_PREFIX, chunkText } from './kb.js';
+import { saveOnce } from './note.js';
 import { isQuoteFrom } from './quotes.js';
 
 /**
@@ -25,16 +28,20 @@ import { isQuoteFrom } from './quotes.js';
  * @typedef {import('../types.js').JsonSchema} JsonSchema
  * @typedef {import('../types.js').KbNote} KbNote
  * @typedef {import('../types.js').RunContext} RunContext
- * @typedef {{ question: string, depth?: 'quick' | 'standard' | 'deep', collection?: string,
- *   urls?: string[] }} ResearchInput
+ * @typedef {'small' | 'medium' | 'large'} ResearchSize
+ * @typedef {{ question: string, depth?: 'quick' | 'standard' | 'deep', size?: ResearchSize, collection?: string,
+ *   urls?: string[] }} ResearchInput `size`: how much work a deep research may be; the other depths have none
  * @typedef {{ noteId: string, answerMd: string, citations: KbNote['citations'], sourcesAdded: number,
- *   usedWeb: boolean }} ResearchOutput `sourcesAdded` counts pages that were not in the research base before
+ *   usedWeb: boolean, size?: ResearchSize, report?: import('./deep/shapes.js').Report,
+ *   pages?: import('./deep/shapes.js').OpenedPage[] }} ResearchOutput
+ *   `sourcesAdded` counts pages that were not in the research base before; `size`, `report` and `pages` only after a
+ *   deep research
  * @typedef {{ url: string, title: string, text: string, contentType: string }} Page
  * @typedef {{ title: string, uri: string, sourceId?: string, passages: string[] }} Source
  */
 
-/** Pages to read and search queries to plan, by depth. */
-const DEPTHS = { quick: { pages: 3, queries: 2 }, standard: { pages: 6, queries: 4 }, deep: { pages: 10, queries: 5 } };
+/** Pages to read and search queries to plan, by depth. A deep research has its own program (deep/run.js). */
+const DEPTHS = { quick: { pages: 3, queries: 2 }, standard: { pages: 6, queries: 4 } };
 const RESULTS_PER_QUERY = 8;
 const KB_HITS = 8;
 /** Lessons are advice about software. A few may stand beside what was found, and never in its place. */
@@ -58,7 +65,8 @@ const INPUT_SCHEMA = {
   type: 'object',
   properties: {
     question: { type: 'string', minLength: 1, maxLength: 4000, pattern: '\\S' },
-    depth: { type: 'string', enum: Object.keys(DEPTHS) },
+    depth: { type: 'string', enum: [...Object.keys(DEPTHS), 'deep'] },
+    size: { type: 'string', enum: Object.keys(SIZES) },
     collection: { type: 'string', maxLength: 200 },
     urls: { type: 'array', items: { type: 'string', maxLength: 2000 }, maxItems: 50 },
   },
@@ -100,6 +108,7 @@ export function registerResearchKind(engine) {
  */
 async function runResearch(ctx, input) {
   assertValid(INPUT_SCHEMA, input, 'research request');
+  if (input.depth === 'deep') return runDeepResearch(ctx, input);
   const question = input.question.trim();
   const depth = DEPTHS[input.depth ?? 'standard'];
   const collection = input.collection?.trim() || undefined;
@@ -139,15 +148,7 @@ async function runResearch(ctx, input) {
       ? { answerMd: nothingFound(question, queries, problems), citations: [] }
       : await ctx.step('synthesise', () => synthesise(ctx, question, sources, usedWeb));
 
-  const noteId = await ctx.step('note', () => {
-    const { research } = ctx.services;
-    // A crash between saving the note and recording this step must not leave two notes.
-    const existing = research.listNotes({ collection, limit: 50 }).find((note) => note.runId === ctx.runId);
-    if (existing) return existing.id;
-    const topic = question.replace(/\s+/g, ' ').slice(0, 120);
-    const note = { topic, question, answerMd, citations, collection: collection ?? DEFAULT_COLLECTION };
-    return research.saveNote({ ...note, runId: ctx.runId }).id;
-  });
+  const noteId = await ctx.step('note', () => saveOnce(ctx, { question, answerMd, citations, collection }));
   ctx.progress({ phase: 'done', percent: 100 });
   return { noteId, answerMd, citations, sourcesAdded: stored.added, usedWeb };
 }

@@ -17,8 +17,12 @@ import { PolicyError } from '../core/errors.js';
 import { createGuardedFetch } from '../core/outbound.js';
 
 const MAX_REDIRECTS = 3;
-/** The answers of a source are lists and texts. Without a limit one address could fill the memory of the computer. */
-const MAX_ANSWER_BYTES = 20 * 1024 * 1024;
+/**
+ * Without a limit one address could fill the memory of the computer. Lists of all versions of a package are the largest
+ * answers that tools need: 65 MB for "drizzle-orm", 69 MB for "@prisma/client", a tenth of that while it is sent. The
+ * process of a tool has 512 MB, and an answer of 130 MB needed 320 MB of them when it was measured.
+ */
+const MAX_ANSWER_BYTES = 128 * 1024 * 1024;
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 /** With these the same request is made at the new address; the others turn it into a plain GET. */
 const KEEPS_REQUEST = new Set([307, 308]);

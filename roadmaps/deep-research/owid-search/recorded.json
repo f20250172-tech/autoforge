@@ -1,0 +1,478 @@
+{
+ "cases": [
+  {
+   "name": "three charts",
+   "note": "Real. The lists of countries and views are cut.",
+   "input": {
+    "query": "life expectancy",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://ourworldindata.org/api/search",
+      "query": {
+       "q": "life expectancy",
+       "type": "charts",
+       "hitsPerPage": 3
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "query": "life expectancy",
+       "results": [
+        {
+         "title": "Life expectancy",
+         "slug": "life-expectancy",
+         "subtitle": "Period life expectancy is the number of years the average person born in a certain year would live if they experienced the same chances of dying at each age as people did that year.",
+         "variantName": "over the long-run",
+         "source": "Riley (2005); Zijdeman et al. (2015); HMD (2025); UN WPP (2024)",
+         "type": "chart",
+         "availableEntities": [
+          "Bosnia and Herzegovina",
+          "Czechia",
+          "Democratic Republic of Congo"
+         ],
+         "originalAvailableEntities": [],
+         "availableTabs": [
+          "Table",
+          "WorldMap"
+         ],
+         "publishedAt": "2015-07-31T04:53:22.000Z",
+         "updatedAt": "2026-12-03T23:08:17.000Z",
+         "url": "https://ourworldindata.org/grapher/life-expectancy"
+        },
+        {
+         "title": "Sex gap in life expectancy",
+         "slug": "difference-in-female-and-male-life-expectancy-at-birth",
+         "subtitle": "Difference between female and male life expectancy at birth. Positive values indicate higher female life expectancy; negative values indicate higher male life expectancy.",
+         "source": "Human Mortality Database (2025); UN, World Population Prospects (2024)",
+         "type": "chart",
+         "availableEntities": [
+          "Bosnia and Herzegovina",
+          "Czechia",
+          "Democratic Republic of Congo"
+         ],
+         "originalAvailableEntities": [],
+         "availableTabs": [
+          "Table",
+          "WorldMap"
+         ],
+         "publishedAt": "2018-08-03T10:24:52.000Z",
+         "updatedAt": "2025-10-22T22:29:04.000Z",
+         "url": "https://ourworldindata.org/grapher/difference-in-female-and-male-life-expectancy-at-birth"
+        },
+        {
+         "title": "Life expectancy of women vs. men",
+         "slug": "life-expectancy-of-women-vs-life-expectancy-of-men",
+         "subtitle": "The period life expectancy at birth, in a given year.",
+         "variantName": "UN",
+         "source": "UN, World Population Prospects (2024)",
+         "type": "chart",
+         "availableEntities": [
+          "Bosnia and Herzegovina",
+          "Czechia",
+          "Democratic Republic of Congo"
+         ],
+         "originalAvailableEntities": [],
+         "availableTabs": [
+          "Table",
+          "ScatterPlot"
+         ],
+         "publishedAt": "2017-08-19T15:06:11.000Z",
+         "updatedAt": "2026-04-29T11:54:23.000Z",
+         "url": "https://ourworldindata.org/grapher/life-expectancy-of-women-vs-life-expectancy-of-men"
+        }
+       ],
+       "nbHits": 74,
+       "page": 0,
+       "nbPages": 25,
+       "hitsPerPage": 3
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Life expectancy (over the long-run)",
+      "url": "https://ourworldindata.org/grapher/life-expectancy",
+      "snippet": "Period life expectancy is the number of years the average person born in a certain year would live if they experienced the same chances of dying at each age as people did that year. Source: Riley (2005); Zijdeman et al. (2015); HMD (2025); UN WPP (2024)",
+      "date": "2026-12-03",
+      "kind": "data",
+      "id": "life-expectancy"
+     },
+     {
+      "title": "Sex gap in life expectancy",
+      "url": "https://ourworldindata.org/grapher/difference-in-female-and-male-life-expectancy-at-birth",
+      "snippet": "Difference between female and male life expectancy at birth. Positive values indicate higher female life expectancy; negative values indicate higher male life expectancy. Source: Human Mortality Database (2025); UN, World Population Prospects (2024)",
+      "date": "2025-10-22",
+      "kind": "data",
+      "id": "difference-in-female-and-male-life-expectancy-at-birth"
+     },
+     {
+      "title": "Life expectancy of women vs. men (UN)",
+      "url": "https://ourworldindata.org/grapher/life-expectancy-of-women-vs-life-expectancy-of-men",
+      "snippet": "The period life expectancy at birth, in a given year. Source: UN, World Population Prospects (2024)",
+      "date": "2026-04-29",
+      "kind": "data",
+      "id": "life-expectancy-of-women-vs-life-expectancy-of-men"
+     }
+    ]
+   }
+  },
+  {
+   "name": "nothing found, and no limit given",
+   "note": "The real answer to a request with a country that does not exist: a made-up word still gave charts when this was recorded.",
+   "input": {
+    "query": "zzqxjkvwpt"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://ourworldindata.org/api/search",
+      "query": {
+       "q": "zzqxjkvwpt",
+       "type": "charts",
+       "hitsPerPage": 5
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "query": "zzqxjkvwpt",
+       "results": [],
+       "nbHits": 0,
+       "page": 0,
+       "nbPages": 0,
+       "hitsPerPage": 5
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": []
+   }
+  },
+  {
+   "name": "one view of a chart with many",
+   "note": "Real, recorded for a made-up word. The lists of countries and views are cut.",
+   "input": {
+    "query": "drinking water",
+    "limit": 1
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://ourworldindata.org/api/search",
+      "query": {
+       "q": "drinking water",
+       "type": "charts",
+       "hitsPerPage": 1
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "query": "drinking water",
+       "results": [
+        {
+         "title": "People not using improved drinking water sources",
+         "containerTitle": "Drinking water",
+         "slug": "drinking-water",
+         "subtitle": "Number of people not using improved drinking water sources. These people might use surface water sources or unprotected springs or wells, as no safe and reliable improved drinking water source is available to them.",
+         "source": "WHO/UNICEF Joint Monitoring Programme for Water Supply, Sanitation and Hygiene (2025)",
+         "type": "multiDimView",
+         "queryParams": "?metric=number_not_using&residence=total&service_level=improved",
+         "availableEntities": [
+          "Afghanistan",
+          "Africa (WHO)",
+          "Albania"
+         ],
+         "originalAvailableEntities": [],
+         "availableTabs": [
+          "Table",
+          "WorldMap"
+         ],
+         "publishedAt": "2026-12-02T15:19:27.000Z",
+         "updatedAt": "2026-12-10T21:19:31.000Z",
+         "url": "https://ourworldindata.org/grapher/drinking-water?metric=number_not_using&residence=total&service_level=improved"
+        }
+       ],
+       "nbHits": 36,
+       "page": 0,
+       "nbPages": 36,
+       "hitsPerPage": 1
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "People not using improved drinking water sources",
+      "url": "https://ourworldindata.org/grapher/drinking-water?metric=number_not_using&residence=total&service_level=improved",
+      "snippet": "Number of people not using improved drinking water sources. These people might use surface water sources or unprotected springs or wells, as no safe and reliable improved drinking water source is available to them. Source: WHO/UNICEF Joint Monitoring Programme for Water Supply, Sanitation and Hygiene (2025)",
+      "date": "2026-12-10",
+      "kind": "data",
+      "id": "drinking-water"
+     }
+    ]
+   }
+  },
+  {
+   "name": "special characters in the words, tags and entities in the texts",
+   "note": "Real form, made values.",
+   "input": {
+    "query": "CO2 & \"GDP\" + 50 %: rich vs. poor?",
+    "limit": 1
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://ourworldindata.org/api/search",
+      "query": {
+       "q": "CO2 & \"GDP\" + 50 %: rich vs. poor?",
+       "type": "charts",
+       "hitsPerPage": 1
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "query": "CO2 & \"GDP\" + 50 %: rich vs. poor?",
+       "results": [
+        {
+         "title": "CO<sub>2</sub> &amp; GDP",
+         "slug": "co2-gdp",
+         "type": "chart",
+         "availableEntities": [
+          "Chile",
+          "Kenya"
+         ],
+         "url": "https://ourworldindata.org/grapher/co2-gdp",
+         "subtitle": "Tonnes per person, where income is &lt; $10 a day.",
+         "source": "Global Carbon Budget (2025)",
+         "publishedAt": "2020-01-02T00:00:00.000Z",
+         "updatedAt": "2025-11-13T10:00:00.000Z"
+        }
+       ],
+       "nbHits": 1,
+       "page": 0,
+       "nbPages": 1,
+       "hitsPerPage": 1
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "CO2 & GDP",
+      "url": "https://ourworldindata.org/grapher/co2-gdp",
+      "snippet": "Tonnes per person, where income is < $10 a day. Source: Global Carbon Budget (2025)",
+      "date": "2025-11-13",
+      "kind": "data",
+      "id": "co2-gdp"
+     }
+    ]
+   }
+  },
+  {
+   "name": "charts with gaps",
+   "note": "Real form, made values; the gaps too.",
+   "input": {
+    "query": "literacy school",
+    "limit": 4
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://ourworldindata.org/api/search",
+      "query": {
+       "q": "literacy school",
+       "type": "charts",
+       "hitsPerPage": 4
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "query": "literacy school",
+       "results": [
+        {
+         "title": "Literacy rate",
+         "slug": "literacy-rate",
+         "type": "chart",
+         "availableEntities": [
+          "Chile",
+          "Kenya"
+         ],
+         "url": "https://ourworldindata.org/grapher/literacy-rate",
+         "source": "UNESCO (2024)",
+         "publishedAt": "2016-05-06T00:00:00.000Z"
+        },
+        {
+         "title": "Years of school",
+         "slug": "years-of-school",
+         "type": "chart",
+         "availableEntities": [
+          "Chile",
+          "Kenya"
+         ],
+         "url": "https://ourworldindata.org/grapher/years-of-school",
+         "subtitle": "Years that adults spent in school.",
+         "updatedAt": "2024-02-29T23:59:59.000Z"
+        },
+        {
+         "title": "Teachers",
+         "slug": "teachers",
+         "type": "chart",
+         "availableEntities": [
+          "Chile",
+          "Kenya"
+         ],
+         "url": "https://ourworldindata.org/grapher/teachers",
+         "variantName": "per 100 pupils"
+        }
+       ],
+       "nbHits": 3,
+       "page": 0,
+       "nbPages": 1,
+       "hitsPerPage": 4
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "title": "Literacy rate",
+      "url": "https://ourworldindata.org/grapher/literacy-rate",
+      "snippet": "Source: UNESCO (2024)",
+      "kind": "data",
+      "id": "literacy-rate"
+     },
+     {
+      "title": "Years of school",
+      "url": "https://ourworldindata.org/grapher/years-of-school",
+      "snippet": "Years that adults spent in school.",
+      "date": "2024-02-29",
+      "kind": "data",
+      "id": "years-of-school"
+     },
+     {
+      "title": "Teachers (per 100 pupils)",
+      "url": "https://ourworldindata.org/grapher/teachers",
+      "snippet": "",
+      "kind": "data",
+      "id": "teachers"
+     }
+    ]
+   }
+  },
+  {
+   "name": "an error inside a good answer",
+   "note": "The real error answer, which came with the status 400; the status 200 is made.",
+   "input": {
+    "query": "suicide rates",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://ourworldindata.org/api/search",
+      "query": {
+       "q": "suicide rates",
+       "type": "charts",
+       "hitsPerPage": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "error": "Invalid type parameter",
+       "details": "Type must be one of: charts, pages, topics"
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "a good answer without its list",
+   "note": "Made.",
+   "input": {
+    "query": "meat supply",
+    "limit": 4
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://ourworldindata.org/api/search",
+      "query": {
+       "q": "meat supply",
+       "type": "charts",
+       "hitsPerPage": 4
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "body": {
+       "query": "meat supply",
+       "nbHits": 21,
+       "page": 0
+      }
+     }
+    }
+   ],
+   "expectError": "SourceError"
+  },
+  {
+   "name": "the server is too busy",
+   "note": "Made: the source publishes no limit.",
+   "input": {
+    "query": "internet users",
+    "limit": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "url": "https://ourworldindata.org/api/search",
+      "query": {
+       "q": "internet users",
+       "type": "charts",
+       "hitsPerPage": 2
+      },
+      "optional": [
+       "page"
+      ]
+     },
+     "response": {
+      "status": 429,
+      "headers": {
+       "retry-after": "30"
+      },
+      "body": "Too Many Requests"
+     }
+    }
+   ],
+   "expectError": "RateLimited"
+  }
+ ]
+}

@@ -18,6 +18,7 @@ import { coverUntestedFiles } from './cover.js';
 import { askAboutSpecialCases } from './fitted-opinion.js';
 import { foundationNote, isFoundationFile } from './foundation.js';
 import { dependencyContext, findFittedFiles, generateFile, isSubject, noteIncidents, readProjectFile, specialCaseKey } from './generate.js';
+import { HELD_BACK_CHECK } from './held-back.js';
 import { fileLessons } from './lessons.js';
 import { repairMessages, sourceFileMessages, testFileMessages } from './prompts.js';
 import { isStatementTest } from './steps/check-gate.js';
@@ -68,6 +69,8 @@ export function isWorse(after, before, byCount = false) {
 
 /** A model that keeps its special case twice after being told so will not give it up in the next round. */
 const MAX_FITTED_ROUNDS = 2;
+/** Answers that are kept back are described without their values. What two rounds do not find, a third only guesses. */
+const MAX_HELD_BACK_ROUNDS = 2;
 
 /* ─────────────────────────── repair loop ─────────────────────────── */
 
@@ -261,6 +264,7 @@ export async function repairProject(ctx, env, initial, options) {
   const stuck = new Set();
   /** Rounds in which nothing but a special case for a test was left to repair. */
   let fittedRounds = 0;
+  let heldBackRounds = 0;
   /** Set once tests for untested files were asked for. @type {string[] | null} */
   let notes = null;
   const step = env.step ? createStepRounds(env) : null;
@@ -282,6 +286,7 @@ export async function repairProject(ctx, env, initial, options) {
     }
     if (rounds >= options.maxRounds) break;
     if (best.failures.every((f) => f.check === FITTED_CHECK) && ++fittedRounds > MAX_FITTED_ROUNDS) break;
+    if (best.failures.every((f) => f.check === HELD_BACK_CHECK) && ++heldBackRounds > MAX_HELD_BACK_ROUNDS) break;
     if (step?.isAtAnEnd()) break;
     // Kept with the run: the choice reads files, and these are others when the loop is repeated after a pause.
     const choice = step ? await ctx.step(`repair:${rounds + 1}:target`, async () => step.choose(best.failures)) : null;

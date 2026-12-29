@@ -131,6 +131,7 @@ test('the build of an item names its kit and asks for no research', (t) => {
   assert.deepEqual(buildInputOf(services, 'tools', 'one'), {
     kind: 'capability',
     kit: 'tools/one',
+    kitVersion: '1.0.0',
     name: 'one-tool',
     request: 'ONE: Finds one.',
     research: 'off',
@@ -303,6 +304,39 @@ test('a tool that was installed and is not in use any more is missing again', (t
   assert.deepEqual([statusOf('one')?.state, statusOf('one')?.attempts], ['waiting', 0]);
 });
 
+test('a kit with a higher version makes its tool missing again, and the old tool is named', (t) => {
+  const { root, services, db, backlog, rowOf, statusOf, states } = setup(t);
+  installCapability(db, 'one-tool', 'active', { kit: 'tools/one' });
+  installCapability(db, 'two-tool');
+  startRoadmap(services, 'tools');
+  assert.equal(states(), 'one: installed, two: installed, three: waiting');
+  assert.equal(rowOf('one'), undefined);
+
+  writeRoadmap(root, { version: '1.1.0' });
+  assert.equal(states(), 'one: not started, two: installed, three: waiting', 'the second came from elsewhere');
+  assert.equal(
+    statusOf('one')?.why, 'An older version of the tool is in use. Its kit is better now: version 1.1.0 can be built.',
+  );
+  startRoadmap(services, 'tools');
+  assert.deepEqual([statusOf('one')?.state, statusOf('one')?.attempts], ['waiting', 0]);
+
+  installCapability(db, 'one-tool', 'superseded', { kit: 'tools/one' });
+  installCapability(db, 'one-tool', 'active', { kit: 'tools/one', version: '1.1.0' });
+  assert.deepEqual([statusOf('one')?.state, statusOf('one')?.why], ['installed', '']);
+
+  backlog.update(rowOf('one')?.id ?? '', { status: 'done', attempts: 2 });
+  writeRoadmap(root, { version: '1.2.0' });
+  assert.deepEqual([statusOf('one')?.state, statusOf('one')?.attempts], ['not started', 0], 'attempts count per version');
+  startRoadmap(services, 'tools');
+  assert.deepEqual([statusOf('one')?.state, statusOf('one')?.attempts], ['waiting', 0]);
+
+  // "forge roadmap build" as well: its first attempt is the first of three, not the third.
+  backlog.update(rowOf('one')?.id ?? '', { status: 'done', attempts: 2 });
+  buildItem(services, 'tools', 'one');
+  assert.deepEqual([statusOf('one')?.state, statusOf('one')?.attempts], ['building', 1]);
+  assert.equal(/** @type {any} */ (rowOf('one')?.input).kitVersion, '1.2.0');
+});
+
 test('what becomes of an item: every outcome of its run', () => {
   /** @param {any} [more] @returns {any} */
   const item = (more = {}) => ({
@@ -371,6 +405,21 @@ test('the reason is the first thing that is open, in one plain sentence', () => 
       ended({ output: { status: 'unverified', verify: { failures: [] }, releaseRefused: { at: 1, comment: 'x' } } }),
     ),
     'You did not approve the release.',
+  );
+  const capability = {
+    name: 'one-tool',
+    version: '1.0.0',
+    installed: false,
+    why: 'The tool could not be installed: version 1.0.0 is there already. Remove it first.',
+  };
+  assert.equal(
+    reason(ended({ output: { status: 'unverified', verify: { failures: [] }, notReviewed: 'nobody was free', capability } })),
+    'The tool could not be installed: version 1.0.0 is there already.',
+    'what stopped the installation comes before a missing review',
+  );
+  assert.equal(
+    reason(ended({ output: { status: 'unverified', verify: { failures: [{ title: 'shows the date' }] }, capability } })),
+    'A check did not pass: shows the date.',
   );
   assert.equal(
     reason(ended({ output: null })),

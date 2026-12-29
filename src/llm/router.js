@@ -504,7 +504,7 @@ export function createLlmRouter(deps) {
     const list = routesFor(role);
     if (list.length === 0) {
       throw new ConfigError(
-        'No LLM provider is configured. Run "forge setup" (or open the dashboard → Setup) and add your FreeLLMAPI key or another provider.',
+        'No language model is set up yet. Run "forge setup", or open Setup in the dashboard, and add the key of a free provider.',
       );
     }
     const useCache = request.cache ?? defaults.cacheEnabled;

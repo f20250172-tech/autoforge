@@ -10,6 +10,8 @@ AutoForge is a local software factory:
   business website (support chat, WhatsApp, order tracking) is included for when you want that site quickly.
 - **Runs workflows**: automations made of automatic steps (models, tools, commands, web requests) and manual steps
   (approvals, questions to you), on a schedule, on a webhook or on demand.
+- **Researches questions**: it searches, reads the pages, and answers with sources. A *deep* research shows the words of
+  the page behind every statement and says what it did not find.
 - **Improves itself**: tools, blueprints and workflows it builds can be *incorporated* — installed back into
   AutoForge after passing validation — and everything it researches lands in a searchable *research base* that
   later builds use.
@@ -183,6 +185,70 @@ Without an installed browser the steps are still built, but the project is calle
 a browser* until `forge check` has run on a computer with one. Steps work on projects that were built in steps;
 command-line tools and the small web stack are still built in one pass.
 
+## Deep research
+
+Ask a question whose answer has to be right, and read the evidence next to the answer:
+
+```bash
+node bin/forge.js research ask "How tall is the Bell Rock Lighthouse, and when was it first lit?" --depth deep --wait
+```
+
+In the dashboard it is the **Research** page, with *Deep* under "How thorough?".
+
+**What it does.** It splits the question into the points that have to be known, searches, opens the pages and reads
+them one by one. The language model never quotes: it only names the numbers of the sentences it means, and the program
+copies these sentences, the link and the date from the page. Every statement is then compared with its sentences
+twice, by the program (numbers, dates, names, a lost "not") and by a fresh question to the model. What does not pass
+is shown in the words of the page or left out. Then it searches again for what is still open.
+
+**What you get.** A short answer, the details, where sources disagree, how sure each point is and why, what was *not*
+found, and a table of the evidence: the statement, the sentence of the page, the source, its kind and its date. The
+last part says what was searched, which models were asked and how often. It can still be wrong: a page can be wrong,
+and the checks miss things. The table is there so that you can look for yourself.
+
+**What it costs.** Nothing but questions to your language model. You choose how many it may ask:
+
+| `--size` | Questions to the language model |
+|---|---|
+| `small` | at most 15 |
+| `medium` | at most 40 (when you say nothing) |
+| `large` | at most 100 |
+
+Many free models answer only about 20 questions a day. Then the research waits and goes on by itself the next day, as
+long as AutoForge is running; nothing is asked twice. Without `--depth deep` you get the quick kind of answer: a few
+pages, one text, a list of sources.
+
+### How the roadmap makes it stronger
+
+At the start the bot has a web search, a page reader and your own research base. Better sources have to be asked in
+their own way: Wikipedia, lists of scientific papers, GitHub, the registers of software packages. AutoForge builds a
+small tool for each of them, one after the other, with the same free models:
+
+```bash
+node bin/forge.js roadmap status deep-research    # the tools, and how far each one is
+node bin/forge.js roadmap start deep-research     # build all that are missing, inside your production hours
+node bin/forge.js roadmap build deep-research wikipedia-search --wait   # or one of them, right now
+```
+
+In the dashboard they are on the **Backlog** page, under "Tools for AutoForge itself". Each finished tool is used by the
+next deep research without any further step; none of them needs a key.
+
+The free models write these tools, and only these. What decides whether something is right comes with AutoForge: the
+description of each tool, the recorded answers of its source that it has to pass, and the part of the bot that checks
+and quotes. A tool is installed only when it also gives the right result for recorded answers that no model has seen,
+and it may ask only its own source. One that cannot be built is tried again later, three times at most, and holds up
+none of the others.
+
+An update of AutoForge can bring a better description or better tests for a tool that you already have. Its line in
+`roadmap status` then says so, and `roadmap start` builds it again. Until the new one has passed, the old one stays in
+use.
+
+`forge research sources` shows where a deep research searches and what each source has brought. A source that fails
+three times in a row, or says that it gets too many requests, rests for a while; `forge research wake <id>` ends the
+rest.
+[`docs/ROADMAPS.md`](docs/ROADMAPS.md) explains how to add a source, [`docs/MEASURING.md`](docs/MEASURING.md) how to
+measure whether a change made the research better.
+
 ## How AutoForge avoids repeating mistakes
 
 Free models make the same mistakes again and again when they start from nothing. AutoForge therefore does not let
@@ -219,7 +285,10 @@ what the web foundation does.
 | `forge step <project> "<what to add>"` | add one checked step to a project that was built in steps |
 | `forge steps <project>` / `forge check <project>` | what it has, what is missing, what was tried; run every check again |
 | `forge workflow generate "<description>"` | have a workflow written for you |
-| `forge research ask "<question>"` | research the web into the research base |
+| `forge research ask "<question>"` | get an answer with sources; add `--depth deep` to have every statement checked, and `--size small`, `medium` or `large` |
+| `forge research notes` | read the answers again |
+| `forge research sources` / `forge research wake <id>` | where a deep research searches; use a source again that rests |
+| `forge roadmap status deep-research` / `forge roadmap start deep-research` | the tools that make the research stronger; build those that are missing |
 | `forge cap list` / `forge incorporate <project>` | capabilities; install something AutoForge built |
 | `forge lessons` / `forge lessons match "<request>"` | what AutoForge has learned; what a build of this request would be told |
 | `forge lessons approve <id>` | use a lesson that a build proposed |
@@ -315,6 +384,9 @@ The numbers are of those days.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — how it is built
 - [`docs/API.md`](docs/API.md) — the dashboard API
 - [`docs/LESSONS.md`](docs/LESSONS.md) — lessons: what they are, how builds use them, how they grow
+- [`docs/ROADMAPS.md`](docs/ROADMAPS.md) — the tools that AutoForge builds for itself, and how to add one
+- [`docs/MEASURING.md`](docs/MEASURING.md) — how to measure whether the deep research gives right answers
+- [`docs/design/research-bot/`](docs/design/research-bot) — the deep research bot: its decisions and its interfaces
 - [`docs/reviews/`](docs/reviews) — the independent reviews: every finding, every fix, and what was not covered
 - [`blueprints/support-site/SPEC.md`](blueprints/support-site/SPEC.md) — the website blueprint
 - [`docs/research/`](docs/research) — the evidence behind the design (code-generation techniques, WhatsApp API facts)

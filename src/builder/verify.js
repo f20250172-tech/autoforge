@@ -17,6 +17,7 @@ import { checkSyntax, runNodeTests, scanSecrets, smokeServer } from './gates.js'
 import { describeFitted, describeSuspicion } from './fitted.js';
 import { FILLED_IN_FILE, changedFoundationFiles, isFoundationFile, restoreFoundation } from './foundation.js';
 import { findSuspicions, isSubject, readProjectFile, specialCaseKey } from './generate.js';
+import { HELD_BACK_CHECK, checkHeldBack } from './held-back.js';
 import { listProjectFiles } from './projects.js';
 import { describeTestRun } from './scratch.js';
 import { STATEMENTS_CHECK, checkStatements } from './steps/check-statements.js';
@@ -446,7 +447,18 @@ export async function verifyProject(env) {
     }
   }
 
-  // 10. Pages that nobody could open. This is no failure of the project, and never a pass.
+  // 10. A kit: the answers of its source that are not in the project.
+  if (env.stack.heldBack) {
+    if (failures.length === 0 && checks.every((c) => c.ok && !c.skipped)) {
+      const heldBack = await checkHeldBack(env);
+      checks.push(heldBack.check);
+      failures.push(...heldBack.failures);
+    } else {
+      checks.push(notChecked(HELD_BACK_CHECK, 'it is measured once every other check passes'));
+    }
+  }
+
+  // 11. Pages that nobody could open. This is no failure of the project, and never a pass.
   if (env.browser === null) {
     checks.push({ name: PAGES_CHECK, ok: false, skipped: true, exitCode: null, timedOut: false, durationMs: 0, output: '', reason: PAGES_NOT_TRIED });
   }

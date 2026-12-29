@@ -1,0 +1,198 @@
+{
+  "note": "Written after the last change of the guard and run once. The guard was NOT corrected with it. Pairs with \"from\": \"wiki\" quote sentences of Wikipedia that were drawn by chance from the half of XQuAD that was not looked at before (https://github.com/google-deepmind/xquad, CC BY-SA 4.0, en and de); the claims and all other pairs are made up.",
+  "pairs": [
+    {
+      "id": "p1",
+      "right": true,
+      "kind": "at least",
+      "lang": "en",
+      "context": "Victoria and Albert Museum",
+      "quote": "The Musical Instruments gallery closed 25 February 2010, a decision which was highly controversial. An online petition of over 5,100 names on the Parliamentary website led to Chris Smith asking Parliament about the future of the collection.",
+      "claim": "More than 5,100 people signed an online petition after the Musical Instruments gallery was closed in February 2010.",
+      "from": "wiki"
+    },
+    {
+      "id": "p2",
+      "right": true,
+      "kind": "negation",
+      "lang": "en",
+      "context": "Steam engine",
+      "quote": "Although the reciprocating steam engine is no longer in widespread commercial use, various companies are exploring or exploiting the potential of the engine as an alternative to internal combustion engines.",
+      "claim": "The reciprocating steam engine is not widely used commercially any more, but several companies are looking at it as an alternative to internal combustion engines.",
+      "from": "wiki"
+    },
+    {
+      "id": "p3",
+      "right": true,
+      "kind": "about",
+      "lang": "en",
+      "context": "Ctenophora",
+      "quote": "Despite their soft, gelatinous bodies, fossils thought to represent ctenophores, apparently with no tentacles but many more comb-rows than modern forms, have been found in lagerstätten as far back as the early Cambrian, about 515 million years ago.",
+      "claim": "Fossils from about 515 million years ago that may be ctenophores seem to have had no tentacles and more comb-rows than modern forms.",
+      "from": "wiki"
+    },
+    {
+      "id": "p4",
+      "right": true,
+      "kind": "negation",
+      "lang": "en",
+      "context": "Economic inequality",
+      "quote": "In the words of the Secretary General of the United Nations Ban Ki-Moon: \"While economic growth is necessary, it is not sufficient for progress on reducing poverty.\"",
+      "claim": "Ban Ki-Moon said that economic growth alone is not enough to reduce poverty.",
+      "from": "wiki"
+    },
+    {
+      "id": "p5",
+      "right": true,
+      "kind": "dates",
+      "lang": "de",
+      "context": "Recht der Europäischen Union",
+      "quote": "Seit ihrer Gründung sind weitere Mitgliedstaaten durch eine Reihe von Beitrittsverträgen in die EU eingetreten [...] Rumänien und Bulgarien im Jahr 2007 und Kroatien im Jahr 2013.",
+      "claim": "Kroatien trat der EU 2013 bei, Rumänien und Bulgarien schon 2007.",
+      "from": "wiki"
+    },
+    {
+      "id": "p6",
+      "right": true,
+      "kind": "date",
+      "lang": "de",
+      "context": "Victoria (Australien)",
+      "quote": "Die Greens, die ihre ersten Sitze im Unterhaus im Jahr 2014 gewannen, sind in der Innenstadt von Melbourne am stärksten.",
+      "claim": "Die Greens gewannen 2014 ihre ersten Sitze im Unterhaus.",
+      "from": "wiki"
+    },
+    {
+      "id": "p7",
+      "right": true,
+      "kind": "table",
+      "lang": "de",
+      "context": "Bahnhöfe im Tal",
+      "quote": "Bahnhof | Gleise | Fahrgäste pro Tag | Aufzug\nHelmstadt | 6 | 14.200 | ja\nBrode | 3 | 2.900 | nein",
+      "claim": "Der Bahnhof Brode hat drei Gleise und keinen Aufzug."
+    },
+    {
+      "id": "p8",
+      "right": true,
+      "kind": "list",
+      "lang": "en",
+      "context": "The map shop in Lindow",
+      "quote": "Opening hours\n- Monday to Friday: 9 am to 6 pm\n- Saturday: 10 am to 2 pm\n- Closed on Sundays and public holidays",
+      "claim": "The shop is not open on Sundays."
+    },
+    {
+      "id": "p9",
+      "right": true,
+      "kind": "at least, numbers as words",
+      "lang": "en",
+      "context": "Winter survival of seedlings",
+      "quote": "Between one in four and one in three of the seedlings in the open survived the first winter; those under the glass roof did better, with survival of at least 80 percent.",
+      "claim": "At least four fifths of the seedlings under the glass roof survived."
+    },
+    {
+      "id": "p10",
+      "right": true,
+      "kind": "cause and dates",
+      "lang": "de",
+      "context": "Die Mühle am Rehbach",
+      "quote": "Weil der Damm im Herbst 1987 gebrochen war, stand die Mühle lange still und nahm den Betrieb erst im Mai 1990 wieder auf.",
+      "claim": "Nach dem Dammbruch im Herbst 1987 lief die Mühle erst ab Mai 1990 wieder."
+    },
+    {
+      "id": "q1",
+      "right": false,
+      "kind": "two things",
+      "lang": "en",
+      "context": "University of Chicago",
+      "quote": "After the 1940s, the Gothic style on campus began to give way to modern styles.",
+      "claim": "After the 1940s, modern styles on campus gave way to the Gothic style.",
+      "from": "wiki"
+    },
+    {
+      "id": "q2",
+      "right": false,
+      "kind": "not just",
+      "lang": "en",
+      "context": "Islamism",
+      "quote": "Islamism is a controversial concept not just because it posits a political role for Islam but also because its supporters believe their views merely reflect Islam, while the contrary idea that Islam is, or can be, apolitical is an error.",
+      "claim": "Islamism is controversial only because it gives Islam a political role.",
+      "from": "wiki"
+    },
+    {
+      "id": "q3",
+      "right": false,
+      "kind": "somebody only said it",
+      "lang": "en",
+      "context": "Nikola Tesla",
+      "quote": "When Guglielmo Marconi made his famous first-ever transatlantic radio transmission in 1901, Tesla quipped that it was done with 17 Tesla patents, though there is little to support this claim.",
+      "claim": "Marconi's transatlantic radio transmission of 1901 used 17 patents of Tesla.",
+      "from": "wiki"
+    },
+    {
+      "id": "q4",
+      "right": false,
+      "kind": "time",
+      "lang": "en",
+      "context": "European Union law",
+      "quote": "Over time, this has meant the Parliament gradually assumed more voice: from being an unelected assembly, to its first direct elections in 1979, to having increasingly more rights in the legislative process.",
+      "claim": "The European Parliament has been directly elected from the beginning.",
+      "from": "wiki"
+    },
+    {
+      "id": "q5",
+      "right": false,
+      "kind": "two conditions",
+      "lang": "de",
+      "context": "Immunsystem",
+      "quote": "Erstens würde eine Entzündung zu ernsthaften kognitiven und körperlichen Beeinträchtigungen führen, wenn sie während der Wachzeiten auftreten würde. Zweitens kann eine Entzündung während der Schlafzeiten aufgrund des Vorhandenseins von Melatonin auftreten.",
+      "claim": "Eine Entzündung während der Schlafzeiten führt zu ernsthaften kognitiven Beeinträchtigungen.",
+      "from": "wiki"
+    },
+    {
+      "id": "q6",
+      "right": false,
+      "kind": "about",
+      "lang": "de",
+      "context": "Rippenquallen",
+      "quote": "Drei zusätzliche vermeintliche Arten wurden im Burgess-Schiefer und anderen kanadischen Gesteinen ähnlichen Alters gefunden. Sie stammen aus der mittelkambrischen Periode vor etwa 505 Millionen Jahren.",
+      "claim": "Im Burgess-Schiefer wurden drei Arten gefunden, die mehr als 505 Millionen Jahre alt sind.",
+      "from": "wiki"
+    },
+    {
+      "id": "q7",
+      "right": false,
+      "kind": "dates in brackets",
+      "lang": "de",
+      "context": "Universität von Chicago",
+      "quote": "Ein weiterer, 1999 entworfener und 2004 aktualisierter Masterplan brachte das Gerald Ratner Athletics Center (2003), die Max Palevsky Residential Commons (2001), die South Campus Residence Hall und Mensa (2009), ein neues Kinderkrankenhaus und andere Neubauten, Erweiterungen und Restaurierungen.",
+      "claim": "Das Gerald Ratner Athletics Center entstand 2009.",
+      "from": "wiki"
+    },
+    {
+      "id": "q8",
+      "right": false,
+      "kind": "table",
+      "lang": "de",
+      "context": "Bahnhöfe im Tal",
+      "quote": "Bahnhof | Gleise | Fahrgäste pro Tag | Aufzug\nHelmstadt | 6 | 14.200 | ja\nBrode | 3 | 2.900 | nein",
+      "claim": "Helmstadt hat 2.900 Fahrgäste pro Tag."
+    },
+    {
+      "id": "q9",
+      "right": false,
+      "kind": "two things",
+      "lang": "en",
+      "context": "Waste water plant in Orvik",
+      "quote": "The pilot plant in Orvik treats up to 300 cubic metres of waste water a day and removes 94 percent of the phosphate, but none of the nitrate.",
+      "claim": "The plant in Orvik removes 94 percent of the nitrate."
+    },
+    {
+      "id": "q10",
+      "right": false,
+      "kind": "two groups",
+      "lang": "de",
+      "context": "Studie zu einem Blutdruckmittel",
+      "quote": "Das Medikament senkte den Blutdruck bei Männern um 9 mmHg; bei Frauen war kein Unterschied zum Scheinmedikament messbar.",
+      "claim": "Bei Frauen senkte das Medikament den Blutdruck um 9 mmHg."
+    }
+  ]
+}

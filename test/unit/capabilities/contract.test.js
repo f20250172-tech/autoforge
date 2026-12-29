@@ -63,13 +63,22 @@ const changed = (from, to) => {
   assert.ok(GOOD_TOOL.includes(from), from);
   return GOOD_TOOL.replace(from, to);
 };
-const leftovers = () => fs.readdirSync(os.tmpdir()).filter((name) => name.startsWith('forge-contract-'));
 
-test('a tool that does what the cases say passes, shown or kept back', async (t) => {
+test('a tool that does what the cases say passes, shown or kept back, and leaves nothing behind', async (t) => {
   const dir = capability(t);
-  const before = leftovers();
+  // A place of its own: other programs put such folders into the common one at the same time.
+  const own = useTempDir(t);
+  for (const name of ['TMPDIR', 'TMP', 'TEMP']) {
+    const before = process.env[name];
+    process.env[name] = own;
+    t.after(() => {
+      if (before === undefined) delete process.env[name];
+      else process.env[name] = before;
+    });
+  }
+  assert.equal(os.tmpdir(), own);
   for (const reveal of [true, false]) assert.deepEqual(await contract(dir, CASES, reveal), { ok: true, problems: [] });
-  assert.deepEqual(leftovers().filter((name) => !before.includes(name)), []);
+  assert.deepEqual(fs.readdirSync(own), []);
 });
 
 test('a wrong request is the problem, and not the result that follows from it', async (t) => {
@@ -88,8 +97,7 @@ test('a wrong result: each field, with both values or without any', async (t) =>
   const dir = capability(t, changed("d.about ?? ''", "'About ' + d.name"));
   const [tides] = CASES;
   assert.deepEqual((await contract(dir, [tides])).problems, [
-    'src/search.js:8: results[0].snippet must be "Moon", not "About Tidal power" (case "case tides")',
-    'src/search.js:8: results[1].snippet must be "", not "About Harbour" (case "case tides")',
+    'src/search.js:8: results[0].snippet must be "Moon", not "About Tidal power" (the same field is wrong in 1 more) (case "case tides")',
   ]);
   assert.deepEqual((await contract(dir, CASES, false)).problems, ['src/search.js:8: results[n].snippet is not what belongs to the answer of the source']);
   const none = capability(t, changed('docs.map(', '[].map('));
@@ -111,18 +119,35 @@ test('a result without the form of the role', async (t) => {
 test('errors: the right name is wanted, and a failing tool is shown where it failed', async (t) => {
   const quiet = capability(t, changed("if (res.status === 429) throw new RateLimited('later');", 'if (!res.ok) return { results: [] };'));
   assert.deepEqual((await contract(quiet, CASES)).problems, [
-    'src/search.js:8: the tool must end with an error whose name is RateLimited here, not with a result (case "case fast")',
-    'src/search.js:8: the tool must end with an error whose name is SourceError here, not with a result (case "case down")',
+    'src/search.js:8: the source asks for a pause here, so an error whose name is RateLimited must leave the tool, '
+      + 'not with a result (case "case fast")',
+    'src/search.js:8: the source answered with an error here, or without the part in which the answer stands, so an error '
+      + 'whose name is SourceError must leave the tool, not with a result (case "case down")',
   ]);
-  const other = capability(t, changed("throw new RateLimited('later')", "throw new Error('fast failed')"));
-  assert.deepEqual((await contract(other, CASES)).problems,
-    ['src/search.js:12: the tool must end with an error whose name is RateLimited here, not with Error: fast failed (case "case fast")']);
-  assert.deepEqual((await contract(other, CASES, false)).problems,
-    ['src/search.js:12: the tool must end with an error whose name is RateLimited here, not with an error of its own']);
+  const other = capability(t, changed("throw new RateLimited('later')", 'throw new Error(`${query} failed`)'));
+  const paused = 'src/search.js:12: the source asks for a pause here, so an error whose name is RateLimited must leave the tool, not with';
+  assert.deepEqual((await contract(other, CASES)).problems, [`${paused} Error: fast failed (case "case fast")`]);
+  assert.deepEqual((await contract(other, CASES, false)).problems, [`${paused} an error of its own: … failed`]);
   const broken = capability(t, changed('docs.map(', 'docs.list.map('));
-  assert.match((await contract(broken, CASES.slice(0, 1))).problems[0],
-    /^src\/search\.js:16: the tool must return a result here, but it ended with TypeError: Cannot read .*\(case "case tides"\)$/);
-  assert.deepEqual((await contract(broken, CASES, false)).problems, ['src/search.js:16: the tool must return a result here, but it ended with TypeError']);
+  const ended = "src/search.js:16: the tool must return a result here, but it ended with TypeError: Cannot read properties of undefined (reading 'map')";
+  assert.deepEqual((await contract(broken, CASES.slice(0, 1))).problems, [`${ended} (case "case tides")`]);
+  assert.deepEqual((await contract(broken, CASES, false)).problems, [ended], 'the names in the code may be shown, the case may not');
+});
+
+test('names in any order, a text that is free, and a request without a trace', async (t) => {
+  const [tides] = CASES;
+  const set = { ...tides, exchanges: [{ ...tides.exchanges[0], request: { url: API, query: { q: 'tides', rows: { $set: 'name, at' } } } }] };
+  const free = { ...set, note: 'made', expect: { results: [{ title: 'Tidal power', url: 'https://a.example/%74idal', snippet: { $any: 'text' }, date: '2024-05-17' },
+    { title: 'Harbour', url: 'https://a.example/harbour', snippet: '' }] } };
+  const sends = (/** @type {string} */ names) => capability(t, changed('rows: String(limit ?? 10)', `rows: '${names}'`));
+  assert.deepEqual(await contract(sends('at,name'), [free]), { ok: true, problems: [] });
+  assert.equal(await check(sends('at,name'), { offers: { ...SPEC.offers, contract: 'contract.json' } }).catch((/** @type {any} */ err) => err.code), 'E_VALIDATION',
+    'the other cases want a number there');
+  assert.match((await contract(sends('at,link'), [free])).problems[0], /the parameter "rows" lacks name, and holds link, which is not wanted there/);
+  assert.match((await contract(sends('at,link'), [free], false)).problems[0], /the parameter "rows" does not hold exactly the names that the facts list$/);
+
+  const later = capability(t, changed('const res = await fetch(url, {', 'const res = await new Promise((yes, no) => setTimeout(() => fetch(url + "&x=1").then(yes, no), 1), {'));
+  assert.match((await contract(later, [tides])).problems[0], /^src\/search\.js:\d+: GET /, 'the place is always there');
 });
 
 test('a request that was never made', async (t) => {
@@ -141,11 +166,13 @@ test('what is kept back is not given away, also not to a tool that tries to pass
     changed('title: d.name', 'title: { [d.name]: 1 }'),
     changed('const res =', "await fetch('https://' + query + '.example/' + query + '?' + query + '=1');\n  const res ="),
     changed('const { docs }', 'process.stdout.write(query); process.exit(3);\n  const { docs }'),
+    // A word that stands in the code too, as every kind of a result does, is still the value of this case.
+    changed('  return { results:', "  const known = ['Harbour', 'tides', 'Moon'];\n  throw new TypeError(`${known[1]}: ${query} & ${docs[0]?.about}[7] must be text, not \"${docs[0]?.name}\"`);\n  return { results:"),
   ];
   for (const source of spies) {
     const { ok, problems } = await contract(capability(t, source), CASES, false);
     assert.equal(ok, false, source);
-    assert.doesNotMatch(problems.join('\n'), /tides|tidal|harbour|moon|\bnone\b|case|source\.example/i);
+    assert.doesNotMatch(problems.join('\n'), /tides|tidal|harbour|moon|\bnone\b|case|source\.example|\[\d/i);
     for (const problem of problems) assert.match(problem, /^src\/search\.js:\d+: /);
   }
 });

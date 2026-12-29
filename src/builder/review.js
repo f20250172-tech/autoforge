@@ -51,7 +51,9 @@ import { verifyProject } from './verify.js';
  * @param {RunContext} ctx
  * @param {BuildEnv} env
  * @param {VerifyResult} current
- * @param {{ maxRounds: number }} options
+ * @param {{ maxRounds: number, remarksOnly?: boolean }} options `remarksOnly`: one request, whose findings are passed on as
+ *   remarks. Nothing is changed for them and they block nothing. It is meant for a kit, whose recorded answers have
+ *   measured what a reader can only guess (decision R10)
  * @returns {Promise<{ verify: VerifyResult, issues: ReviewIssue[], fixed: string[], abstained: boolean, reason: string,
  *   unseen: string[], problems: string[], incidents: Incident[], verdicts: number }>} `abstained`: nobody has reviewed the
  *   project; `unseen`: files that no review has seen; `reason`: why, for either; `verdicts`: independent verdicts asked for
@@ -81,7 +83,7 @@ export async function reviewProject(ctx, env, current, options) {
         ...await askReviewer(env, checked, round), there: issues.map((issue) => quotesRealCode(issue, readProjectFile(env.projectDir, issue.file))),
       });
       let review = await ctx.step(`review:${round}:findings`, ask);
-      if (review.retryAt) {
+      if (review.retryAt && !options.remarksOnly) {
         // A free quota is often used up just here. Waiting once is better than a project that nobody has looked at;
         // waiting for ever would keep the project from a person whose reviewing model is gone.
         await ctx.sleepUntil(`review:${round}`, review.retryAt);
@@ -93,8 +95,12 @@ export async function reviewProject(ctx, env, current, options) {
         unseen = (review.unseen ?? []).filter((file) => round === 1 || unseen.includes(file));
         reason = review.reason || reason; // absent, like `digests`, in a step that an earlier version of AutoForge has finished
       }
-      addFindings(issues, review.issues, review.digests ?? {}, review.there);
+      const found = options.remarksOnly
+        ? review.issues.map((issue) => ({ ...issue, confirmed: false, remark: 'the recorded answers decide here, not the review' }))
+        : review.issues;
+      addFindings(issues, found, review.digests ?? {}, review.there);
       isNew = false;
+      if (options.remarksOnly) break;
     }
 
     /** @type {Map<string, ReviewIssue[]>} */

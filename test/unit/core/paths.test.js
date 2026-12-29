@@ -111,6 +111,12 @@ test('other accounts get no access to the data directory', { skip: process.platf
   for (const folder of own) assert.equal(mode(folder), 0o700, folder);
   assert.equal(mode(elsewhere), 0o755, 'projects outside of it are none of our business');
 
+  // Measurements of the research bot lie there too, and are no sign that somebody else uses the folder.
+  fs.mkdirSync(path.join(home, 'measurements'));
+  fs.chmodSync(home, 0o755);
+  ensureDirs(paths);
+  assert.equal(mode(home), 0o700);
+
   // A folder that also serves others keeps its mode.
   fs.writeFileSync(path.join(home, 'something-else.txt'), '');
   for (const folder of own) fs.chmodSync(folder, 0o755);

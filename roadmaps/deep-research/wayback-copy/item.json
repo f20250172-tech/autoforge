@@ -1,0 +1,104 @@
+{
+ "form": "check",
+ "facts": "The Wayback Machine of the Internet Archive, which stores copies of web pages. The question is: is there a copy of this address, from which day, and where?\n\nRequest: GET `https://archive.org/wayback/available` with one parameter\n| name | value |\n|---|---|\n| url | the address of the page, whole and as it stands in the input |\n\nWithout a time in the request the answer names the newest copy.\n\nAnswer:\n```json\n{ \"url\": \"https://a.example/\", \"archived_snapshots\": { \"closest\": {\n  \"status\": \"200\", \"available\": true, \"timestamp\": \"20210506070809\",\n  \"url\": \"http://web.archive.org/web/20210506070809/https://a.example/\" } } }\n```\n- `archived_snapshots.closest` is the copy. When there is no copy, `archived_snapshots` is there and is an empty object: `{}`.\n- An error looks almost the same: `{ \"url\": \"https://a.example/\", \"archived_snapshots\": {}, \"error\": { \"code\": \"timeout\", \"message\": \"a sentence\" } }`. It does not mean that there is no copy: nobody knows. So look at `error` first. The same is true for an answer without `archived_snapshots`: it is an error too.\n- `timestamp` is the day and time of the copy as 14 digits: year, month, day, hour, minute, second.\n- `closest.url` begins with the address of the copy and ends with the address of the page. When it starts with `http:`, change this first part to `https:`. The address of the page inside it stays as it is, also when that one has `http:`.\n- `closest.status` is what the page answered on that day. With \"200\" the copy holds the page. With any other number, such as \"404\" or \"302\", only an error or a jump to another page was stored.\n\nThe result:\n- a copy with the status \"200\": state \"found\", url (that of the copy), date (the day of the copy, \"2021-05-06\"), note: a sentence that says that this is a stored copy.\n- a copy with another status: state \"unclear\", without url and date, note: a sentence that says so and names the status.\n- no copy: state \"missing\", note: a sentence that says that the archive has no copy.\nThere is no title.",
+ "manifest": {
+  "name": "wayback-copy",
+  "version": "1.0.0",
+  "kind": "tool",
+  "title": "Look for a stored copy",
+  "description": "Asks the Wayback Machine whether it holds a copy of an address, from which day, and at which link.",
+  "entry": "index.js",
+  "tools": [
+   {
+    "name": "check",
+    "description": "Says whether a stored copy of an address exists, and where.",
+    "inputSchema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "url"
+     ],
+     "properties": {
+      "url": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 2000,
+       "description": "the address of the page"
+      }
+     }
+    },
+    "risk": "network",
+    "offers": {
+     "role": "research.check",
+     "goodFor": [
+      "archive"
+     ],
+     "hosts": [
+      "archive.org"
+     ],
+     "limits": {
+      "pauseMs": 4000,
+      "perDay": 200
+     },
+     "contract": "recorded/cases.json"
+    }
+   }
+  ],
+  "test": {
+   "cmd": "node",
+   "args": [
+    "--test",
+    "test/foundation/contract.test.js",
+    "test/foundation/source-rules.test.js"
+   ]
+  }
+ },
+ "spec": {
+  "title": "Stored copy",
+  "summary": "A tool that says whether the Wayback Machine holds a copy of an address, and gives its link and its day.",
+  "users": [
+   "the research bot"
+  ],
+  "features": [
+   {
+    "id": "F1",
+    "title": "Check",
+    "description": "Asks the Wayback Machine for the newest copy of the address and returns what it knows.",
+    "acceptance": [
+     "A stored page is \"found\", with the https address of the copy and the day on which it was stored",
+     "An address without a copy is \"missing\", with a note",
+     "A copy of an error page or of a jump is \"unclear\", with a note",
+     "An answer that reports an error is never \"missing\": it leaves the function as a SourceError, and so does an answer without the part that holds the copies"
+    ]
+   }
+  ],
+  "dataModel": [],
+  "interfaces": [],
+  "nonGoals": [
+   "No cache, no second source, no setting."
+  ],
+  "assumptions": [],
+  "risks": [
+   "Not tried against the real source: its host could not be reached when this kit was made. The kit rests on answers recorded on 2026-12-28 and on the documentation. No copy with a status other than 200 was recorded."
+  ]
+ },
+ "plan": {
+  "overview": "One module that asks the source and turns its answer into the result.",
+  "testStrategy": "The contract tests of the kit run it against recorded answers.",
+  "files": [
+   {
+    "path": "src/check.js",
+    "kind": "source",
+    "purpose": "Asks the Wayback Machine for a stored copy of url and returns state, url (of the copy), date (of the copy) and note.",
+    "exports": [
+     "check({ url }) → Promise<{ state, url, date, note }>"
+    ],
+    "dependsOn": [],
+    "approxLines": 40,
+    "covers": [
+     "F1"
+    ]
+   }
+  ]
+ }
+}

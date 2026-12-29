@@ -9,6 +9,7 @@
 import { namesIn } from './facts.js';
 
 /** @typedef {import('./shapes.js').SourceClass} SourceClass */
+/** @typedef {import('./shapes.js').Brief} Brief */
 
 /** Anybody can write here, also below the address of an office. */
 const OPINION_KINDS = new Set(['comment', 'question']);
@@ -64,13 +65,24 @@ const RULES = [
   { class: 'maker', path: /^\/(?:docs|documentation)(?:\/|$)/ },
   { class: 'shop', host: /^(?:shop|store)\.|(?:^|\.)(?:amazon|ebay)\.(?:com|co\.)?[a-z]*$/ },
   { class: 'shop', hosts: 'etsy.com aliexpress.com' },
-  { class: 'shop', path: /^\/(?:shop|store|product|cart)\// },
+  { class: 'shop', path: /^\/(?:shop|store|product|cart)(?:\/|$)/ },
 ];
 const PARSED = RULES.map((rule) => ({ ...rule, hosts: rule.hosts?.split(/\s+/) }));
 
 /**
- * @param {{ url: string, kind?: string, question?: string }} source `kind` as the tool gave it; `question` tells whom
- *   it is about: a site with exactly that name writes about itself
+ * The question, when it is about software or another product. Only there does the name in an address tell whose site it
+ * is: "paris.example" does not speak for Paris, and a shop may be called like the medicine that it sells.
+ * @param {Pick<Brief, 'question' | 'parts'> & { isAboutProduct?: boolean }} brief
+ * @returns {string} '' for every other question
+ */
+export const productIn = ({ question, parts, isAboutProduct }) => {
+  const fields = parts.flatMap((part) => part.fields ?? []);
+  return isAboutProduct ?? (fields.includes('software') && !fields.includes('medicine')) ? question : '';
+};
+
+/**
+ * @param {{ url: string, kind?: string, question?: string }} source `kind` as the tool gave it; `question` about a
+ *   product (see `productIn`) tells whose it is: a site with exactly that name writes about its own
  * @returns {SourceClass}
  */
 export function classOf({ url, kind = '', question = '' }) {
@@ -97,6 +109,12 @@ function parse(url) {
 }
 
 /**
+ * The address of which a page is a stored copy; any other address as it is. Who wrote it is not the archive.
+ * @param {string} url
+ */
+export const originalOf = (url) => url.replace(/^https?:\/\/web\.archive\.org\/web\/\d+(?:[a-z]{2}_)?\//, '');
+
+/**
  * The part of a host that one owner registers: "news.daily.co.uk" belongs to "daily.co.uk".
  * @param {string} host
  * @returns {string}
@@ -104,3 +122,12 @@ function parse(url) {
 export function siteOf(host) {
   return host.split('.').slice(/\.(?:co|com|org|net|ac|gov|edu)\.[a-z]{2}$/.test(host) ? -3 : -2).join('.');
 }
+
+/**
+ * Who says what a statement rests on. A register counts the versions itself, but what the thing is and what it can do
+ * was written there by its maker: "The description of bee on npm is "never loses a job"".
+ * @param {SourceClass} kind of the page
+ * @param {string} quote
+ * @returns {SourceClass}
+ */
+export const speakerOf = (kind, quote) => (kind === 'data' && /^The description of \S/.test(quote) ? 'maker' : kind);

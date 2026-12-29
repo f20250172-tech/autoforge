@@ -10,9 +10,14 @@ import { comparable } from '../quotes.js';
 import { callsUsed } from './budget.js';
 import { readableValue } from './claims.js';
 import { readableDate } from './facts.js';
+import { languageOf } from './language.js';
+import { newCiter } from './marks.js';
+import { frameOf, storedText } from './phrases.js';
+import { answerLines, cutIn, listed, paragraph, silentSources, unread } from './report-answer.js';
 import { runLines } from './report-run.js';
+import { shownQuote } from './rows.js';
 import { hostOf, safeHeading, safeLink, safeText, shorten } from './safe-text.js';
-import { claimAsSentence } from './writing-check.js';
+import { tableLines } from './table.js';
 
 /**
  * @typedef {import('./shapes.js').Claim} Claim
@@ -23,48 +28,46 @@ import { claimAsSentence } from './writing-check.js';
  * @typedef {import('./shapes.js').WrittenSentence} WrittenSentence
  * @typedef {{ n: number, title: string, uri: string, sourceId: string, quote: string, date?: string, kind?: string,
  *   tool: string }} Citation
- * @typedef {{ page: Page, quote: string, claims: Claim[] }} Evidence one quotation and what it is used for
- * @typedef {{ mark: (ids: string[]) => string, numbers: (ids: string[]) => number[], evidence: Evidence[] }} Citer
+ * @typedef {import('./phrases.js').Phrases} Phrases
+ * @typedef {import('./marks.js').Evidence} Evidence
+ * @typedef {import('./marks.js').Citer} Citer
+ * @typedef {import('./report-answer.js').Ask} Ask
  */
 
-/** What a reader calls the classes of sources. @type {Record<import('./shapes.js').SourceClass, string>} */
-const CLASS_NAMES = {
-  authority: 'official source', study: 'study', data: 'register or data set', maker: 'maker or operator',
-  reference: 'reference work', press: 'news', community: 'comment or forum', shop: 'shop',
-  unknown: 'unknown kind of site',
-};
 const TITLE_LENGTH = 100;
 const SEARCHES_SHOWN = 6;
 
 /**
  * @param {ReportInput} input
+ * @param {Phrases} [phrases] for what the program itself says
  * @returns {{ answerMd: string, citations: Citation[], report: Report }}
  */
-export function renderReport(input) {
+export function renderReport(input, phrases = frameOf(languageOf(input.brief.question))) {
   const { claims, coverage, groups, pages, run } = input;
-  const citer = newCiter(claims, pages);
+  const citer = newCiter({ claims, pages, groups, lang: languageOf(input.brief.question) });
   const askOf = new Map(input.brief.parts.flatMap(({ slots }) => slots).map(({ id, ask }) => [id, ask]));
   const ask = (/** @type {{ slot: string }} */ { slot }) => askOf.get(slot) ?? slot;
   const idsOf = (/** @type {string[]} */ ids) =>
     groups.filter(({ id }) => ids.includes(id)).flatMap((group) => group.claims);
   // The order of these lines gives the quotations their numbers.
   const parts = [
-    section('Answer', answerLines(input, citer, ask)),
-    section('How sure is this?', sureLines(input, citer, ask, idsOf)),
-    ...input.sections.map(({ title, sentences }) => section(title, [paragraph(sentences, citer)])),
-    section('Where sources disagree', disagreementLines(input, citer, ask, idsOf)),
-    section('What we did not find', missingLines(input, ask)),
+    section(phrases.headings.answer, answerLines(input, citer, ask, phrases)),
+    tableLines(input, citer, phrases).join('\n'),
+    section(phrases.headings.sure, sureLines(input, citer, ask, idsOf, phrases)),
+    ...input.sections.map(({ title, sentences }) => section(title, [paragraph(sentences, citer, input, phrases)])),
+    section(phrases.headings.disagree, disagreementLines(input, citer, ask, idsOf, phrases)),
+    section(phrases.headings.missing, missingLines(input, ask, phrases)),
   ];
-  citer.mark(groups.flatMap((group) => group.claims)); // what no sentence uses is listed last
-  parts.push(section('The evidence', evidenceLines(citer.evidence, input)));
-  parts.push(section('How this was made', runLines(input)));
+  citer.numbers(groups.flatMap((group) => group.claims)); // what no sentence uses is listed last
+  parts.push(section(phrases.headings.evidence, evidenceLines(citer.evidence, input, phrases)));
+  parts.push(section(phrases.headings.made, [...runLines(input, phrases), ...suggestedLines(input, phrases)]));
   return {
     answerMd: `${parts.filter(Boolean).join('\n\n')}\n`,
     citations: citer.evidence.map(citationOf),
     report: {
       claims: groups.map(({ lead, claims: ids }) =>
         ({ text: claims.find(({ id }) => id === lead)?.text ?? '', citations: citer.numbers(ids) })),
-      points: coverage.map((state) => ({ ask: ask(state), state: state.state, why: state.why })),
+      points: coverage.map((state) => ({ ask: ask(state), state: state.state, why: whyOf(state, input, phrases) })),
       open: coverage.filter(({ state }) => state === 'empty').map(ask),
       sources: run.sources, modelCalls: callsUsed(run.budget), models: run.models,
     },
@@ -77,99 +80,31 @@ function section(title, lines) {
   return text === '' ? '' : `${safeHeading(title)}\n\n${text}`;
 }
 
-/**
- * Gives every quotation a number when it is used first. Two claims with the same quotation share one.
- * @param {Claim[]} claims
- * @param {Page[]} pages
- * @returns {Citer}
- */
-function newCiter(claims, pages) {
-  /** @type {Evidence[]} */
-  const evidence = [];
-  /** @type {Map<string, number>} */
-  const numberOf = new Map();
-  const numbers = (/** @type {string[]} */ ids) => {
-    const found = ids.flatMap((id) => {
-      const claim = claims.find((candidate) => candidate.id === id);
-      const page = pages.find((candidate) => candidate.id === claim?.page);
-      if (!claim || !page || claim.support === 'no') return [];
-      const key = `${page.id}\n${claim.quote}`;
-      if (!numberOf.has(key)) numberOf.set(key, evidence.push({ page, quote: claim.quote, claims: [] }));
-      const n = /** @type {number} */ (numberOf.get(key));
-      if (!evidence[n - 1].claims.includes(claim)) evidence[n - 1].claims.push(claim);
-      return n;
-    });
-    return [...new Set(found)].sort((a, b) => a - b);
-  };
-  return { evidence, numbers, mark: (ids) => numbers(ids).map((n) => `[${n}]`).join('') };
-}
-
-/** @param {WrittenSentence[]} sentences @param {Citer} citer @returns {string} only sentences that rest on something */
-function paragraph(sentences, citer) {
-  return sentences.map(({ text, claims }) => withMark(text, citer.mark(claims))).filter(Boolean).join(' ');
-}
-
-/** @param {string} text @param {string} mark @returns {string} '' without a mark */
-function withMark(text, mark) {
-  if (mark === '') return '';
-  const [, body, end] = /^(.*?)([.!?]*)$/s.exec(text.trim()) ?? [text, text, ''];
-  return `${safeText(body)} ${mark}${end}`;
-}
-
-/** @typedef {(point: { slot: string }) => string} Ask what is looked for, by the id of the slot */
-
-/** @param {ReportInput} input @param {Citer} citer @param {Ask} ask @returns {string[]} */
-function answerLines(input, citer, ask) {
-  const { answer, groups, claims } = input;
-  const written = paragraph(answer, citer);
-  if (written !== '') return [written, '', reservation(input, ask)];
-  if (groups.length === 0) {
-    return ['We did not find an answer. No page that we could read says something about it that can be checked.'];
-  }
-  const lines = groups.flatMap(({ lead }) => claims.find(({ id }) => id === lead) ?? []).map(claimAsSentence)
-    .map(({ text, claims: ids }) => withMark(text, citer.mark(ids))).filter(Boolean).map((line) => `- ${line}`);
-  return ['This is what the sources say, without a summary of our own:', '', ...lines, '', reservation(input, ask)];
-}
-
-/**
- * Many readers read the answer only, so what is weak in it has to stand there too.
- * @param {ReportInput} input
- * @param {Ask} ask
- */
-function reservation({ coverage, conflicts }, ask) {
-  const points = (/** @type {(state: SlotState) => boolean} */ matter) =>
-    listed(coverage.filter((state) => state.key && matter(state)).map((state) => `“${safeText(ask(state))}”`));
-  const missing = points(({ state }) => state === 'empty');
-  const thin = points(({ state }) => state === 'thin');
-  const disputed = points(({ slot }) =>
-    conflicts.some((conflict) => conflict.slot === slot && conflict.likely === 'open'));
-  const notes = [
-    missing && `We found nothing about ${missing}.`, thin && `What we found about ${thin} is not certain.`,
-    disputed && `The sources do not agree about ${disputed}.`,
-  ].filter(Boolean);
-  return notes.length === 0 ? '' : `**Please note:** ${notes.join(' ')}`;
-}
-
-/** @param {string[]} items "a", "a and b", "a, b and c" */
-const listed = (items) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
+/** @param {SlotState} state @param {ReportInput} input @param {Phrases} phrases */
+const whyOf = ({ state, why }, input, phrases) =>
+  (state === 'empty' && silentSources(input, phrases).isAll ? phrases.missing.notSearched : why);
 
 /**
  * @param {ReportInput} input
  * @param {Citer} citer
  * @param {Ask} ask
  * @param {(ids: string[]) => string[]} idsOf
+ * @param {Phrases} phrases
  * @returns {string[]}
  */
-function sureLines({ coverage, conflicts, groups }, citer, ask, idsOf) {
+function sureLines({ coverage, conflicts, groups, claims }, citer, ask, idsOf, { sure, lang }) {
   const inOrder = coverage.filter(({ state }) => state !== 'empty').sort((a, b) => Number(b.key) - Number(a.key));
   return inOrder.map((state) => {
     const newest = groups.filter(({ id }) => state.groups.includes(id))
       .flatMap((group) => group.newest ?? []).sort().at(-1);
-    const open = conflicts.some(({ slot, likely }) => slot === state.slot && likely === 'open');
+    const has = (/** @type {string} */ reason) =>
+      conflicts.some(({ slot, likely }) => slot === state.slot && likely === reason);
     return [
       `- **${safeText(ask(state))}:** ${safeText(state.why)}`,
-      open && 'But the sources do not agree, see below.',
-      newest && state.state === 'filled' && `Newest source: ${readableDate(newest)}.`,
+      has('open') ? sure.disagree : has('one page') && sure.onePage,
+      // Beside "this stands on a page of 2012", a newer page about something else would only confuse.
+      newest && state.state === 'filled' && !claims.some(({ slot, asOf }) => slot === state.slot && asOf)
+        && sure.newest(readableDate(newest, lang)),
       citer.mark(idsOf(state.groups)),
     ].filter(Boolean).join(' ');
   });
@@ -180,54 +115,81 @@ function sureLines({ coverage, conflicts, groups }, citer, ask, idsOf) {
  * @param {Citer} citer
  * @param {Ask} ask
  * @param {(ids: string[]) => string[]} idsOf
+ * @param {Phrases} phrases
  * @returns {string[]}
  */
-function disagreementLines({ conflicts, groups, claims }, citer, ask, idsOf) {
+function disagreementLines({ conflicts, groups, claims }, citer, ask, idsOf, { disagree }) {
   return conflicts.map((conflict) => {
-    const sides = groups.filter(({ id }) => conflict.groups.includes(id)).map((group) => {
-      const lead = claims.find(({ id }) => id === group.lead);
-      return `${lead ? safeText(readableValue(lead)) : ''} ${citer.mark(group.claims)}`.trim();
+    const against = groups.filter(({ id }) => conflict.groups.includes(id))
+      .map((group) => ({ group, lead: claims.find(({ id }) => id === group.lead) }));
+    // Beside a whole sentence a bare "yes" cannot be compared with it, so then all of them are sentences.
+    const isShort = against.every(({ lead }) => lead?.value);
+    const sides = against.map(({ group, lead }) => {
+      const said = lead && readableValue(isShort ? lead : { ...lead, value: '' });
+      return `${safeText(said ?? '')} ${citer.mark(group.claims)}`.trim();
     });
     const said = conflict.likely === 'open'
-      ? `Some say ${sides.join(', others ')}. ${safeText(conflict.sentence) || 'We could not find out why.'}`
-      : withMark(conflict.sentence, citer.mark(idsOf(conflict.groups)));
+      ? `${disagree.sides(sides)} ${safeText(conflict.sentence) || disagree.unknown}`
+      : citer.sentence({ text: conflict.sentence, claims: idsOf(conflict.groups) });
     return `- **${safeText(ask(conflict))}:** ${said}`;
   });
 }
 
-/** @param {ReportInput} input @param {Ask} ask @returns {string[]} */
-function missingLines({ coverage, run }, ask) {
-  return coverage.filter(({ state }) => state === 'empty').map((state) => {
+/** @param {ReportInput} input @param {Ask} ask @param {Phrases} phrases @returns {string[]} */
+function missingLines(input, ask, phrases) {
+  const { missing, and } = phrases;
+  const { coverage, run } = input;
+  const { silent, isAll } = silentSources(input, phrases);
+  const lost = unread(input);
+  const cut = cutIn(input).map((point) => `- **${safeText(point)}:** ${missing.cut}`);
+  return [...coverage.filter(({ state, lacks }) => state === 'empty' || lacks).map((state) => {
     // A search for the whole question was a search for this as well.
     const searches = run.searches.filter(({ slots }) => slots.length === 0 || slots.includes(state.slot));
     const tried = [...new Set(searches.map(({ query }) => query))];
     const shown = tried.slice(0, SEARCHES_SHOWN).map((query) => `“${safeText(query)}”`);
-    const more = tried.length > shown.length ? ` and ${tried.length - shown.length} more` : '';
-    const said = tried.length === 0
-      ? 'We did not get as far as searching for it.' : `We searched for ${shown.join(', ')}${more}.`;
-    return `- **${safeText(ask(state))}:** ${said}`;
-  });
+    const said = isAll ? missing.notSearched : tried.length === 0 ? missing.never
+      : [
+        missing.searched(shown, tried.length - shown.length),
+        silent.length > 0 && missing.partly(listed(silent.map(safeText), and)),
+        lost > 0 && missing.unread(lost),
+      ].filter(Boolean).join(' ');
+    return `- **${safeText(state.lacks?.parts.join(', ') ?? ask(state))}:** ${said}`;
+  }), ...cut];
 }
 
-/** @param {Evidence[]} evidence @param {ReportInput} input @returns {string[]} */
-function evidenceLines(evidence, { pages, run }) {
+/**
+ * Names that the model knew before anything was read. Which of them came to nothing is worth knowing.
+ * @param {ReportInput} input
+ * @param {Phrases} phrases
+ * @returns {string[]}
+ */
+function suggestedLines({ run: { suggested = [] } }, { made }) {
+  if (suggested.length === 0) return [];
+  const names = suggested.map(({ name, state }) => `${safeText(name)} (${made.states[state]})`).join(', ');
+  return [`- **${made.suggested}:** ${names}`];
+}
+
+/** @param {Evidence[]} evidence @param {ReportInput} input @param {Phrases} phrases @returns {string[]} */
+function evidenceLines(evidence, { pages, run }, phrases) {
   if (evidence.length === 0) return [];
+  const words = phrases.evidence;
   const rows = evidence.map(({ page, quote, claims }, i) => {
-    const said = claims.map(({ text, support }) =>
-      (comparable(text) === comparable(quote) ? '(as quoted)' : safeText(text))
-      + (support === 'part' ? ' (the quotation covers this only in part)' : ''));
+    // Beside other words for the same quotation "as quoted" says nothing.
+    const own = claims.filter(({ text }) => comparable(text) !== comparable(quote));
+    const said = (own.length > 0 ? own : claims).map(({ text, support }) =>
+      (own.length > 0 ? safeText(text) : words.asQuoted) + (support === 'part' ? ` ${words.inPart}` : ''));
     const twins = pages.filter(({ id, origin }) => id !== page.id && origin === page.origin).map(({ url }) => url);
     const same = [...new Set([...twins, ...(run.copies[page.id] ?? [])].map(hostOf))].map(safeText);
-    const facts = [CLASS_NAMES[page.class], page.date ? readableDate(page.date) : 'no date'];
-    if (page.warning) facts.push(`**${safeText(page.warning)}**`);
+    const facts = [words.classes[page.class], page.date ? readableDate(page.date, phrases.lang) : words.noDate];
+    if (page.warning) facts.push(`**${safeText(storedText(phrases, page.warning))}**`);
     const cells = [
-      String(i + 1), [...new Set(said)].join(' '), `“${safeText(quote)}”`,
+      String(i + 1), [...new Set(said)].join(' '), `“${safeText(shownQuote(claims[0]))}”`,
       safeLink(shorten(page.title, TITLE_LENGTH), page.url) + (page.title ? ` (${safeText(hostOf(page.url))})` : ''),
-      facts.join(', ') + (same.length > 0 ? `. Same text: ${same.join(', ')}` : ''),
+      facts.join(', ') + (same.length > 0 ? `. ${words.sameText(same.join(', '))}` : ''),
     ];
     return `| ${cells.join(' | ')} |`;
   });
-  return ['| No. | What it says | Word for word | Source | Kind and date |', '|---|---|---|---|---|', ...rows];
+  return [`| ${words.columns.join(' | ')} |`, '|---|---|---|---|---|', ...rows];
 }
 
 /**

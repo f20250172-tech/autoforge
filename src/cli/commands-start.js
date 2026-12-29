@@ -6,6 +6,7 @@ import { ConflictError, errorMessage } from '../core/errors.js';
 import { createLogger } from '../core/log.js';
 import { ensureDirs } from '../core/paths.js';
 import { runCommand, which } from '../core/proc.js';
+import { workerOf } from '../engine/worker.js';
 import { acquireDaemonLock } from '../scheduler/lock.js';
 import { oneLine } from './output.js';
 
@@ -58,16 +59,6 @@ async function openInBrowser(ctx, link) {
   }
 }
 
-/** @param {number} pid */
-function isAlive(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return err.code === 'EPERM';
-  }
-}
-
 /**
  * The daemon's first act is to put every run marked as running back into the queue. A `forge build` that is working
  * in another terminal right now would then be done twice.
@@ -76,14 +67,12 @@ function isAlive(pid) {
 function refuseWhileOthersWork(ctx, app) {
   for (const run of app.services.engine.listRuns({ status: ['running'], limit: 500 })) {
     const row = app.services.db.get('SELECT locked_by FROM runs WHERE id = ?', [run.id]);
-    const worker = /^(.*):(\d+):[0-9a-f]+$/.exec(String(row?.locked_by ?? ''));
-    if (!worker || worker[1] !== os.hostname() || Number(worker[2]) === process.pid || !isAlive(Number(worker[2]))) {
-      continue;
-    }
+    const worker = workerOf(row?.locked_by);
+    if (!worker?.isAlive || worker.pid === process.pid) continue;
     throw new ConflictError(
-      `"${oneLine(run.title)}" is being worked on in another window (process ${worker[2]}). `
+      `"${oneLine(run.title)}" is being worked on in another window (process ${worker.pid}). `
         + `Wait until it is done, or press Ctrl+C there; then start AutoForge again: ${ctx.cmd('start')}`,
-      { runId: run.id, pid: Number(worker[2]) },
+      { runId: run.id, pid: worker.pid },
     );
   }
 }

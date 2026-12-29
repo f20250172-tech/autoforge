@@ -580,8 +580,10 @@ export interface Engine {
   getHumanTask(id: string): HumanTask;
   /** Validates the answer, stores it and re-queues the run. @throws ValidationError | ConflictError */
   answerHumanTask(id: string, answer: unknown, via: string): HumanTask;
+  /** Ids of runs that count as `running` although their worker is dead: killed, or silent for a minute. */
+  listInterrupted(): string[];
   /**
-   * Re-queue runs left `running` by a dead worker (stale heartbeat). Returns how many.
+   * Re-queue runs left `running` by a dead worker (see `listInterrupted`). Returns how many.
    * `force` re-queues every run this process is not executing; only the holder of the daemon lock may use it.
    */
   recoverOrphans(options?: { force?: boolean }): number;
@@ -740,7 +742,10 @@ export interface WebPage {
 }
 
 export interface WebClient {
-  /** Tries the configured engines in order; returns [] when none is usable. Never throws for "no results". */
+  /**
+   * Tries the configured engines in order; returns [] when those that answered found nothing.
+   * @throws ForgeError E_SEARCH_FAILED when no engine answered at all, or none is set up
+   */
   search(query: string, options?: { limit?: number; signal?: AbortSignal }): Promise<WebSearchResult[]>;
   /** @throws PolicyError for blocked URLs, ForgeError for fetch problems */
   fetchPage(
@@ -769,9 +774,14 @@ export type ResearchRole = 'research.search' | 'research.read' | 'research.check
 export type ResearchField =
   'general' | 'science' | 'medicine' | 'software' | 'experience' | 'numbers' | 'law' | 'books' | 'news' | 'archive';
 
+/** How a source that is searched wants to be asked (src/capabilities/roles.js). */
+export type ResearchAsk = 'words' | 'few words' | 'name';
+
 export interface ToolOffer {
   role: ResearchRole;
   goodFor: ResearchField[];
+  /** Only for the role research.search. Default "words". "name": one name, maybe with a version: "fastify 5.0.0". */
+  asks?: ResearchAsk;
   /** The only hosts the tool may ask, over https. Empty for a tool that needs no network. */
   hosts: string[];
   /** Relative path of the recorded cases, `{ cases: ReplayCase[] }`, that the tool has to pass. */
@@ -789,7 +799,8 @@ export interface ReplayExchange {
     method?: 'GET' | 'POST';
     /** Address without a query. */
     url: string;
-    query?: Record<string, string>;
+    /** `$set`: names joined with commas, which may be sent in any order. */
+    query?: Record<string, string | number | { $set: string }>;
     /** Parameters that may be sent or left out. */
     optional?: string[];
     body?: unknown;
@@ -801,8 +812,11 @@ export interface ReplayExchange {
 
 export interface ReplayCase {
   name: string;
+  /** Where the answer comes from, for people: real, or in the real form with made values. */
+  note?: string;
   input: Record<string, unknown>;
   exchanges: ReplayExchange[];
+  /** The result. `{ "$any": "text" }` in it stands for any text that is not empty. */
   expect?: unknown;
   /** Name of the error the tool has to throw instead of answering. */
   expectError?: 'RateLimited' | 'SourceError';
@@ -810,6 +824,8 @@ export interface ReplayCase {
 
 /** `item.json` of a kit: everything about a small program except its code. */
 export interface KitItem {
+  /** Which rules hold for the program: `rules/<form>.md` of its roadmap. */
+  form: 'search' | 'read' | 'check' | 'data' | 'date' | 'package';
   manifest: CapabilityManifest;
   spec: Omit<Spec, 'stack'>;
   plan: Plan;
@@ -852,6 +868,8 @@ export interface CapabilityRecord {
    */
   origin: {
     builtIn?: boolean; projectId?: string; runId?: string; startAgain?: string[]; editedWorkflows?: string[];
+    /** The kit it was built from. The next tool from the same kit may take its place. */
+    kit?: string;
     /** The version of another origin that was in use before this one; the first rollback returns to it. */
     replacedVersion?: string;
   };
@@ -975,6 +993,8 @@ export interface BuildInput {
    * roadmap or a person at the command line sets this; the API refuses it.
    */
   kit?: string;
+  /** The version of that kit when a roadmap asked for it: the item is done when its tool has at least this version. */
+  kitVersion?: string;
   /**
    * Add to a project that was built in steps: one wish, or what is still missing (`missing`). `yes`: ask nobody. The
    * `request` is not read then.
@@ -1173,6 +1193,8 @@ export interface ReviewIssue {
   quote?: string;
   /** Whether that code was really found in the file; other findings are notes and block nothing. */
   confirmed?: boolean;
+  /** Why this review only makes remarks, whatever they are about (a build from a kit). */
+  remark?: string;
   /** Whether the reviewer has confirmed, with the old and the new code in view, that the defect is gone. */
   resolved?: boolean;
   /** How it ended (builder/findings.js). `upheld` and `open` keep a project from being verified. */
@@ -1369,7 +1391,10 @@ export type WorkflowStep =
   | (StepBase & { type: 'branch'; condition: Condition; then: WorkflowStep[]; else?: WorkflowStep[] })
   | (StepBase & { type: 'foreach'; items: unknown; as?: string; steps: WorkflowStep[]; maxItems?: number })
   | (StepBase & { type: 'build'; request: string; mode?: BuildInput['mode']; blueprint?: string; kind?: BuildInput['kind']; gates?: BuildGates })
-  | (StepBase & { type: 'research'; question: string; depth?: 'quick' | 'standard' | 'deep'; collection?: string })
+  | (StepBase & {
+      type: 'research'; question: string; depth?: 'quick' | 'standard' | 'deep'; size?: 'small' | 'medium' | 'large';
+      collection?: string;
+    })
   | (StepBase & { type: 'workflow'; workflow: string; input?: unknown })
   | (StepBase & { type: 'wait'; ms: number })
   | (StepBase & { type: 'set'; values: Record<string, unknown> });
@@ -1507,8 +1532,11 @@ export interface BacklogStore {
   next(): BacklogItem | undefined;
   /** Start a waiting item: `create` makes its run in the same transaction. undefined when it is not waiting any more. */
   begin(id: string, create: (item: BacklogItem) => Run): Run | undefined;
-  /** Whether a capability with this name is in use. */
-  isInstalled(capability: string): boolean;
+  /**
+   * Whether a capability with this name is in use. `from`: one that was built from this kit also needs at least this
+   * version; one that came from elsewhere does not.
+   */
+  isInstalled(capability: string, from?: { kit: string; version: string }): boolean;
 }
 
 export interface SchedulerStatus {

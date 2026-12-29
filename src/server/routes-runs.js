@@ -7,14 +7,15 @@ import { ConflictError, NotFoundError, ValidationError } from '../core/errors.js
 import { assertValid } from '../core/schema-validate.js';
 import { RUN_STATUSES } from '../core/schema.js';
 import { intParam, listParam, requireText, strictObject } from './http.js';
+import { titleFrom } from './title.js';
 
 /** @typedef {import('./server.js').RouteDeps} RouteDeps */
 /** @typedef {import('./http.js').Router} Router */
 /** @typedef {import('../types.js').JsonSchema} JsonSchema */
 /** @typedef {import('../types.js').HumanTask} HumanTask */
+/** @typedef {import('../research/researcher.js').ResearchInput} ResearchInput */
 /** @typedef {import('../types.js').Run} Run */
 
-const MAX_TITLE_CHARS = 80;
 /** Limits of the build pipeline. Checked here as well, so that the person hears about it before the run fails. */
 const MIN_REQUEST_CHARS = 5;
 const MAX_REQUEST_CHARS = 20_000;
@@ -57,6 +58,7 @@ const BUILD_SCHEMA = strictObject({
 export const RESEARCH_SCHEMA = strictObject({
   question: { type: 'string', maxLength: MAX_QUESTION_CHARS },
   depth: { type: 'string', enum: ['quick', 'standard', 'deep'] },
+  size: { type: 'string', enum: ['small', 'medium', 'large'] },
   collection: { type: 'string', maxLength: 200 },
   urls: { type: 'array', maxItems: 50, items: { type: 'string', maxLength: 2_000 } },
 }, ['question']);
@@ -138,7 +140,7 @@ export function registerRunRoutes(router, { app }) {
   /** @param {unknown} input @returns {string} the question */
   function checkQuestion(input) {
     assertValid(RESEARCH_SCHEMA, input, 'research request');
-    return requireQuestion(/** @type {{ question: string }} */ (input).question);
+    return requireQuestion(/** @type {ResearchInput} */ (input));
   }
 }
 
@@ -203,18 +205,13 @@ export function toRunView(run) {
   return { ...run, error };
 }
 
-/** First words of a request or question. @param {string} text @returns {string} */
-export function titleFrom(text) {
-  const line = text.trim().split('\n', 1)[0].replace(/\s+/g, ' ').trim();
-  const chars = [...line]; // not code units: cutting an emoji in half would leave garbage
-  if (chars.length <= MAX_TITLE_CHARS) return line;
-  const cut = chars.slice(0, MAX_TITLE_CHARS - 1).join('');
-  const space = cut.lastIndexOf(' ');
-  return `${space > MAX_TITLE_CHARS / 2 ? cut.slice(0, space) : cut}…`;
-}
-
-/** @param {unknown} question @returns {string} */
-export function requireQuestion(question) {
+/** @param {Partial<ResearchInput>} input its form was checked @returns {string} the question */
+export function requireQuestion({ question, depth, size }) {
+  if (size !== undefined && depth !== 'deep') {
+    throw new ValidationError('Only a deep research has a size. Leave "size" out, or set "depth" to "deep".', [
+      { path: 'size', message: 'is only for the depth "deep"' },
+    ]);
+  }
   return requireText(question, 'question', 'Write the question you want to have researched.');
 }
 
